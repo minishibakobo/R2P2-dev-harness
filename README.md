@@ -13,7 +13,7 @@ PicoRuby を USB 周辺機器にするライブラリ (`gems/`) と example (`ex
 - 調べて分かった事実: [docs/research/](docs/research/) (USB: `picoruby-usb-survey.md`、BLE UART / DFU: `picoruby-ble-dfu-survey.md`)
 - 機能ごとの設計と実装計画: [docs/superpowers/](docs/superpowers/) の `specs/` と `plans/`
 - v1 でやらないと決めたこと: [docs/issues/gamepad.md](docs/issues/gamepad.md)
-- 残っている作業: [GitHub issues](https://github.com/bash0C7/R2P2-dev-harness/issues)
+- 残っている作業: [GitHub issues](https://github.com/minishibakobo/R2P2-dev-harness/issues)
 
 ## v1 のスコープ
 
@@ -180,4 +180,4 @@ rake container:down             # コンテナを消す (image と tmp/container
 **CDC-MIDI の実機検証はまだ通っていない。** 完了の線引きは実機まで
 ([docs/spec.md](docs/spec.md) §5) なので、積荷1 はまだ「done」ではない。
 Mac 側で CDC-MIDI の結果を判定する相手役が無い。
-残っている作業は [GitHub issues](https://github.com/bash0C7/R2P2-dev-harness/issues) にある。
+残っている作業は [GitHub issues](https://github.com/minishibakobo/R2P2-dev-harness/issues) にある。
