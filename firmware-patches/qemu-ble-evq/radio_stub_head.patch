@@ -1,0 +1,104 @@
+diff --git a/mrbgems/picoruby-ble/ports/esp32/ble.c b/mrbgems/picoruby-ble/ports/esp32/ble.c
+index ac64dc03..ec74e88e 100644
+--- a/mrbgems/picoruby-ble/ports/esp32/ble.c
++++ b/mrbgems/picoruby-ble/ports/esp32/ble.c
+@@ -655,6 +655,10 @@ void
+ BLE_hci_power_control(uint8_t power_mode)
+ {
+   if (!picoruby_nimble_started()) return;
++#ifdef PICORUBY_QEMU_EVQ_RIG
++  extern void rig_power_control_entry(uint8_t power_mode);
++  rig_power_control_entry(power_mode);
++#endif
+   if (power_mode == HCI_POWER_ON) {
+     picoruby_nimble_reset_events();
+     picoruby_nimble_heartbeat_enable(true);
+diff --git a/mrbgems/picoruby-ble/ports/esp32/nimble_owner.c b/mrbgems/picoruby-ble/ports/esp32/nimble_owner.c
+index 4387de33..0e73c194 100644
+--- a/mrbgems/picoruby-ble/ports/esp32/nimble_owner.c
++++ b/mrbgems/picoruby-ble/ports/esp32/nimble_owner.c
+@@ -251,6 +251,21 @@ picoruby_nimble_start(picoruby_nimble_setup_fn setup)
+ {
+   if (started) return 0;
+ 
++#ifdef PICORUBY_QEMU_EVQ_RIG
++  /* Event-path rig: no radio under QEMU. Keep the ring, the write queue
++   * and the heartbeat timer alive; the injector task stands in for the
++   * NimBLE host task. */
++  extern void rig_start(void);
++  (void)setup;
++  ensure_timers();
++  picoruby_nimble_attach_vm();
++  picoruby_nimble_reset_events();
++  picoruby_nimble_reset_writes();
++  rig_start();
++  started = true;
++  return 0;
++#endif
++
+   esp_err_t err = nvs_flash_init();
+   if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+     nvs_flash_erase();
+@@ -305,6 +320,10 @@ picoruby_nimble_stop(void)
+ {
+   if (!started) return 0;
+   picoruby_nimble_heartbeat_enable(false);
++#ifdef PICORUBY_QEMU_EVQ_RIG
++  started = false;
++  return 0;
++#endif
+   ble_gap_adv_stop();
+   ble_gap_disc_cancel();
+   nimble_port_stop();
+diff --git a/mrbgems/picoruby-ble/src/mruby/ble.c b/mrbgems/picoruby-ble/src/mruby/ble.c
+index 2c60dd23..9a098871 100644
+--- a/mrbgems/picoruby-ble/src/mruby/ble.c
++++ b/mrbgems/picoruby-ble/src/mruby/ble.c
+@@ -30,6 +30,10 @@ static uint8_t pending_event_count;
+ void
+ BLE_push_event(uint8_t *data, uint16_t size)
+ {
++#ifdef PICORUBY_QEMU_EVQ_RIG
++  extern void rig_check_vm_thread(const char *who);
++  rig_check_vm_thread("BLE_push_event");
++#endif
+   if (_mrb == NULL || mrb_nil_p(event_queue) ||
+       BLE_MAX_PENDING_EVENTS <= pending_event_count) return;
+   int ai = mrb_gc_arena_save(_mrb);
+@@ -43,6 +47,10 @@ BLE_push_event(uint8_t *data, uint16_t size)
+ void
+ BLE_heartbeat(void)
+ {
++#ifdef PICORUBY_QEMU_EVQ_RIG
++  extern void rig_check_vm_thread(const char *who);
++  rig_check_vm_thread("BLE_heartbeat");
++#endif
+   if (_mrb == NULL || mrb_nil_p(event_queue) ||
+       BLE_MAX_PENDING_EVENTS <= pending_event_count) return;
+   mrb_state *mrb = _mrb;
+diff --git a/mrbgems/picoruby-ble/src/mrubyc/ble.c b/mrbgems/picoruby-ble/src/mrubyc/ble.c
+index 421b972d..5842acaf 100644
+--- a/mrbgems/picoruby-ble/src/mrubyc/ble.c
++++ b/mrbgems/picoruby-ble/src/mrubyc/ble.c
+@@ -14,6 +14,10 @@ static uint8_t pending_event_count;
+ void
+ BLE_push_event(uint8_t *data, uint16_t size)
+ {
++#ifdef PICORUBY_QEMU_EVQ_RIG
++  extern void rig_check_vm_thread(const char *who);
++  rig_check_vm_thread("BLE_push_event");
++#endif
+   if (event_queue.tt == MRBC_TT_NIL ||
+       BLE_MAX_PENDING_EVENTS <= pending_event_count) return;
+   mrbc_value event = mrbc_string_new(NULL, (const void *)data, size);
+@@ -26,6 +30,10 @@ BLE_push_event(uint8_t *data, uint16_t size)
+ void
+ BLE_heartbeat(void)
+ {
++#ifdef PICORUBY_QEMU_EVQ_RIG
++  extern void rig_check_vm_thread(const char *who);
++  rig_check_vm_thread("BLE_heartbeat");
++#endif
+   if (event_queue.tt == MRBC_TT_NIL ||
+       BLE_MAX_PENDING_EVENTS <= pending_event_count) return;
+   mrbc_value event = mrbc_symbol_value(mrbc_str_to_symid("heartbeat"));

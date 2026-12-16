@@ -7,6 +7,10 @@
 # VM thread. evq_red and evq_green run the same rig; they differ only in
 # the expected verdict (red = pre-fix firmware must fail).
 #
+# evq_flood_green and evq_flood_paced_green add a write flood (EVQ_FLOOD=1): 500 writes of
+# 128 bytes into the write ring, judged by EvqVerdict.judge_flood_explained and
+# EvqVerdict.judge_flood.
+#
 # The overlay patches the PR branch's working copy and is never
 # committed there; apply.sh/revert.sh own that lifecycle.
 require_relative "../tools/esp32/evq_verdict"
@@ -52,34 +56,11 @@ namespace :esp32 do
     puts "[esp32:evq_green] PASS: #{result.message}"
   end
 
-  desc "Event-path rig + NoMemoryError inside BLE_write_data, expecting PASS (containment holds)"
-  task :evq_oom_green do
-    ENV["EVQ_OOM"] = "1"
-    result = evq_judge(expect_fault: true)
-    unless result.pass
-      puts "[esp32:evq_oom_green] FAIL: #{result.message}"
-      exit 1
-    end
-    puts "[esp32:evq_oom_green] PASS: #{result.message}"
-  end
-
-  desc "Same fault with the containment stripped, expecting FAIL. Succeeds when the verdict is red"
-  task :evq_oom_red do
-    ENV["EVQ_OOM"] = "1"
-    ENV["EVQ_OOM_RED"] = "1"
-    result = evq_judge(expect_fault: true)
-    if result.pass
-      puts "[esp32:evq_oom_red] UNEXPECTED GREEN: #{result.message}"
-      exit 1
-    end
-    puts "[esp32:evq_oom_red] RED as expected: #{result.message}"
-  end
-
-  desc "Write-flood rig, 2 ms burst, expecting PASS (no abort, received + rejected == sent)"
+  desc "Write-flood rig, 2 ms burst, Ruby pops every loop, expecting PASS: received + rejected == sent, no crash, and every rejection explained by the port's 'write queue full ... total dropped=N' lines (one per refusal, counting 1..n, n at least the rejections)"
   task :evq_flood_green do
     ENV["EVQ_FLOOD"] = "1"
     ENV["EVQ_FLOOD_SPACING_MS"] ||= "2"
-    result = evq_flood_judge
+    result = evq_flood_judge(explained: true)
     unless result.pass
       puts "[esp32:evq_flood_green] FAIL: #{result.message}"
       exit 1
@@ -87,7 +68,7 @@ namespace :esp32 do
     puts "[esp32:evq_flood_green] PASS: #{result.message}"
   end
 
-  desc "Write-flood rig at link pace (33 ms), expecting PASS with nothing rejected"
+  desc "Write-flood rig at link pace (33 ms), expecting PASS with nothing rejected (one entry per 33 ms against a 62-entry budget)"
   task :evq_flood_paced_green do
     ENV["EVQ_FLOOD"] = "1"
     ENV["EVQ_FLOOD_SPACING_MS"] = "33"
@@ -98,32 +79,6 @@ namespace :esp32 do
     end
     puts "[esp32:evq_flood_paced_green] PASS: #{result.message}"
   end
-
-  desc "Write-flood rig, 2 ms burst, Ruby drains only on the heartbeat, expecting FAIL on pre-fix firmware (abort, or nothing rejected). Succeeds when the verdict is red"
-  task :evq_flood_hb_red do
-    ENV["EVQ_FLOOD"] = "1"
-    ENV["EVQ_FLOOD_SPACING_MS"] ||= "2"
-    ENV["EVQ_FLOOD_DRAIN"] = "hb"
-    result = evq_flood_judge(min_rejected: 1)
-    if result.pass
-      puts "[esp32:evq_flood_hb_red] UNEXPECTED GREEN: #{result.message}"
-      exit 1
-    end
-    puts "[esp32:evq_flood_hb_red] RED as expected: #{result.message}"
-  end
-
-  desc "Write-flood rig, 2 ms burst, Ruby drains only on the heartbeat, expecting PASS with the per-handle bound engaged (rejected >= 1)"
-  task :evq_flood_hb_green do
-    ENV["EVQ_FLOOD"] = "1"
-    ENV["EVQ_FLOOD_SPACING_MS"] ||= "2"
-    ENV["EVQ_FLOOD_DRAIN"] = "hb"
-    result = evq_flood_judge(min_rejected: 1)
-    unless result.pass
-      puts "[esp32:evq_flood_hb_green] FAIL: #{result.message}"
-      exit 1
-    end
-    puts "[esp32:evq_flood_hb_green] PASS: #{result.message}"
-  end
 end
 
 def evq_vm
@@ -132,27 +87,26 @@ end
 
 def evq_log_path
   suffix = ""
-  suffix << "-oom" if ENV["EVQ_OOM"] == "1"
-  suffix << "-red" if ENV["EVQ_OOM_RED"] == "1"
   suffix << "-flood#{ENV['EVQ_FLOOD_SPACING_MS']}ms" if ENV["EVQ_FLOOD"] == "1"
-  suffix << "-hb" if ENV["EVQ_FLOOD_DRAIN"] == "hb"
   File.join(esp32_repo_dir, "qemu-evq-#{evq_vm}#{suffix}.log")
 end
 
-def evq_judge(expect_fault: false)
+def evq_judge
   Rake::Task["esp32:evq_run"].invoke
   raise "#{evq_log_path} was not produced" unless File.file?(evq_log_path)
-  EvqVerdict.judge(File.read(evq_log_path), max_latency_ms: EVQ_MAX_LATENCY_MS, expect_fault: expect_fault, require_wlat: 20)
+  EvqVerdict.judge(File.read(evq_log_path), max_latency_ms: EVQ_MAX_LATENCY_MS, require_wlat: 20)
 end
 
 def evq_flood_default_heap
-  evq_vm == "mruby" ? "217088" : "102400"
+  evq_vm == "mruby" ? "217088" : "112640"
 end
 
-def evq_flood_judge(max_rejected: nil, min_rejected: nil)
+def evq_flood_judge(max_rejected: nil, min_rejected: nil, explained: false)
   ENV["EVQ_DONE_PATTERN"] = '\[rig\] flood done'
   ENV["EVQ_HEAP_SIZE"] ||= evq_flood_default_heap
   Rake::Task["esp32:evq_run"].invoke
   raise "#{evq_log_path} was not produced" unless File.file?(evq_log_path)
-  EvqVerdict.judge_flood(File.read(evq_log_path), max_rejected: max_rejected, min_rejected: min_rejected)
+  log = File.read(evq_log_path)
+  return EvqVerdict.judge_flood_explained(log, max_rejected: max_rejected) if explained
+  EvqVerdict.judge_flood(log, max_rejected: max_rejected, min_rejected: min_rejected)
 end

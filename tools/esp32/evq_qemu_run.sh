@@ -17,7 +17,7 @@ LOGFILE="${2:?Usage: $0 <mrubyc|mruby> <logfile>}"
 BUILD_DIR="${EVQ_BUILD_DIR:-build-qemu-evq}"
 RUN_TIMEOUT="${EVQ_RUN_TIMEOUT:-420}"
 # The injector logs this once, after its last insertion (rig_injector.c).
-DONE_PATTERN="${EVQ_DONE_PATTERN:-\\[rig\\] wlat done}"
+DONE_PATTERN="${EVQ_DONE_PATTERN:-\[rig\] wlat done}"
 # Extra seconds after the last inject: covers the worst legitimate RED
 # latency (~1s heartbeat) with margin, so "lost" means lost.
 GRACE_SECONDS="${EVQ_GRACE_SECONDS:-10}"
@@ -28,6 +28,19 @@ FAILURE_PATTERN='assert failed|no such vaddr|Guru Meditation|calibration efuse v
 export PICORUBY_QEMU_EVQ_RIG=1
 [ "${EVQ_FLOOD:-0}" = "1" ] && export PICORUBY_QEMU_EVQ_FLOOD=1
 [ -n "${EVQ_FLOOD_SPACING_MS:-}" ] && export PICORUBY_QEMU_EVQ_FLOOD_SPACING_MS="$EVQ_FLOOD_SPACING_MS"
+
+# The port at 7529064b has the 32-slot ring and a 3-argument enqueue; the rig
+# follows whichever port it is built against (rig_injector.c, rig_enqueue).
+PORT_HEADER="components/picoruby-esp32/picoruby/mrbgems/picoruby-ble/ports/esp32/nimble_owner.h"
+if grep -q coalesce_adv "$PORT_HEADER" 2>/dev/null; then
+  export PICORUBY_QEMU_EVQ_OLD_PORT=1
+  echo "== port under test: ring of 32 slots (3-argument enqueue) =="
+elif grep -q '^void picoruby_nimble_enqueue_event(const uint8_t \*pkt, uint16_t len);' "$PORT_HEADER" 2>/dev/null; then
+  export PICORUBY_QEMU_EVQ_VOID_PORT=1
+  echo "== port under test: slot ring (2-argument void enqueue) =="
+else
+  echo "== port under test: byte rings =="
+fi
 
 # Known Core-1 StoreProhibited boot-loop mitigation (harness docs/spec.md):
 # some gem/memory layouts corrupt a TCB right after app_main returns; a
@@ -47,12 +60,23 @@ else
   export HEAP_SIZE="${EVQ_HEAP_SIZE:-204800}"
 fi
 
-echo "== Configuring ${BUILD_DIR} (PICORB_VM=${VM}) =="
-idf.py -B "$BUILD_DIR" \
-  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfigs/qemu_ble_evq;sdkconfigs/qemu" \
-  -D SDKCONFIG="$BUILD_DIR/sdkconfig" \
-  -D PICORB_VM="$VM" \
-  set-target esp32s3
+# EVQ_REUSE_BUILD=1 keeps an existing build directory (one per VM) and only re-runs cmake, so
+# ninja rebuilds what the overlay and the port changed instead of the whole IDF.
+if [ "${EVQ_REUSE_BUILD:-0}" = "1" ] && [ -f "$BUILD_DIR/CMakeCache.txt" ]; then
+  echo "== Reconfiguring ${BUILD_DIR} (PICORB_VM=${VM}) =="
+  idf.py -B "$BUILD_DIR" \
+    -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfigs/qemu_ble_evq;sdkconfigs/qemu" \
+    -D SDKCONFIG="$BUILD_DIR/sdkconfig" \
+    -D PICORB_VM="$VM" \
+    reconfigure
+else
+  echo "== Configuring ${BUILD_DIR} (PICORB_VM=${VM}) =="
+  idf.py -B "$BUILD_DIR" \
+    -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfigs/qemu_ble_evq;sdkconfigs/qemu" \
+    -D SDKCONFIG="$BUILD_DIR/sdkconfig" \
+    -D PICORB_VM="$VM" \
+    set-target esp32s3
+fi
 
 EFUSE_PATH="$BUILD_DIR/qemu_efuse.bin"
 if [ ! -f "$EFUSE_PATH" ]; then
@@ -60,8 +84,19 @@ if [ ! -f "$EFUSE_PATH" ]; then
   idf.py -B "$BUILD_DIR" qemu efuse-burn --do-not-confirm BLK_VERSION_MAJOR 1
 fi
 
+PICORUBY_TREE="components/picoruby-esp32/picoruby"
+if TREE_HEAD="$(git -C "$PICORUBY_TREE" rev-parse HEAD 2>/dev/null)"; then
+  TREE_CHANGES="$(git -C "$PICORUBY_TREE" status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
+else
+  TREE_HEAD=unknown
+  TREE_CHANGES=unknown
+fi
+TREE_LINE="== picoruby tree under test: ${TREE_HEAD}, ${TREE_CHANGES} tracked files changed =="
+
 echo "== Building and booting QEMU (log: ${LOGFILE}) =="
-idf.py -B "$BUILD_DIR" qemu --qemu-extra-args='-m 8M' > "$LOGFILE" 2>&1 &
+echo "$TREE_LINE"
+echo "$TREE_LINE" > "$LOGFILE"
+idf.py -B "$BUILD_DIR" qemu --qemu-extra-args='-m 8M' >> "$LOGFILE" 2>&1 &
 QEMU_JOB_PID=$!
 
 result=1
