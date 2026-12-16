@@ -445,7 +445,7 @@ module FpgaV2
     end
 
     # --- 1. host の reflection
-    def reflect(picoruby: Build.mrbc.sub(/mrbc\z/, "picoruby"))
+    def reflect(picoruby: FpgaConverter.default_picoruby)
       out, st = Open3.capture2e(picoruby, REFLECT)
       raise "reflect.rb failed on host:\n#{out}" unless st.success?
 

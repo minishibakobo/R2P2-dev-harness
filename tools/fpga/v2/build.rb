@@ -4,6 +4,7 @@ require "tmpdir"
 require_relative "image"
 require_relative "ref"
 require_relative "../converter"
+require_relative "../corpus"
 
 module FpgaV2
   module Build
@@ -12,7 +13,7 @@ module FpgaV2
 
     module_function
 
-    def mrbc = FpgaConverter.default_picoruby.sub(/picoruby\z/, "mrbc")
+    def mrbc = FpgaCorpus.default_mrbc
 
     def firmware_sources = Dir[File.join(FIRMWARE_DIR, "*.rb")].sort
 

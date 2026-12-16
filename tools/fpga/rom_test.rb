@@ -402,7 +402,7 @@ class FpgaRomTest < Minitest::Test
   end
 
   def with_mrbc
-    skip "vendor/picoruby/bin/mrbc is not built" unless File.executable?(MRBC)
+    skip "mrbc is not built (rake fpga:mruby)" unless File.executable?(MRBC)
     yield
   end
 

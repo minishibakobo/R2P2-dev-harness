@@ -67,8 +67,14 @@ module FpgaCorpus
     sources.map { |s| File.basename(s, ".rb") }
   end
 
+  # コーパスと ROM の mrbc は mruby 本体の tag から build したもの (rake fpga:mruby)。host の oracle (PicoRuby) とは別。
+  # 4.1.0 (picoruby の submodule) との vm.c の差は docs/fpga-v2-deviations.md の D で持つ
+  MRUBY_TAG = "4.1.1"
+  MRUBY_SHA = "350774d833c2f44dd3af5b128180e070443ee165"
+  MRUBY_DIR = File.join(ROOT, "vendor", "mruby")
+
   def default_mrbc
-    ENV["MRBC"] || File.join(ROOT, "vendor", "picoruby", "bin", "mrbc")
+    ENV["MRBC"] || File.join(MRUBY_DIR, "build", "host", "bin", "mrbc")
   end
 
   class UnknownGem < Error; end
@@ -104,7 +110,7 @@ module FpgaCorpus
 
   # src -> [mrb bytes, dump lines]。プレリュードと gem を前に付けて1つの irep にする
   def compile(src, mrbc, strict: true)
-    raise Error, "mrbc not found at #{mrbc}. Run `rake setup` and `rake test:host`, or set MRBC=" unless File.executable?(mrbc)
+    raise Error, "mrbc not found at #{mrbc}. Run `rake fpga:mruby`, or set MRBC=" unless File.executable?(mrbc)
     Dir.mktmpdir do |dir|
       out = File.join(dir, "out.mrb")
       stdout, stderr, st = Open3.capture3(mrbc, "-g", "-v", "-o", out, *PRELUDE, *gem_files(src, strict: strict), src)

@@ -6,7 +6,7 @@ HARNESS_ROOT  = __dir__
 VENDOR_DIR    = File.join(HARNESS_ROOT, "vendor")
 PICORUBY_SRC  = File.join(VENDOR_DIR, "picoruby")
 PICORUBY_REPO = ENV["PICORUBY_REPO"] || "https://github.com/picoruby/picoruby.git"
-PICORUBY_REF  = ENV["PICORUBY_REF"]  || "master"
+PICORUBY_REF  = ENV["PICORUBY_REF"]  || "222e52334b204b4d34e945aed5e60dc4e9d6ec78" # picoruby master 2026-12-16 (mruby 375c30b、mruby-compiler2 b7be599)
 BUILD_DIR     = File.join(HARNESS_ROOT, "build")
 
 # ハーネスが持つ gem。build_config が gemdir: で指し、test:host がこの順で回す。

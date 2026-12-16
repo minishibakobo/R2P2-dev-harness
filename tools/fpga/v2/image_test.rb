@@ -7,7 +7,7 @@ class FpgaV2ImageTest < Minitest::Test
   L = FpgaV2::Layout
 
   def setup
-    skip "host の mrbc が無い (rake fpga:picoruby)" unless File.executable?(FpgaV2::Build.mrbc)
+    skip "mrbc が無い (rake fpga:mruby)" unless File.executable?(FpgaV2::Build.mrbc)
   end
 
   # firmware の __fpga_load が返した irep を、__fpga_run の所で取り出す

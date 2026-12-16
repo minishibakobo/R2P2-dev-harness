@@ -304,6 +304,7 @@ end
 # .rb (mrbc で compile してから) か .mrb を、PicoRuby の変換器で build/fpga/rom/<name>.hex と .lst にする。
 # 返り値は hex の path。
 def fpga_rom(src)
+  Rake::Task["fpga:mruby"].invoke # mrbc
   Rake::Task["fpga:picoruby"].invoke # 変換器を走らせる VM
   name = File.basename(src, ".*")
   FileUtils.mkdir_p FPGA_ROM_DIR
@@ -607,10 +608,10 @@ namespace :fpga do
   end
 
   desc "Measure how many real PicoRuby programs (gem examples and tests, examples/, fpga/corpus) convert and run on the core, give the same output as host PicoRuby, and what blocks the rest"
-  task :gap, [:verbose] => "fpga:picoruby" do |_t, args|
+  task :gap, [:verbose] => ["fpga:mruby", "fpga:picoruby"] do |_t, args|
     require_fpga_tools!
     mrbc = FpgaCorpus.default_mrbc
-    raise "#{mrbc} is not built. Run `rake setup` and `rake test:host`" unless File.executable?(mrbc)
+    raise "#{mrbc} is not built. Run `rake fpga:mruby`" unless File.executable?(mrbc)
     dir = File.join(FPGA_BUILD_DIR, "gap")
     FileUtils.rm_rf dir
     FileUtils.mkdir_p dir
@@ -662,15 +663,31 @@ namespace :fpga do
     end
   end
 
+  desc "Fetch mruby #{FpgaCorpus::MRUBY_TAG} into vendor/mruby and build its mrbc (the corpus and ROM compiler)"
+  task :mruby do
+    dir = FpgaCorpus::MRUBY_DIR
+    unless File.directory?(File.join(dir, ".git"))
+      FileUtils.mkdir_p File.dirname(dir)
+      sh "git clone --depth 1 --branch #{FpgaCorpus::MRUBY_TAG} https://github.com/mruby/mruby.git #{dir.shellescape}"
+    end
+    sha = `git -C #{dir.shellescape} rev-parse HEAD`.strip
+    raise "vendor/mruby is #{sha}, not #{FpgaCorpus::MRUBY_TAG} (#{FpgaCorpus::MRUBY_SHA}). Remove vendor/mruby and retry" unless sha == FpgaCorpus::MRUBY_SHA
+    # 既定の build_config (build/host)。MRUBY_CONFIG の環境変数は外す
+    FileUtils.cd(dir) { sh({ "MRUBY_CONFIG" => nil }, "rake -j4 all") }
+    mrbc = File.join(dir, "build", "host", "bin", "mrbc")
+    raise "mrbc not built at #{mrbc}" unless File.executable?(mrbc)
+    puts "mrbc #{FpgaCorpus::MRUBY_TAG}: #{fpga_rel(mrbc)}"
+  end
+
   desc "Regenerate fpga/corpus/*.{mrb,dump,hex,lst} and docs/fpga-opcodes.md (mrbc and the PicoRuby converter)"
-  task corpus: :picoruby do
+  task corpus: [:mruby, :picoruby] do
     FpgaCorpus.write(FpgaCorpus.default_mrbc, FpgaConverter.default_picoruby)
     puts "wrote #{FpgaCorpus.names.size} program(s) and #{fpga_rel(FpgaCorpus::TABLE)}"
   end
 
   namespace :corpus do
     desc "Check that fpga/corpus/* and docs/fpga-opcodes.md match mrbc and the PicoRuby converter (needs vendor/picoruby)"
-    task check: "fpga:picoruby" do
+    task check: ["fpga:mruby", "fpga:picoruby"] do
       stale = FpgaCorpus.stale(FpgaCorpus.default_mrbc, FpgaConverter.default_picoruby)
       raise "out of date (run `rake fpga:corpus`): #{stale.join(', ')}" unless stale.empty?
       puts "fpga corpus is up to date"
@@ -783,7 +800,7 @@ end
 namespace :fpga do
   namespace :v2 do
     desc "Run fpga/v2/programs/*.rb on the v2 reference + firmware and compare the output with host PicoRuby"
-    task check: "fpga:picoruby" do
+    task check: ["fpga:mruby", "fpga:picoruby"] do
       require_relative "../tools/fpga/v2/build"
       progs = Dir[File.join(FPGA_DIR, "v2", "programs", "*.rb")].sort
       results = FpgaParallel.map(progs) do |path|
@@ -797,7 +814,7 @@ namespace :fpga do
     end
 
     desc "Run fpga/v2/board/*.rb (blink, endless loops) on host PicoRuby and the v2 reference with the board model, and compare the pin changes up to a virtual time (e.g. rake fpga:v2:pins[3000], ms)"
-    task :pins, [:until_ms] => "fpga:picoruby" do |_, args|
+    task :pins, [:until_ms] => ["fpga:mruby", "fpga:picoruby"] do |_, args|
       require_relative "../tools/fpga/v2/pins"
       until_ms = (args[:until_ms] || FpgaV2::Pins::UNTIL_MS).to_i
       results = FpgaParallel.map(FpgaV2::Pins.programs) { |path| FpgaV2::Pins.check(path, until_ms: until_ms) }
@@ -813,7 +830,7 @@ namespace :fpga do
     end
 
     desc "Differential fuzzing of v2: random mruby source programs on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:fuzz[100,1])"
-    task :fuzz, [:count, :seed] => "fpga:picoruby" do |_, args|
+    task :fuzz, [:count, :seed] => ["fpga:mruby", "fpga:picoruby"] do |_, args|
       require_relative "../tools/fpga/v2/fuzz"
       count = (args[:count] || 100).to_i
       seed = (args[:seed] || 1).to_i
@@ -832,7 +849,7 @@ namespace :fpga do
     end
 
     desc "Inventory: host reflection vs C and mrblib sources, written to fpga/v2/inventory.tsv (plan S2)"
-    task inventory: "fpga:picoruby" do
+    task inventory: ["fpga:mruby", "fpga:picoruby"] do
       require_relative "../tools/fpga/v2/inventory"
       inv = FpgaV2::Inventory
       r = inv.build(picoruby: FpgaConverter.default_picoruby)
@@ -859,7 +876,7 @@ namespace :fpga do
     end
 
     desc "Acceptance: mruby test/t per assert on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:accept or rake fpga:v2:accept[string])"
-    task :accept, [:names] => "fpga:picoruby" do |_, args|
+    task :accept, [:names] => ["fpga:mruby", "fpga:picoruby"] do |_, args|
       require_relative "../tools/fpga/v2/accept"
       acc = FpgaV2::Accept
       errors = acc.check_scope
@@ -897,6 +914,7 @@ namespace :test do
   desc "Run the FPGA Ruby tools' tests (tools/fpga, no simulator needed)"
   task :fpga do
     # 変換器を走らせるテスト (rom_test、gen_pkg_test) の VM。vendor/picoruby が無ければ (CI の fpga job) そのテストは skip する
+    Rake::Task["fpga:mruby"].invoke
     Rake::Task["fpga:picoruby"].invoke if vendor_ready?
     # テストのファイルごとに ruby を並べて回す (FPGA_JOBS)。出力はファイルの名前の順にまとめて出す
     tests = Dir[File.join(HARNESS_ROOT, "tools", "fpga", "**", "*_test.rb")].sort # v2/ も
@@ -934,7 +952,7 @@ end
 namespace :fpga do
   namespace :rite do
     desc "Write fpga/rite/*.hex (mrblib kernel.rb and the .rb as .mrb, the ROM) and *.pins (host PicoRuby's pin changes up to 2000 ms) for rite_core_tb"
-    task hex: "fpga:picoruby" do
+    task hex: ["fpga:mruby", "fpga:picoruby"] do
       require_relative "../tools/fpga/rite_rtl"
       File.write(FpgaRiteImage::PKG, FpgaRiteImage.pkg)
       puts "wrote #{fpga_rel(FpgaRiteImage::PKG)}"
@@ -947,7 +965,7 @@ namespace :fpga do
     end
 
     desc "Run fpga/rite/*.rb on rite_core (Verilator) and on host PicoRuby with the board model, and compare the pin changes up to <ms> (default 2000)"
-    task :check, [:ms] => "fpga:picoruby" do |_t, args|
+    task :check, [:ms] => ["fpga:mruby", "fpga:picoruby"] do |_t, args|
       require_relative "../tools/fpga/rite_rtl"
       ms = (args[:ms] || FpgaRite::UNTIL_MS).to_i
       bad = FpgaRite.programs.reject do |rb|
@@ -964,7 +982,7 @@ namespace :fpga do
     end
 
     desc "Synthesize rite_core for PERIDOT-Air with Quartus (USER_LED[0] = pin 28, USER_LED[1] = error). e.g. rake fpga:rite:build[fpga/rite/blink.rb]"
-    task :build, [:src] => "fpga:picoruby" do |_t, args|
+    task :build, [:src] => ["fpga:mruby", "fpga:picoruby"] do |_t, args|
       require_relative "../tools/fpga/rite_rtl"
       src = args[:src] || File.join(FpgaRite::DIR, "blink.rb")
       fpga_quartus_compile(FpgaQuartus.write_rite_project(FPGA_BOARD_BUILD, FpgaRite.rom_hex(src)))

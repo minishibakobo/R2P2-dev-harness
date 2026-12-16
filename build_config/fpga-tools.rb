@@ -19,8 +19,9 @@ MRuby::Build.new do |conf|
   conf.cc.defines << "MRB_INT64"
   conf.cc.defines << "MRB_NO_BOXING"
   conf.cc.defines << "MRB_UTF8_STRING"
-  # 表示器の gem を入れたプログラム (SSD1306 のデモなど) の変換で既定の 6.4MB では NoMemoryError になる (host-test.rb と同じ)
-  conf.cc.defines << "HEAP_SIZE=16000000"
+  # 表示器の gem を入れたプログラム (SSD1306 のデモなど) の変換で既定の 6.4MB では NoMemoryError になる (host-test.rb と同じ)。
+  # picoruby master (mruby 4.1) では mml の変換が 16MB を超えた (24MB で通る) ので 64MB (静的な配列で、触らない頁は使わない)
+  conf.cc.defines << "HEAP_SIZE=64000000"
 
   conf.picoruby
 

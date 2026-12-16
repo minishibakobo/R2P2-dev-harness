@@ -44,16 +44,16 @@ class Object
   # C: src/version.c mrb_init_version
   def __fpga_init_version
     obj = __fpga_ld32(__fpga_image(5) + 60) # L:IMG_object_class L:C_IV
-    mruby_version = "4.0.0"
-    __fpga_tbl_set(obj, __fpga_addr(:RUBY_VERSION), "4.0")
+    mruby_version = "4.1.0"
+    __fpga_tbl_set(obj, __fpga_addr(:RUBY_VERSION), "4.1")
     __fpga_tbl_set(obj, __fpga_addr(:RUBY_ENGINE), "mruby")
     __fpga_tbl_set(obj, __fpga_addr(:RUBY_ENGINE_VERSION), mruby_version)
     __fpga_tbl_set(obj, __fpga_addr(:MRUBY_VERSION), mruby_version)
     __fpga_tbl_set(obj, __fpga_addr(:MRUBY_PLATFORM), __fpga_obj_freeze("unknown-none")) # mrb_str_new_lit_frozen
-    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_RELEASE_NO), 40000)
-    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_RELEASE_DATE), "2026-04-20")
+    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_RELEASE_NO), 40100)
+    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_RELEASE_DATE), "2026-12-02")
     __fpga_tbl_set(obj, __fpga_addr(:MRUBY_REVISION), __fpga_obj_freeze("HEAD")) # mrb_str_new_lit_frozen
-    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_DESCRIPTION), "mruby 4.0.0 (2026-04-20)")
+    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_DESCRIPTION), "mruby 4.1.0 (2026-12-02)")
     __fpga_tbl_set(obj, __fpga_addr(:MRUBY_COPYRIGHT), "mruby - Copyright (c) 2010-2026 mruby developers")
   end
 

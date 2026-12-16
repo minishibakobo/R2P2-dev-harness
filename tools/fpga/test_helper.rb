@@ -1,11 +1,12 @@
 require "minitest/autorun"
 require_relative "converter"
+require_relative "corpus"
 
 module FpgaTestHelper
   ROOT     = File.expand_path("../..", __dir__)
   CORPUS   = File.join(ROOT, "fpga", "corpus")
   VENDOR   = File.join(ROOT, "vendor", "picoruby")
-  MRBC     = ENV["MRBC"] || File.join(VENDOR, "bin", "mrbc")
+  MRBC     = FpgaCorpus.default_mrbc # rake fpga:mruby
   PICORUBY = FpgaConverter.default_picoruby # rake fpga:picoruby
   OPS_H    = File.join(VENDOR, "mrbgems", "picoruby-mruby", "lib", "mruby", "include", "mruby", "ops.h")
 
