@@ -2,15 +2,9 @@
 桁あふれの判定 (C の `mrb_int_{add,sub,mul}_overflow`) = 数学の整数での結果が 64bit の符号付きに入らないこと。
 -/
 import Std.Tactic.BVDecide
-import MrbInt.Basic
+import MrbInt.Lemmas
 
 namespace MrbInt
-
-theorem toInt_range (a : I64) : -2 ^ 63 ≤ a.toInt ∧ a.toInt < 2 ^ 63 :=
-  ⟨BitVec.le_toInt a, BitVec.toInt_lt⟩
-
-theorem toInt_intMin : intMin.toInt = -2 ^ 63 := by decide
-theorem toInt_intMax : intMax.toInt = 2 ^ 63 - 1 := by decide
 
 theorem addOverflow_eq_saddOverflow (a b : I64) : addOverflow a b = BitVec.saddOverflow a b := by
   unfold addOverflow; bv_decide
@@ -85,19 +79,14 @@ private theorem toInt_sdiv_of_pos (c b : I64) (hb : 0 < b.toInt) : (c.sdiv b).to
   apply BitVec.toInt_sdiv_of_ne_or_ne
   right; intro h; rw [h] at hb; revert hb; decide
 
-private theorem toInt_neg_of_ne (a : I64) (h : a.toInt ≠ -2 ^ 63) : (-a).toInt = -a.toInt := by
-  apply BitVec.toInt_neg_of_ne_intMin
-  intro e; rw [e] at h; exact h (by decide)
-
 /-- 乗算の桁あふれの判定 = 数学の積が 64bit に入らない。 -/
 theorem mulOverflow_iff (a b : I64) : mulOverflow a b = true ↔ ¬ InRange (a.toInt * b.toInt) := by
   have ha := toInt_range a
   have hb := toInt_range b
   rw [← mul_cases_iff _ _ ha hb]
-  have z : (0#64).toInt = 0 := by decide
   unfold mulOverflow
   simp only [BitVec.slt_iff_toInt_lt, BitVec.sle_iff_toInt_le, Bool.and_eq_true, Bool.or_eq_true,
-    z, toInt_intMin]
+    toInt_zero, toInt_intMin]
   have e1 : 0 < b.toInt → (intMax.sdiv b).toInt = (2 ^ 63 - 1 : Int).tdiv b.toInt := fun h => by
     rw [toInt_sdiv_of_pos _ _ h, toInt_intMax]
   have e2 : 0 < b.toInt → (intMin.sdiv b).toInt = (-2 ^ 63 : Int).tdiv b.toInt := fun h => by
@@ -113,9 +102,6 @@ theorem mulOverflow_iff (a b : I64) : mulOverflow a b = true ↔ ¬ InRange (a.t
   all_goals omega
 
 /-! ### 結果の形で: 入れば数学の結果、入らなければ RangeError -/
-
-theorem ofInt_toInt_eq {r : I64} {n : Int} (h : r.toInt = n) : BitVec.ofInt 64 n = r := by
-  rw [← h]; exact BitVec.ofInt_toInt
 
 theorem toInt_add_of_inRange (a b : I64) (h : InRange (a.toInt + b.toInt)) :
     (a + b).toInt = a.toInt + b.toInt := by
@@ -166,5 +152,30 @@ theorem intMul_spec (a b : I64) :
     simp only [this, h, Bool.false_eq_true, ↓reduceIte]
     rw [ofInt_toInt_eq (toInt_mul_of_inRange a b h)]
   · simp only [(mulOverflow_iff a b).mpr h, h, ↓reduceIte]
+
+/-! ### 即値の加減 (OP_ADDI / OP_SUBI / OP_ADDILV / OP_SUBILV): 即値を 0..255 の整数にした OP_ADD / OP_SUB -/
+
+theorem toInt_imm (b : BitVec 8) : (b.zeroExtend 64 : I64).toInt = b.toNat := by
+  have := b.isLt
+  rw [BitVec.toInt_eq_toNat_of_lt (by rw [BitVec.toNat_setWidth]; omega), BitVec.toNat_setWidth]
+  omega
+
+/-- `+` の即値版 (OP_ADDI): `a + b` (`b` は 0..255) が 64bit に入ればその値、入らなければ RangeError。 -/
+theorem intAddi_spec (a : I64) (b : BitVec 8) :
+    intAddi a b = if InRange (a.toInt + b.toNat) then .ok (BitVec.ofInt 64 (a.toInt + b.toNat))
+                  else .error .rangeError := by
+  rw [intAddi, intAdd_spec, toInt_imm]
+
+/-- `-` の即値版 (OP_SUBI)。 -/
+theorem intSubi_spec (a : I64) (b : BitVec 8) :
+    intSubi a b = if InRange (a.toInt - b.toNat) then .ok (BitVec.ofInt 64 (a.toInt - b.toNat))
+                  else .error .rangeError := by
+  rw [intSubi, intSub_spec, toInt_imm]
+
+/-- OP_ADDILV は Integer については OP_ADDI と同じ。 -/
+theorem intAddilv_eq_intAddi (a : I64) (c : BitVec 8) : intAddilv a c = intAddi a c := rfl
+
+/-- OP_SUBILV は Integer については OP_SUBI と同じ。 -/
+theorem intSubilv_eq_intSubi (a : I64) (c : BitVec 8) : intSubilv a c = intSubi a c := rfl
 
 end MrbInt

@@ -1,59 +1,16 @@
 /-
 シフト (`Integer#<<` / `Integer#>>`)。幅が負なら逆向き、左に出て 64bit に入らなければ RangeError。
-C の `mrb_num_shift` の場合分けが、数学の `v * 2^n` (左) と floor の `v / 2^n` (右) と同じであること。
+C の `mrb_num_shift` の場合分けが、数学のシフト (`shiftInt`。左は `v * 2^n`、右は floor の `v / 2^n`) と同じであること。
 -/
 import Std.Tactic.BVDecide
-import MrbInt.Overflow
+import MrbInt.Lemmas
 
 namespace MrbInt
 
-/-! ### 幅の向き -/
-
-/-- `>>` は幅の符号を返した `<<` (幅が MIN なら両方 RangeError)。 -/
-theorem intRshift_eq_intLshift_neg (v w : I64) : intRshift v w = intLshift v (-w) := by
-  have n0 : (-w == 0#64) = (w == 0#64) := by bv_decide
-  have nm : (-w == intMin) = (w == intMin) := by unfold intMin; bv_decide
-  unfold intRshift intLshift
-  rw [n0, nm]
-
-/-- 幅が MIN なら、値に関わらず RangeError (`int_lshift` の先頭の検査)。 -/
-theorem intLshift_min (v : I64) : intLshift v intMin = .error .rangeError := by
-  unfold intLshift; rfl
-
-theorem intRshift_min (v : I64) : intRshift v intMin = .error .rangeError := by
-  unfold intRshift; rfl
-
-/-! ### 幅が負: 右への算術シフト -/
+/-! ### 数学の整数の補題 -/
 
 private theorem shr_eq (m : Int) (n : Nat) : m >>> n = m / 2 ^ n := by
   rw [Int.shiftRight_eq_div_pow, Int.natCast_pow]; rfl
-
-/-- 幅が負 (MIN 以外) の `<<` は、`-w` ビットの算術右シフト。幅が 63 以上なら符号で埋まる (0 か -1)。 -/
-theorem intLshift_neg (v w : I64) (hw : w.slt 0#64 = true) (hm : w ≠ intMin) :
-    intLshift v w = .ok (v.sshiftRight' (-w)) := by
-  have h0 : (w == 0#64) = false := by bv_decide
-  have h1 : (w == intMin) = false := by simp [hm]
-  have hn : numShift v w = some (v.sshiftRight' (-w)) := by
-    unfold numShift
-    simp only [hw, h1, ↓reduceIte, Bool.false_or, shiftWidthMax]
-    split
-    · rename_i c
-      split <;> rename_i s <;> (congr 1; bv_decide)
-    · rfl
-  unfold intLshift
-  simp only [h0, h1, hn, Bool.false_eq_true, ↓reduceIte]
-  split
-  · rename_i hv; congr 1
-    have hv' : v = 0#64 := by simpa using hv
-    subst hv'; bv_decide
-  · rfl
-
-/-- 幅が負の `<<` (= 正の `>>`) の値は floor の `v / 2^n`。 -/
-theorem toInt_sshiftRight_neg (v w : I64) :
-    (v.sshiftRight' (-w)).toInt = v.toInt / 2 ^ (-w).toNat := by
-  rw [BitVec.toInt_sshiftRight', shr_eq]
-
-/-! ### 幅が 0 以上: 左シフト。`v * 2^n` が 64bit に入るかで決まる -/
 
 private theorem two_pow_pos (n : Nat) : (0 : Int) < 2 ^ n := Int.pow_pos (by omega)
 
@@ -92,6 +49,44 @@ private theorem neg_cond (x : Int) (n : Nat) (hx : x < 0) (hn : n ≤ 63) :
   have := Int.mul_neg_of_neg_of_pos hx hp
   rw [Int.lt_ediv_iff_of_dvd_of_pos hp (two_pow_dvd n hn), Int.mul_comm]; unfold InRange; omega
 
+/-! ### C の写し (BitVec) を数学の整数に持ち上げる -/
+
+private theorem toNat_of_nonneg (w : I64) (h : 0 ≤ w.toInt) : w.toNat = w.toInt.toNat := by
+  have := w.isLt
+  rw [BitVec.toInt_eq_toNat_cond] at h ⊢
+  split at h <;> split <;> omega
+
+private theorem toNat_neg_of_neg (w : I64) (h : w.toInt < 0) : (-w).toNat = (-w.toInt).toNat := by
+  have := w.isLt
+  rw [BitVec.toInt_eq_toNat_cond] at h ⊢
+  rw [BitVec.toNat_neg]
+  split at h <;> split <;> omega
+
+/-- 幅が負の `<<` は、`-w` ビットの算術右シフト。幅が -63 以下 (MIN も) なら符号で埋まる (0 か -1)。 -/
+private theorem intLshift_neg (v w : I64) (hw : w.slt 0#64 = true) :
+    intLshift v w = .ok (v.sshiftRight' (-w)) := by
+  have h0 : (w == 0#64) = false := by bv_decide
+  unfold intLshift
+  simp only [h0, Bool.false_eq_true, ↓reduceIte]
+  by_cases hm : w = intMin
+  · subst hm
+    simp only [beq_self_eq_true, ↓reduceIte]
+    congr 1; unfold shiftedOut intMin; bv_decide
+  · have h1 : (w == intMin) = false := by simp [hm]
+    have hn : numShift v w = some (v.sshiftRight' (-w)) := by
+      unfold numShift
+      simp only [hw, h1, ↓reduceIte, Bool.false_or, shiftWidthMax]
+      split
+      · rename_i c
+        split <;> rename_i s <;> (congr 1; bv_decide)
+      · rfl
+    simp only [h1, hn, Bool.false_eq_true, ↓reduceIte]
+    split
+    · rename_i hv; congr 1
+      have hv' : v = 0#64 := by simpa using hv
+      subst hv'; bv_decide
+    · rfl
+
 private theorem toInt_shiftLeft_of_inRange (v : I64) (n : Nat) (h : InRange (v.toInt * 2 ^ n)) :
     (v <<< n).toInt = v.toInt * 2 ^ n := by
   rw [BitVec.toInt_shiftLeft_eq_toInt_shiftLeft_bmod, Int.shiftLeft_eq]
@@ -116,11 +111,10 @@ private theorem numShift_left (v w : I64) (hw : w.slt 0#64 = false) (h63 : shift
       split <;> rename_i h <;> (congr 1; bv_decide)
 
 /-- `<<` で幅が 0 以上: 数学の `v * 2^w` が 64bit に入ればその値、入らなければ RangeError。 -/
-theorem intLshift_nonneg (v w : I64) (hw : w.slt 0#64 = false) :
+private theorem intLshift_nonneg (v w : I64) (hw : w.slt 0#64 = false) :
     intLshift v w = if InRange (v.toInt * 2 ^ w.toNat) then .ok (BitVec.ofInt 64 (v.toInt * 2 ^ w.toNat))
                     else .error .rangeError := by
   have hvr := toInt_range v
-  have z : (0#64).toInt = 0 := by decide
   unfold intLshift
   by_cases h0 : w = 0#64
   · subst h0
@@ -133,12 +127,11 @@ theorem intLshift_nonneg (v w : I64) (hw : w.slt 0#64 = false) :
     simp only [h0', hm, Bool.false_eq_true, ↓reduceIte]
     by_cases hv : v = 0#64
     · subst hv
-      have : InRange ((0#64).toInt * 2 ^ w.toNat) := by rw [z, Int.zero_mul]; unfold InRange; omega
+      have : InRange ((0#64).toInt * 2 ^ w.toNat) := by rw [toInt_zero, Int.zero_mul]; unfold InRange; omega
       simp only [beq_self_eq_true, ↓reduceIte, this]
-      congr 1; symm; apply ofInt_toInt_eq; rw [z, Int.zero_mul]
+      congr 1; symm; apply ofInt_toInt_eq; rw [toInt_zero, Int.zero_mul]
     · have hv' : (v == 0#64) = false := by simp [hv]
-      have hvi : v.toInt ≠ 0 := by
-        intro e; apply hv; apply BitVec.eq_of_toInt_eq; rw [e, z]
+      have hvi := ne_zero_toInt hv
       simp only [hv', Bool.false_eq_true, ↓reduceIte]
       by_cases h63 : shiftWidthMax.slt w = true
       · -- 幅が 64 以上: 必ず RangeError
@@ -158,7 +151,7 @@ theorem intLshift_nonneg (v w : I64) (hw : w.slt 0#64 = false) :
           have : w.toNat ≤ (63#64).toNat := by simpa [BitVec.ule] using a
           simpa using this
         rw [numShift_left v w hw h63' hv]
-        simp only [BitVec.slt_iff_toInt_lt, z, BitVec.toInt_sshiftRight', shr_eq,
+        simp only [BitVec.slt_iff_toInt_lt, toInt_zero, BitVec.toInt_sshiftRight', shr_eq,
           toInt_intMax, toInt_intMin, BitVec.shiftLeft_eq']
         by_cases hp : 0 < v.toInt
         · simp only [hp, ↓reduceIte, pos_cond v.toInt w.toNat hp]
@@ -172,5 +165,58 @@ theorem intLshift_nonneg (v w : I64) (hw : w.slt 0#64 = false) :
           · simp only [hr, not_true_eq_false, ↓reduceIte]
             rw [ofInt_toInt_eq (toInt_shiftLeft_of_inRange v w.toNat hr)]
           · simp only [hr, not_false_eq_true, ↓reduceIte]
+
+/-! ### 結果の形で -/
+
+/-- `<<` (`int_lshift`): 数学のシフト (幅が負なら右) が 64bit に入ればその値、入らなければ RangeError。
+右に出る側はいつも入る (幅が MIN でも 0 か -1)。 -/
+theorem intLshift_spec (v w : I64) :
+    intLshift v w = if InRange (shiftInt v.toInt w.toInt) then .ok (BitVec.ofInt 64 (shiftInt v.toInt w.toInt))
+                    else .error .rangeError := by
+  by_cases hw : 0 ≤ w.toInt
+  · have hs : w.slt 0#64 = false := by
+      rw [Bool.eq_false_iff]; intro h; rw [slt_zero_iff] at h; omega
+    rw [intLshift_nonneg v w hs]
+    simp only [shiftInt, hw, ↓reduceIte, ← toNat_of_nonneg w hw]
+  · have hs : w.slt 0#64 = true := (slt_zero_iff w).mpr (by omega)
+    have e : (v.sshiftRight' (-w)).toInt = shiftInt v.toInt w.toInt := by
+      rw [BitVec.toInt_sshiftRight', shr_eq, toNat_neg_of_neg w (by omega)]
+      simp only [shiftInt, hw, ↓reduceIte]
+    have hr : InRange (shiftInt v.toInt w.toInt) := by rw [← e]; exact toInt_range _
+    rw [intLshift_neg v w hs]
+    simp only [hr, ↓reduceIte, ofInt_toInt_eq e]
+
+/-- `>>` は幅の符号を返した `<<` (幅が MIN のときを除く)。 -/
+theorem intRshift_eq_intLshift_neg (v w : I64) (hw : w.toInt ≠ -2 ^ 63) :
+    intRshift v w = intLshift v (-w) := by
+  have hm : w ≠ intMin := fun e => hw ((eq_intMin_iff_toInt w).mp e)
+  have h1 : (w == intMin) = false := by simp [hm]
+  have n0 : (-w == 0#64) = (w == 0#64) := by bv_decide
+  have nm : (-w == intMin) = false := by unfold intMin at *; bv_decide
+  unfold intRshift intLshift
+  simp only [n0, nm, h1, Bool.false_eq_true, ↓reduceIte]
+
+/-- `>>` (`int_rshift`): 幅が MIN なら値に関わらず RangeError (`0 >> MIN` も)。そうでなければ幅の符号を返した `<<`。 -/
+theorem intRshift_spec (v w : I64) :
+    intRshift v w = if w.toInt = -2 ^ 63 then .error .rangeError
+                    else if InRange (shiftInt v.toInt (-w.toInt))
+                      then .ok (BitVec.ofInt 64 (shiftInt v.toInt (-w.toInt)))
+                    else .error .rangeError := by
+  by_cases hw : w.toInt = -2 ^ 63
+  · have : w = intMin := (eq_intMin_iff_toInt w).mpr hw
+    subst this
+    simp only [toInt_intMin, ↓reduceIte]
+    rfl
+  · rw [intRshift_eq_intLshift_neg v w hw, intLshift_spec, toInt_neg_of_ne w hw]
+    simp only [hw, ↓reduceIte]
+
+/-- `<<` で幅が MIN: 右に全部押し出して、負なら -1、そうでなければ 0 (RangeError ではない)。 -/
+theorem intLshift_min (v : I64) : intLshift v intMin = .ok (if v.toInt < 0 then -1#64 else 0#64) := by
+  have : intLshift v intMin = .ok (shiftedOut v) := rfl
+  rw [this]; unfold shiftedOut
+  simp only [slt_zero_iff]
+
+/-- `>>` で幅が MIN: 値に関わらず RangeError。 -/
+theorem intRshift_min (v : I64) : intRshift v intMin = .error .rangeError := rfl
 
 end MrbInt

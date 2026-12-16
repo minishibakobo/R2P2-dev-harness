@@ -2,13 +2,19 @@
 演算器のテストベクトルを吐く。`lake exe vectors [出力ファイル]` (引数が無ければ標準出力)。
 
 1 行 = `op a b 結果`。`a` `b` と値の結果は 64bit の 2 の補数を 16 桁の 16 進で。
-例外は `RangeError` / `ZeroDivisionError`。比較 (lt / le) の結果は 0 か 1。
-op: add sub mul div mod shl shr lt le (shl / shr の `b` はシフトの幅)。
+例外は `RangeError` / `ZeroDivisionError`。比較の結果は 0 か 1。
+
+- 意味 (MrbInt.Basic): add sub mul div mod / shl shr (`b` はシフトの幅) / lt le gt ge eq / and or xor /
+  not (単項。`b` は 0 で、使わない) / addi subi (`b` は 1 byte の即値 0..255。OP_ADDILV / OP_SUBILV も同じ)
+- 32bit × 2 回の回路 (MrbInt.Halves): add64h sub64h は `op a b 結果 桁あふれ` (結果は切り詰めた 64bit、
+  桁あふれは 0 か 1) / lth leh eqh は 0 か 1
+
 乱数は種を固定した xorshift64* なので、出力はいつも同じ。
 -/
 import MrbInt.Basic
+import MrbInt.Halves
 
-open MrbInt
+namespace MrbInt.Vectors
 
 def hex16 (x : I64) : String :=
   let s := String.ofList (Nat.toDigits 16 x.toNat)
@@ -19,15 +25,41 @@ def showResult : Result → String
   | .error .rangeError => "RangeError"
   | .error .zeroDivision => "ZeroDivisionError"
 
-def ofBool (b : Bool) : Result := .ok (if b then 1#64 else 0#64)
+def showBool (b : Bool) : String := if b then "1" else "0"
 
-/-- 2 項の演算 (名前と意味)。 -/
-def binOps : List (String × (I64 → I64 → Result)) :=
-  [("add", intAdd), ("sub", intSub), ("mul", intMul), ("div", intDiv), ("mod", intMod),
-   ("lt", fun a b => ofBool (intLt a b)), ("le", fun a b => ofBool (intLe a b))]
+def showHalves (r : I64 × Bool) : String := s!"{hex16 r.1} {showBool r.2}"
 
-def shiftOps : List (String × (I64 → I64 → Result)) :=
-  [("shl", intLshift), ("shr", intRshift)]
+/-- 1 byte の即値 (呼ぶ側が 0..255 の `b` だけを渡す)。 -/
+def imm (b : I64) : BitVec 8 := b.truncate 8
+
+/-- 演算 (名前と、結果の欄)。 -/
+abbrev Op := String × (I64 → I64 → String)
+
+/-- 2 つの値を取る演算。 -/
+def binOps : List Op :=
+  [("add", fun a b => showResult (intAdd a b)), ("sub", fun a b => showResult (intSub a b)),
+   ("mul", fun a b => showResult (intMul a b)), ("div", fun a b => showResult (intDiv a b)),
+   ("mod", fun a b => showResult (intMod a b)),
+   ("lt", fun a b => showBool (intLt a b)), ("le", fun a b => showBool (intLe a b)),
+   ("gt", fun a b => showBool (intGt a b)), ("ge", fun a b => showBool (intGe a b)),
+   ("eq", fun a b => showBool (intEq a b)),
+   ("and", fun a b => hex16 (intAnd a b)), ("or", fun a b => hex16 (intOr a b)),
+   ("xor", fun a b => hex16 (intXor a b)),
+   ("add64h", fun a b => showHalves (add64Halves a b)), ("sub64h", fun a b => showHalves (sub64Halves a b)),
+   ("lth", fun a b => showBool (ltHalves a b)), ("leh", fun a b => showBool (leHalves a b)),
+   ("eqh", fun a b => showBool (eqHalves a b))]
+
+/-- 値とシフトの幅を取る演算。 -/
+def shiftOps : List Op :=
+  [("shl", fun a b => showResult (intLshift a b)), ("shr", fun a b => showResult (intRshift a b))]
+
+/-- 値と 1 byte の即値を取る演算。 -/
+def immOps : List Op :=
+  [("addi", fun a b => showResult (intAddi a (imm b))), ("subi", fun a b => showResult (intSubi a (imm b)))]
+
+/-- 値を 1 つ取る演算 (`b` は使わない)。 -/
+def unOps : List Op :=
+  [("not", fun a _ => hex16 (intNot a))]
 
 def i (n : Int) : I64 := BitVec.ofInt 64 n
 
@@ -43,6 +75,9 @@ def widths : List I64 :=
   [i 0, i 1, i (-1), i 2, i 31, i 32, i 33, i (-32),
    i 62, i 63, i 64, i 65, i (-62), i (-63), i (-64), i (-65),
    i (2 ^ 32), intMax, intMin, i (-2 ^ 63 + 1)]
+
+/-- 即値の端。 -/
+def imms : List I64 := [i 0, i 1, i 2, i 127, i 128, i 255]
 
 /-- xorshift64* の 1 歩。 -/
 def next (s : UInt64) : UInt64 × UInt64 :=
@@ -68,43 +103,48 @@ def randWidth (s : UInt64) : UInt64 × I64 :=
   let (s, r) := next s
   (s, i ((r.toNat % 141 : Nat) - 70))
 
-def line (name : String) (f : I64 → I64 → Result) (a b : I64) : String :=
-  s!"{name} {hex16 a} {hex16 b} {showResult (f a b)}"
+/-- 乱数の即値 (0..255)。 -/
+def randImm (s : UInt64) : UInt64 × I64 :=
+  let (s, r) := next s
+  (s, i (r.toNat % 256 : Nat))
 
-def randomLines (name : String) (f : I64 → I64 → Result) (shift : Bool) (n : Nat) (seed : UInt64) :
-    List String := Id.run do
-  let mut s := seed
-  let mut out := #[]
-  for _ in [0:n] do
-    let (s1, a) := randOperand s
-    let (s2, b) := if shift then randWidth s1 else randOperand s1
-    s := s2
-    out := out.push (line name f a b)
-  return out.toList
+/-- 使わない `b` (0)。 -/
+def noOperand (s : UInt64) : UInt64 × I64 := (s, i 0)
+
+/-- 演算の組: 演算、`b` の端の値、`b` の乱数。 -/
+def groups : List (List Op × List I64 × (UInt64 → UInt64 × I64)) :=
+  [(binOps, edges, randOperand), (shiftOps, widths, randWidth), (immOps, imms, randImm),
+   (unOps, [i 0], noOperand)]
+
+def line (op : Op) (a b : I64) : String :=
+  s!"{op.1} {hex16 a} {hex16 b} {op.2 a b}"
 
 def allLines : List String := Id.run do
   let mut out : Array String := #[]
   let mut seed : UInt64 := 0x9E3779B97F4A7C15
-  for (name, f) in binOps do
-    for a in edges do
-      for b in edges do
-        out := out.push (line name f a b)
-    out := out ++ (randomLines name f false 100 seed).toArray
-    seed := seed + 0x1000001
-  for (name, f) in shiftOps do
-    for a in edges do
-      for b in widths do
-        out := out.push (line name f a b)
-    out := out ++ (randomLines name f true 100 seed).toArray
-    seed := seed + 0x1000001
+  for (ops, bEdges, randB) in groups do
+    for op in ops do
+      for a in edges do
+        for b in bEdges do
+          out := out.push (line op a b)
+      let mut s := seed
+      for _ in [0:100] do
+        let (s1, a) := randOperand s
+        let (s2, b) := randB s1
+        s := s2
+        out := out.push (line op a b)
+      seed := seed + 0x1000001
   return out.toList
 
 def header : List String :=
-  ["# mruby 4.1.1 の Integer (MRB_INT64、bigint 無し) のテストベクトル。fpga/lean の `lake exe vectors` が吐く (手で直さない)。",
-   "# 1 行 = op a b 結果。値は 64bit の 2 の補数を 16 桁の 16 進で。例外は RangeError / ZeroDivisionError。lt / le は 0 か 1。"]
+  ["# mruby (picoruby 222e523 の submodule、mruby 375c30b) の Integer (MRB_INT64、bigint 無し) のテストベクトル。fpga/lean の `lake exe vectors` が吐く (手で直さない)。",
+   "# 1 行 = op a b 結果。値は 64bit の 2 の補数を 16 桁の 16 進で。例外は RangeError / ZeroDivisionError。比較は 0 か 1。",
+   "# shl / shr の b は幅、addi / subi の b は即値 0..255、not は b を使わない。add64h / sub64h は 結果 (切り詰めた 64bit) と 桁あふれ (0 か 1)。"]
+
+end MrbInt.Vectors
 
 def main (args : List String) : IO Unit := do
-  let text := String.intercalate "\n" (header ++ allLines) ++ "\n"
+  let text := String.intercalate "\n" (MrbInt.Vectors.header ++ MrbInt.Vectors.allLines) ++ "\n"
   match args with
   | [] => IO.print text
   | path :: _ => IO.FS.writeFile path text

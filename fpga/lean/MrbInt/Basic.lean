@@ -1,10 +1,15 @@
 /-
-mruby 4.1.1 の Integer (MRB_INT64、MRB_USE_BIGINT 無し) の演算を C から写したもの。
+mruby の Integer (MRB_INT64、MRB_USE_BIGINT 無し) の演算を C から写したもの。
 
-写し元は定義ごとに `-- C: <file> <関数か CASE(OP_...)>` で書く。C の `mrb_int` は `BitVec 64`、
+写し元は picoruby 222e523 が submodule で持つ mruby 375c30b (mrbgems/picoruby-mruby/lib/mruby。version.h は 4.1.0 だが
+master の途中)。host の oracle (build/picoruby-fpga/bin/picoruby) と同じ tree。定義ごとに
+`-- C: <file> <関数か CASE(OP_...)>` で写し元を書く。C の `mrb_int` は `BitVec 64`、
 C の符号付きの `/` `%` (0 側に丸める) は `BitVec.sdiv` / `BitVec.srem`、符号付きの `>>` は算術シフト
 (`BitVec.sshiftRight'`。C では処理系定義だが、mruby が対象にする処理系は全部こう動く) に写す。
-例外は `Except Err I64` の `.error` にする。
+例外は `Except Err I64` の `.error` にする。例外を上げない演算 (比較、ビット演算) は値をそのまま返す。
+
+写していないもの: `-@` と `abs` は mrblib/numeric.rb が `-1 * self` と `self < 0 ? -self : self` に落とすので、
+`intMul` と `intLt` に帰着する (別の定義は無い)。`**` (src/numeric.c mrb_int_pow) は後段。
 -/
 namespace MrbInt
 
@@ -22,22 +27,18 @@ inductive Err where
 /-- 演算の結果。値か例外。 -/
 abbrev Result := Except Err I64
 
-instance : DecidableEq Result := fun a b =>
-  match a, b with
-  | .ok x, .ok y => if h : x = y then isTrue (by rw [h]) else isFalse (by intro e; cases e; exact h rfl)
-  | .error x, .error y => if h : x = y then isTrue (by rw [h]) else isFalse (by intro e; cases e; exact h rfl)
-  | .ok _, .error _ => isFalse (by intro e; cases e)
-  | .error _, .ok _ => isFalse (by intro e; cases e)
-
--- C: include/mruby.h MRB_INT_MIN
+-- C: include/mruby/value.h MRB_INT_MIN (MRB_INT64 の側、INT64_MIN)
 def intMin : I64 := 0x8000000000000000#64
--- C: include/mruby.h MRB_INT_MAX
+-- C: include/mruby/value.h MRB_INT_MAX (MRB_INT64 の側、INT64_MAX)
 def intMax : I64 := 0x7fffffffffffffff#64
 
 /-- 数学の整数が 64bit の符号付きに入る。 -/
 def InRange (n : Int) : Prop := -2 ^ 63 ≤ n ∧ n < 2 ^ 63
 
 instance (n : Int) : Decidable (InRange n) := by unfold InRange; infer_instance
+
+/-- 数学の整数のシフト。幅が 0 以上なら `x * 2^n`、負なら floor の `x / 2^(-n)`。 -/
+def shiftInt (x n : Int) : Int := if 0 ≤ n then x * 2 ^ n.toNat else x / 2 ^ (-n).toNat
 
 /-! ## 加減乗 -/
 
@@ -69,7 +70,20 @@ def intSub (a b : I64) : Result :=
 
 -- C: src/vm.c CASE(OP_MUL) (OP_MATH(mul))。src/numeric.c mrb_int_mul も同じ意味
 def intMul (a b : I64) : Result :=
-  if mulOverflow a b then .error .rangeError else .ok (a * b)
+    if mulOverflow a b then .error .rangeError else .ok (a * b)
+
+-- C: src/vm.c CASE(OP_ADDI) (OP_MATHI(add))。即値 `b` は 1 byte の符号無しで、`(mrb_int)b` にして OP_ADD と同じ判定
+def intAddi (a : I64) (b : BitVec 8) : Result := intAdd a (b.zeroExtend 64)
+
+-- C: src/vm.c CASE(OP_SUBI) (OP_MATHI(sub))
+def intSubi (a : I64) (b : BitVec 8) : Result := intSub a (b.zeroExtend 64)
+
+-- C: src/vm.c CASE(OP_ADDILV) (OP_MATHILV(add))。即値 `c` は 1 byte の符号無し。Integer の側は OP_ADDI と同じ
+-- (違いは結果を局所変数の register に直に書くことだけ)
+def intAddilv (a : I64) (c : BitVec 8) : Result := intAdd a (c.zeroExtend 64)
+
+-- C: src/vm.c CASE(OP_SUBILV) (OP_MATHILV(sub))
+def intSubilv (a : I64) (c : BitVec 8) : Result := intSub a (c.zeroExtend 64)
 
 /-! ## 除算と剰余 (floor 側に丸める) -/
 
@@ -84,10 +98,9 @@ def intDiv (x y : I64) : Result :=
   else if x == intMin && y == -1#64 then .error .rangeError
   else .ok (divInt x y)
 
--- C: src/numeric.c int_mod (Integer#%)。a == 0 の早い戻りが 0 除算の検査より先にある (0 % 0 は 0)
+-- C: src/numeric.c int_mod (Integer#%)。0 除算の検査が先頭 (0 % 0 も ZeroDivisionError)
 def intMod (a b : I64) : Result :=
-  if a == 0#64 then .ok a
-  else if b == 0#64 then .error .zeroDivision
+  if b == 0#64 then .error .zeroDivision
   else if a == intMin && b == -1#64 then .ok 0#64
   else
     let mod := a.srem b
@@ -110,6 +123,30 @@ def intLt (a b : I64) : Bool := a.slt b
 -- C: src/vm.c CASE(OP_LE) (OP_CMP(<=,le))
 def intLe (a b : I64) : Bool := a.sle b
 
+-- C: src/vm.c CASE(OP_GT) (OP_CMP(>,gt))
+def intGt (a b : I64) : Bool := b.slt a
+
+-- C: src/vm.c CASE(OP_GE) (OP_CMP(>=,ge))
+def intGe (a b : I64) : Bool := b.sle a
+
+-- C: src/vm.c CASE(OP_EQ)。Integer どうしは mrb_obj_eq (値が同じ) で true、違えば OP_CMP(==,eq) で false。
+-- src/numeric.c int_equal (Integer#==) も同じ意味
+def intEq (a b : I64) : Bool := a == b
+
+/-! ## ビット演算 (桁あふれも例外も無い) -/
+
+-- C: src/numeric.c int_and (Integer#&、bit_op(x, y, and, &))
+def intAnd (a b : I64) : I64 := a &&& b
+
+-- C: src/numeric.c int_or (Integer#|)
+def intOr (a b : I64) : I64 := a ||| b
+
+-- C: src/numeric.c int_xor (Integer#^)
+def intXor (a b : I64) : I64 := a ^^^ b
+
+-- C: src/numeric.c int_rev (Integer#~)
+def intNot (a : I64) : I64 := ~~~a
+
 /-! ## シフト -/
 
 -- C: src/numeric.c NUMERIC_SHIFT_WIDTH_MAX
@@ -129,16 +166,20 @@ def numShift (val width : I64) : Option I64 :=
     else if width == shiftWidthMax then some intMin
     else some (val * (1#64 <<< width))
 
--- C: src/numeric.c int_lshift (Integer#<<)
+-- C: src/numeric.c int_shifted_out (全部の bit が押し出された残り。負なら -1、そうでなければ 0)
+def shiftedOut (val : I64) : I64 := if val.slt 0#64 then -1#64 else 0#64
+
+-- C: src/numeric.c int_lshift (Integer#<<)。幅が MIN なら右に全部押し出す (bigint 無しでは
+-- int_narrower_than_count はいつも TRUE なので、RangeError の行には届かない)
 def intLshift (val width : I64) : Result :=
   if width == 0#64 then .ok val
-  else if width == intMin then .error .rangeError
+  else if width == intMin then .ok (shiftedOut val)
   else if val == 0#64 then .ok val
   else match numShift val width with
     | none => .error .rangeError
     | some v => .ok v
 
--- C: src/numeric.c int_rshift (Integer#>>)
+-- C: src/numeric.c int_rshift (Integer#>>)。幅が MIN なら値に関わらず RangeError (`0 >> MIN` も)
 def intRshift (val width : I64) : Result :=
   if width == 0#64 then .ok val
   else if width == intMin then .error .rangeError

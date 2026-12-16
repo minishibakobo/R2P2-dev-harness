@@ -1,6 +1,9 @@
 /-
 32bit の回路で 64bit の Integer を計算する方式 (下位 32bit、次に上位 32bit と桁上げ) が、
 64bit の意味 (MrbInt.Basic) と同じであること。全部 `bv_decide`。
+
+比較は半分ずつ比べる方式 (上位は符号付き、下位は符号無し) を回路の方式にする。`>` `>=` は `<` `<=` の
+左右を入れ替えたもの。今の fpga/rtl/rite_core.sv は 32bit だけで、64bit の ALU はまだ無い。
 -/
 import Std.Tactic.BVDecide
 import MrbInt.Basic
@@ -46,18 +49,9 @@ def ltHalves (a b : I64) : Bool :=
 def leHalves (a b : I64) : Bool :=
   (hi a).slt (hi b) || (hi a == hi b && (lo a).ule (lo b))
 
-/-- `<` を減算器の結果から (符号 xor 桁あふれ)。 -/
-def ltBySub (a b : I64) : Bool :=
-  let (d, v) := sub64Halves a b
-  d.msb != v
-
-/-- `<=` を減算器の結果から (`<` か、差が 0)。 -/
-def leBySub (a b : I64) : Bool :=
-  let (d, v) := sub64Halves a b
-  d.msb != v || (lo d == 0#32 && hi d == 0#32)
-
-theorem join_lo_hi (a : I64) : join (hi a) (lo a) = a := by
-  unfold join hi lo; bv_decide
+/-- `==` を半分ずつで。 -/
+def eqHalves (a b : I64) : Bool :=
+  hi a == hi b && lo a == lo b
 
 /-- 32bit × 2 回 + 桁上げの加算 = 64bit の加算。桁あふれの旗も C の判定と同じ。 -/
 theorem add64Halves_eq (a b : I64) : add64Halves a b = (a + b, addOverflow a b) := by
@@ -77,12 +71,16 @@ theorem ltHalves_eq (a b : I64) : ltHalves a b = intLt a b := by
 theorem leHalves_eq (a b : I64) : leHalves a b = intLe a b := by
   unfold leHalves intLe hi lo; bv_decide
 
-/-- 減算器から作る `<` = 64bit の符号付きの `<`。 -/
-theorem ltBySub_eq (a b : I64) : ltBySub a b = intLt a b := by
-  simp only [ltBySub, sub64Halves, sbb32, join, hi, lo, intLt]; bv_decide
+/-- 左右を入れ替えた半分ずつの `<` = 64bit の符号付きの `>` (OP_GT)。 -/
+theorem ltHalves_swap_eq (a b : I64) : ltHalves b a = intGt a b := by
+  unfold ltHalves intGt hi lo; bv_decide
 
-/-- 減算器から作る `<=` = 64bit の符号付きの `<=`。 -/
-theorem leBySub_eq (a b : I64) : leBySub a b = intLe a b := by
-  simp only [leBySub, sub64Halves, sbb32, join, hi, lo, intLe]; bv_decide
+/-- 左右を入れ替えた半分ずつの `<=` = 64bit の符号付きの `>=` (OP_GE)。 -/
+theorem leHalves_swap_eq (a b : I64) : leHalves b a = intGe a b := by
+  unfold leHalves intGe hi lo; bv_decide
+
+/-- 半分ずつの `==` = 64bit の `==` (OP_EQ)。 -/
+theorem eqHalves_eq (a b : I64) : eqHalves a b = intEq a b := by
+  unfold eqHalves intEq hi lo; bv_decide
 
 end MrbInt

@@ -3,7 +3,8 @@
 # 証明は `lake build` が検査する (warning は error にしてあるので、`sorry` が残れば build が落ちる)。
 # lake は PATH にあればそれを使う。無ければ tools/fpga/lean/lake (Mac は Apple container、Linux は docker / podman、
 # elan と toolchain は volume の中) を使う。Mac に elan は入れない。FPGA_LEAN_LAKE=<path> で差し替えられる。
-# `rake fpga:test` にはまだ入れていない。
+# `fpga:lean:check` は vectors/int64.txt の全行を host の oracle (build/picoruby-fpga/bin/picoruby) の結果と比べる
+# (tools/fpga/lean_vectors_test.rb。oracle が無ければその比較だけ skip)。`rake fpga:test` にはまだ入れていない。
 require "fileutils"
 require "rbconfig"
 
@@ -40,7 +41,7 @@ namespace :fpga do
       puts "wrote #{FPGA_LEAN_VECTORS.sub("#{HARNESS_ROOT}/", '')} (#{File.readlines(FPGA_LEAN_VECTORS).size} lines)"
     end
 
-    desc "Lean proofs build, the committed vectors are what Lean prints now, and CRuby agrees with every vector"
+    desc "Lean proofs build, the committed vectors are what Lean prints now, and the host picoruby oracle (and a CRuby model) agrees with every vector"
     task check: :build do
       fresh = File.join(FPGA_LEAN_DIR, ".lake", "vectors-check.txt")
       fpga_lake "exe", "vectors", ".lake/vectors-check.txt"
