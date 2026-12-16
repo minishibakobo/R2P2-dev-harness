@@ -1,0 +1,65 @@
+#!/bin/sh
+# ホストに Lean を入れずに `lake` を回す包み。rake fpga:lean:* が、PATH に lake が無い時に使う。
+#
+#   tools/fpga/lean/lake build            (fpga/lean を /work に載せ、その中で lake build)
+#
+# Mac は Apple container (arm64 の Linux)、Linux は docker か podman。elan と toolchain は名前付きの
+# volume (既定 r2p2-lean、/elan に載る) に入れて次から使い回す。ホストには何も入れない。
+# 初回だけ image に curl と証明書を入れて elan を取り、fpga/lean/lean-toolchain の版を入れる
+# (toolchain は約 700 MB を取る)。2 回目からは network も apt も要らない。
+#
+#   FPGA_LEAN_CONTAINER  runtime (container / docker / podman)。既定は Mac が container、他は docker、無ければ podman
+#   FPGA_LEAN_IMAGE      image (既定 docker.io/library/debian:bookworm-slim)
+#   FPGA_LEAN_VOLUME     volume の名前 (既定 r2p2-lean)
+#   FPGA_LEAN_ELAN       elan の版 (既定 v4.5.0)
+#   FPGA_LEAN_DIR        lake のプロジェクト (既定 fpga/lean)
+#   FPGA_LEAN_MEM / FPGA_LEAN_CPUS  Apple container の資源 (既定 4G / 4)
+#
+# volume を捨てる: `container volume rm r2p2-lean` (docker / podman も同じ形)。
+# ホスト (macOS) と container (Linux) で fpga/lean/.lake を共有しない: OS を替える時は .lake を消す。
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+proj=$(cd "${FPGA_LEAN_DIR:-$here/../../../fpga/lean}" && pwd)
+image=${FPGA_LEAN_IMAGE:-docker.io/library/debian:bookworm-slim}
+volume=${FPGA_LEAN_VOLUME:-r2p2-lean}
+elan=${FPGA_LEAN_ELAN:-v4.5.0}
+
+if [ -n "${FPGA_LEAN_CONTAINER:-}" ]; then
+  rt=$FPGA_LEAN_CONTAINER
+elif [ "$(uname -s)" = Darwin ]; then
+  rt=container
+elif command -v docker >/dev/null 2>&1; then
+  rt=docker
+elif command -v podman >/dev/null 2>&1; then
+  rt=podman
+else
+  echo "tools/fpga/lean/lake: no lake on PATH and no container runtime (docker / podman). Install elan, or set FPGA_LEAN_CONTAINER." >&2
+  exit 127
+fi
+command -v "$rt" >/dev/null 2>&1 || { echo "tools/fpga/lean/lake: $rt is not on PATH" >&2; exit 127; }
+
+"$rt" volume inspect "$volume" >/dev/null 2>&1 || "$rt" volume create "$volume" >/dev/null
+
+# container の中で走る部分。elan が volume に無ければ入れてから、lake を引数ごと exec する。
+inner='
+set -eu
+export ELAN_HOME=/elan PATH=/elan/bin:$PATH
+if [ ! -x /elan/bin/elan ] || [ ! -s /elan/ca-certificates.crt ]; then
+  echo "tools/fpga/lean/lake: installing elan $ELAN_VERSION into the volume (first run)" >&2
+  apt-get update -qq >&2
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends curl ca-certificates >&2
+  cp /etc/ssl/certs/ca-certificates.crt /elan/ca-certificates.crt
+  curl -sSfL "https://github.com/leanprover/elan/releases/download/$ELAN_VERSION/elan-$(uname -m)-unknown-linux-gnu.tar.gz" | tar xz -C /tmp
+  /tmp/elan-init -y --no-modify-path --default-toolchain none >&2
+fi
+export SSL_CERT_FILE=/elan/ca-certificates.crt
+exec lake "$@"
+'
+
+# Apple container は既定の資源が小さい (bv_decide と link に足りる分を渡す)
+extra=""
+[ "$rt" = container ] && extra="-m ${FPGA_LEAN_MEM:-4G} -c ${FPGA_LEAN_CPUS:-4}"
+# shellcheck disable=SC2086
+exec "$rt" run --rm $extra -e "ELAN_VERSION=$elan" -v "$volume:/elan" -v "$proj:/work" -w /work \
+  "$image" sh -c "$inner" lake "$@"
