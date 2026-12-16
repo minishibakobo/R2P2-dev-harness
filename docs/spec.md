@@ -1402,6 +1402,8 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 - **openFPGALoader:** upstream v1.2.0 は既定で gwu2x を持ち、`--list-fpga` に GW5A-25 がある (Linux で build して確かめた)。Ubuntu 24.04 の apt の 0.12.0 は持たない
 - **Gowin:** 正は Linux x86_64 版 1.9.12.03。Mac は Apple container (amd64 + Rosetta、image `r2p2-gowin`、volume `gowin`)、Linux arm64 は docker / podman + binfmt。包み `tools/chromatic/container/gw_sh` を PATH に足す。ライセンスは `GOWIN_LICENSE` / `GOWIN_LICENSE_SERVER`、MAC の固定は `GOWIN_MAC` (Apple container で固定できるかは未確認)。`gwlicense.ini` の書式は未確認
 - **合成 (`rake chromatic:build:official`):** 公式の木を `build/chromatic/official/esp32t` に写し、`tools/chromatic/invariants.rb` で不変条件 (JTAG を GPIO にしない、SSPI / MSPI / BACKGROUND_PROGRAMMING、`CHG_EN_FPGA` と `ESP32_EN` の論理、版) を見てから `gw_sh build.tcl`。像は `tmp/chromatic-recovery/` に sha256 付きで残す。報告の読み取りの形は未確認 (上流は `impl/pnr` を git に入れていない)。公式の使用量と Fmax はまだ無い
+- **配線の確かめ (2026-12-16、Linux の docker):** 偽の Gowin の tarball で `chromatic:image` → `install.sh` → 包みの `gw_sh` → `build:official` が通った (ライセンスの ini、報告の読み取り、復旧像)。`--mac-address` で container の MAC が固定される。Lean の包み (`tools/fpga/lean/lake`) は、この cloud では container の中から外へ出られず (Docker Hub の 429 と proxy) 未確認
+- **ブラウザの作業 (Mac):** Gowin の配布物、ライセンスの申請、MR Updater の配布物、上流のページは Claude in Chrome で Claude が進める。人はログインと送信の承認と `.lic` の保存だけ
 - **SRAM の往復の見分け:** 公式と同じ版を SRAM に載せても区別できないので、`rake chromatic:build:marked` (版 18.13) を載せてメニューの FPGA の版を見る
 - **電源 (top.v 126〜131 行):** スイッチ off でも USB がつながっていると FPGA に給電が続く (充電のため)。SRAM を消すにはスイッチ off と USB の抜き差し (未確認)
 - **CDC を開くと ESP32 が reset する (top.v 701〜702 行):** `ESP32_EN_INT <= ~UART_RTS`、`ESP32_IO0_INT <= (DTRRTS == 2'b00)`。DualKey の「開くだけでは reset しない」と逆

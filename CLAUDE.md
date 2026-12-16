@@ -7,6 +7,7 @@ PicoRuby を USB 周辺機器にするライブラリ (`gems/`) と example (`ex
 FPGA (mruby ネイティブ CPU、issue #4) の HDL・テストベンチ・コーパスは `fpga/`、Ruby の道具は `tools/fpga/`、タスクは `rake fpga:*` (docs/spec.md §10)。
 実機 (PERIDOT-Air) で動いたとは、焼いて LED を目視するまで書かない。
 ModRetro Chromatic (Gowin GW5A-25) へ載せる作業は `rake chromatic:*` と `tools/chromatic/` (skill `r2p2-chromatic`)。上流 (GPL-3.0) は `vendor/` に取って commit しない。書くのは SRAM だけで、外部 flash と ESP32 の書き換えは人の承認を得てから一度ずつ。
+Mac でブラウザが要る作業 (Gowin の配布物、ライセンスの申請、上流のページ) は Claude in Chrome で Claude が進め、人はログインと送信の承認だけ (skill `r2p2-chromatic` の 5.)。
 
 - 設計と決定事項は [docs/spec.md](docs/spec.md) が single source of truth。実機の罠は Pico 2 W が §6、ESP32 が §9 にまとめてある
 - 残っている作業は GitHub issues (`gh issue list`)

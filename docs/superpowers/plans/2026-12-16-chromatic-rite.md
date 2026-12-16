@@ -131,13 +131,16 @@ USB は container に渡さない。板に触るもの (detect、flash、backup)
 
 ### 人に頼む物 (1 回でまとめて頼む)
 
+Mac の Claude Code では、ブラウザが要る作業 (配布物を落とす、申請の form、上流のページを読む) は Claude が Claude in Chrome で進める (skill `r2p2-chromatic` の 5.)。人はログインと送信の承認だけ。
+
+
 | 物 | 理由 |
 |---|---|
 | Mac に入れる許可: openFPGALoader (v1.2.0、gwu2x 入り。brew の版が gwu2x を持たなければソースから) と esptool | Mac をクリーンに保つ規律の例外 |
 | 板を USB でつなぎ、電源スイッチ on (単3電池か USB 給電。Power Core は使わない) | detect と backup |
 | MR Updater で公式の最新に更新 (出荷時の ESP32 を吸い出した後) | 戻す道の起点を最新にする |
-| Gowin EDA の Linux 版 1.9.12.03 の配布物を `tmp/gowin-installer/` に置く | 配布はログインが要る |
-| Gowin のライセンス: Claude が示す MAC で `.lic` を申請 | node-lock |
+| Gowin のサイトへのログイン。Linux 版 1.9.12.03 は Claude が Claude in Chrome で落として `tmp/gowin-installer/` に置く | 配布はログインが要る |
+| ライセンスの申請の送信の承認と `.lic` の保存 (`tmp/gowin-license/`)。申請の form は Claude が Claude in Chrome で、Claude の決めた MAC で埋める | node-lock。個人の情報は人が確かめる |
 | SRAM 版 (18.13) でメニューの版とゲームの目視、電源断と USB 抜きの後に 18.14 に戻るかの目視 | 完了の線引きは実機 |
 | (任意) 外部 flash の読み出し (書かない) の承認 | Codex Edition が公開ソースより新しければ、読み出しが唯一の実物になる |
 

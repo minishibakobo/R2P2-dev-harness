@@ -3,7 +3,7 @@ name: r2p2-chromatic
 description: >-
   R2P2-dev-harnessで、ModRetro Chromatic (Gowin GW5A-25) にrite_coreを載せる作業の回し方。Chromaticを検出する、
   公式のchromatic_fpgaをGowinで合成する、SRAMに書く、ESP32のflashを吸い出す、公式に戻す、Gowinのライセンスや
-  containerを用意するとき、「Chromatic」「ModRetro」「GW5A」「GWU2X」「Gowin」「gw_sh」「MR Updater」と言われたときに使う。
+  containerを用意するとき、Gowinの配布物やライセンスの申請をClaude in Chromeで進めるとき、「Chromatic」「ModRetro」「GW5A」「GWU2X」「Gowin」「gw_sh」「MR Updater」と言われたときに使う。
 ---
 
 # r2p2-chromatic: ModRetro Chromatic に載せる
@@ -46,6 +46,7 @@ rake chromatic:build:marked        # 版だけ 18.13 にした公式 (SRAM に�
 rake chromatic:report              # 報告だけもう一度
 ```
 
+Linux の docker で、偽の Gowin (配布物の形だけ真似た tarball) を使い `image` → `install.sh` → 包みの `gw_sh` → `build:official` (ライセンスの ini、`GOWIN_MAC`、報告、復旧像) が端から端まで通るのを確かめた (2026-12-16)。docker の `--mac-address` で container の MAC が固定されるのも確かめた。Apple container は未確認。
 報告の読み取り (`tools/chromatic/gowin.rb`) は実物を見ずに書いた。最初の合成の後に `impl/pnr/` の実物に合わせて直す。
 
 ## 3. 板
@@ -67,20 +68,44 @@ rake chromatic:flash:sram          # 最後の build の .fs を SRAM へ (--wri
 3. JTAG: GWU2X は自作の回路が壊れても残る。外部 flash に `tmp/chromatic-recovery/` の公式の `.fs` を書くのは人の承認を得てから一度だけ
 4. 戻す順は FPGA が先、ESP32 が後 (ESP32 は FPGA の CDC 経由で書く)
 
-## 5. 人に頼むこと
+## 5. ブラウザの作業は Claude in Chrome で (Mac)
+
+Mac の Claude Code から、ブラウザが要る作業は Claude in Chrome (`mcp__claude-in-chrome__*`、人の Chrome と人のログインで動く) で進める。
+人に「ページを開いて落として」とは頼まない。人がするのはログイン、送信の確認、届いたメールの添付の保存だけ。
+GitHub (PR、issue、release) はブラウザでなく `gh api` を使う。
+
+**始め方 (毎回):**
+
+1. 道具を 1 回の ToolSearch でまとめて読む: `select:mcp__claude-in-chrome__tabs_context_mcp,mcp__claude-in-chrome__navigate,mcp__claude-in-chrome__computer,mcp__claude-in-chrome__read_page,mcp__claude-in-chrome__tabs_create_mcp,mcp__claude-in-chrome__tabs_close_mcp,mcp__claude-in-chrome__form_input`。`enable__mcp__claude-in-chrome` しか無ければ先にそれを呼ぶ
+2. `tabs_context_mcp` → `tabs_create_mcp` で新しいタブを作ってそこで作業し、終わったら自分のタブを閉じる。人のタブは使わない
+3. サイトの許可を求められたら、人に許可を頼んで待つ。拡張が応答しなければそう伝えて止まる (繰り返さない)
+
+| 作業 | Claude がすること | 人がすること |
+|---|---|---|
+| Gowin EDA の Linux 版 1.9.12.03 を落とす | gowinsemi.com の配布のページを開き、版と OS を読んで (`read_page`) 該当の Linux 版を落とす。落ちた file を `~/Downloads` から `tmp/gowin-installer/` へ `mv` し、大きさと (載っていれば) checksum を照らす | ログインを求められたらログインする |
+| Gowin のライセンスの申請 | 申請のページ (https://www.gowinsemi.com/en/support/license) を開き、決めた MAC (`GOWIN_MAC`) と種類 (local / node-lock) を `form_input` で埋める。**送信の前に、入れた中身を人に見せて止まる** | 名前・連絡先など個人の欄の確認と送信の承認。届いたメールの `.lic` を `tmp/gowin-license/` に保存する (repo の外、commit しない) |
+| MR Updater の Mac 版を落とす | ModRetro の公式のページから Mac 版の配布物を落とし、置き場所を伝える | 入れて GUI で更新を操作する |
+| 版や手順を上流のページで確かめる (Gowin の release notes、MR Updater の手順) | 読んで要点を記録 (docs/spec.md) に写す | 無し |
+
+- 個人の情報 (名前、メール、住所)、パスワード、ライセンスの中身は Claude が打たない・残さない。画面の写し (gif) を repo に置かない
+- 確認の dialog が出そうな所 (削除、送信の確認) はクリックする前に人に断る。dialog で拡張が止まったら、人に Chrome で閉じてもらう
+- 2〜3 回失敗したら、試したことを伝えて人に聞く。同じ操作を繰り返さない
+- cloud の session (Linux) には Chrome が無い。ブラウザの作業は Mac の session でする
+
+## 6. 人に頼むこと
 
 | 頼むこと | 理由 |
 |---|---|
 | Mac に openFPGALoader / esptool を入れる許可 | Mac をクリーンに保つ |
 | USB の抜き差し、電源スイッチ | 物理操作。SRAM を消すのも抜き差し |
 | MR Updater の操作 | 公式の Mac 版の GUI |
-| Gowin の配布物とライセンスの取得 | ログインが要る |
+| Gowin と ModRetro のサイトへのログイン、ライセンスの申請の送信の承認、`.lic` の保存 | 本人のアカウントと個人の情報。ページの操作そのものは Claude in Chrome (5.) |
 | メニューの版、ゲーム、LED の目視 | 板の外から観測する手段が無い |
 | 外部 flash と ESP32 の書き込みの承認 | 戻す道を壊し得る |
 
 頼むことは 1 回の返答にまとめる。
 
-## 6. 片付けと報告
+## 7. 片付けと報告
 
 `git status` で `vendor/`、`build/`、`tmp/` (backup、recovery、installer) が commit 対象に入っていないことを見る。`.fs` / `.bin` は commit も配布もしない (暗号化 IP を含む)。
 合成の成功、SRAM への書き込み、目視は別の事実として書く。
