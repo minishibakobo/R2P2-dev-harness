@@ -1393,6 +1393,22 @@ L <step>                    命令数の上限 (fpga:check は 20000)
   - `compile_script`は`.svf`に加えて`.rbf`も作る (`quartus_cpf`)
 - **yosys は使えなかった。** Ubuntu 24.04 の yosys 0.33 は `import pkg::*` を読めず、LE の見積もりに使えない
 
+### ModRetro Chromatic (Codex Edition、2026-12-16〜)
+
+**実機ではまだ何も確かめていない。** cloud の session で上流を読み、道具を作り、板と Gowin の要らない test を通したところまで。計画は [plans/2026-12-16-chromatic-rite.md](superpowers/plans/2026-12-16-chromatic-rite.md)、回し方は skill `r2p2-chromatic`。
+
+- **石と道具:** FPGA は Gowin GW5A-25 (`GW5A-EV25UG256CC1/I0`、idcode `0x1281b`)。本体の USB-C の先のハブに JTAG ブリッジ GWU2X (`33aa:0120`) と FPGA のソフト USB (UVC・UAC・CDC、`374e`) がつながる。書き込みは `openFPGALoader --cable gwu2x --write-sram`
+- **上流 (GPL-3.0) は commit しない。** `rake chromatic:setup` が `vendor/` に sha で取る: chromatic_fpga v18.14 (a01aa37、Gameboy_MiSTer 44f43d5)、chromatic_mcu v4.6 (63ed3b6、app の版 0.13.8)、mruby-porting-kit eb31334 (MIT)
+- **openFPGALoader:** upstream v1.2.0 は既定で gwu2x を持ち、`--list-fpga` に GW5A-25 がある (Linux で build して確かめた)。Ubuntu 24.04 の apt の 0.12.0 は持たない
+- **Gowin:** 正は Linux x86_64 版 1.9.12.03。Mac は Apple container (amd64 + Rosetta、image `r2p2-gowin`、volume `gowin`)、Linux arm64 は docker / podman + binfmt。包み `tools/chromatic/container/gw_sh` を PATH に足す。ライセンスは `GOWIN_LICENSE` / `GOWIN_LICENSE_SERVER`、MAC の固定は `GOWIN_MAC` (Apple container で固定できるかは未確認)。`gwlicense.ini` の書式は未確認
+- **合成 (`rake chromatic:build:official`):** 公式の木を `build/chromatic/official/esp32t` に写し、`tools/chromatic/invariants.rb` で不変条件 (JTAG を GPIO にしない、SSPI / MSPI / BACKGROUND_PROGRAMMING、`CHG_EN_FPGA` と `ESP32_EN` の論理、版) を見てから `gw_sh build.tcl`。像は `tmp/chromatic-recovery/` に sha256 付きで残す。報告の読み取りの形は未確認 (上流は `impl/pnr` を git に入れていない)。公式の使用量と Fmax はまだ無い
+- **SRAM の往復の見分け:** 公式と同じ版を SRAM に載せても区別できないので、`rake chromatic:build:marked` (版 18.13) を載せてメニューの FPGA の版を見る
+- **電源 (top.v 126〜131 行):** スイッチ off でも USB がつながっていると FPGA に給電が続く (充電のため)。SRAM を消すにはスイッチ off と USB の抜き差し (未確認)
+- **CDC を開くと ESP32 が reset する (top.v 701〜702 行):** `ESP32_EN_INT <= ~UART_RTS`、`ESP32_IO0_INT <= (DTRRTS == 2'b00)`。DualKey の「開くだけでは reset しない」と逆
+- **ESP32 の backup (`rake chromatic:backup`):** `flash_id` で容量を見てから `read_flash` を 2 回、一致を確かめる。device lock と `tmo.rb` で囲む。機体固有なので commit しない
+- **LED:** `FPGA_LED_R/G/B` は active low (電源投入で 1 = 消灯、白は全 0)
+- **暗号化 IP:** `pragma protect` の file は 6 本 (USB の softphy と device controller、fifo_video、color_space_convertor、`fifo1k`、BSP の UART の `fixed_point_divider`)。bitstream は配布しない。BSP には VHDL もあり、Verilator / Icarus で BSP 全体は回らない
+
 ### ボードエミュレーター
 
 実機が届くまでの代役。`fpga/sim/board_emu_tb.sv` が実機の top (`peridot_air_top.sv`) をそのまま置き、
