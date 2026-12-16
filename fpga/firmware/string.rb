@@ -740,7 +740,7 @@ class Object
   end
 
   # [文字の数, 正しい UTF-8 か] (壊れた所で止まる)
-  # C: src/string.c utf8_strlen_check
+  # C: src/string.c utf8_valid_count
   def __fpga_utf8_strlen_check(p, e)
     len = 0
     while p < e

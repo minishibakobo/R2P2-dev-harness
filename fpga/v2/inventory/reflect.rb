@@ -21,7 +21,13 @@ until queue.empty?
   mod.protected_instance_methods(false).each { |m| puts "prot\t#{name}\t#{m}" }
   mod.singleton_methods(false).each { |m| puts "sing\t#{name}\t#{m}" }
   mod.singleton_class.private_instance_methods(false).each { |m| puts "spriv\t#{name}\t#{m}" }
-  mod.constants(false).each do |c|
+  # host の Errno は引数を取らない自前の constants を持つ (Errno の定数はどれも自分のもの)
+  cs = begin
+    mod.constants(false)
+  rescue ArgumentError
+    mod.constants
+  end
+  cs.each do |c|
     puts "const\t#{name}\t#{c}"
     v = mod.const_get(c)
     queue << v if v.is_a?(Module)

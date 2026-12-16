@@ -83,7 +83,7 @@ class Integer
         elsif self == 6
           FloatDomainError.new(detail.to_s)
         elsif self == 7
-          RangeError.new("integer overflow in to_f") # PicoRuby の Float#to_i のメッセージ
+          RangeError.new("integer overflow in to_i") # C: numeric.c flo_to_i (mrb_int_overflow "to_i")
         else
           RangeError.new("integer overflow" + ["", " in addition", " in subtraction", " in multiplication", " in division",
                                                " in bit shift"][detail])

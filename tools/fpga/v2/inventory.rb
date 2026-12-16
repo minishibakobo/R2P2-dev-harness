@@ -64,10 +64,15 @@ module FpgaV2
     end
 
     # --- presym: MRB_SYM(x) などの名前 (build の id.h と table.h から)
+    # table.h の presym_names は "名前\0" を並べた 1 つの文字列。番号 n の名前は [n - 1]
+    def presym_names
+      @presym_names ||= File.read(File.join(PRESYM_DIR, "table.h"))[/presym_names\[\] =(.*?);/m, 1]
+                            .scan(/^\s*"((?:[^"\\]|\\.)*)\\0"/).map { |(s)| s.gsub(/\\(.)/, '\1') }
+    end
+
     def presym
       @presym ||= begin
-        names = File.read(File.join(PRESYM_DIR, "table.h"))[/presym_name_table\[\] = \{(.*?)\};/m, 1]
-                    .scan(/^\s*"((?:[^"\\]|\\.)*)",/).map { |(s)| s.gsub(/\\(.)/, '\1') }
+        names = presym_names
         File.read(File.join(PRESYM_DIR, "id.h")).scan(/^\s*(MRB_(?:OP|C|G|I|CV|IV|GV)?SYM(?:_[QEB])?)__(\w+) = (\d+),/).to_h do |k, n, i|
           ["#{k}(#{n})", names[i.to_i - 1]]
         end

@@ -15,6 +15,8 @@ MRuby::Build.new do |conf|
 
   conf.cc.defines << "PICORB_PLATFORM_POSIX"
   conf.cc.defines << "MRB_TICK_UNIT=4"
+  # 板のモデルの時計 (firmware-patches/posix-board-clock.patch) が命令を数えて時間を進めるのに使う
+  conf.cc.defines << "MRB_USE_DEBUG_HOOK"
   conf.cc.defines << "MRB_TIMESLICE_TICK_COUNT=3"
   conf.cc.defines << "MRB_INT64"
   conf.cc.defines << "MRB_NO_BOXING"

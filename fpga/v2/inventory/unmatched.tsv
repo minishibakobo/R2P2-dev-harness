@@ -3,14 +3,15 @@
 # unresolved: C の定義の呼び出しでクラスか名前が決まらない (定義の API の中身、実行時に名前が決まるクラス)
 # board_gem_not_on_host: 板 (R2P2) の gem で host の build に無い (計画 V4 で host の build に足す)
 # arena_outside_ops: vm.c の arena の restore で、どの命令からも辿れない所 (fpga/v2/inventory/ops.tsv)
-arena_outside_ops	vm.c mrb_protect_error (1264 行目の目安)
-arena_outside_ops	vm.c mrb_vm_exec (3205 行目の目安)
+arena_outside_ops	vm.c mrb_protect_error (1390 行目の目安)
+arena_outside_ops	vm.c mrb_vm_exec (3590 行目の目安)
 board_gem_not_on_host	picoruby-ble
 board_gem_not_on_host	picoruby-ble-uart
 board_gem_not_on_host	picoruby-cyw43
 board_gem_not_on_host	picoruby-drb
 board_gem_not_on_host	picoruby-editor
 board_gem_not_on_host	picoruby-i2c
+board_gem_not_on_host	picoruby-jwt
 board_gem_not_on_host	picoruby-keyboard
 board_gem_not_on_host	picoruby-keyboard_matrix
 board_gem_not_on_host	picoruby-littlefs
@@ -33,20 +34,362 @@ board_gem_not_on_host	picoruby-usb-hid
 board_gem_not_on_host	picoruby-vfs
 board_gem_not_on_host	picoruby-vim
 board_gem_not_on_host	picoruby-watchdog
+host_only	const Errno E2BIG
+host_only	const Errno EACCES
+host_only	const Errno EADDRINUSE
+host_only	const Errno EADDRNOTAVAIL
+host_only	const Errno EADV
+host_only	const Errno EAFNOSUPPORT
+host_only	const Errno EAGAIN
+host_only	const Errno EALREADY
+host_only	const Errno EAUTH
+host_only	const Errno EBADARCH
+host_only	const Errno EBADE
+host_only	const Errno EBADEXEC
+host_only	const Errno EBADF
+host_only	const Errno EBADFD
+host_only	const Errno EBADMACHO
+host_only	const Errno EBADMSG
+host_only	const Errno EBADR
+host_only	const Errno EBADRPC
+host_only	const Errno EBADRQC
+host_only	const Errno EBADSLT
+host_only	const Errno EBFONT
+host_only	const Errno EBUSY
+host_only	const Errno ECANCELED
+host_only	const Errno ECAPMODE
+host_only	const Errno ECHILD
+host_only	const Errno ECHRNG
+host_only	const Errno ECOMM
+host_only	const Errno ECONNABORTED
+host_only	const Errno ECONNREFUSED
+host_only	const Errno ECONNRESET
+host_only	const Errno EDEADLK
+host_only	const Errno EDEADLOCK
+host_only	const Errno EDESTADDRREQ
+host_only	const Errno EDEVERR
+host_only	const Errno EDOM
+host_only	const Errno EDOOFUS
+host_only	const Errno EDOTDOT
+host_only	const Errno EDQUOT
+host_only	const Errno EEXIST
+host_only	const Errno EFAULT
+host_only	const Errno EFBIG
+host_only	const Errno EFTYPE
+host_only	const Errno EHOSTDOWN
+host_only	const Errno EHOSTUNREACH
+host_only	const Errno EIDRM
+host_only	const Errno EILSEQ
+host_only	const Errno EINPROGRESS
+host_only	const Errno EINTEGRITY
+host_only	const Errno EINTR
+host_only	const Errno EINVAL
+host_only	const Errno EIO
+host_only	const Errno EIPSEC
+host_only	const Errno EISCONN
+host_only	const Errno EISDIR
+host_only	const Errno EISNAM
+host_only	const Errno EKEYEXPIRED
+host_only	const Errno EKEYREJECTED
+host_only	const Errno EKEYREVOKED
+host_only	const Errno EL2HLT
+host_only	const Errno EL2NSYNC
+host_only	const Errno EL3HLT
+host_only	const Errno EL3RST
+host_only	const Errno ELIBACC
+host_only	const Errno ELIBBAD
+host_only	const Errno ELIBEXEC
+host_only	const Errno ELIBMAX
+host_only	const Errno ELIBSCN
+host_only	const Errno ELNRNG
+host_only	const Errno ELOOP
+host_only	const Errno EMEDIUMTYPE
+host_only	const Errno EMFILE
+host_only	const Errno EMLINK
+host_only	const Errno EMSGSIZE
+host_only	const Errno EMULTIHOP
+host_only	const Errno ENAMETOOLONG
+host_only	const Errno ENAVAIL
+host_only	const Errno ENEEDAUTH
+host_only	const Errno ENETDOWN
+host_only	const Errno ENETRESET
+host_only	const Errno ENETUNREACH
+host_only	const Errno ENFILE
+host_only	const Errno ENOANO
+host_only	const Errno ENOATTR
+host_only	const Errno ENOBUFS
+host_only	const Errno ENOCSI
+host_only	const Errno ENODATA
+host_only	const Errno ENODEV
+host_only	const Errno ENOENT
+host_only	const Errno ENOEXEC
+host_only	const Errno ENOKEY
+host_only	const Errno ENOLCK
+host_only	const Errno ENOLINK
+host_only	const Errno ENOMEDIUM
+host_only	const Errno ENOMEM
+host_only	const Errno ENOMSG
+host_only	const Errno ENONET
+host_only	const Errno ENOPKG
+host_only	const Errno ENOPOLICY
+host_only	const Errno ENOPROTOOPT
+host_only	const Errno ENOSPC
+host_only	const Errno ENOSR
+host_only	const Errno ENOSTR
+host_only	const Errno ENOSYS
+host_only	const Errno ENOTBLK
+host_only	const Errno ENOTCAPABLE
+host_only	const Errno ENOTCONN
+host_only	const Errno ENOTDIR
+host_only	const Errno ENOTEMPTY
+host_only	const Errno ENOTNAM
+host_only	const Errno ENOTRECOVERABLE
+host_only	const Errno ENOTSOCK
+host_only	const Errno ENOTSUP
+host_only	const Errno ENOTTY
+host_only	const Errno ENOTUNIQ
+host_only	const Errno ENXIO
+host_only	const Errno EOPNOTSUPP
+host_only	const Errno EOVERFLOW
+host_only	const Errno EOWNERDEAD
+host_only	const Errno EPERM
+host_only	const Errno EPFNOSUPPORT
+host_only	const Errno EPIPE
+host_only	const Errno EPROCLIM
+host_only	const Errno EPROCUNAVAIL
+host_only	const Errno EPROGMISMATCH
+host_only	const Errno EPROGUNAVAIL
+host_only	const Errno EPROTO
+host_only	const Errno EPROTONOSUPPORT
+host_only	const Errno EPROTOTYPE
+host_only	const Errno EPWROFF
+host_only	const Errno EQFULL
+host_only	const Errno ERANGE
+host_only	const Errno EREMCHG
+host_only	const Errno EREMOTE
+host_only	const Errno EREMOTEIO
+host_only	const Errno ERESTART
+host_only	const Errno ERFKILL
+host_only	const Errno EROFS
+host_only	const Errno ERPCMISMATCH
+host_only	const Errno ESHLIBVERS
+host_only	const Errno ESHUTDOWN
+host_only	const Errno ESOCKTNOSUPPORT
+host_only	const Errno ESPIPE
+host_only	const Errno ESRCH
+host_only	const Errno ESRMNT
+host_only	const Errno ESTALE
+host_only	const Errno ESTRPIPE
+host_only	const Errno ETIME
+host_only	const Errno ETIMEDOUT
+host_only	const Errno ETOOMANYREFS
+host_only	const Errno ETXTBSY
+host_only	const Errno EUCLEAN
+host_only	const Errno EUNATCH
+host_only	const Errno EUSERS
+host_only	const Errno EWOULDBLOCK
+host_only	const Errno EXDEV
+host_only	const Errno EXFULL
+host_only	const Errno::E2BIG Errno
+host_only	const Errno::EACCES Errno
+host_only	const Errno::EADDRINUSE Errno
+host_only	const Errno::EADDRNOTAVAIL Errno
+host_only	const Errno::EADV Errno
+host_only	const Errno::EAFNOSUPPORT Errno
+host_only	const Errno::EAGAIN Errno
+host_only	const Errno::EALREADY Errno
+host_only	const Errno::EBADE Errno
+host_only	const Errno::EBADF Errno
+host_only	const Errno::EBADFD Errno
+host_only	const Errno::EBADMSG Errno
+host_only	const Errno::EBADR Errno
+host_only	const Errno::EBADRQC Errno
+host_only	const Errno::EBADSLT Errno
+host_only	const Errno::EBFONT Errno
+host_only	const Errno::EBUSY Errno
+host_only	const Errno::ECANCELED Errno
+host_only	const Errno::ECHILD Errno
+host_only	const Errno::ECHRNG Errno
+host_only	const Errno::ECOMM Errno
+host_only	const Errno::ECONNABORTED Errno
+host_only	const Errno::ECONNREFUSED Errno
+host_only	const Errno::ECONNRESET Errno
+host_only	const Errno::EDEADLK Errno
+host_only	const Errno::EDEADLOCK Errno
+host_only	const Errno::EDESTADDRREQ Errno
+host_only	const Errno::EDOM Errno
+host_only	const Errno::EDOTDOT Errno
+host_only	const Errno::EDQUOT Errno
+host_only	const Errno::EEXIST Errno
+host_only	const Errno::EFAULT Errno
+host_only	const Errno::EFBIG Errno
+host_only	const Errno::EHOSTDOWN Errno
+host_only	const Errno::EHOSTUNREACH Errno
+host_only	const Errno::EIDRM Errno
+host_only	const Errno::EILSEQ Errno
+host_only	const Errno::EINPROGRESS Errno
+host_only	const Errno::EINTR Errno
+host_only	const Errno::EINVAL Errno
+host_only	const Errno::EIO Errno
+host_only	const Errno::EISCONN Errno
+host_only	const Errno::EISDIR Errno
+host_only	const Errno::EISNAM Errno
+host_only	const Errno::EKEYEXPIRED Errno
+host_only	const Errno::EKEYREJECTED Errno
+host_only	const Errno::EKEYREVOKED Errno
+host_only	const Errno::EL2HLT Errno
+host_only	const Errno::EL2NSYNC Errno
+host_only	const Errno::EL3HLT Errno
+host_only	const Errno::EL3RST Errno
+host_only	const Errno::ELIBACC Errno
+host_only	const Errno::ELIBBAD Errno
+host_only	const Errno::ELIBEXEC Errno
+host_only	const Errno::ELIBMAX Errno
+host_only	const Errno::ELIBSCN Errno
+host_only	const Errno::ELNRNG Errno
+host_only	const Errno::ELOOP Errno
+host_only	const Errno::EMEDIUMTYPE Errno
+host_only	const Errno::EMFILE Errno
+host_only	const Errno::EMLINK Errno
+host_only	const Errno::EMSGSIZE Errno
+host_only	const Errno::EMULTIHOP Errno
+host_only	const Errno::ENAMETOOLONG Errno
+host_only	const Errno::ENAVAIL Errno
+host_only	const Errno::ENETDOWN Errno
+host_only	const Errno::ENETRESET Errno
+host_only	const Errno::ENETUNREACH Errno
+host_only	const Errno::ENFILE Errno
+host_only	const Errno::ENOANO Errno
+host_only	const Errno::ENOBUFS Errno
+host_only	const Errno::ENOCSI Errno
+host_only	const Errno::ENODATA Errno
+host_only	const Errno::ENODEV Errno
+host_only	const Errno::ENOENT Errno
+host_only	const Errno::ENOEXEC Errno
+host_only	const Errno::ENOKEY Errno
+host_only	const Errno::ENOLCK Errno
+host_only	const Errno::ENOLINK Errno
+host_only	const Errno::ENOMEDIUM Errno
+host_only	const Errno::ENOMEM Errno
+host_only	const Errno::ENOMSG Errno
+host_only	const Errno::ENONET Errno
+host_only	const Errno::ENOPKG Errno
+host_only	const Errno::ENOPROTOOPT Errno
+host_only	const Errno::ENOSPC Errno
+host_only	const Errno::ENOSR Errno
+host_only	const Errno::ENOSTR Errno
+host_only	const Errno::ENOSYS Errno
+host_only	const Errno::ENOTBLK Errno
+host_only	const Errno::ENOTCONN Errno
+host_only	const Errno::ENOTDIR Errno
+host_only	const Errno::ENOTEMPTY Errno
+host_only	const Errno::ENOTNAM Errno
+host_only	const Errno::ENOTRECOVERABLE Errno
+host_only	const Errno::ENOTSOCK Errno
+host_only	const Errno::ENOTSUP Errno
+host_only	const Errno::ENOTTY Errno
+host_only	const Errno::ENOTUNIQ Errno
+host_only	const Errno::ENXIO Errno
+host_only	const Errno::EOPNOTSUPP Errno
+host_only	const Errno::EOVERFLOW Errno
+host_only	const Errno::EOWNERDEAD Errno
+host_only	const Errno::EPERM Errno
+host_only	const Errno::EPFNOSUPPORT Errno
+host_only	const Errno::EPIPE Errno
+host_only	const Errno::EPROTO Errno
+host_only	const Errno::EPROTONOSUPPORT Errno
+host_only	const Errno::EPROTOTYPE Errno
+host_only	const Errno::ERANGE Errno
+host_only	const Errno::EREMCHG Errno
+host_only	const Errno::EREMOTE Errno
+host_only	const Errno::EREMOTEIO Errno
+host_only	const Errno::ERESTART Errno
+host_only	const Errno::ERFKILL Errno
+host_only	const Errno::EROFS Errno
+host_only	const Errno::ESHUTDOWN Errno
+host_only	const Errno::ESOCKTNOSUPPORT Errno
+host_only	const Errno::ESPIPE Errno
+host_only	const Errno::ESRCH Errno
+host_only	const Errno::ESRMNT Errno
+host_only	const Errno::ESTALE Errno
+host_only	const Errno::ESTRPIPE Errno
+host_only	const Errno::ETIME Errno
+host_only	const Errno::ETIMEDOUT Errno
+host_only	const Errno::ETOOMANYREFS Errno
+host_only	const Errno::ETXTBSY Errno
+host_only	const Errno::EUCLEAN Errno
+host_only	const Errno::EUNATCH Errno
+host_only	const Errno::EUSERS Errno
+host_only	const Errno::EWOULDBLOCK Errno
+host_only	const Errno::EXDEV Errno
+host_only	const Errno::EXFULL Errno
 host_only	const Object ARGV
+host_only	priv Sandbox initialize_copy
+host_only	priv Time::TimeMethods initialize_copy
+host_only	priv VRAM initialize_copy
+host_only	pub String __aref_str
+host_only	pub String __index_str
+host_only	pub String __rindex_str
+host_only	pub String __slice_str
 host_only	sing Machine usb_boot
+source_only	const Object Refinement c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c
 source_only	const Picotest BasicObject mrblib:vendor/picoruby/mrbgems/picoruby-picotest/mrblib/picotest/double.rb
+source_only	priv Module refine c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:mod_refine
+source_only	priv Module using c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:mod_using
+source_only	priv Refinement include c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:refinement_no_include
+source_only	priv Refinement prepend c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:refinement_no_include
 source_only	pub Class module_function c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:undef
+source_only	pub Module refinements c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:mod_refinements
+source_only	pub Proc refined c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:proc_refined
+source_only	pub Refinement import_methods c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:refinement_import_methods
+source_only	pub Refinement refine c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:undef
+source_only	pub Refinement refined_class c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:refinement_target
+source_only	pub Refinement target c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:refinement_target
+source_only	pub String __regexp_for mrblib:vendor/picoruby/mrbgems/picoruby-regexp/mrblib/regexp.rb
+source_only	pub String __sub_common mrblib:vendor/picoruby/mrbgems/picoruby-regexp/mrblib/regexp.rb
+source_only	pub String __sub_each mrblib:vendor/picoruby/mrbgems/picoruby-regexp/mrblib/regexp.rb
 source_only	pub UART irq mrblib:vendor/picoruby/mrbgems/picoruby-uart/mrblib/uart.rb
+source_only	sing Binding allocate c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-binding/src/binding.c:undef
+source_only	sing Binding new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-binding/src/binding.c:undef
+source_only	sing Data new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-data/src/data.c:undef
+source_only	sing FalseClass new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/object.c:undef
+source_only	sing Float new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:undef
 source_only	sing GC reset_stat c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/gc.c:gc_reset_stat
+source_only	sing Integer new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:undef
 source_only	sing Machine debug_puts c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_s_debug_puts
-unresolved	vendor/picoruby/mrbgems/picoruby-data/src/mruby/data.c: mrb_define_method_id(cls, MRB_SYM(inspect)) not resolved
-unresolved	vendor/picoruby/mrbgems/picoruby-data/src/mruby/data.c: mrb_define_method_id(cls, MRB_SYM(members)) not resolved
-unresolved	vendor/picoruby/mrbgems/picoruby-data/src/mruby/data.c: mrb_define_method_id(cls, MRB_SYM(method_missing)) not resolved
-unresolved	vendor/picoruby/mrbgems/picoruby-data/src/mruby/data.c: mrb_define_method_id(cls, MRB_SYM(to_h)) not resolved
-unresolved	vendor/picoruby/mrbgems/picoruby-data/src/mruby/data.c: mrb_define_method_id(cls, MRB_SYM_Q(is_a)) not resolved
-unresolved	vendor/picoruby/mrbgems/picoruby-data/src/mruby/data.c: mrb_define_method_id(singleton, MRB_SYM(members)) not resolved
-unresolved	vendor/picoruby/mrbgems/picoruby-data/src/mruby/data.c: mrb_define_method_id(singleton, MRB_SYM(new)) not resolved
+source_only	sing MatchData new c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:undef
+source_only	sing Method new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-method/src/method.c:undef
+source_only	sing Module used_modules c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:mod_s_used_modules
+source_only	sing Module used_refinements c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:mod_s_used_refinements
+source_only	sing NilClass new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/object.c:undef
+source_only	sing Refinement new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:undef
+source_only	sing Regexp allocate c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:undef
+source_only	sing String define c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-data/src/data.c:undef
+source_only	sing String members c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-data/src/data.c:mrb_data_s_members
+source_only	sing String new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-data/src/data.c:mrb_data_new
+source_only	sing Symbol new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/symbol.c:undef
+source_only	sing Thread::Backtrace::Location new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-kernel-ext/src/kernel.c:undef
+source_only	sing TrueClass new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/object.c:undef
+source_only	sing UnboundMethod new c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-method/src/method.c:undef
+source_only	sing main using c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c:main_using
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/ccontext.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/cdump.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/codedump.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/codegen.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/compile.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/debug.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/diagnostic.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/dump.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/irep.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/mrc_presym.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/mruby_compat.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/parser_util.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/mruby-compiler/src/pool.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/picoruby-adc/src/adc.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/picoruby-machine/src/machine.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-data/src/data.c: mrb_define_method_id(c, id) not resolved
+unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-data/src/data.c: mrb_define_method_raw(c, id) not resolved
+unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-errno/src/errno.c: const (e, MRB_SYM(Errno)) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_class_method_id(c, name) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_method_id(c, mrb_intern_cstr(mrb, name)) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_method_id(o->c, mrb_intern_cstr(mrb, name)) not resolved
@@ -57,6 +400,7 @@ unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_def
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_method_raw(c, mid) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_method_raw(c, mid) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_method_raw(c->c, mid) not resolved
+unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_method_raw(mrb->object_class, mid) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_method_raw(rclass, mid) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_method_raw(rclass->c, mid) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_module_function_id(c, mrb_intern_cstr(mrb, name)) not resolved
@@ -67,10 +411,19 @@ unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_def
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_undef_method(mrb_class_ptr(mrb_singleton_class(mrb, mrb_obj_value(c))), name) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_undef_method_id(c, to_sym(mrb, *argv)) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_undef_method_id(mrb_class_ptr(mrb_singleton_class(mrb, mrb_obj_value(c))), name) not resolved
+unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/refinement.c: mrb_define_method_raw(arg->to, mid) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/variable.c: const (mrb->object_class, name) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/vm.c: mrb_define_method_raw(target, mid) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/vm.c: mrb_define_method_raw(tc, mid) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/vm.c: mrb_undef_method_id(target, irep->syms[a]) not resolved
+unresolved	vendor/picoruby/mrbgems/picoruby-mruby/src/mrc_utils.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/picoruby-picorubyvm/src/instruction_sequence.c: cc -E failed (prism.h: No such file or directory)
 unresolved	vendor/picoruby/mrbgems/picoruby-picotest/src/mruby/picotest.c: mrb_define_method_id(klass, method_name) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-picotest/src/mruby/picotest.c: mrb_define_method_id(singleton_class, method_name) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-picotest/src/mruby/picotest.c: mrb_define_method_id(singleton_class, method_name) not resolved
+unresolved	vendor/picoruby/mrbgems/picoruby-psg/src/mruby/psg.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/picoruby-psg/src/psg.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/picoruby-pwm/src/pwm.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/picoruby-regexp/src/regexp.c: cc -E failed (regex_engine.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/picoruby-sandbox/src/sandbox.c: cc -E failed (prism.h: No such file or directory)
+unresolved	vendor/picoruby/mrbgems/picoruby-vram/src/vram.c: cc -E failed (prism.h: No such file or directory)

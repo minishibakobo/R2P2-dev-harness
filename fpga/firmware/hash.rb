@@ -180,7 +180,8 @@ class Object
     __fpga_stv(e + 0, __fpga_undef) # L:HE_KEY
   end
 
-  # C: src/hash.c entry_skip_deleted
+  # firmware の呼び出し元は size > 0 の間だけ呼ぶので、区切り (C の end、ea_capa) が要る前に生きた行がある (C は区切りを取る版だけ持つ)
+  # C: src/hash.c entry_skip_deleted_bounded
   def __fpga_entry_skip_deleted(e)
     e += 32 while __fpga_entry_deleted_p(e) # L:HASH_ENTRY
     e

@@ -23,11 +23,11 @@ module FpgaV2
     # R2 (計画 S6 §3.4): 命令を終えた時に arena を ai へ戻す命令。ops.tsv (vm.c から生成) の restore の時点が case で、
     # CASE の本文に restore の行があるもの。goto の先が別の命令の本文の restore なら数える (BLOCK / METHOD は L_MAKE_LAMBDA)。
     # RETURN 系と、戻りや送りや例外へ飛ぶ所は ret と巻き戻しの中で戻す。ADD の restore は文字列の枝 (mrb_str_plus) だけで、
-    # ref は String#+ を送り R3 で戻すので数えない。{名前 => true}
+    # ref は String#+ を送り R3 で戻すので数えない。CALL の restore は vm_call_proc が C の関数から戻る枝 (VM_RETURN_C、RETURN と同じ ret の中) だけ。{名前 => true}
     RESTORE_OPS = File.readlines(File.expand_path("../../../fpga/v2/inventory/ops.tsv", __dir__), chomp: true, encoding: "UTF-8")
                       .reject { |l| l.start_with?("#") }.map { |l| l.split("\t", -1) }
                       .select { |r| r[7].to_s.split.include?("case") && r[3].split.any? { |x| !x.include?("@") || (x.start_with?("L_") && !x.match?(/\AL_(OP_\w+_BODY|OP_RETURN|RETURN|CHECKPOINT|SENDB|RAISE)/)) } }
-                      .map(&:first).reject { |n| n.start_with?("RET", "EXT") || n == "BREAK" || n == "ADD" }.to_h { |n| [n, true] }.freeze
+                      .map(&:first).reject { |n| n.start_with?("RET", "EXT") || n == "BREAK" || n == "ADD" || n == "CALL" }.to_h { |n| [n, true] }.freeze
 
     # 回路が自分で実行する命令 (ほかは罠)
     HW_OPS = %w[

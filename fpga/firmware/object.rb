@@ -351,7 +351,7 @@ class NilClass
     []
   end
 
-  # C: src/object.c nil_to_s
+  # C: src/object.c mrb_nil_to_s
   def to_s
     ""
   end
@@ -398,12 +398,12 @@ class TrueClass
     obj2 ? false : true
   end
 
-  # C: src/object.c true_to_s
+  # C: src/object.c mrb_true_to_s
   def to_s
     "true"
   end
 
-  alias inspect to_s # object.c は to_s と inspect に同じ関数 true_to_s を置く
+  alias inspect to_s # object.c は to_s と inspect に同じ関数 mrb_true_to_s を置く
 
   # C: src/object.c true_or
   def |(obj2)
@@ -422,12 +422,12 @@ class FalseClass
     obj2 ? true : false
   end
 
-  # C: src/object.c false_to_s
+  # C: src/object.c mrb_false_to_s
   def to_s
     "false"
   end
 
-  alias inspect to_s # object.c は to_s と inspect に同じ関数 false_to_s を置く
+  alias inspect to_s # object.c は to_s と inspect に同じ関数 mrb_false_to_s を置く
 
   # C: src/object.c false_or
   def |(obj2)

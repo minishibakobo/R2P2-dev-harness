@@ -83,12 +83,7 @@ module FpgaV2
         n = Regexp.last_match(1).to_i
         return Inventory.presym.find { |_, _| false } && nil if n.zero?
 
-        @by_id ||= begin
-          names = File.read(File.join(Inventory::PRESYM_DIR, "table.h"))[/presym_name_table\[\] = \{(.*?)\};/m, 1]
-                      .scan(/^\s*"((?:[^"\\]|\\.)*)",/).map { |(s)| s.gsub(/\\(.)/, '\1') }
-          names
-        end
-        return @by_id[n - 1]
+        return Inventory.presym_names[n - 1]
       end
       Regexp.last_match(1) if e =~ /mrb_intern(?:_static|_cstr|_lit)?\(mrb,\s*"((?:[^"\\]|\\.)*)"/
     end

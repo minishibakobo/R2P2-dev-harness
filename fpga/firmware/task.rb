@@ -230,8 +230,8 @@ class Object
     __fpga_task_irq
   end
 
-  # tick の割り込みの処理 (posix は SIGALRM の handler が mrb_tick を呼ぶ)
-  # C: mrbgems/mruby-task/ports/posix/task_hal.c sigalrm_handler (D102)
+  # tick の割り込みの処理 (posix は ticker の thread が mrb_tick を呼ぶ。harness の firmware-patches/posix-board-clock.patch では board_tick)
+  # C: mrbgems/mruby-task/ports/posix/task_hal.c ticker (D102)
   def __fpga_task_irq
     if __fpga_and(__fpga_ld32(67108904), 1) > 0 # L:MMIO_IRQ L:MMIO_IRQ_TICK
       __fpga_st32(67108904, 1) # L:MMIO_IRQ L:MMIO_IRQ_TICK

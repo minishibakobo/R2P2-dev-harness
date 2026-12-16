@@ -571,9 +571,9 @@ class Object
     (e * 631305 - 261663) / 2097152 # >> 21
   end
 
-  # pow10_tab[p - POW10_MIN] の hi (lo が偽) か lo。表は __fpga_pow10_tab の irep の pool で、行ごとに 1 つの
+  # pow10_lookup(p) の hi (lo が偽) か lo。表は __fpga_pow10_tab の irep の pool で、行ごとに 1 つの
   # 16 バイトの文字列 (big endian の hi と lo)。mrbc は並べた文字列の literal を行ごとの pool に置く
-  # C: src/fp_uscale.c pow10_tab (D51)
+  # C: src/fp_uscale.c pow10_lookup (D51)
   def __fpga_pow10_ent(p, lo)
     pr = __fpga_and(__fpga_search(__fpga_image(5), __fpga_addr(:__fpga_pow10_tab)), -4) # L:IMG_object_class 可視性の bit を除く
     ir = __fpga_ld32(pr + 8) # L:P_BODY
@@ -581,7 +581,7 @@ class Object
     __fpga_or(__fpga_shl(__fpga_ld32(a), 32), __fpga_ld32(a + 4))
   end
 
-  # c は prescale の {pow10_tab[p - POW10_MIN], s}。p と s で渡す
+  # c は prescale の {pow10_lookup(p), s}。p と s で渡す
   # C: src/fp_uscale.c uscale
   def __fpga_uscale(x, p, s)
     pmhi = __fpga_pow10_ent(p, false)
@@ -1477,7 +1477,7 @@ class Object
   def __fpga_flo_to_i(num)
     f = __fpga_int(num)
     __fpga_check_num_exact(f)
-    __fpga_raise(RangeError, "integer overflow in to_f") unless __fpga_fixable_float(f) # mrb_int_overflow
+    __fpga_raise(RangeError, "integer overflow in to_i") unless __fpga_fixable_float(f) # mrb_int_overflow
     f = __fpga_f64_floor(f) if __fpga_f64_cmp(f, 0) > 0
     f = __fpga_f64_ceil(f) if __fpga_f64_cmp(f, 0) < 0
     __fpga_f64_to_int(f)
@@ -1493,7 +1493,7 @@ class Float
     [a, __fpga_float_value(__fpga_aref(r, 1))] # mrb_assoc_new
   end
 
-  # C: src/numeric.c flo_to_s
+  # C: src/numeric.c mrb_flo_to_s
   def to_s
     f = __fpga_int(self)
     return f < 0 ? "-Infinity" : "Infinity" if __fpga_f64_inf_p(f)
@@ -1501,7 +1501,7 @@ class Float
     __fpga_float_to_str(self)
   end
 
-  alias inspect to_s # numeric.c は to_s と inspect に同じ関数 flo_to_s を置く
+  alias inspect to_s # numeric.c は to_s と inspect に同じ関数 mrb_flo_to_s を置く
 
   # C: src/numeric.c flo_nan_p
   def nan?
@@ -1538,8 +1538,8 @@ class Object
     __fpga_tbl_set(fl, __fpga_addr(:NAN), __fpga_float_value(9221120237041090560))
   end
 
-  # fp_uscale.c の pow10_tab (10^p を 128bit の {hi, lo}、p は -343〜341)。big endian の 16 バイトずつ
-  # C: src/fp_uscale.c pow10_tab (D51)
+  # fp_uscale.c の pow10_lookup が返す表 (10^p を 128bit の {hi, lo}、p は -343〜341)。big endian の 16 バイトずつ
+  # C: src/fp_uscale.c pow10_lookup (D51)
   def __fpga_pow10_tab
     "\xbf\x29\xdc\xab\xa8\x2f\xde\xaf\x8b\xcd\x11\x78\xc7\x7f\x03\xcc" \
     "\xee\xf4\x53\xd6\x92\x3b\xd6\x5b\xee\xc0\x55\xd6\xf9\x5e\xc4\xc0" \
