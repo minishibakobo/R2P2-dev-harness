@@ -1,0 +1,11 @@
+#!/bin/sh
+# image の入口: ライセンスの在り処を Gowin の設定に書いてから /opt/gowin/IDE/bin/<tool> を exec する。
+# GOWIN_LICENSE_FILE (載せた .lic) か GOWIN_LICENSE_SERVER (<port>@<host>)。
+# 設定の file 名と書式 (IDE/bin/gwlicense.ini の lic=) は Gowin 1.9.x の Linux 版の流儀で、C0 で実物に当てて確かめる。
+set -e
+tool=${1:?tool}; shift
+lic=${GOWIN_LICENSE_FILE:-$GOWIN_LICENSE_SERVER}
+if [ -n "$lic" ]; then
+  printf '[license]\nlic="%s"\n' "$lic" > /opt/gowin/IDE/bin/gwlicense.ini
+fi
+exec "/opt/gowin/IDE/bin/$tool" "$@"

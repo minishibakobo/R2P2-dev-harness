@@ -6,7 +6,8 @@ mruby ネイティブの携帯機にする。使い方は R2P2 と同じ (電源
 
 - 起点: PR #24 のブランチ `claude/r2p2-dev-harness-issue-4-9i7aup` の先頭 (f67b13f) + main。作業ブランチは `claude/determined-maxwell-v90vel`
 - 反復の頭の表、関所、記録の決まりは [v2 の計画](2026-09-27-fpga-v2.md) の「反復で進める」「全段の決まり」「再発を止める仕組み」をそのまま使う
-- 手順 (回し方) は skill `r2p2-chromatic`、事実は docs/spec.md §10 の「ModRetro Chromatic」の節
+- 回し方は skill `r2p2-chromatic`、事実は docs/spec.md §10 の「ModRetro Chromatic」の節
+- この計画は subagent の敵対的なレビューを 1 回通した (2026-12-16、blocker 4、important 11、minor 7。指摘は下の各節に入れた)
 
 ## 調査の照合 (2026-12-16、cloud の session で上流を読んだ)
 
@@ -14,108 +15,152 @@ mruby ネイティブの携帯機にする。使い方は R2P2 と同じ (電源
 
 | 項目 | 渡された事実 | 読んだ結果 |
 |---|---|---|
-| chromatic_mcu の版 | 0.13.8 | git の tag は `v4.6` (63ed3b6、2026-10-08)。`sdkconfig.defaults` の `CONFIG_APP_PROJECT_VER="0.13.8"`、`CONFIG_CHROMATIC_FW_VER_STR="4.6"`。0.13.8 は app の版で、tag は v4.6 |
-| system_monitor の `version` | 384 行目付近 | v18.14 では 484 行目 (`reg [13:0] version = { ..., 6'd14, 6'd18 }`) |
+| chromatic_mcu の版 | 0.13.8 | git の tag は `v4.6` (63ed3b6、2026-10-08)。`sdkconfig.defaults` の `CONFIG_APP_PROJECT_VER="0.13.8"`、`CONFIG_CHROMATIC_FW_VER_STR="4.6"`。0.13.8 は app の版 |
+| system_monitor の `version` | 384 行目付近 | v18.14 では 484 行目 (`reg [13:0] version = { 1'd0, 1'd0, 6'd14, 6'd18 }`)。上流の README は 384 のまま |
 | chromatic_fpga v18.14 | — | a01aa37。submodule `esp32t/src/Gameboy_MiSTer` は 44f43d5 |
-| 公式の build の入口 | `gw_sh build.tcl` | 同じ。`build.tcl` は `evt1_x2.gprj` の file の一覧と `build_options.tcl` (`impl/evt1_x2_process_config.json` の IDE の設定) を読み、`set_device GW5A-EV25UG256CC1/I0 -device_version A` → `run all`。`build_evt1_x2.sh` は `GOWIN_SH` で gw_sh を差し替えられ、`impl/pnr/evt1_x2.{fs,bin}` を `build/` に写す |
-| FPGA_LED の極性 | — | top.v は電源投入で R/G/B を 1 にし、状態で 0 にする。`FPGA_LED_EN = !POWER_ON_FPGA`。極性 (active low らしい) は C1 で確かめる |
-| `ESP32_EN` | FPGA が握る | top.v 671〜683 行: `ESP32_EN_INT = 1` を 8 段の shift で遅らせて `ESP32_EN` に出す。`ESP32_IO0 <= ESP32_IO0_INT` (初期値 1) |
-| mruby 4.1.1 | 2026-12-09 | tag 4.1.1 はある。4.1.0 → 4.1.1 で変わったのは `src/vm.c` (+93 −59) と `version.h` だけ。`ops.h` と `load.c` は同じ |
-| picoruby master の mruby | 4.1 系 | 222e523 (2026-12-16) の `mrbgems/picoruby-mruby/lib/mruby` は 375c30b、`version.h` は 4.1.0 |
+| 公式の build の入口 | `gw_sh build.tcl` | 同じ。`evt1_x2.gprj` の file の一覧と `build_options.tcl` (`impl/evt1_x2_process_config.json`) を読み、`set_device GW5A-EV25UG256CC1/I0 -device_version A` → `run all`。上流は `impl/pnr/*` を git に入れていない (報告の実物は無い)。`"Generate_Plain_Text_Timing_Report": false` なので時間の報告は HTML だけ |
+| Gowin の暗号化 IP | `usb2_0_softphy_encryption.v` | `pragma protect` は 6 本: `src/fifo1k/fifo1k.v`、`rtl/BSP/uart/fixed_point_divider/fixed_point_divider.v` (BSP の UART の下)、USB の softphy、`usb_device_controller.v`、`fifo_video.v`、`color_space_convertor.v`。USB をオープンなコアにしても BSP に暗号化 IP が残る。BSP には VHDL (`PSRAMController.vhd`、`MultiPortRamCtrl.vhd`、`overlay*.vhd`) もあり、Verilator / Icarus では BSP 全体を回せない |
+| FPGA_LED の極性 | — | top.v 266〜296 行: 電源投入で R/G/B = 1 (消灯)、白は全 0。active low |
+| `ESP32_EN` / `ESP32_IO0` | FPGA が握る | top.v 671〜702 行: 起動で `ESP32_EN_INT = 1` を 8 段の shift で遅らせて出す。USB の CDC の後は `ESP32_EN_INT <= ~UART_RTS`、`ESP32_IO0_INT <= (DTRRTS == 2'b00)`。**ポートを開いて RTS が立つと ESP32 が reset に落ちる** (DualKey の「開くだけでは reset しない」と逆) |
+| 電源 | — | top.v 126〜131 行: 電源スイッチが off でも USB がつながっていれば FPGA に給電されている (`POWER_ON_FPGA` が high、充電のため)。**SRAM を消すにはスイッチ off に加えて USB を抜く** (未確認、C0 で確かめる) |
+| USB の CDC | 製品名で選ぶ | `usbuvcuart_top.v` 352〜354 行: VID `0x374E`、PID `0x013F` (記述子の PID の下位は 0)、製品名の既定 `Chromatic - Player XX` |
+| openFPGALoader | GWU2X 対応の build が要る | upstream v1.2.0 は既定 (`ENABLE_CABLE_ALL`) で `gwu2x` を持ち (`--list-cables` に `gwu2x 0x33aa:0120`)、`--list-fpga` に `0x0001281b GW5A-25` がある (Linux で build して確かめた)。Ubuntu 24.04 の apt の 0.12.0 は持たない。brew の版は未確認 |
+| mruby 4.1.1 | 2026-12-09 | tag 4.1.1 はある。4.1.0 → 4.1.1 は 91 file (+4338 −741): vm.c、hash.c、array.c、class.c、symbol.c、variable.c、string.c、kernel.c、error.c、range.c、khash.h、mruby-compiler の codegen.c (+71) ほか。`ops.h` と `load.c` は同じ |
+| picoruby master の mruby | 4.1 系 | 222e523 (2026-12-16) の `mrbgems/picoruby-mruby/lib/mruby` は 375c30b = mruby master の先頭 (`version.h` が 4.1.0 のままなだけ)。vm.c は 4.1.0 とも 4.1.1 とも違う。compiler は `picoruby/mruby-compiler2` b7be599。host の oracle は「mruby master + compiler2 + PicoRuby の gem」 |
 | mruby-porting-kit | — | tag 無し。HEAD eb31334 (2026-09-23) に固定する |
-| PR #24 の firmware-patches | 当たる | picoruby master では `gpio-pin-num-mrb-int.patch` は不要 (上流が同じ直しを入れた) で消した。`posix-board-clock.patch` は mruby 4.1 の `task_hal.c` に当たらず、作り直す (C0-m) |
-| `SUBMODULE_PINS` | PR #24 の固定 | コードには無い (設計文書の言葉だけ)。mrbc は `vendor/picoruby/bin/mrbc` (picoruby の submodule の mruby-compiler) だった |
+| PR #24 の firmware-patches | 当たる | picoruby master では `gpio-pin-num-mrb-int.patch` は不要 (上流が同じ直しを入れた) で消した。`posix-board-clock.patch` は mruby の `task_hal.c` に当たらず、作り直す (C0-m) |
+| `SUBMODULE_PINS` | PR #24 の固定 | コードには無い (設計文書の言葉だけ)。mrbc は `vendor/picoruby/bin/mrbc` (compiler2) だった。`PICORUBY_REF` の既定は `master` で固定されていなかった |
+| chromatic_mcu から FPGA の flash を書く経路 | — | 無い (OTA / JTAG の grep は 0 件)。SRAM の版違いで勝手に書き換わる心配は無い |
+
+## 守ること (不変条件)
+
+brief の「守ること」と「公式に戻す道」。機械で見られるものは `tools/chromatic/invariants.rb` が gw_sh の前に検査し、破れば合成させない (`rake test:chromatic` が検査そのものを確かめる)。
+
+| 不変条件 | 機械の検査 |
+|---|---|
+| JTAG の端子を GPIO に転用しない | process_config の `"JTAG": false` |
+| 公式の設定のまま: `SSPI` / `MSPI` が true、`BACKGROUND_PROGRAMMING` = `jtag_sspi_qsspi`、`Multi_Boot` が false | process_config |
+| 充電と電源の論理 (`CHG_EN_FPGA`、`POWER_ON_FPGA`、BSP の充電 I2C、電池の ADC) を残す | top.v に `assign CHG_EN_FPGA` と `POWER_ON_FPGA` が残る (BSP は差し替えない) |
+| `ESP32_EN` を High、`ESP32_IO0` を公式と同じ扱い | top.v に `ESP32_EN <=`、`ESP32_IO0 <=`、`ESP32_EN_INT <= ~UART_RTS` が残る |
+| 自作の build の `version` は公式より小さい (MR Updater が更新を勧めて戻せる) | system_monitor.sv の版 < 18.14 (公式の build は = 18.14) |
+| 書くのは SRAM だけ | `ChromaticLoader.safe!` が `-f` `--write-flash` `--external-flash` `--dump-flash` `--bulk-erase` `--unprotect-flash` `-o` などの argv を作らせない。SRAM は `--write-sram` を明示。`flash:sram` は `build/chromatic/` か `tmp/chromatic-recovery/` の `.fs` だけ受ける |
+| 外部 flash の読み書きと ESP32 の書き換えは、人の承認を得てから一度ずつ | タスクを作らない (手で打つ) |
+| 自作の top を電池パック (Power Core) で動かさない。開発中は単3電池か USB 給電 | 人の手順 (skill) |
+| 戻す順は FPGA が先、ESP32 が後 (ESP32 は FPGA の CDC 経由で書くため) | 人の手順 (skill) |
+| C1 以降、`POWER_ON_FPGA` = 1 (スイッチ off の充電中) の間は rite_core を reset に保つ | C1 の overlay の test |
+
+C1 で RGB LED を rite_core に渡すと、公式の LED の表示 (充電中、電池低下、top.v 266〜296 行) が消える。C1 の表に書く。
 
 ## 反復の表
 
 | 反復 | 範囲 | 確かめ | 人がすること | 状態 |
 |---|---|---|---|---|
-| **C0 足場と往復** | 下の「C0 の表」 | `rake chromatic:detect` が `0x1281b`。SRAM 版の公式でカートが起動し、電源を切ると戻る | 下の「人に頼む物」 | 進行中 |
-| C1 RGB LED で Lチカ | overlay の top (BSP は公式のまま、`EMU` を外して rite_core)。`pins` → `FPGA_LED_R/G/B`、`MS_CYCLES` は 33.55432 MHz。ROM は R3 と同じ | `rake fpga:rite:check` 不変で green。Gowin の合成が通り関所の表に数。SRAM で LED が 500 ms ごとに点滅、電源断で公式に戻る | 電源、目視 | まだ |
-| C2 ボタン | `BTN_*` を GPIO 入力 (`button_debounce.v` を写す) | `.stim` 入りのピンの列の比較 | ボタン、目視 | まだ |
-| C3 画面 | 文字のタイル 20×18 を BSRAM、ST7785 の経路。Verilator でフレーム → PNG / HTML | エミュレーターの画像 = host の期待値 | 目視 | まだ |
+| **C0 足場と往復** | 下の「C0 の表」 | `rake chromatic:detect` が `0x1281b`。印を付けた公式 (版 18.13) を SRAM に載せてメニューに 18.13、電源断と USB 抜きで 18.14 に戻る | 下の「人に頼む物」 | 進行中 (cloud の分は済) |
+| C1 RGB LED で Lチカ | overlay の top (BSP は公式のまま、`EMU` を外して rite_core)。`pins` → `FPGA_LED_R/G/B` (active low)、`MS_CYCLES` は 33.55432 MHz。ROM は R3 と同じ。公式の LED の表示は消える | `rake fpga:rite:check` 不変で green。不変条件の検査。Gowin の合成が通り関所の表に数。SRAM で LED が 500 ms ごとに点滅、電源断で公式に戻る | 電源、目視 | まだ |
+| C2 ボタン | `BTN_*` を GPIO 入力 (`button_debounce.v` は GPL なので `fpga/boards/chromatic/` の中で使う) | `.stim` 入りのピンの列の比較 | ボタン、目視 | まだ |
+| C3 画面 | 文字のタイル 20×18 を BSRAM、ST7785 の経路。Verilator でフレーム → PNG / HTML。ST7785 の経路だけを切り出し、暗号化 IP と VHDL は stub にする | エミュレーターの画像 = host の期待値 | 目視 | まだ |
 | C4 puts | 出口を LCD / FPGA の CDC / ESP32 経由から表で決める | host の PicoRuby と同じ出力 | 目視 | まだ |
-| C5 ESP32 を前段に | R2P2-ESP32 の shell、`.mrb` を QSPI で渡してリセット | shell から `run` した `.mrb` が rite_core で動く | ESP32 を書き換える承認、USB 抜き差し | まだ |
-| L0 値と整数 (並行) | Lean 4 の `BitVec` で 64bit の Integer の演算 | `bv_decide` の証明、演算器のテストベクトル | 無し | 進行中 |
+| C5 ESP32 を前段に | R2P2-ESP32 の shell、`.mrb` を QSPI で渡してリセット。純正の電源管理 (`pwrmgr.c`) とメニューが失われる範囲を先に表に | shell から `run` した `.mrb` が rite_core で動く | ESP32 を書き換える承認、USB 抜き差し | まだ |
+| C6 以降 | 1 つずつ: PSRAM、64bit の Integer、Task、method cache、100 MHz、外部 flash から PC なしで起動 | 同上 | 同上 | まだ |
+| L0 値と整数 (並行) | 下の「L0」 | Lean の証明、演算器のテストベクトル | 無し | 進行中 |
+| L1 小ステップ意味論 / L2 メソッド探索 | brief の L トラックのまま | — | 無し | まだ |
 
 ## C0 の表
 
 | 変える意味 | 確かめ (test と oracle) | 資源の関所 | 人がする物理操作 |
 |---|---|---|---|
-| 回路の意味は変えない。版の固定 (mruby 4.1.1、picoruby master、chromatic_fpga v18.14、chromatic_mcu v4.6、porting-kit eb31334) と、板に触る道具を足す | `rake test:chromatic` (minitest、板も Gowin も不要: argv の組み立て、報告の読み取り、版の固定、IDCODE の判定)。`rake fpga:rite:check` と `fpga:test` は不変で green。`rake chromatic:detect` が `0x1281b`。公式 v18.14 の SRAM 版でカートが起動 | 公式 v18.14 の Gowin の実合成の報告 (LUT・REG・BSRAM・DSP・Fmax) を `docs/spec.md` に記録し、rite_core を入れた時の基準にする | 下の「人に頼む物」 |
+| 回路の意味は変えない。版の固定と、板に触る道具を足す | 下の「C0 の道具」の「確かめる所」の列 | 公式 v18.14 の Gowin の実合成の報告 (Logic・Register・BSRAM・DSP・Fmax) を spec に記録し、rite_core を入れた時の基準にする。yosys の見積もりは使わない | 下の「人に頼む物」 |
 
 ### C0 の道具 (rake の名前は `chromatic:`)
 
-| タスク | 意味 | 走る所 |
-|---|---|---|
-| `chromatic:setup` | `vendor/chromatic_fpga` (v18.14 + Gameboy_MiSTer 44f43d5)、`vendor/chromatic_mcu` (v4.6)、`vendor/mruby-porting-kit` (eb31334) を版を固定して取る。commit しない (GPL-3.0 / MIT) | ホスト (Linux / Mac) |
-| `chromatic:doctor` | openFPGALoader と `--list-cables` の `gwu2x`、Gowin の `gw_sh` (ホストか container か)、ライセンスの置き場所、esptool、container の runtime (Mac は `container`、Linux は `docker` / `podman`)、Verilator / Icarus を表で出す。必須が欠ければ落ちる | ホスト |
-| `chromatic:detect` | `openFPGALoader --cable gwu2x --detect`。idcode が `0x1281b` でなければ落ちる | ホスト (USB) |
-| `chromatic:build:official` | `vendor/chromatic_fpga/esp32t` で `gw_sh build.tcl`。終わったら `impl/pnr/` の報告から LUT・REG・BSRAM・DSP・Fmax を読んで表にする。成果物は `build/chromatic/official/evt1_x2.{fs,bin}` | Gowin のある所 (下の「Gowin の回し方」) |
-| `chromatic:flash:sram[fs]` | `openFPGALoader --cable gwu2x <fs>` (SRAM、電源を切ると消える)。既定は最後の build の `.fs`。`--write-flash` は使わない | ホスト (USB) |
-| `chromatic:backup` | ESP32 の flash 4 MB を `esptool read_flash` で 2 回吸い出して一致を確かめ、`tmp/chromatic-backup/` に残す。ポートは製品名で選ぶ (Mac は `ioreg`、Linux は `/dev/serial/by-id` と sysfs) | ホスト (USB) |
-| `chromatic:report[dir]` | 合成の報告の要約だけを出す (再合成しない) | どこでも |
+| タスク | 意味 | 走る所 | 確かめる所 |
+|---|---|---|---|
+| `test:chromatic` | argv の組み立て、出力の読み取り、不変条件の検査 (板も Gowin も不要) | どこでも | **cloud で green** (32 件) |
+| `chromatic:setup` | `vendor/chromatic_fpga` (v18.14 + Gameboy_MiSTer 44f43d5)、`vendor/chromatic_mcu` (v4.6)、`vendor/mruby-porting-kit` (eb31334) を commit の sha で取って照合する | ホスト | **cloud で通った** |
+| `chromatic:doctor` | openFPGALoader と `gwu2x`、`gw_sh`、container の runtime、(Linux arm64) binfmt、(Linux) udev の rule、ライセンス、esptool、Verilator / Icarus、vendor の版 | ホスト | **cloud で動いた** (Gowin と esptool は無し) |
+| `chromatic:image` | Gowin を走らせる x86_64 Linux の image `r2p2-gowin` (Mac は Apple container、Linux は docker / podman) | ホスト | Mac |
+| `chromatic:detect` | `openFPGALoader --cable gwu2x --detect`。idcode が `0x1281b` でなければ落ちる | ホスト (USB) | Mac (板) |
+| `chromatic:build:official` | 公式の木を `build/chromatic/official/esp32t` に写し、不変条件を検査して `gw_sh build.tcl`。報告を表にし、`.fs` / `.bin` を sha256 付きで `tmp/chromatic-recovery/` に残す (戻す道 2 の像。`rake clean` で消えない) | Gowin のある所 | Mac (Gowin とライセンス) |
+| `chromatic:build:marked[minor]` | 公式から `version` の minor だけを小さくした像 (既定 18.13)。SRAM に載ったのか flash のままかをメニューの版で見分ける | 同上 | 同上 |
+| `chromatic:report[dir]` | 報告の要約 (Logic / Register / BSRAM / DSP / Fmax)。読み取りの形は Gowin 1.9.x の流儀からの推定で、**最初の実物で確かめて直す** | どこでも | Mac |
+| `chromatic:flash:sram[fs]` | `openFPGALoader --cable gwu2x --write-sram <fs>`。`build/chromatic/` か `tmp/chromatic-recovery/` の `.fs` だけ | ホスト (USB) | Mac (板) |
+| `chromatic:backup` | ESP32 の flash を `flash_id` で容量を確かめてから `read_flash` で 2 回吸い出し、一致を確かめて `tmp/chromatic-backup/` に残す。lock (`tools/common/device_lock.rb`) と時間区切り (`tools/pico2w/tmo.rb`)。機体固有 (MAC、NVS) なので commit も共有もしない | ホスト (USB) | Mac (板) |
 
-`--write-flash` と ESP32 の書き換えのタスクは C0 では作らない (人の承認を得てから一度ずつ。作る時も 1 回ごとに承認)。
+外部 flash の読み出し (`--dump-flash`) と書き込み、ESP32 の書き換えのタスクは作らない。要る時は人に諮り、承認を得て一度ずつ手で打つ。
 
 ### Gowin の回し方 (Linux と Mac)
 
+正は **Linux x86_64 版 Gowin 1.9.12.03** の 1 本 (関所の数を OS で変えないため)。macOS 版は使わない。
+
 | 形 | 使う時 | 決め方 |
 |---|---|---|
-| ホストの `gw_sh` | Linux x86_64 に Gowin を入れた時、Mac に macOS 版を入れた時 | `GOWIN_SH=<path>` か PATH の `gw_sh`。Mac は `/Applications/GowinEDA.app` の中も探す |
-| container の `gw_sh` | Mac (Apple Silicon) と Linux arm64。Linux 版 Gowin を x86_64 の image に入れる | `tools/chromatic/container` を PATH に足すと包み (`gw_sh`) が効く。Mac は Apple container (`--arch amd64 --rosetta`)、Linux は `docker` か `podman` (`CHROMATIC_CONTAINER` で選ぶ)。image `r2p2-gowin`、volume `gowin` (`/opt/gowin`) |
-| QEMU の Linux VM | ライセンスが MAC に紐づき、container で MAC を固定できない時 (Mac) | ssh 先を `GOWIN_HOST=<ssh 先>` で渡すと rsync して回す (PERIDOT-Air の `FPGA_QUARTUS_HOST` と同じ形) |
+| ホストの `gw_sh` | Linux x86_64 に Gowin を入れた時 | `GOWIN_SH=<path>` か PATH の `gw_sh` |
+| container の `gw_sh` | Mac (Apple Silicon、Rosetta) と Linux arm64 (binfmt) | `tools/chromatic/container` を PATH に足すと包み (`gw_sh`) が効く。Mac は Apple container (`--arch amd64 --rosetta`)、Linux は docker か podman (`CHROMATIC_CONTAINER`)。image `r2p2-gowin`、volume `gowin` (`/opt/gowin`)。配布物の展開は `tools/chromatic/container/install.sh <dir>` |
+| QEMU の Linux VM | ライセンスが MAC に紐づき、Apple container で MAC を固定できない時 | `GOWIN_HOST=<ssh 先>` で rsync して回す。QEMU は `-nic user,mac=<固定の MAC>` |
 
-- 版は 1.9.12.03 を正にする。macOS 版に 1.9.12.03 が無ければ 1.9.12.02_SP2 で回し、警告と使用量を比べる。合わなければ Linux 版 1.9.12.03 を container で回す
-- ライセンス: `.lic` の置き場所は `GOWIN_LICENSE=<path>` (container には読み取り専用で載せる)。MAC に紐づくかは未確認。docker は `--mac-address` で固定できる。Apple container が MAC を固定できるかは未確認 (C0 で確かめる)。できなければ QEMU (`-nic user,mac=...`) か License Server
-- USB は container に渡さない。板に触るもの (detect、flash、backup) はホストで動かす
+**ライセンス (順番が大事):**
+
+1. Claude が固定する MAC を決める (locally administered の `02:xx:...`)
+2. Apple container でその MAC を固定できるかを確かめる (docker / podman は `--mac-address`、`GOWIN_MAC` で渡す)。駄目なら QEMU に落とす
+3. 人に「この MAC で `.lic` を申請」と頼む (node-lock なら MAC を後から変えると取り直しになる)
+4. `.lic` は `GOWIN_LICENSE=<path>` で渡す (dir を読み取り専用で載せる)。License Server なら `GOWIN_LICENSE_SERVER=<port>@<host>`。image の入口 `gowin-run` が `IDE/bin/gwlicense.ini` に書く (file 名と書式は Gowin 1.9.x の Linux 版の流儀からの推定で、未確認)
+
+USB は container に渡さない。板に触るもの (detect、flash、backup) はホストで動かす。
 
 ### C0 の確かめる順
 
-1. `openFPGALoader --list-cables` に `gwu2x` があるか。無ければ同じ版をソースから build する (Mac に入れる許可を人に取る)
+1. `openFPGALoader --list-cables` に `gwu2x` があるか (`rake chromatic:doctor`)。無ければ v1.2.0 をソースから build する (Mac に入れる許可を人に取る)
 2. `rake chromatic:detect` が `0x1281b`。駄目なら openFPGALoader の GWU2X 対応を疑う (ケーブルより先に)
-3. `rake chromatic:backup` で ESP32 の flash を吸い出す (書かない)
-4. Gowin のライセンスと `gw_sh` を通す (`rake chromatic:doctor`)
-5. `rake chromatic:build:official` で公式 v18.14 を合成し、使用量と Fmax を記録する
-6. `rake chromatic:flash:sram` で SRAM に載せ、カートが起動するのを目視。電源を切って公式に戻るのを目視
+3. `rake chromatic:backup` で出荷時の ESP32 を吸い出す (書かない)
+4. MR Updater で公式の最新に更新 (人)
+5. もう一度 `rake chromatic:backup` (更新後の像)
+6. Gowin とライセンスを通す (上の順)。`rake chromatic:build:official` で公式 v18.14 を合成し、使用量と Fmax を記録する。報告の読み取りを実物で直す
+7. `rake chromatic:build:marked` → `rake chromatic:flash:sram`。メニューの FPGA の版が 18.13 になり、ゲームが動くのを目視
+8. スイッチ off → USB を抜く → 数秒 → 入れ直す。メニューの版が 18.14 に戻るのを目視 (USB を抜かずに戻るかも記録する)
 
 ### C0-m: mruby 4.1 系に固定し直す
 
 | 変える意味 | 確かめ |
 |---|---|
-| コーパスの mrbc を mruby 4.1.1 の tag から build したものにする (`vendor/mruby`、`rake fpga:mruby`)。host の oracle は picoruby master (mruby 4.1.0 + gem) のまま 1 本。4.1.0 → 4.1.1 の vm.c の差は乖離表の D で持つ | `rake fpga:corpus` で作り直し、`docs/fpga-opcodes.md` と乖離表に命令の出現の変化を書く。`rake fpga:rite:check`、`fpga:test`、`test:fpga`、`fpga:v2:pins` が green |
-| `posix-board-clock.patch` と `posix-board-gpio.patch` を picoruby master の mruby 4.1 の `task_hal.c` に作り直す (意味は同じ) | `rake fpga:picoruby` が通り、`fpga:rite:check` のピンの列が前と同じ |
-| 4.1 の VM の変更 (OP_CALL の Proc の確認、ADDILV / SUBILV、GETIDX0 / SETIDX の String、load.c の irep の拒否、mrc_int、特殊変数) を `vm.c` の差分と並べ、参照 (`tools/fpga/v2/ref.rb`)、firmware、rite_core に効く所を乖離表に足す | 乖離表の行。`rake fpga:v2:accept` の範囲内の数が減らない |
-| mruby-porting-kit の `fixtures/` と `dataset/opcodes.jsonl` を物差しに足す。基準は 4.1.0-rc2 なので、4.1.1 で mrbc し直して違う所を記録 | porting-kit の fixture の `.mrb` を 4.1.1 の mrbc で作り直したものと比べた表 |
+| コーパスの mrbc を mruby 4.1.1 の tag から build したものにする (`vendor/mruby`、`rake fpga:mruby`)。host の oracle は picoruby (固定した commit) の 1 本のまま | `rake fpga:corpus` で作り直し、`docs/fpga-opcodes.md` と乖離表に命令の出現の変化を書く。`rake fpga:rite:check`、`fpga:test`、`test:fpga`、`fpga:v2:pins` が green |
+| picoruby を commit で固定する (`PICORUBY_REF` の既定を 222e523 に)。oracle が日ごとに動かないように | `rake setup` の後の HEAD |
+| `posix-board-clock.patch` / `posix-board-gpio.patch` を picoruby の mruby の `task_hal.c` に作り直す (意味は同じ) | `rake fpga:picoruby` が通り、`fpga:rite:check` のピンの列が前と同じ |
+| 乖離表の D の対象は「mruby 4.1.1 の tag」対「picoruby 222e523 の mruby 375c30b + compiler2 b7be599」。vm.c だけでなく codegen (命令と nregs) と core の C の差も見る | 乖離表の行。`rake fpga:v2:accept` の範囲内の数が減らない |
+| 一度きりの照合: 4.1.1 の `bin/mruby` でコーパスと porting-kit の fixture を走らせて picoruby の出力と比べ、`mrbc -v` の dump を 4.1.1 の mrbc と compiler2 で比べる。常設の 2 本目の oracle にはしない | 照合の表 (この計画の記録に貼る) |
+| porting-kit: `fixtures/` (`.mrb` `.dump` `.out`) と `dataset/opcodes.jsonl` を物差しに使う。基準は 4.1.0-rc2 なので 4.1.1 で mrbc し直して違う所を記録。`mrbtest/` は `fpga:v2:accept` (mruby の test/t を assert ごと) と重なるので取り込まない。`stages.md` は反復の順の参考に読む | 同上 |
 
 ### 人に頼む物 (1 回でまとめて頼む)
 
 | 物 | 理由 |
 |---|---|
-| MR Updater で公式の最新に更新 (先に) | 戻す道の起点を最新にする |
-| Gowin EDA のライセンス (`.lic`) の取得と、Gowin EDA (Linux 版 1.9.12.03、あれば macOS 版 1.9.12.03) の配布物を `build/gowin-installer/` に置く | 配布とライセンスはログインが要る |
-| openFPGALoader が `gwu2x` を持たなければ、ソースから build して Mac に入れる許可 | Mac をクリーンに保つ規律 |
-| 電源スイッチ (単3電池か USB 給電、Power Core は使わない) | 物理操作 |
-| SRAM 版の公式でカートが起動するかと、電源断で戻るかの目視 | 完了の線引きは実機 |
+| Mac に入れる許可: openFPGALoader (v1.2.0、gwu2x 入り。brew の版が gwu2x を持たなければソースから) と esptool | Mac をクリーンに保つ規律の例外 |
+| 板を USB でつなぎ、電源スイッチ on (単3電池か USB 給電。Power Core は使わない) | detect と backup |
+| MR Updater で公式の最新に更新 (出荷時の ESP32 を吸い出した後) | 戻す道の起点を最新にする |
+| Gowin EDA の Linux 版 1.9.12.03 の配布物を `tmp/gowin-installer/` に置く | 配布はログインが要る |
+| Gowin のライセンス: Claude が示す MAC で `.lic` を申請 | node-lock |
+| SRAM 版 (18.13) でメニューの版とゲームの目視、電源断と USB 抜きの後に 18.14 に戻るかの目視 | 完了の線引きは実機 |
+| (任意) 外部 flash の読み出し (書かない) の承認 | Codex Edition が公開ソースより新しければ、読み出しが唯一の実物になる |
 
 ## L0: 値と整数を Lean で書く
 
-置き場所 `fpga/lean/` (lake)。rake は `fpga:lean:build` / `fpga:lean:vectors` / `fpga:lean:check`。Lean は Linux ならホストか container、Mac は Apple container (elan と toolchain を volume に、Mac に elan を入れない)。
+置き場所 `fpga/lean/` (lake、toolchain は `fpga/lean/lean-toolchain` で固定)。rake は `fpga:lean:build` / `fpga:lean:vectors` / `fpga:lean:check`。Lean は Linux ならホストか container、Mac は Apple container (elan と toolchain を volume に、Mac に elan を入れない)。
 
-| 定理 | 使い道 |
-|---|---|
-| 32bit × 2 回 + 桁上げの加減算 = 64bit の加減算 | rite_core の 64bit の Integer の方式 |
-| floor の除算と剰余の恒等式 (`a = b * q + r`、`r` の符号は `b` と同じか 0) | vm.c の `OP_DIV` / `Integer#%` の意味 |
-| 桁あふれの判定 = 数学的な結果が 64bit に入らないこと | RangeError |
-| 0 除算 | ZeroDivisionError |
+| 定理 | 使い道 | 証明の道具 |
+|---|---|---|
+| 32bit × 2 回 + 桁上げの加減算と比較 = 64bit | rite_core の 64bit の Integer の方式 | `bv_decide` |
+| `<<` / `>>` (負の数で向きが変わる、入らなければ RangeError) | numeric.c | `bv_decide` か `Int` |
+| floor の除算と剰余の恒等式 (`a = b * q + r`、`r` は 0 か `b` と同符号、`abs r < abs b`)、0 除算、MIN / -1 | vm.c `OP_DIV` / numeric.c | 乗算と除算は SAT では終わらない公算が大きいので `Int` 上で証明して `BitVec.toInt` で橋渡しする |
+| `+ - *` の桁あふれの判定 = 数学的な結果が 64bit に入らない | RangeError | 同上 |
+| 値の表現 (タグ + 64bit) | L1 の前に | 後段 |
 
-ベクトルは `fpga/lean/vectors/*.txt` に吐き、`fpga/tb` の演算器の tb で使う。`rake fpga:test` に入れるのは L0 の証明が通ってから。
+ベクトルは `fpga/lean/vectors/int64.txt` に吐き、CRuby の独立な実装と `test:fpga` で突き合わせる。`fpga/tb` の演算器の tb で使うのは 64bit の演算器を作る時 (C6)。`rake fpga:test` に入れるのは L0 の証明が通ってから。
 
 ## ライセンスの境界
 
-- rite_core と道具は MIT のまま
-- chromatic 由来の patch と overlay は `fpga/boards/chromatic/` に置き、そこに `LICENSE` (GPL-3.0) を置く
-- `.fs` / `.bin` (bitstream) は commit も配布もしない (Gowin の暗号化 IP `usb2_0_softphy_encryption.v` を含み、GPL の対応するソースを揃えられない)。`.gitignore` で止める
+- rite_core と道具 (`tools/chromatic/`、`fpga/rtl/`、`fpga/lean/`) は MIT のまま。GPL のコードと、その派生 (BSP の写し、合成の報告の抜粋の fixture) は置かない
+- chromatic 由来の patch と overlay は `fpga/boards/chromatic/` に置き、そこに `LICENSE` (GPL-3.0) を置く (C1 で作る)
+- `.fs` / `.bin` (bitstream) は commit も配布もしない (暗号化 IP 6 本を含み、GPL の対応するソースを揃えられない)。`build/` と `tmp/` は `.gitignore` 済み
+- 将来配布するなら、暗号化 IP 6 本 (USB だけでなく BSP の UART の `fixed_point_divider` と `fifo1k` も) の置き換えを反復の頭の表で検討する
 - mruby / PicoRuby から写したものは `THIRD_PARTY` に出所と著作権表示
 
 ## 記録
