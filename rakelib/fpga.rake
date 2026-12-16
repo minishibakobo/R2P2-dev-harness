@@ -653,8 +653,8 @@ namespace :fpga do
   desc "Build the host picoruby that runs the converter and the oracle (build_config/fpga-tools.rb, no PICORB_DEBUG) into build/picoruby-fpga"
   task :picoruby do
     # vendor の rake の `all`。build の dir と、bin の symlink を置く dir (INSTALL_DIR) を harness の build/ に向け、
-    # vendor/picoruby/bin (host のテストの VM) には触らない。firmware-patches/ を当てて build する (実機の firmware と同じ直し。
-    # gpio-pin-num-mrb-int.patch が無いと GPIO の gem が MRB_INT64 でスタックを壊す)
+    # vendor/picoruby/bin (host のテストの VM) には触らない。firmware-patches/ を当てて build する (実機の firmware と同じ直し)。
+    # GPIO の pin_num が MRB_INT64 でスタックを壊す不具合は picoruby master で直った (2026-12-16 時点) ので patch は持たない
     dir = FpgaConverter::PICORUBY_DIR
     with_firmware_patches do
       vendor_rake({ "MRUBY_CONFIG" => File.join(HARNESS_ROOT, "build_config", "fpga-tools.rb"), "MRUBY_BUILD_DIR" => dir,

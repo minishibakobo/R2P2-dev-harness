@@ -9,7 +9,7 @@ class GPIO
 
   # C: picoruby-gpio/src/mruby/gpio.c mrb_s_set_function_at
   def self.set_function_at(pin, alt_function)
-    f = __fpga_int32(__fpga_as_int(alt_function)) # mrb_get_args の "oi" (firmware-patches/gpio-pin-num-mrb-int.patch)
+    f = __fpga_int32(__fpga_as_int(alt_function)) # mrb_get_args の "oi" (gpio.c の pin_num、mrb_int で受ける)
     __fpga_gpio_set_function(__fpga_gpio_pin_num(pin), f)
     0
   end
