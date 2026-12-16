@@ -351,9 +351,10 @@ class NilClass
     []
   end
 
+  # frozen の空文字列 (mrb_str_new_frozen)。MRB_STR_CODERANGE の印は持たない (string.rb の utf8 の検査は毎回歩く)
   # C: src/object.c mrb_nil_to_s
   def to_s
-    ""
+    __fpga_obj_freeze("")
   end
 
   # C: src/object.c false_and
@@ -400,7 +401,7 @@ class TrueClass
 
   # C: src/object.c mrb_true_to_s
   def to_s
-    "true"
+    __fpga_obj_freeze("true") # mrb_str_new_lit_frozen
   end
 
   alias inspect to_s # object.c は to_s と inspect に同じ関数 mrb_true_to_s を置く
@@ -424,7 +425,7 @@ class FalseClass
 
   # C: src/object.c mrb_false_to_s
   def to_s
-    "false"
+    __fpga_obj_freeze("false") # mrb_str_new_lit_frozen
   end
 
   alias inspect to_s # object.c は to_s と inspect に同じ関数 mrb_false_to_s を置く

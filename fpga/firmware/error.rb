@@ -14,8 +14,63 @@ class Object
       if idx > 0 && __fpga_addr(v) == __fpga_ld32(__fpga_image(1072) + (idx - 1) * 4) # L:IMG_gc_arena L:WORD
         __fpga_st32(1074 * 4, idx - 1) # L:IMG_gc_arena_idx L:WORD
       end
-      __fpga_keep_backtrace(v) unless __fpga_addr(v) == __fpga_image(1080) || __fpga_and(__fpga_ld32(__fpga_addr(v) + 4), 2048) > 0 # L:IMG_nomem_err L:H_FLAGS L:H_FROZEN
+      unless __fpga_addr(v) == __fpga_image(1080) || __fpga_and(__fpga_ld32(__fpga_addr(v) + 4), 2048) > 0 # L:IMG_nomem_err L:H_FLAGS L:H_FROZEN
+        __fpga_keep_backtrace(v)
+        __fpga_exc_set_implicit_cause(v) if __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
+      end
     end
+  end
+
+  # exc が cause を持てるか: frozen でなく、nomem_err と stack_err でない (arena_err は MRB_GC_FIXED_ARENA の時だけで、この build には無い)
+  # C: src/error.c exc_holds_cause_p
+  def __fpga_exc_holds_cause_p(exc)
+    a = __fpga_addr(exc)
+    return false if __fpga_and(__fpga_ld32(a + 4), 2048) > 0 # L:H_FLAGS L:H_FROZEN
+    return false if a == __fpga_image(1080) || a == __fpga_image(1081) # L:IMG_nomem_err L:IMG_stack_err
+    true
+  end
+
+  # exc が cause か、cause の後ろの cause のどれか
+  # C: src/error.c exc_cause_chain_p
+  def __fpga_exc_cause_chain_p(cause, exc)
+    while __fpga_tag(cause) == 7 && __fpga_tt(__fpga_addr(cause)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
+      return true if __fpga_addr(cause) == __fpga_addr(exc)
+      cause = __fpga_iv_get(cause, __fpga_addr(:cause))
+    end
+    false
+  end
+
+  # rescue / ensure の中で上げた例外は、$! が指す例外を cause に取る。cause: を渡された例外 (EXC_CAUSE_GIVEN)、持っている cause、輪になる cause は取らない
+  # C: src/error.c exc_set_implicit_cause
+  def __fpga_exc_set_implicit_cause(exc)
+    return if __fpga_and(__fpga_ld32(__fpga_addr(exc) + 4), 536870912) > 0 # L:H_FLAGS L:EXC_CAUSE_GIVEN
+    return unless __fpga_exc_holds_cause_p(exc)
+    cause = $!
+    return unless __fpga_tag(cause) == 7 && __fpga_tt(__fpga_addr(cause)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
+    return unless __fpga_tag(__fpga_iv_get(exc, __fpga_addr(:cause))) == 0 # L:TAG_NIL
+    return if __fpga_exc_cause_chain_p(cause, exc)
+    __fpga_iv_set(exc, __fpga_addr(:cause), cause)
+  end
+
+  # exc を上げる。cause は undef (渡されない: cause は $! に任せる)、例外 (それが cause)、nil (今回は $! から取らない)
+  # C: src/error.c mrb_exc_raise_with_cause
+  def __fpga_exc_raise_with_cause(exc, cause)
+    if __fpga_tag(exc) == 7 && __fpga_tt(__fpga_addr(exc)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
+      a = __fpga_addr(exc)
+      if __fpga_tag(cause) == 6 # L:TAG_UNDEF
+        __fpga_st32(a + 4, __fpga_and(__fpga_ld32(a + 4), 4294967295 - 536870912)) # L:H_FLAGS L:EXC_CAUSE_GIVEN
+      else
+        unless __fpga_tag(cause) == 0 # L:TAG_NIL
+          __fpga_raise(TypeError, "exception object expected") unless __fpga_tag(cause) == 7 && __fpga_tt(__fpga_addr(cause)) == 14 # L:TAG_OBJ L:TT_EXCEPTION
+          unless __fpga_addr(cause) == a
+            __fpga_raise(ArgumentError, "circular causes") if __fpga_exc_cause_chain_p(cause, exc)
+            __fpga_iv_set(exc, __fpga_addr(:cause), cause) if __fpga_exc_holds_cause_p(exc)
+          end
+        end
+        __fpga_st32(a + 4, __fpga_or(__fpga_ld32(a + 4), 536870912)) # L:H_FLAGS L:EXC_CAUSE_GIVEN
+      end
+    end
+    __fpga_exc_raise(exc)
   end
 
   # C: src/error.c mrb_exc_new_str
@@ -576,6 +631,11 @@ class Exception
     __fpga_format("#<%v: %v>", [cname, mesg])
   end
 
+  # C: src/error.c exc_cause
+  def cause
+    __fpga_iv_get(self, __fpga_addr(:cause))
+  end
+
   # C: src/backtrace.c mrb_exc_backtrace
   def backtrace
     bt = __fpga_ld32(__fpga_addr(self) + 12) # L:EX_BACKTRACE
@@ -602,33 +662,54 @@ class Exception
 end
 
 module Kernel
-  # raise (kernel.c の mrb_f_raise): 引数無しは $! を上げ直す (無ければ RuntimeError "")、文字列 1 つは RuntimeError
+  # raise (kernel.c の mrb_f_raise): 引数無しは $! を上げ直す (無ければ RuntimeError "")、文字列 1 つは RuntimeError、
+  # 3 つ目は backtrace、cause: は cause。cause: 以外のキーワードは Hash の引数 (C の kw.rest)
   # C: src/kernel.c mrb_f_raise
-  def raise(*args)
+  def raise(*args, cause: __fpga_undef, **opts)
+    __fpga_check_argc(args, 0, 3) # MRB_ARGS_OPT(3)
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI mrb->c->ci
     __fpga_st32(ci + 4, 0) # L:CI_MID mrb->c->ci->mid = 0
-    __fpga_check_argc(args, 0, 2) # MRB_ARGS_OPT(2)
-    __fpga_f_raise(args)
+    __fpga_f_raise(args, cause, opts)
   end
 end
 
 class Object
   # Kernel#raise と Kernel.raise の本体 (C は同じ関数)
   # C: src/kernel.c mrb_f_raise
-  def __fpga_f_raise(args)
+  def __fpga_f_raise(args, cause, opts)
     argc = __fpga_alen(args)
+    exc = argc > 0 ? __fpga_aref(args, 0) : nil
+    mesg = argc > 1 ? __fpga_aref(args, 1) : nil
+    bt = argc > 2 ? __fpga_aref(args, 2) : nil
+    if __fpga_hash_p(opts) && __fpga_h_size(__fpga_addr(opts)) > 0
+      if argc == 0
+        exc = opts
+      elsif argc == 1
+        mesg = opts
+      elsif argc == 2
+        bt = opts
+      else
+        __fpga_raise_argnum(argc + 1, 0, 3)
+      end
+      argc += 1
+    end
     if argc == 0
+      __fpga_raise(ArgumentError, "only cause is given with no arguments") unless __fpga_tag(cause) == 6 # L:TAG_UNDEF
       exc = $!
-      __fpga_exc_raise(exc) unless __fpga_tag(exc) == 0
+      __fpga_exc_raise(exc) unless __fpga_tag(exc) == 0 # L:TAG_NIL
       __fpga_raise(RuntimeError, "")
     end
-    exc = __fpga_aref(args, 0)
-    mesg = argc >= 2 ? __fpga_aref(args, 1) : nil
-    if argc == 1 && __fpga_tag(exc) == 7 && __fpga_tt(__fpga_addr(exc)) == 18 # L:TAG_OBJ L:TT_STRING
-      mesg = exc
-      exc = RuntimeError
+    if argc == 1
+      if __fpga_tag(exc) == 7 && __fpga_tt(__fpga_addr(exc)) == 18 # L:TAG_OBJ L:TT_STRING
+        mesg = exc
+        exc = RuntimeError
+      else
+        mesg = nil
+      end
     end
-    __fpga_exc_raise(__fpga_make_exception(exc, mesg))
+    exc = __fpga_make_exception(exc, mesg)
+    exc.set_backtrace(bt) if argc > 2 && __fpga_tag(bt) > 0 # L:TAG_NIL
+    __fpga_exc_raise_with_cause(exc, cause)
   end
 end
 

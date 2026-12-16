@@ -330,6 +330,7 @@ end
       rec = pos
       nlocals = (@mem.getbyte(rec + 4) << 8) | @mem.getbyte(rec + 5)
       nregs = (@mem.getbyte(rec + 6) << 8) | @mem.getbyte(rec + 7)
+      raise Error, "irep load error (nlocals #{nlocals} > nregs #{nregs})" if nlocals > nregs # load.c の read_irep_record_1 は FALSE を返す
       rlen = (@mem.getbyte(rec + 8) << 8) | @mem.getbyte(rec + 9)
       clen = (@mem.getbyte(rec + 10) << 8) | @mem.getbyte(rec + 11)
       ilen = r32(rec + 12)

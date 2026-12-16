@@ -225,6 +225,9 @@ module FpgaV2
     CLASS_IS_PREPENDED = 1 << 31
     # C: include/mruby/class.h MRB_FL_CLASS_EQ_DEFINED
     CLASS_EQ_DEFINED = 1 << 28
+    # 例外の flags の印 (error.c、raise が cause: を渡された例外)。flags の bit 17 は語の bit 29
+    # C: src/error.c EXC_CAUSE_GIVEN
+    EXC_CAUSE_GIVEN = 1 << 29
     # bop の bit (mruby.h の MRB_BOP_*): Integer の + - * / == < <= > >= が 0〜8、Float が 9〜17、Symbol#== が 18、nil / true / false の == が 19
     # C: include/mruby.h MRB_BOP_COUNT
     BOP_COUNT = 9

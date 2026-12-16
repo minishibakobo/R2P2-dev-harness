@@ -19,7 +19,12 @@ class Object
     __fpga_gc_arena_restore(0)
     lib = __fpga_image(1092) # L:IMG_mrblib mrb_open の mrb_init_mrblib (init.c、gem の前)
     if lib > 0
-      __fpga_run(__fpga_proc_new(__fpga_load(lib), __fpga_image(5), 0), self) # L:IMG_object_class load.c の mrb_proc_new (target は Object)
+      ir = __fpga_load(lib)
+      if ir == 0
+        __fpga_irep_error # load_irep
+      else
+        __fpga_run(__fpga_proc_new(ir, __fpga_image(5), 0), self) # L:IMG_object_class load.c の mrb_proc_new (target は Object)
+      end
       __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD
     end
     __fpga_gc_arena_restore(0)
@@ -29,10 +34,14 @@ class Object
     i = 0
     while i < n
       ir = __fpga_load(__fpga_ld32(progs + i * 8))
-      t = __fpga_task_create # main task (picoruby-bin-picoruby の mrc_create_task、D103)
-      ai = __fpga_execute_task(t)
-      __fpga_run(__fpga_proc_new(ir, __fpga_image(5), 0), self) # L:IMG_object_class load.c の mrb_proc_new
-      __fpga_task_stopped(t, ai)
+      if ir == 0
+        __fpga_irep_error # load_irep
+      else
+        t = __fpga_task_create # main task (picoruby-bin-picoruby の mrc_create_task、D103)
+        ai = __fpga_execute_task(t)
+        __fpga_run(__fpga_proc_new(ir, __fpga_image(5), 0), self) # L:IMG_object_class load.c の mrb_proc_new
+        __fpga_task_stopped(t, ai)
+      end
       __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD 捕まらなかった例外 (mrb_load_exec)
       i += 1
     end
@@ -63,8 +72,15 @@ class Object
     cur = __fpga_temp_alloc(8) # C の局所変数 bin を指す番地の代わり (D84)
     __fpga_st32(cur, blob + 32) # 見出し 20 + IREP の section の見出し 12
     irep = __fpga_read_irep(cur)
+    return 0 if irep == 0 # mrb_proc_read_irep の NULL
     __fpga_load_sections(blob, irep)
     irep
+  end
+
+  # 読めなかった .mrb の load_irep の答え
+  # C: src/load.c irep_error
+  def __fpga_irep_error
+    __fpga_exc_set(__fpga_exc_new_str(ScriptError, "irep load error"))
   end
 
   # C: include/mruby/dump.h bin_to_uint16
@@ -84,6 +100,7 @@ class Object
     rec = __fpga_ld32(cur)
     nlocals = __fpga_u16(rec + 4)
     nregs = __fpga_u16(rec + 6)
+    return 0 if nlocals > nregs # frame の register は nregs で、local はその中: 無い frame の record は読まない (FALSE)
     rlen = __fpga_u16(rec + 8)
     clen = __fpga_u16(rec + 10)
     ilen = __fpga_u32(rec + 12)
@@ -154,7 +171,9 @@ class Object
     __fpga_gc_arena_restore(ai) # read_irep_record
     k = 0
     while k < rlen
-      __fpga_st32(reps + k * 4, __fpga_read_irep(cur))
+      child = __fpga_read_irep(cur)
+      return 0 if child == 0
+      __fpga_st32(reps + k * 4, child)
       __fpga_gc_arena_restore(ai)
       k += 1
     end

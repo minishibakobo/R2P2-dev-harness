@@ -234,11 +234,11 @@ module Kernel
   end
 
   # C: src/kernel.c mrb_f_raise
-  def self.raise(*args)
+  def self.raise(*args, cause: __fpga_undef, **opts)
+    __fpga_check_argc(args, 0, 3) # MRB_ARGS_OPT(3)
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI mrb->c->ci
     __fpga_st32(ci + 4, 0) # L:CI_MID mrb->c->ci->mid = 0
-    __fpga_check_argc(args, 0, 2) # MRB_ARGS_OPT(2)
-    __fpga_f_raise(args)
+    __fpga_f_raise(args, cause, opts)
   end
 
   # C: src/kernel.c mrb_obj_remove_instance_variable

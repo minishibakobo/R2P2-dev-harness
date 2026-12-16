@@ -180,13 +180,6 @@ class Object
     __fpga_stv(e + 0, __fpga_undef) # L:HE_KEY
   end
 
-  # firmware の呼び出し元は size > 0 の間だけ呼ぶので、区切り (C の end、ea_capa) が要る前に生きた行がある (C は区切りを取る版だけ持つ)
-  # C: src/hash.c entry_skip_deleted_bounded
-  def __fpga_entry_skip_deleted(e)
-    e += 32 while __fpga_entry_deleted_p(e) # L:HASH_ENTRY
-    e
-  end
-
   # C: src/hash.c entry_skip_deleted_bounded
   def __fpga_entry_skip_deleted_bounded(e, en)
     e += 32 while e < en && __fpga_entry_deleted_p(e) # L:HASH_ENTRY
@@ -239,10 +232,10 @@ class Object
 
   # 見つかった行の番地 (無ければ 0)
   # C: src/hash.c ea_get_by_key
-  def __fpga_ea_get_by_key(ea, size, key, h)
+  def __fpga_ea_get_by_key(ea, ea_capa, size, key, h)
     e = ea
-    while size > 0
-      e = __fpga_entry_skip_deleted(e)
+    en = ea + ea_capa * 32 # L:HASH_ENTRY
+    while size > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en # EA_EACH
       return e if __fpga_obj_eql(key, __fpga_ldv(e + 0), h) # L:HE_KEY
       e += 32 # L:HASH_ENTRY
       size -= 1
@@ -285,21 +278,15 @@ class Object
   # 値 (無ければ undef。C は *valp と真偽)
   # C: src/hash.c ar_get
   def __fpga_ar_get(h, key)
-    e = __fpga_ld32(h + 12) # L:HS_HSH
-    size = __fpga_h_size(h)
-    while size > 0
-      e = __fpga_entry_skip_deleted(e)
-      return __fpga_ldv(e + 16) if __fpga_obj_eql(key, __fpga_ldv(e + 0), h) # L:HE_VAL L:HE_KEY
-      e += 32 # L:HASH_ENTRY
-      size -= 1
-    end
-    __fpga_undef
+    e = __fpga_ea_get_by_key(__fpga_ld32(h + 12), __fpga_ar_ea_capa(h), __fpga_h_size(h), key, h) # L:HS_HSH
+    return __fpga_undef if e == 0
+    __fpga_ldv(e + 16) # L:HE_VAL
   end
 
   # C: src/hash.c ar_set
   def __fpga_ar_set(h, key, val)
     size = __fpga_h_size(h)
-    e = __fpga_ea_get_by_key(__fpga_ld32(h + 12), size, key, h) # L:HS_HSH
+    e = __fpga_ea_get_by_key(__fpga_ld32(h + 12), __fpga_ar_ea_capa(h), size, key, h) # L:HS_HSH
     if e > 0
       __fpga_stv(e + 16, val) # L:HE_VAL
       return
@@ -328,7 +315,7 @@ class Object
   # 消した値 (無ければ undef)
   # C: src/hash.c ar_delete
   def __fpga_ar_delete(h, key)
-    e = __fpga_ea_get_by_key(__fpga_ld32(h + 12), __fpga_h_size(h), key, h) # L:HS_HSH
+    e = __fpga_ea_get_by_key(__fpga_ld32(h + 12), __fpga_ar_ea_capa(h), __fpga_h_size(h), key, h) # L:HS_HSH
     return __fpga_undef if e == 0
     v = __fpga_ldv(e + 16) # L:HE_VAL
     __fpga_entry_delete(e)
@@ -340,7 +327,10 @@ class Object
   # C: src/hash.c ar_shift
   def __fpga_ar_shift(h)
     size = __fpga_h_size(h)
-    e = __fpga_entry_skip_deleted(__fpga_ld32(h + 12)) # L:HS_HSH
+    ea = __fpga_ld32(h + 12) # L:HS_HSH
+    en = ea + __fpga_ar_ea_capa(h) * 32 # L:HASH_ENTRY
+    e = __fpga_entry_skip_deleted_bounded(ea, en) # EA_EACH
+    return nil unless size > 0 && e < en
     kv = [__fpga_ldv(e + 0), __fpga_ldv(e + 16)] # L:HE_KEY L:HE_VAL
     __fpga_entry_delete(e)
     __fpga_st32(h + 8, size - 1) # L:HS_SIZE
@@ -354,10 +344,10 @@ class Object
     ea_capa = __fpga_ar_ea_capa(h)
     ea = __fpga_ld32(h + 12) # L:HS_HSH
     r = ea
+    en = ea + ea_capa * 32 # L:HASH_ENTRY
     n = size
-    while n > 0
-      r = __fpga_entry_skip_deleted(r)
-      w = __fpga_ea_get_by_key(ea, w_size, __fpga_ldv(r + 0), h) # L:HE_KEY
+    while n > 0 && (r = __fpga_entry_skip_deleted_bounded(r, en)) < en # EA_EACH
+      w = __fpga_ea_get_by_key(ea, ea_capa, w_size, __fpga_ldv(r + 0), h) # L:HE_KEY
       if w > 0
         __fpga_stv(w + 16, __fpga_ldv(r + 16)) # L:HE_VAL
         size -= 1
@@ -648,7 +638,9 @@ class Object
   # C: src/hash.c ht_shift
   def __fpga_ht_shift(h)
     ea = __fpga_h_ea(h)
-    e = __fpga_entry_skip_deleted(ea) # EA_EACH の最初の行
+    en = ea + __fpga_h_ea_capa(h) * 32 # L:HASH_ENTRY
+    e = __fpga_entry_skip_deleted_bounded(ea, en) # EA_EACH の最初の行
+    return nil unless __fpga_h_size(h) > 0 && e < en
     it = __fpga_ib_it_init(h, __fpga_ldv(e + 0)) # L:HE_KEY IB_CYCLE_BY_KEY
     while true
       __fpga_ib_it_next(it)
@@ -678,9 +670,9 @@ class Object
     __fpga_st32(h + 8, size) # L:HS_SIZE
     __fpga_st32(ht + 8, __fpga_ld32(ht + 8)) # L:HT_EA_N_USED ht_set_ea_n_used(h, ht_ea_n_used(h))
     r = ea
+    en = ea + ea_capa * 32 # L:HASH_ENTRY
     n = size
-    while n > 0
-      r = __fpga_entry_skip_deleted(r)
+    while n > 0 && (r = __fpga_entry_skip_deleted_bounded(r, en)) < en # EA_EACH
       it = __fpga_ib_it_init(h, __fpga_ldv(r + 0)) # L:HE_KEY IB_CYCLE_BY_KEY
       while true
         __fpga_ib_it_next(it)
