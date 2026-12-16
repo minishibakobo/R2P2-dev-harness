@@ -81,7 +81,7 @@ module FpgaSynth
     raise Error, "sv2v and yosys are required (rake fpga:setup)" unless available?
     Dir.mktmpdir("fpga-synth") do |dir|
       v = File.join(dir, "top.v")
-      out, st = Open3.capture2e(sv2v, *files)
+      out, st = Open3.capture2e(sv2v, "-DSYNTHESIS", *files)   # 合成の道具は SYNTHESIS を定義する (rite_ram のシミュレーションだけの x を入れない)
       raise Error, "sv2v failed:\n#{out}" unless st.success?
       File.write(v, out)
       read = "read_verilog -sv #{v}; " + blackbox.map { |b| "blackbox #{b}; " }.join +
