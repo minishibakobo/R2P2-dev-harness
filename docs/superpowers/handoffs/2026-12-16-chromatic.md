@@ -13,7 +13,7 @@
 | `rake test:chromatic` | 32 件 green。argv (SRAM のみ、flash の flag を拒む)、openFPGALoader の出力 (v1.2.0 の実物の形)、ポート選び (ioreg / sysfs)、container の argv、不変条件 (vendor の公式の木で通ることも見る)、報告の読み取り (形は推定) |
 | `rake chromatic:setup` / `doctor` | cloud で通った (vendor に 3 つを sha で取得) |
 | openFPGALoader | upstream v1.2.0 を Linux で build し、`gwu2x` と GW5A-25 (`0x1281b`) を持つのを確かめた |
-| C0-m mruby 4.1 | picoruby を 222e523 に固定、コーパスの mrbc を mruby 4.1.1 (`rake fpga:mruby`)。clock の patch を作り直した。`fpga:rite:check`、`fpga:tb`、`fpga:check`、`fpga:v2:pins` は green。**`test:fpga` は赤** (firmware がまだ picoruby master に追いついていない 4 件、計画の記録)。乖離表 D106〜D109 |
+| C0-m mruby 4.1 | picoruby を 222e523 に固定。コーパスと ROM の mrbc は host と同じ compiler2 (user の決定)。clock の patch を作り直し、走るコードにも時間を与えるようにした (tasks.rb の oracle が止まらなかった)。firmware を picoruby master の C に追いつかせた (D110〜D113 が残り)。`test:fpga` と accept の結果は計画の記録 |
 | L0 Lean | `fpga/lean`。64bit の整数の意味を `sorry` 無しで証明、ベクトル 4500 本。`rake fpga:lean:check` green |
 | PR #24 の firmware-patches | `gpio-pin-num-mrb-int.patch` は picoruby master が同じ直しを入れたので消した |
 
@@ -21,11 +21,6 @@
 
 まだ無い。公式 v18.14 の Gowin の実合成の報告 (Logic・Register・BSRAM・DSP・Fmax) が C0 の記録の対象。
 
-## 次の session で最初に片付けること (C1 の前)
-
-- `rake test:fpga` の赤 4 件 (int64 の文言、tasks.rb の oracle が止まらない、firmware_test の `# C:` の上流の改名 9 件と presym の場所、inventory_test 3 件)。firmware を picoruby master (mruby 375c30b) に移す
-- load.c の irep 拒否、mrc_int、特殊変数の callinfo からの移動が firmware と rite_core に効くか読む
-- `rake fpga:test` を通す
 
 ## 未確認の事実
 

@@ -6,7 +6,7 @@ module FpgaTestHelper
   ROOT     = File.expand_path("../..", __dir__)
   CORPUS   = File.join(ROOT, "fpga", "corpus")
   VENDOR   = File.join(ROOT, "vendor", "picoruby")
-  MRBC     = FpgaCorpus.default_mrbc # rake fpga:mruby
+  MRBC     = FpgaCorpus.default_mrbc # rake fpga:picoruby (mruby-compiler2)
   PICORUBY = FpgaConverter.default_picoruby # rake fpga:picoruby
   OPS_H    = File.join(VENDOR, "mrbgems", "picoruby-mruby", "lib", "mruby", "include", "mruby", "ops.h")
 

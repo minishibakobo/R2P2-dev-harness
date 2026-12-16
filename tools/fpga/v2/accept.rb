@@ -49,8 +49,14 @@ module FpgaV2
     end
 
     # 参照 v2 の出力と記録。止まったら ref_error に理由
+    # ROM の mrbc (mruby 4.1.1) が compile できない file は止まった理由に残し (assert は範囲内のまま、host と違う側に数える)、
+    # 全体は止めない (test/t の shareable_constant.rb と syntax.rb、2026-12-16)
     def ref(name, max_steps:)
-      progs = files(name).map { |f| Build.compile([f]) }
+      begin
+        progs = files(name).map { |f| Build.compile([f]) }
+      rescue Image::Error => e
+        return ["", "#{e.class}: #{e.message.lines.first(3).join.strip}", { sec: 0, insn: 0, trap: 0, heap: 0 }]
+      end
       @firmware ||= Build.firmware
       @mrblib ||= Build.mrblib
       r = Ref.new(Image.new(firmware: @firmware, mrblib: @mrblib, programs: progs).build, max_steps: max_steps)
