@@ -59,35 +59,52 @@ class Object
   end
 
   # iv の表を行の順に辿る (mruby は symbol の番号の順に並べた表。順は D06 / D07)
+  # 値の inspect は Ruby を走らせ、その中で iv が増減して表の行が移る (GHSA-j6fq-xj4w-877x)。
+  # C は key を先に写し、表が変わっていれば key ごとに今の表から引き直す。ここは表が開番地法なので、いつも今の表から key で引く
   # C: src/kernel.c inspect_i (D06)
   def __fpga_inspect_ivs(ci, obj)
     t = __fpga_ld32(__fpga_addr(obj) + 60) # L:IV
     return nil if t == 0 || __fpga_ld32(t + 0) == 0 # L:MT_COUNT
-    str = "#<" # C は "-<" で始めて最初の iv で '#' に書き換える
-    __fpga_str_cat_str(str, __fpga_mod_to_s(__fpga_obj_class(obj)))
-    __fpga_str_cat_str(str, ":")
-    __fpga_str_cat_str(str, __fpga_ptr_to_str(__fpga_addr(obj)))
-    if __fpga_recursive_method_p(ci, __fpga_addr(:inspect), obj, nil) # MRB_RECURSIVE_UNARY_P
-      __fpga_st8(__fpga_ld32(__fpga_addr(str) + 16), 45) # L:S_PTR '-' のまま
-      __fpga_str_cat_str(str, " ...>")
-      return str
-    end
     capa = __fpga_ld32(t + 4) # L:MT_CAPA
     rows = __fpga_ld32(t + 8) # L:MT_ROWS
-    first = true
+    keys = []
     k = 0
     while k < capa
       sym = __fpga_ld32(rows + k * 20) # L:IV_ENTRY
-      if sym < 4294967295 # L:MT_EMPTY
-        __fpga_str_cat_str(str, first ? " " : ", ")
-        first = false
-        __fpga_str_cat_str(str, __fpga_sym_str(sym))
-        __fpga_str_cat_str(str, "=")
-        __fpga_str_cat_str(str, __fpga_inspect(__fpga_ldv(rows + k * 20 + 4))) # L:IV_ENTRY
-      end
+      keys.__fpga_push1(sym) if sym < 4294967295 # L:MT_EMPTY
       k += 1
     end
+    str = nil
+    first = true
+    n = __fpga_alen(keys)
+    k = 0
+    while k < n
+      sym = __fpga_aref(keys, k)
+      k += 1
+      row = __fpga_tbl_find(__fpga_ld32(__fpga_addr(obj) + 60), sym) # L:IV 今の表から
+      next if row == 0
+      v = __fpga_ldv(row + 4)
+      v = __fpga_ldv(row + 4)
+      next unless __fpga_iv_name_sym_p(sym) # 名前が '@' で書けない iv は載せない
+      if str.nil?
+        str = "#<" # C は "-<" で始めて最初の iv で '#' に書き換える
+        __fpga_str_cat_str(str, __fpga_mod_to_s(__fpga_obj_class(obj)))
+        __fpga_str_cat_str(str, ":")
+        __fpga_str_cat_str(str, __fpga_ptr_to_str(__fpga_addr(obj)))
+        if __fpga_recursive_method_p(ci, __fpga_addr(:inspect), obj, nil) # MRB_RECURSIVE_UNARY_P
+          __fpga_str_cat_str(str, " ...")
+          break
+        end
+      end
+      __fpga_str_cat_str(str, first ? " " : ", ")
+      first = false
+      __fpga_str_cat_str(str, __fpga_sym_str(sym))
+      __fpga_str_cat_str(str, "=")
+      __fpga_str_cat_str(str, __fpga_inspect(v))
+    end
+    return nil if str.nil?
     __fpga_str_cat_str(str, ">")
+    str
   end
 
   # iv の表を写す (dest の表を新しく作る)
