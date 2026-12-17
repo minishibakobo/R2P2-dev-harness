@@ -24,6 +24,12 @@ class FpgaV2AcceptTest < Minitest::Test
     assert_operator File.read(A::IN_SCOPE_MIN).to_i, :>, 0
   end
 
+  def test_same_minimum_is_recorded_and_not_above_in_scope
+    same = File.read(A::SAME_MIN).to_i
+    assert_operator same, :>, 0
+    assert_operator same, :<=, File.read(A::IN_SCOPE_MIN).to_i
+  end
+
   def test_parse_numbers_repeated_names
     out = "..\n@@ OK \"a\"\n@@ KO \"a\"\n@@ Crash \"b \\\"q\\\"\"\n"
     assert_equal [["a", "a", "OK"], ["a #2", "a", "KO"], ["b \"q\"", "b \"q\"", "Crash"]], A.parse(out)

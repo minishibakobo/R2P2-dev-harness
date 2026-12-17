@@ -15,6 +15,9 @@ module FpgaV2
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "scope.tsv")
     IN_SCOPE_MIN = File.join(ACCEPT_DIR, "in_scope_min.txt")
+    # host と同じ結果の assert の数の下限。範囲内の数だけを見ていると、ref が途中で止まって file ごと落ちても気づかない
+    # (2026-12-16 に picoruby master へ上げた時、hash・kernel・string が 0 になっていた)
+    SAME_MIN = File.join(ACCEPT_DIR, "same_min.txt")
     DEVIATIONS = File.join(ROOT, "docs", "fpga-v2-deviations.md")
 
     # 範囲外の理由 (乖離表の範囲の行) と、assert の本文に無ければならないもの

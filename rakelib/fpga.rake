@@ -895,6 +895,9 @@ namespace :fpga do
       min = File.read(acc::IN_SCOPE_MIN).to_i
       raise "assert(s) in scope went down: #{in_scope} < #{min} (#{fpga_rel(acc::IN_SCOPE_MIN)})" if in_scope < min
       puts "  in scope went up (#{min} -> #{in_scope}): raise #{fpga_rel(acc::IN_SCOPE_MIN)}" if in_scope > min
+      same_min = File.read(acc::SAME_MIN).to_i
+      raise "assert(s) same as host went down: #{same} < #{same_min} (#{fpga_rel(acc::SAME_MIN)})" if same < same_min
+      puts "  same as host went up (#{same_min} -> #{same}): raise #{fpga_rel(acc::SAME_MIN)}" if same > same_min
     end
   end
 end
