@@ -20,9 +20,51 @@ module FpgaParallel
 
   def yjit_opts = defined?(RubyVM::YJIT) ? ["--yjit"] : []
 
-  def jobs
-    n = ENV["FPGA_JOBS"].to_s
-    n.empty? ? Etc.nprocessors : Integer(n).clamp(1, 256)
+  # 並べる本数。FPGA_JOBS が無ければ、その機械で使える CPU の数と記憶から決める (機械ごとに変わる):
+  # - CPU: Etc.nprocessors (Linux は affinity)。Linux の container は cgroup の CPU の割り当て (cpu.max / cfs_quota) でも抑える
+  # - 記憶: 使える記憶 / JOB_MB。参照インタプリタ 1 本 (fork した子と host の picoruby) は accept の basicobject で 61 MB (実測)。
+  #   大きい file (hash、string) と余裕を見て 300 MB とする
+  JOB_MB = 300
+  
+  def jobs(env: ENV)
+    n = env["FPGA_JOBS"].to_s
+    return Integer(n).clamp(1, 256) unless n.empty?
+    [cpus, (mem_mb || Float::INFINITY) / JOB_MB].min.floor.clamp(1, 256)
+  end
+  
+  def cpus(root: "/sys/fs/cgroup")
+    n = Etc.nprocessors
+    quota = cgroup_cpus(root)
+    quota ? [n, quota].min : n
+  end
+  
+  # cgroup v2 の cpu.max ("200000 100000" なら 2、"max ..." は制限無し) か v1 の cfs_quota_us / cfs_period_us。無ければ nil
+  def cgroup_cpus(root)
+    if File.file?(v2 = File.join(root, "cpu.max"))
+      q, p = File.read(v2).split
+      return q == "max" ? nil : (q.to_f / p.to_f).ceil
+    end
+    q = File.join(root, "cpu", "cpu.cfs_quota_us")
+    p = File.join(root, "cpu", "cpu.cfs_period_us")
+    return nil unless File.file?(q) && File.file?(p)
+    qv = File.read(q).to_i
+    qv.positive? ? (qv.to_f / File.read(p).to_i).ceil : nil
+  rescue SystemCallError, ArgumentError
+    nil
+  end
+  
+  # 使える記憶 (MB)。Linux は /proc/meminfo の MemAvailable と cgroup の memory.max の小さい方、macOS は hw.memsize の半分。分からなければ nil
+  def mem_mb(meminfo: "/proc/meminfo", root: "/sys/fs/cgroup")
+    if File.file?(meminfo)
+      avail = File.read(meminfo)[/^MemAvailable:\s+(\d+) kB/, 1]&.to_i&./(1024)
+      limit = File.file?(m = File.join(root, "memory.max")) ? File.read(m).strip : "max"
+      lim = limit == "max" ? nil : limit.to_i / (1024 * 1024)
+      return [avail, lim].compact.min
+    end
+    bytes = `sysctl -n hw.memsize 2>/dev/null`.to_i
+    bytes.positive? ? bytes / (1024 * 1024) / 2 : nil
+  rescue SystemCallError
+    nil
   end
 
   # CPU を使う仕事 (CRuby の参照インタプリタなど。GVL があるので thread では並ばない)。fork した子で回し、結果は Marshal で返す

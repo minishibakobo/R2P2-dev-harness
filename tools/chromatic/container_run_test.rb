@@ -10,7 +10,7 @@ class ChromaticContainerTest < Minitest::Test
 
   def test_mac_run_argv
     a = ChromaticContainer.run_argv("gw_sh", ["build.tcl"], workdir: "/w", env: {}, platform: "arm64-darwin24")
-    assert_equal %w[container run --rm --arch amd64 --rosetta -m 8G -c 4], a[0, 10]
+    assert_equal ["container", "run", "--rm", "--arch", "amd64", "--rosetta", "-m", "8G", "-c", Etc.nprocessors.to_s], a[0, 10]
     assert_includes a.each_cons(2).to_a, ["-v", "gowin:/opt/gowin"]
     assert_includes a.each_cons(2).to_a, ["-v", "/w:/work"]
     assert_equal %w[r2p2-gowin gowin-run gw_sh build.tcl], a.last(4)
@@ -19,7 +19,7 @@ class ChromaticContainerTest < Minitest::Test
 
   def test_linux_run_argv
     a = ChromaticContainer.run_argv("gw_sh", ["build.tcl"], workdir: "/w", env: {}, platform: "x86_64-linux")
-    assert_equal %w[docker run --rm --platform linux/amd64 --memory 8g --cpus 4], a[0, 9]
+    assert_equal ["docker", "run", "--rm", "--platform", "linux/amd64", "--memory", "8g", "--cpus", Etc.nprocessors.to_s], a[0, 9]
   end
 
   def test_license_dir_is_mounted_read_only

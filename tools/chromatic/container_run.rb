@@ -7,6 +7,8 @@
 # (License Server なら GOWIN_LICENSE_SERVER=<port>@<host>)。
 # ライセンスがホストの MAC に紐づく場合は GOWIN_MAC=<aa:bb:...> で container の MAC を固定する
 # (docker / podman は --mac-address。Apple container で固定できるかは未確認、C0 で確かめる)。
+require "etc"
+
 module ChromaticContainer
   class Error < StandardError; end
 
@@ -48,7 +50,7 @@ module ChromaticContainer
 
   def resource_args(rt, env)
     mem = env["GOWIN_MEM"] || "8G"
-    cpus = env["GOWIN_CPUS"] || "4"
+    cpus = env["GOWIN_CPUS"] || Etc.nprocessors.to_s # 既定はホストの CPU の数
     if rt == "container"
       ["--arch", "amd64", "--rosetta", "-m", mem, "-c", cpus]
     else

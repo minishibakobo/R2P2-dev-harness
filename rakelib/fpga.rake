@@ -175,6 +175,9 @@ namespace :fpga do
     puts `verilator --version`.strip if fpga_tool?("verilator")
     puts `iverilog -V 2>&1`.lines.first.to_s.strip if fpga_tool?("iverilog")
     puts FPGA_SURFER_LINUX_HINT if fpga_os == :linux && !fpga_tool?("surfer")
+    # 並べる本数と YJIT (参照インタプリタの速さ)。本数は CPU の数・cgroup の割り当て・記憶から決まる (FPGA_JOBS で上書き)
+    puts format("%-10s %d (cpus %d, memory %s MB)", "jobs", FpgaParallel.jobs, FpgaParallel.cpus, FpgaParallel.mem_mb || "?")
+    puts format("%-10s %s", "yjit", defined?(RubyVM::YJIT) ? "on (#{RUBY_VERSION})" : "missing (optional, #{RUBY_VERSION} was built without YJIT; build Ruby with rustc present)")
     require_fpga_tools!
   end
 

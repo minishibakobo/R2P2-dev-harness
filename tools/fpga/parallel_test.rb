@@ -1,6 +1,7 @@
 require "minitest/autorun"
 require "json"
 require "tmpdir"
+require "fileutils"
 require_relative "parallel"
 
 class FpgaParallelTest < Minitest::Test
@@ -69,6 +70,36 @@ class FpgaParallelTest < Minitest::Test
       rec = JSON.parse(File.read(file))["t"]
       assert_operator rec["d"], :>=, 0.05
       assert_equal %w[a b c d], rec.keys.sort
+    end
+  end  
+
+  # CPU の数は container の cgroup の割り当てでも抑える (v2 の cpu.max、v1 の cfs_quota)
+  def test_cgroup_cpus
+    Dir.mktmpdir do |d|
+      assert_nil FpgaParallel.cgroup_cpus(d)
+      File.write(File.join(d, "cpu.max"), "max 100000\n")
+      assert_nil FpgaParallel.cgroup_cpus(d)
+      File.write(File.join(d, "cpu.max"), "250000 100000\n")
+      assert_equal 3, FpgaParallel.cgroup_cpus(d)
+    end
+    Dir.mktmpdir do |d|
+      FileUtils.mkdir_p File.join(d, "cpu")
+      File.write(File.join(d, "cpu", "cpu.cfs_quota_us"), "200000\n")
+      File.write(File.join(d, "cpu", "cpu.cfs_period_us"), "100000\n")
+      assert_equal 2, FpgaParallel.cgroup_cpus(d)
+      File.write(File.join(d, "cpu", "cpu.cfs_quota_us"), "-1\n")
+      assert_nil FpgaParallel.cgroup_cpus(d)
+    end
+  end
+
+  # 記憶は MemAvailable と memory.max の小さい方
+  def test_mem_mb_linux
+    Dir.mktmpdir do |d|
+      mi = File.join(d, "meminfo")
+      File.write(mi, "MemTotal:       16000000 kB\nMemAvailable:    8388608 kB\n")
+      assert_equal 8192, FpgaParallel.mem_mb(meminfo: mi, root: d)
+      File.write(File.join(d, "memory.max"), (2 * 1024 * 1024 * 1024).to_s)
+      assert_equal 2048, FpgaParallel.mem_mb(meminfo: mi, root: d)
     end
   end
 end

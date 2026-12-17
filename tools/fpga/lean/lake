@@ -13,7 +13,7 @@
 #   FPGA_LEAN_VOLUME     volume の名前 (既定 r2p2-lean)
 #   FPGA_LEAN_ELAN       elan の版 (既定 v4.5.0)
 #   FPGA_LEAN_DIR        lake のプロジェクト (既定 fpga/lean)
-#   FPGA_LEAN_MEM / FPGA_LEAN_CPUS  Apple container の資源 (既定 4G / 4)
+#   FPGA_LEAN_MEM / FPGA_LEAN_CPUS  Apple container の資源 (既定 4G / ホストの CPU の数)
 #
 # volume を捨てる: `container volume rm r2p2-lean` (docker / podman も同じ形)。
 # ホスト (macOS) と container (Linux) で fpga/lean/.lake を共有しない: OS を替える時は .lake を消す。
@@ -59,7 +59,7 @@ exec lake "$@"
 
 # Apple container は既定の資源が小さい (bv_decide と link に足りる分を渡す)
 extra=""
-[ "$rt" = container ] && extra="-m ${FPGA_LEAN_MEM:-4G} -c ${FPGA_LEAN_CPUS:-4}"
+[ "$rt" = container ] && extra="-m ${FPGA_LEAN_MEM:-4G} -c ${FPGA_LEAN_CPUS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc)}"
 # shellcheck disable=SC2086
 exec "$rt" run --rm $extra -e "ELAN_VERSION=$elan" -v "$volume:/elan" -v "$proj:/work" -w /work \
   "$image" sh -c "$inner" lake "$@"
