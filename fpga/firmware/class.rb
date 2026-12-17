@@ -872,12 +872,27 @@ class BasicObject
   end
 
   # C: src/class.c mrb_f_send
-  def __send__(name, *args, &blk)
-    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, true) # L:TAG_SYM send_method の mrb_obj_to_sym
+  def __send__(name, *args, **kw, &blk)
+    __fpga_send_missing_check(self, __fpga_obj_to_sym(name))
+    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, true, __fpga_h_size(__fpga_addr(kw)) > 0 ? kw : nil) # L:TAG_SYM send_method の mrb_obj_to_sym
   end
 end
 
 module Kernel
+  # 名前のメソッドが無く、method_missing が send / __send__ / public_send そのものなら、名前を引き直し続けるので SystemStackError
+  # C: src/vm.c send_method
+  def __fpga_send_missing_check(recv, sym)
+    cls = __fpga_addr(__fpga_class_of(recv))
+    return unless __fpga_search(cls, sym) == 0
+    m = __fpga_and(__fpga_search(cls, __fpga_addr(:method_missing)), -4) # L:VIS_MASK (~3)
+    return if m == 0 # funcall
+    if m == __fpga_and(__fpga_search(__fpga_addr(BasicObject), __fpga_addr(:__send__)), -4) ||
+       m == __fpga_and(__fpga_search(__fpga_addr(Kernel), __fpga_addr(:send)), -4) ||
+       m == __fpga_and(__fpga_search(__fpga_addr(Kernel), __fpga_addr(:public_send)), -4)
+      __fpga_op_stack_err
+    end
+  end
+
   # nil? (kernel.c の mrb_false、NilClass は mrb_true)
   # C: src/kernel.c mrb_false
   def nil?
@@ -890,13 +905,15 @@ module Kernel
   end
 
   # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_f_send
-  def send(name, *args, &blk)
-    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, true) # L:TAG_SYM send_method の mrb_obj_to_sym
+  def send(name, *args, **kw, &blk)
+    __fpga_send_missing_check(self, __fpga_obj_to_sym(name))
+    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, true, __fpga_h_size(__fpga_addr(kw)) > 0 ? kw : nil) # L:TAG_SYM send_method の mrb_obj_to_sym
   end
 
   # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_f_public_send
-  def public_send(name, *args, &blk)
-    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, false) # L:TAG_SYM send_method の mrb_obj_to_sym
+  def public_send(name, *args, **kw, &blk)
+    __fpga_send_missing_check(self, __fpga_obj_to_sym(name))
+    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, false, __fpga_h_size(__fpga_addr(kw)) > 0 ? kw : nil) # L:TAG_SYM send_method の mrb_obj_to_sym
   end
 
   # C: src/kernel.c obj_respond_to

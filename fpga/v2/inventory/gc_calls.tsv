@@ -131,6 +131,7 @@ class.rb BasicObject#__send__	src/class.c mrb_f_send	barrier free realloc	arena_
 class.rb Class#allocate	src/class.c mrb_instance_alloc		arena_restore arena_save free realloc	
 class.rb Class#initialize	src/class.c mrb_class_initialize		arena_restore arena_save free realloc	
 class.rb Class.new	src/class.c mrb_class_new_class	barrier free realloc	arena_restore arena_save free realloc	barrier
+class.rb Kernel#__fpga_send_missing_check	src/vm.c send_method	barrier free realloc	arena_restore arena_save free realloc	barrier
 class.rb Kernel#extend	src/class.c mrb_obj_extend	barrier free realloc	arena_restore arena_save free realloc	barrier
 class.rb Kernel#is_a?	src/kernel.c mrb_obj_is_kind_of_m		arena_restore arena_save free realloc	
 class.rb Kernel#nil?	src/kernel.c mrb_false		arena_restore arena_save free realloc	
