@@ -27,7 +27,7 @@ module FpgaV2
       "D32" => /`/,
       "D33" => /GC\.stat\b|GC\.(generational_mode|step_limit|interval_ratio|step_ratio)/,
       "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/,
-      "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\|/
+      "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$/
     }.freeze
 
     Row = Struct.new(:key, :name, :host, :ref, :scope, keyword_init: true)

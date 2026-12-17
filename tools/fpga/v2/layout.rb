@@ -225,6 +225,9 @@ module FpgaV2
     CLASS_IS_ORIGIN = 1 << 30
     # C: include/mruby/class.h MRB_FL_CLASS_IS_PREPENDED
     CLASS_IS_PREPENDED = 1 << 31
+    # iv の枠が無い型 (String ほか) の物が、側の表 (mrb->giv) に iv の表を持つ印。見出しの語では flags の bit 19 = 語の bit 31 (internal.h の MRB_FL_HAS_GIV)
+    # C: include/mruby/internal.h MRB_FL_HAS_GIV
+    MRB_FL_HAS_GIV = 1 << 31
     # C: include/mruby/class.h MRB_FL_CLASS_EQ_DEFINED
     CLASS_EQ_DEFINED = 1 << 28
     # 例外の flags の印 (error.c、raise が cause: を渡された例外)。flags の bit 17 は語の bit 29
@@ -368,7 +371,15 @@ module FpgaV2
       [:task_q_dormant, 1], [:task_q_ready, 1], [:task_q_waiting, 1], [:task_q_suspended, 1], [:task_tick, 1],
       [:task_wakeup_tick, 1], [:task_switching, 1], [:task_running, 1],
       # picoruby-machine の src/heap.c の static (picorb_heap_estalloc、picorb_heap_start、picorb_heap_end)。像だけの欄 (D18、計画 S6-1)
-      [:est_heap, 1], [:est_heap_start, 1], [:est_heap_end, 1]
+      [:est_heap, 1], [:est_heap_start, 1], [:est_heap_end, 1],
+      # mrb_gc の reclaim_hold と giv_proc、mrb_state の giv (iv の枠が無い型の側の表の khash、variable.c)。番号を付け直さないよう後ろに足した (計画 S6-4)
+      # C: include/mruby/gc.h mrb_gc
+      [:gc_reclaim_hold, 1], [:gc_giv_proc, 1],
+      # C: include/mruby.h mrb_state
+      [:giv, 1],
+      # stress (D87): N 回の確保ごとに mrb_full_gc (C の MRB_GC_STRESS は毎回で N = 1 が同じ)。0 は無し。像だけの欄 (D18)
+      # C: none (D87)
+      [:gc_stress, 1], [:gc_stress_count, 1]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze

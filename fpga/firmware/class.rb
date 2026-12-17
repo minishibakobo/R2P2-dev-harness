@@ -109,14 +109,25 @@ class Object
   # --- インスタンス変数 (variable.c の mrb_iv_get / mrb_iv_set)
   # C: src/variable.c mrb_iv_get
   def __fpga_iv_get(obj, sym)
-    return nil unless __fpga_iv_p(obj)
+    unless __fpga_iv_p(obj)
+      if __fpga_image(1110) > 0 && __fpga_giv_obj_p(obj) # L:IMG_giv
+        t = __fpga_giv_tbl(obj, false)
+        row = __fpga_tbl_find(t, sym)
+        return __fpga_ldv(row + 4) if row > 0
+      end
+      return nil
+    end
     row = __fpga_tbl_find(__fpga_ld32(__fpga_addr(obj) + 60), sym) # L:IV
     row == 0 ? nil : __fpga_ldv(row + 4)
   end
 
   # C: src/variable.c mrb_iv_set
   def __fpga_iv_set(obj, sym, v)
-    __fpga_raise(ArgumentError, "cannot set instance variable") unless __fpga_iv_p(obj)
+    unless __fpga_iv_p(obj)
+      __fpga_raise(ArgumentError, "cannot set instance variable") unless __fpga_giv_obj_p(obj)
+      __fpga_check_frozen(__fpga_addr(obj))
+      return __fpga_tbl_set(__fpga_giv_tbl(obj, true), sym, v)
+    end
     __fpga_check_frozen(__fpga_addr(obj)) # mrb_obj_iv_set
     __fpga_tbl_set(__fpga_iv_tbl(__fpga_addr(obj)), sym, v)
   end
@@ -124,7 +135,19 @@ class Object
   # 行を消す (開番地法の表なので、消した行を除いて行の並びを作り直す)。消した値か undef
   # C: src/variable.c mrb_iv_remove (D06)
   def __fpga_iv_remove(obj, sym)
-    return __fpga_undef unless __fpga_iv_p(obj)
+    unless __fpga_iv_p(obj)
+      if __fpga_image(1110) > 0 && __fpga_giv_obj_p(obj) # L:IMG_giv
+        __fpga_check_frozen(__fpga_addr(obj))
+        t = __fpga_giv_tbl(obj, false)
+        row = __fpga_tbl_find(t, sym)
+        if row > 0
+          val = __fpga_ldv(row + 4)
+          __fpga_tbl_delete(t, sym)
+          return val
+        end
+      end
+      return __fpga_undef
+    end
     o = __fpga_addr(obj)
     __fpga_check_frozen(o)
     t = __fpga_ld32(o + 60) # L:IV

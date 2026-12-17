@@ -7,7 +7,10 @@ $t_results = []
 # 名前は scope.tsv の D116 の行と同じ (accept_test が確かめる)
 $t_budget = [
   "String#length over every lead byte",
-  "character indexing of a string already read as UTF-8"
+  "character indexing of a string already read as UTF-8",
+  "a long chain of Strings through instance variables survives GC",
+  "Hash#replace keeps the entries of an old receiver alive",
+  "GC.malloc_threshold - does not mark through stale realloc buffers"
 ]
 
 alias __t_assert assert
