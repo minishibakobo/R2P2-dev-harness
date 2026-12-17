@@ -9,7 +9,7 @@ C の符号付きの `/` `%` (0 側に丸める) は `BitVec.sdiv` / `BitVec.sre
 例外は `Except Err I64` の `.error` にする。例外を上げない演算 (比較、ビット演算) は値をそのまま返す。
 
 写していないもの: `-@` と `abs` は mrblib/numeric.rb が `-1 * self` と `self < 0 ? -self : self` に落とすので、
-`intMul` と `intLt` に帰着する (別の定義は無い)。`**` (src/numeric.c mrb_int_pow) は後段。
+`intMul` と `intLt` に帰着する (別の定義は無い)。
 -/
 namespace MrbInt
 
@@ -84,6 +84,39 @@ def intAddilv (a : I64) (c : BitVec 8) : Result := intAdd a (c.zeroExtend 64)
 
 -- C: src/vm.c CASE(OP_SUBILV) (OP_MATHILV(sub))
 def intSubilv (a : I64) (c : BitVec 8) : Result := intSub a (c.zeroExtend 64)
+
+/-! ## 累乗 -/
+
+/-- `**` の結果。指数が負なら Float の側に出る (整数の意味の外)。 -/
+inductive PowResult where
+  /-- 指数が 0 以上: Integer か、桁あふれの RangeError (`mrb_int_overflow(mrb, "power")`)。 -/
+  | int (r : Result)
+  /-- 指数が負: `pow((double)base, (double)exp)` の Float (MRB_NO_FLOAT なら RangeError "negative power")。 -/
+  | float
+
+-- C: src/numeric.c mrb_int_pow の `for (;;)` (MRB_USE_BIGINT 無し)。2 進の累乗法で、掛けるたびに桁あふれを見る。
+-- C の loop は回数を持たない。`exp` は 0 以上 (2^63 未満) で 1 回ごとに半分になるので 64 回で必ず終わる。
+-- ここでは構造的な再帰にするために回数の上限 `fuel` を持たせる (`intPow` が 64 を渡す。使い切る行には届かない)
+def powLoop : Nat → I64 → I64 → I64 → Result
+  | 0, result, _, _ => .ok result
+  | fuel + 1, result, base, exp =>
+    -- if (exp & 1) { if (mrb_int_mul_overflow(result, base, &result)) mrb_int_overflow(mrb, "power"); }
+    match (if exp &&& 1#64 != 0#64 then intMul result base else .ok result) with
+    | .error e => .error e
+    | .ok result =>
+      -- exp >>= 1; if (exp == 0) break;
+      let exp := exp.sshiftRight 1
+      if exp == 0#64 then .ok result
+      else
+        -- if (mrb_int_mul_overflow(base, base, &base)) mrb_int_overflow(mrb, "power");
+        match intMul base base with
+        | .error e => .error e
+        | .ok base => powLoop fuel result base exp
+
+-- C: src/numeric.c mrb_int_pow (Integer#**、int_pow が呼ぶ)。MRB_USE_BIGINT 無し、指数は Integer。
+-- 指数が負なら Float (`exp < 0` の分岐)、そうでなければ `result = 1` から loop
+def intPow (base exp : I64) : PowResult :=
+  if exp.slt 0#64 then .float else .int (powLoop 64 1#64 base exp)
 
 /-! ## 除算と剰余 (floor 側に丸める) -/
 

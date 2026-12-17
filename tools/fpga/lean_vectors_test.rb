@@ -8,8 +8,8 @@ require "tmpdir"
 #    全行を 1 本の mruby ソースコードにして 1 回だけ走らせ、結果か例外の class を行ごとに比べる。
 #    Lean の定義は C を人が読んで写したものなので、同じ C から build した VM と比べて写し間違いを見つける。
 #    oracle が無ければ skip (`rake fpga:picoruby`)。
-# 2. CRuby の多倍長の整数で書いたモデル。oracle が無い環境でも回る。mruby に固有の端 (0 % 0、幅が MIN のシフト)
-#    は oracle で確かめた値を写してあるだけなので、独立な検査は 1. のほう。
+# 2. CRuby の多倍長の整数で書いたモデル。oracle が無い環境でも回る。mruby に固有の端 (0 % 0、幅が MIN のシフト、
+#    指数が負の ** が Float になること) は oracle で確かめた値を写してあるだけなので、独立な検査は 1. のほう。
 #
 # ベクトルの形は fpga/lean/Vectors.lean の先頭。
 class FpgaLeanVectorsTest < Minitest::Test
@@ -23,13 +23,21 @@ class FpgaLeanVectorsTest < Minitest::Test
   # ベクトルの op => mruby の演算子 (oracle に評価させる式)
   BINARY = {
     "add" => "+", "sub" => "-", "mul" => "*", "div" => "/", "mod" => "%", "shl" => "<<", "shr" => ">>",
-    "lt" => "<", "le" => "<=", "gt" => ">", "ge" => ">=", "eq" => "==", "and" => "&", "or" => "|", "xor" => "^"
+    "lt" => "<", "le" => "<=", "gt" => ">", "ge" => ">=", "eq" => "==", "and" => "&", "or" => "|", "xor" => "^",
+    "pow" => "**"
   }.freeze
   IMMEDIATE = { "addi" => "+", "subi" => "-" }.freeze
-  # 32bit × 2 回の回路のベクトル => 同じ意味の op
-  HALVES = { "add64h" => "add", "sub64h" => "sub", "lth" => "lt", "leh" => "le", "eqh" => "eq" }.freeze
+  # 回路のベクトル (32bit × 2 回、部分積の乗算、半分ずつのシフト、引き戻し法の除算) => 同じ意味の op
+  HALVES = {
+    "add64h" => "add", "sub64h" => "sub", "mul64h" => "mul", "lth" => "lt", "leh" => "le", "eqh" => "eq",
+    "shl64h" => "shl", "shr64h" => "shr", "divc" => "div", "modc" => "mod"
+  }.freeze
+  # 結果が 切り詰めた 64bit と 桁あふれの旗 の 2 欄のもの => CRuby での (切り詰める前の) 値
+  WRAPPED = {
+    "add64h" => ->(a, b) { a + b }, "sub64h" => ->(a, b) { a - b }, "mul64h" => ->(a, b) { a * b }
+  }.freeze
   OPS = (BINARY.keys + IMMEDIATE.keys + HALVES.keys + ["not"]).freeze
-  RAISING = %w[add sub mul div shl shr addi subi].freeze
+  RAISING = %w[add sub mul div shl shr addi subi pow shl64h shr64h divc].freeze
 
   Row = Struct.new(:line_no, :op, :a, :b, :result, :overflow)
 
@@ -54,11 +62,23 @@ class FpgaLeanVectorsTest < Minitest::Test
       fit(a << w)
     end
 
+    # Integer#**。指数が負なら Float (値は見ない)。CRuby は大きすぎる指数を計算しないので、底が 0 / ±1 のときと
+    # 指数が 64 以上のとき (それ以外の底は必ず 64bit に入らない) を先に片付ける
+    def pow(a, b)
+      return :Float if b.negative?
+      return 1 if b.zero?
+      return a.zero? || a == 1 || b.even? ? a.abs : a if a.abs <= 1
+      return :RangeError if b >= 64
+
+      fit(a**b)
+    end
+
     def call(op, a, b)
       case op
       when "add", "addi" then fit(a + b)
       when "sub", "subi" then fit(a - b)
       when "mul" then fit(a * b)
+      when "pow" then pow(a, b)
       when "div" then b.zero? ? :ZeroDivisionError : fit(a.div(b)) # floor。MIN / -1 だけが入らない
       when "mod" then b.zero? ? :ZeroDivisionError : a % b # floor。符号は除数に合う。0 % 0 も ZeroDivisionError
       when "shl" then shl(a, b)
@@ -83,12 +103,12 @@ class FpgaLeanVectorsTest < Minitest::Test
     n >= 2**63 ? n - 2**64 : n
   end
 
-  # 結果の欄: 16 桁の 16 進 (値)、0 か 1 (比較)、例外の class
+  # 結果の欄: 16 桁の 16 進 (値)、0 か 1 (比較)、例外の class、Float (指数が負の **)
   def self.result(text)
     case text
     when /\A\h{16}\z/ then signed(text)
     when "0", "1" then Integer(text)
-    when "RangeError", "ZeroDivisionError" then text.to_sym
+    when "RangeError", "ZeroDivisionError", "Float" then text.to_sym
     else raise ArgumentError, "bad result: #{text.inspect}"
     end
   end
@@ -144,6 +164,7 @@ class FpgaLeanVectorsTest < Minitest::Test
     when /\A-?\d+\z/ then text.to_i
     when "true" then 1
     when "false" then 0
+    when /\A-?(\d+\.\d+(e[-+]?\d+)?|Infinity)\z/, "NaN" then :Float
     else text.to_sym
     end
   end
@@ -167,9 +188,8 @@ class FpgaLeanVectorsTest < Minitest::Test
   # 意味の側の答え (oracle か CRuby のモデル) から、その行が正しいか。回路のベクトルは意味の答えから読み替える:
   # 桁あふれの旗は RangeError かどうか、結果は切り詰めた 64bit (あふれたときの値は意味の側に無いので CRuby で作る)
   def agrees?(row, answer)
-    case row.op
-    when "add64h", "sub64h"
-      wrapped = self.class.signed(format("%016x", (row.op == "add64h" ? row.a + row.b : row.a - row.b) & MASK))
+    if WRAPPED.key?(row.op)
+      wrapped = self.class.signed(format("%016x", WRAPPED.fetch(row.op).call(row.a, row.b) & MASK))
       row.overflow == (answer == :RangeError ? 1 : 0) && row.result == (answer == :RangeError ? wrapped : answer)
     else
       row.overflow.nil? && row.result == answer
@@ -219,9 +239,12 @@ class FpgaLeanVectorsTest < Minitest::Test
       assert(by_op[op].any? { |row| row.result == :RangeError }, "#{op} has no RangeError vector")
       assert(by_op[op].any? { |row| row.result.is_a?(Integer) }, "#{op} has no value vector")
     end
-    %w[add64h sub64h].each do |op|
+    WRAPPED.each_key do |op|
       assert_equal [0, 1], by_op[op].map(&:overflow).uniq.sort, "#{op} needs both overflow flags"
     end
+    assert_includes by_op["pow"].map(&:result), :Float
+    assert_equal 1, by_op["pow"].find { |row| row.a.zero? && row.b.zero? }&.result
+    %w[divc modc].each { |op| assert_includes by_op[op].map(&:result), :ZeroDivisionError }
     assert_equal :ZeroDivisionError, by_op["mod"].find { |row| row.a.zero? && row.b.zero? }&.result
     assert_equal 0, by_op["shl"].find { |row| row.a == 1 && row.b == INT_MIN }&.result
   end
@@ -243,5 +266,14 @@ class FpgaLeanVectorsTest < Minitest::Test
     assert_equal :RangeError, Model.call("shr", 0, INT_MIN)
     assert_equal(-1, Model.call("shr", -1, INT_MAX))
     assert_equal :RangeError, Model.call("shr", 1, -63)
+    assert_equal 1, Model.call("pow", 0, 0)
+    assert_equal 0, Model.call("pow", 0, INT_MAX)
+    assert_equal(-1, Model.call("pow", -1, INT_MAX))
+    assert_equal 1, Model.call("pow", -1, INT_MAX - 1)
+    assert_equal INT_MIN, Model.call("pow", -2, 63)
+    assert_equal :RangeError, Model.call("pow", 2, 63)
+    assert_equal :RangeError, Model.call("pow", 2, INT_MAX)
+    assert_equal :Float, Model.call("pow", 2, -1)
+    assert_equal :Float, Model.call("pow", 0, INT_MIN)
   end
 end

@@ -108,7 +108,9 @@ private theorem numShift_left (v w : I64) (hw : w.slt 0#64 = false) (h63 : shift
     · rfl
     · rename_i hc
       unfold shiftWidthMax intMin at *
-      split <;> rename_i h <;> (congr 1; bv_decide)
+      split <;> rename_i h
+      · congr 1; bv_decide
+      · rw [mul_one_shiftLeft]
 
 /-- `<<` で幅が 0 以上: 数学の `v * 2^w` が 64bit に入ればその値、入らなければ RangeError。 -/
 private theorem intLshift_nonneg (v w : I64) (hw : w.slt 0#64 = false) :

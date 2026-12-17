@@ -40,4 +40,8 @@ theorem slt_zero_iff (a : I64) : a.slt 0#64 = true ↔ a.toInt < 0 := by
 theorem toInt_neg_of_ne (a : I64) (h : a.toInt ≠ -2 ^ 63) : (-a).toInt = -a.toInt :=
   BitVec.toInt_neg_of_ne_intMin (fun e => h (by rw [e]; decide))
 
+/-- 2 の累乗を掛けるのは左シフト (`mrb_num_shift` の負の側の `val * ((mrb_int)1 << width)`)。 -/
+theorem mul_one_shiftLeft (v w : I64) : v * (1#64 <<< w) = v <<< w := by
+  rw [BitVec.shiftLeft_eq' (x := 1#64), ← BitVec.twoPow_eq, BitVec.mul_twoPow_eq_shiftLeft]; rfl
+
 end MrbInt
