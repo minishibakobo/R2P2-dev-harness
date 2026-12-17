@@ -119,7 +119,7 @@ module FpgaCorpus
 
   # name => { "mrb" =>, "dump" =>, "hex" =>, "lst" => }。1 本ごとに mrbc と変換器 (外の process) を回すので thread で並べる
   def build_all(mrbc, picoruby)
-    FpgaParallel.threads(sources) do |src|
+    FpgaParallel.threads(sources, timing: "corpus") do |src|
       name = File.basename(src, ".rb")
       mrb, dump = compile(src, mrbc)
       hex, lst = Dir.mktmpdir do |dir|

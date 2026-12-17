@@ -1,4 +1,6 @@
 require "minitest/autorun"
+require "json"
+require "tmpdir"
 require_relative "parallel"
 
 class FpgaParallelTest < Minitest::Test
@@ -52,5 +54,21 @@ class FpgaParallelTest < Minitest::Test
     assert_operator FpgaParallel.jobs, :>=, 1
   ensure
     ENV["FPGA_JOBS"] = old
+  end  
+
+  # timing: 前の回の所要時間の長い順に始め (記録の無い物は先頭)、返す順は items の順のまま。所要時間を記録する
+  def test_longest_first_and_recorded
+    Dir.mktmpdir do |d|
+      file = File.join(d, "timings.json")
+      File.write(file, JSON.generate("t" => { "a" => 1.0, "b" => 9.0, "c" => 5.0 }))
+      assert_equal [3, 1, 2, 0], FpgaParallel.order(%w[a b c d], "t", file: file) # d は記録が無いので先頭
+      starts = FpgaParallel.threads(%w[a b c d], jobs: 1, timing: "t", timings: file) { |x| x } # jobs 1 はその場で順に
+      assert_equal %w[a b c d], starts
+      out = FpgaParallel.map(%w[a b c d], jobs: 2, timing: "t", timings: file) { |x| sleep 0.05 if x == "d"; x.upcase }
+      assert_equal %w[A B C D], out
+      rec = JSON.parse(File.read(file))["t"]
+      assert_operator rec["d"], :>=, 0.05
+      assert_equal %w[a b c d], rec.keys.sort
+    end
   end
 end

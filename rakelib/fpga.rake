@@ -249,7 +249,7 @@ namespace :fpga do
     tbs = fpga_testbenches
     raise "no testbenches in fpga/tb/" if tbs.empty?
     # (tb, シミュレーター) ごとに並べる。build の dir は tb ごと・シミュレーターごとに別。出力は組ごとにまとめて出す
-    runs = FpgaParallel.map(tbs.product(%w[verilator icarus])) do |tb, sim|
+    runs = FpgaParallel.map(tbs.product(%w[verilator icarus]), timing: "tb") do |tb, sim|
       ok, out = fpga_capture do
         puts "\n=== #{tb} (#{sim}) ==="
         begin
@@ -286,6 +286,7 @@ require_relative "../tools/fpga/emu"
 require_relative "../tools/fpga/fuzz"
 require_relative "../tools/fpga/gap"
 require_relative "../tools/fpga/parallel"
+FpgaParallel.enable_yjit # 参照インタプリタ (CRuby) を YJIT で (Ruby が YJIT 付きの時だけ)
 require_relative "../tools/fpga/synth"
 require_relative "../tools/fpga/oracle"
 require "open3"
@@ -510,7 +511,7 @@ namespace :fpga do
       require_fpga_tools!
       fpga_emu_exe(1000, FpgaEmu::DEFAULT_MHZ) # 並べる前に親で build する
       hexes = Dir[File.join(FpgaCorpus::DIR, "*.hex")].sort
-      runs = FpgaParallel.map(hexes) { |hex| fpga_capture { fpga_emulate(hex, ms: 600, ce_div: 1000, verbose: false) } }
+      runs = FpgaParallel.map(hexes, timing: "emu") { |hex| fpga_capture { fpga_emulate(hex, ms: 600, ce_div: 1000, verbose: false) } }
       runs.each { |_, out| print out }
       failed = hexes.zip(runs).reject { |_, (ok, _)| ok }.map(&:first)
       raise "board emulation differs from the reference: #{failed.map { |h| File.basename(h) }.join(', ')}" unless failed.empty?
@@ -523,7 +524,7 @@ namespace :fpga do
     hexes = Dir[File.join(FpgaCorpus::DIR, "*.hex")].sort
     raise "no fpga/corpus/*.hex. Run `rake fpga:corpus`" if hexes.empty?
     fpga_runner # 並べる前に親で1回だけ build する
-    rows = FpgaParallel.map(hexes) do |hex|
+    rows = FpgaParallel.map(hexes, timing: "check") do |hex|
       name = File.basename(hex, ".hex")
       stim = fpga_stim_path(hex)
       ref = fpga_ref_trace(hex, stim: stim, max: FPGA_DEFAULT_STEPS)
@@ -600,7 +601,7 @@ namespace :fpga do
     dir = File.join(FPGA_BUILD_DIR, "oracle")
     FileUtils.rm_rf dir
     FileUtils.mkdir_p dir
-    results = FpgaParallel.threads(FpgaGap.targets) { |path| FpgaOracle.run(path, dir: dir) }
+    results = FpgaParallel.threads(FpgaGap.targets, timing: "oracle") { |path| FpgaOracle.run(path, dir: dir) }
     File.write(File.join(dir, "oracle.json"), JSON.pretty_generate(results.map(&:to_h).map { |h| h.merge(path: FpgaGap.rel(h[:path])) }))
     results.group_by(&:status).sort_by { |k, _| k.to_s }.each { |st, rs| puts format("%-13s %d", st, rs.size) }
     puts "outputs: #{fpga_rel(dir)}"
@@ -616,7 +617,7 @@ namespace :fpga do
     FileUtils.mkdir_p dir
     fpga_runner # 並べる前に親で1回だけ build する
     # 1 本ごとに変換し、変換できたものは参照とコアで走らせて突き合わせ、コアのコンソールの出力を host の PicoRuby (oracle) と比べる
-    results = FpgaParallel.map(FpgaGap.targets) do |path|
+    results = FpgaParallel.map(FpgaGap.targets, timing: "gap") do |path|
       r = FpgaGap.check(path, mrbc: mrbc, dir: dir)
       if r[:status] == :converted
         ref = fpga_ref_trace(r[:hex], stim: nil, max: FPGA_DEFAULT_STEPS)
@@ -791,7 +792,7 @@ namespace :fpga do
     task check: "fpga:picoruby" do
       require_relative "../tools/fpga/v2/build"
       progs = Dir[File.join(FPGA_DIR, "v2", "programs", "*.rb")].sort
-      results = FpgaParallel.map(progs) do |path|
+      results = FpgaParallel.map(progs, timing: "v2programs") do |path|
         host, = Open3.capture2(FpgaConverter.default_picoruby, path)
         out, ref = FpgaV2::Build.run_source(File.read(path))
         [File.basename(path, ".rb"), host.b == out, ref.steps, ref.stats[:trap]]
@@ -805,7 +806,7 @@ namespace :fpga do
     task :pins, [:until_ms] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/pins"
       until_ms = (args[:until_ms] || FpgaV2::Pins::UNTIL_MS).to_i
-      results = FpgaParallel.map(FpgaV2::Pins.programs) { |path| FpgaV2::Pins.check(path, until_ms: until_ms) }
+      results = FpgaParallel.map(FpgaV2::Pins.programs, timing: "v2pins") { |path| FpgaV2::Pins.check(path, until_ms: until_ms) }
       results.each do |r|
         puts format("%-4s %-16s %4d pin change(s) up to %d ms, %8d insns", r.ok? ? "ok" : "DIFF", r.name, r.ref_pins.size, until_ms, r.steps)
         next if r.ok?
@@ -870,7 +871,7 @@ namespace :fpga do
       errors = acc.check_scope
       raise "scope.tsv is wrong:\n  #{errors.join("\n  ")}" unless errors.empty?
       names = args[:names] ? args[:names].split(/[ +]/) : acc.names
-      results = FpgaParallel.map(names) { |n| acc.check(n, picoruby: FpgaConverter.default_picoruby) }
+      results = FpgaParallel.map(names, timing: "accept") { |n| acc.check(n, picoruby: FpgaConverter.default_picoruby) }
       dir = File.join(FPGA_BUILD_DIR, "v2accept")
       FileUtils.mkdir_p dir
       rows = results.map do |r|
@@ -905,8 +906,8 @@ namespace :test do
     Rake::Task["fpga:picoruby"].invoke if vendor_ready?
     # テストのファイルごとに ruby を並べて回す (FPGA_JOBS)。出力はファイルの名前の順にまとめて出す
     tests = Dir[File.join(HARNESS_ROOT, "tools", "fpga", "**", "*_test.rb")].sort # v2/ も
-    runs = FpgaParallel.threads(tests) do |test_file|
-      out, st = Open3.capture2e(RbConfig.ruby, test_file)
+    runs = FpgaParallel.threads(tests, timing: "test") do |test_file|
+      out, st = Open3.capture2e(RbConfig.ruby, *FpgaParallel.yjit_opts, test_file)
       [test_file, out, st.success?]
     end
     runs.each { |test_file, out, _| puts "#{RbConfig.ruby} #{test_file}", out }
