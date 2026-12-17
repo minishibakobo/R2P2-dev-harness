@@ -175,7 +175,7 @@ class.rb Object#__fpga_define	src/class.c mrb_define_method_raw	barrier free rea
 class.rb Object#__fpga_include_module	src/class.c mrb_include_module	barrier	arena_restore arena_save free realloc	barrier
 class.rb Object#__fpga_include_module_at	src/class.c include_module_at	barrier		barrier
 class.rb Object#__fpga_instance_alloc	src/class.c mrb_instance_alloc		arena_restore arena_save free realloc	
-class.rb Object#__fpga_iv_get	src/variable.c mrb_iv_get	free		free
+class.rb Object#__fpga_iv_get	src/variable.c mrb_iv_get	free	free	
 class.rb Object#__fpga_iv_remove	src/variable.c mrb_iv_remove (D06)	free realloc	arena_restore arena_save free realloc	
 class.rb Object#__fpga_iv_set	src/variable.c mrb_iv_set	barrier free realloc	arena_restore arena_save free realloc	barrier
 class.rb Object#__fpga_iv_tbl	src/variable.c mrb_obj_iv_set (D06)	barrier free realloc		barrier free realloc
@@ -186,6 +186,7 @@ class.rb Object#__fpga_obj_to_sym	src/etc.c mrb_obj_to_sym	free realloc	arena_re
 class.rb Object#__fpga_op_ALIAS	src/vm.c OP_ALIAS		arena_restore arena_save free realloc	
 class.rb Object#__fpga_op_CLASS	src/vm.c OP_CLASS		arena_restore arena_save free protect realloc	
 class.rb Object#__fpga_op_GETCONST	src/vm.c OP_GETCONST		arena_restore arena_save free protect realloc	
+class.rb Object#__fpga_op_GETIV	src/vm.c OP_GETIV		free	
 class.rb Object#__fpga_op_GETMCNST	src/vm.c OP_GETMCNST		arena_restore arena_save free protect realloc	
 class.rb Object#__fpga_op_MODULE	src/vm.c OP_MODULE		arena_restore arena_save free protect realloc	
 class.rb Object#__fpga_op_SCLASS	src/vm.c OP_SCLASS		arena_restore arena_save free realloc	
@@ -195,11 +196,11 @@ class.rb Object#__fpga_op_SETIV	src/vm.c OP_SETIV		arena_restore arena_save free
 class.rb Object#__fpga_op_SETMCNST	src/vm.c OP_SETMCNST		arena_restore arena_save free realloc	
 class.rb Object#__fpga_op_SUPER	src/vm.c OP_SUPER		arena_restore arena_save free realloc	
 class.rb Object#__fpga_op_UNDEF	src/vm.c OP_UNDEF		arena_restore arena_save free realloc	
-class.rb Object#__fpga_op_ivget	src/class.c mrb_attr_reader (D15)	free realloc		free realloc
+class.rb Object#__fpga_op_ivget	src/class.c mrb_attr_reader (D15)	free realloc	free	realloc
 class.rb Object#__fpga_op_ivset	src/class.c mrb_attr_writer (D15)	barrier free realloc	arena_restore arena_save free realloc	barrier
 class.rb Object#__fpga_prepend_module	src/class.c mrb_prepend_module	barrier	arena_restore arena_save free realloc	barrier
 class.rb Object#__fpga_singleton	src/class.c prepare_singleton_class	barrier free realloc	arena_restore arena_save free realloc	barrier
-class.rb Object#__fpga_slot	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save realloc	barrier free
+class.rb Object#__fpga_slot	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save free realloc	barrier
 class.rb Object#__fpga_tbl_delete	src/variable.c iv_del (D06)		free	
 class.rb Object#__fpga_tbl_set	src/variable.c iv_put (D06)	realloc	free	realloc
 class.rb Object#__fpga_vm_const_base	src/variable.c mrb_vm_const_get	arena_restore arena_save barrier free protect realloc	arena_restore arena_save free protect realloc	barrier
@@ -208,7 +209,7 @@ class.rb Object#__fpga_vm_define_method	src/vm.c vm_define_method	barrier free r
 enum.rb Enumerable#__update_hash	src/enum.c enum_update_hash		arena_restore arena_save free realloc	
 enum.rb Enumerable.__update_hash	src/enum.c enum_update_hash		arena_restore arena_save free realloc	
 error.rb Exception#backtrace	src/backtrace.c mrb_exc_backtrace	arena_restore arena_save barrier free realloc	arena_restore arena_save free realloc	barrier
-error.rb Exception#cause	src/error.c exc_cause	free		free
+error.rb Exception#cause	src/error.c exc_cause	free	free	
 error.rb Exception#exception	src/error.c exc_exception	barrier free realloc	arena_restore arena_save free realloc	barrier
 error.rb Exception#initialize	src/error.c exc_initialize		arena_restore arena_save free realloc	
 error.rb Exception#inspect	src/error.c mrb_exc_inspect	barrier free realloc	arena_restore arena_save free realloc	barrier
@@ -224,7 +225,7 @@ error.rb Object#__fpga_class_name_str	src/class.c class_name_str	barrier free re
 error.rb Object#__fpga_class_path	src/class.c mrb_class_path (D04)	barrier free realloc	arena_restore arena_save free realloc	barrier
 error.rb Object#__fpga_ensure_array_type	src/object.c mrb_ensure_array_type		arena_restore arena_save free realloc	
 error.rb Object#__fpga_ensure_string_type	src/object.c mrb_ensure_string_type		arena_restore arena_save free realloc	
-error.rb Object#__fpga_exc_cause_chain_p	src/error.c exc_cause_chain_p	free		free
+error.rb Object#__fpga_exc_cause_chain_p	src/error.c exc_cause_chain_p	free	free	
 error.rb Object#__fpga_exc_get_output	src/error.c mrb_exc_get_output	barrier free realloc	arena_restore arena_save free realloc	barrier
 error.rb Object#__fpga_exc_mesg_set	src/error.c mrb_exc_mesg_set	barrier free realloc	arena_restore arena_save free realloc	barrier
 error.rb Object#__fpga_exc_new_str	src/error.c mrb_exc_new_str		arena_restore arena_save free realloc	
@@ -297,20 +298,49 @@ float.rb Object#__fpga_init_numeric	src/numeric.c mrb_init_numeric	arena_restore
 float.rb Object#__fpga_str_len_to_dbl	src/string.c mrb_str_len_to_dbl	free		free
 float.rb String#to_f	src/string.c mrb_str_to_f	free		free
 gc.rb Object#__fpga_calloc	src/gc.c mrb_calloc		arena_restore arena_save free realloc	
-gc.rb Object#__fpga_full_gc	src/gc.c mrb_full_gc	barrier free		barrier free
+gc.rb Object#__fpga_field_write_barrier_value	include/mruby.h mrb_field_write_barrier_value		barrier	
+gc.rb Object#__fpga_full_gc	src/gc.c mrb_full_gc	barrier free	arena_restore arena_save free	barrier
 gc.rb Object#__fpga_gc_arena_keep	src/gc.c gc_arena_keep (D91)	realloc	realloc	
+gc.rb Object#__fpga_gc_credit	src/gc.c incremental_gc_run	barrier free	arena_restore arena_save free	barrier
 gc.rb Object#__fpga_gc_debt	include/mruby/gc.h mrb_gc		arena_restore arena_save	
+gc.rb Object#__fpga_gc_drive	src/gc.c gc_drive	barrier free	free	barrier
+gc.rb Object#__fpga_gc_free_giv	src/variable.c mrb_gc_free_giv	free	free	
+gc.rb Object#__fpga_gc_free_iv	src/variable.c mrb_gc_free_iv	free	free	
+gc.rb Object#__fpga_gc_free_mt	src/class.c mrb_gc_free_mt	free	free	
+gc.rb Object#__fpga_gc_mark_giv	src/variable.c mrb_gc_mark_giv	free	free	
 gc.rb Object#__fpga_gc_protect_value	src/gc.c mrb_gc_protect	realloc	realloc	
-gc.rb Object#__fpga_incremental_gc	src/gc.c mrb_incremental_gc	barrier free		barrier free
+gc.rb Object#__fpga_gc_register	src/gc.c mrb_gc_register	arena_restore arena_save free protect	arena_restore arena_save free protect	
+gc.rb Object#__fpga_giv_store	src/variable.c giv_store	free	free	
+gc.rb Object#__fpga_giv_tbl	src/variable.c giv_tbl	free	free	
+gc.rb Object#__fpga_incremental_gc	src/gc.c mrb_incremental_gc	barrier free	arena_restore arena_save free	barrier
+gc.rb Object#__fpga_incremental_gc_finish	src/gc.c incremental_gc_finish	barrier free	free	barrier
+gc.rb Object#__fpga_incremental_gc_phase	src/gc.c incremental_gc	barrier free	free	barrier
+gc.rb Object#__fpga_incremental_gc_run	src/gc.c incremental_gc_run	barrier free	arena_restore arena_save free	barrier
+gc.rb Object#__fpga_incremental_gc_step	src/gc.c incremental_gc_step	barrier free	arena_restore arena_save free	barrier
+gc.rb Object#__fpga_incremental_sweep_phase	src/gc.c incremental_sweep_phase	barrier free	free	barrier
+gc.rb Object#__fpga_iv_free	src/variable.c iv_free (D06)	free	free	
+gc.rb Object#__fpga_iv_tbl_copy	src/variable.c iv_copy		free	
+gc.rb Object#__fpga_kh_put	include/mruby/khash.h kh_put		free	
+gc.rb Object#__fpga_kh_rebuild	include/mruby/khash.h KHASH_DEFINE		free	
+gc.rb Object#__fpga_kh_resize	include/mruby/khash.h kh_resize		free	
 gc.rb Object#__fpga_malloc	src/gc.c mrb_malloc	realloc	realloc	
-gc.rb Object#__fpga_obj_alloc_core	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save realloc	barrier free
+gc.rb Object#__fpga_obj_alloc_core	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save free realloc	barrier
+gc.rb Object#__fpga_obj_free	src/gc.c obj_free	barrier free	free	barrier
 gc.rb Object#__fpga_raise_nomemory	src/error.c mrb_raise_nomemory		arena_restore arena_save free realloc	
 gc.rb Object#__fpga_realloc	src/gc.c mrb_realloc		arena_restore arena_save free	
-gc.rb Object#__fpga_realloc_simple	src/gc.c mrb_realloc_simple	barrier free		barrier free
+gc.rb Object#__fpga_realloc_simple	src/gc.c mrb_realloc_simple	barrier free	free	barrier
+gc.rb Object#__fpga_run_incremental	src/gc.c run_incremental	barrier free	free	barrier
+gcmod.rb GC.generational_mode=	src/gc.c gc_generational_mode_set	barrier free	arena_restore arena_save free realloc	barrier
+gcmod.rb GC.interval_ratio=	src/gc.c gc_interval_ratio_set		arena_restore arena_save free realloc	
+gcmod.rb GC.malloc_threshold=	src/gc.c gc_malloc_threshold_set		arena_restore arena_save free realloc	
+gcmod.rb GC.stat	src/gc.c gc_stat	barrier realloc	arena_restore arena_save free realloc	barrier
+gcmod.rb GC.step_limit=	src/gc.c gc_step_limit_set		arena_restore arena_save free realloc	
+gcmod.rb GC.step_ratio=	src/gc.c gc_step_ratio_set		arena_restore arena_save free realloc	
+gcmod.rb Object#__fpga_change_gen_gc_mode	src/gc.c change_gen_gc_mode	barrier free	arena_restore arena_save free realloc	barrier
 gpio.rb GPIO#_init	picoruby-gpio/src/mruby/gpio.c mrb__init	free realloc	arena_restore arena_save free realloc	
-gpio.rb GPIO#high?	picoruby-gpio/src/mruby/gpio.c mrb_high_p	free		free
-gpio.rb GPIO#low?	picoruby-gpio/src/mruby/gpio.c mrb_low_p	free		free
-gpio.rb GPIO#read	picoruby-gpio/src/mruby/gpio.c mrb_read	free		free
+gpio.rb GPIO#high?	picoruby-gpio/src/mruby/gpio.c mrb_high_p	free	free	
+gpio.rb GPIO#low?	picoruby-gpio/src/mruby/gpio.c mrb_low_p	free	free	
+gpio.rb GPIO#read	picoruby-gpio/src/mruby/gpio.c mrb_read	free	free	
 gpio.rb GPIO#write	picoruby-gpio/src/mruby/gpio.c mrb_write	free	arena_restore arena_save free realloc	
 gpio.rb GPIO.high_at?	picoruby-gpio/src/mruby/gpio.c mrb_s_high_at_p		arena_restore arena_save free realloc	
 gpio.rb GPIO.low_at?	picoruby-gpio/src/mruby/gpio.c mrb_s_low_at_p		arena_restore arena_save free realloc	
@@ -321,6 +351,7 @@ gpio.rb GPIO.read_at	picoruby-gpio/src/mruby/gpio.c mrb_s_read_at	free realloc	a
 gpio.rb GPIO.set_dir_at	picoruby-gpio/src/mruby/gpio.c mrb_s_set_dir_at	free realloc	arena_restore arena_save free realloc	
 gpio.rb GPIO.set_function_at	picoruby-gpio/src/mruby/gpio.c mrb_s_set_function_at	free realloc	arena_restore arena_save free realloc	
 gpio.rb GPIO.write_at	picoruby-gpio/src/mruby/gpio.c mrb_s_write_at	free realloc	arena_restore arena_save free realloc	
+gpio.rb Object#__fpga_gpio_ivpinnum	picoruby-gpio/src/mruby/gpio.c IVPINNUM		free	
 gpio.rb Object#__fpga_gpio_pin_num	picoruby-gpio/src/mruby/gpio.c pin_num	free realloc	arena_restore arena_save free realloc	
 gpio.rb Object#__fpga_init_gpio	picoruby-gpio/src/mruby/gpio.c mrb_picoruby_gpio_gem_init	arena_restore arena_save barrier free protect realloc	free	arena_restore arena_save barrier protect realloc
 hash.rb Hash#==	src/hash.c mrb_hash_equal		arena_restore arena_save free realloc	
@@ -337,7 +368,7 @@ hash.rb Hash#clear	src/hash.c mrb_hash_clear		arena_restore arena_save free real
 hash.rb Hash#compare_by_identity	src/hash.c mrb_hash_compare_by_identity	free realloc	arena_restore arena_save free realloc	
 hash.rb Hash#default	src/hash.c mrb_hash_default	free	arena_restore arena_save free realloc	
 hash.rb Hash#default=	src/hash.c mrb_hash_set_default	barrier free realloc	arena_restore arena_save free realloc	barrier
-hash.rb Hash#default_proc	src/hash.c mrb_hash_default_proc	free		free
+hash.rb Hash#default_proc	src/hash.c mrb_hash_default_proc	free	free	
 hash.rb Hash#default_proc=	src/hash.c mrb_hash_set_default_proc	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Hash#eql?	src/hash.c mrb_hash_eql		arena_restore arena_save free realloc	
 hash.rb Hash#except	mrbgems/mruby-hash-ext/src/hash_ext.c hash_except	arena_restore arena_save barrier protect realloc	arena_restore arena_save free protect realloc	barrier
@@ -370,16 +401,18 @@ hash.rb Object#__fpga_entry_check_vacated	src/hash.c entry_check_vacated		arena_
 hash.rb Object#__fpga_entry_holds_key_p	src/hash.c entry_holds_key_p		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_entry_key_eql	src/hash.c entry_key_eql		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_h_check_modified_validate	src/hash.c h_check_modified_validate		arena_restore arena_save free realloc	
+hash.rb Object#__fpga_h_clear	src/hash.c h_clear		free	
 hash.rb Object#__fpga_h_delete	src/hash.c h_delete		arena_restore arena_save free realloc	
+hash.rb Object#__fpga_h_free_table	src/hash.c h_free_table		free	
 hash.rb Object#__fpga_h_get	src/hash.c h_get		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_h_key_for	src/hash.c h_key_for	barrier free		barrier free
 hash.rb Object#__fpga_h_obj_hash_code	src/hash.c obj_hash_code		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_h_rehash	src/hash.c h_rehash	free realloc	arena_restore arena_save free realloc	
 hash.rb Object#__fpga_h_repair	src/hash.c h_repair	free realloc	free realloc	
-hash.rb Object#__fpga_h_replace	src/hash.c h_replace	barrier		barrier
+hash.rb Object#__fpga_h_replace	src/hash.c h_replace	barrier	free	barrier
 hash.rb Object#__fpga_h_set	src/hash.c h_set		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_h_shift	src/hash.c h_shift		arena_restore arena_save free protect realloc	
-hash.rb Object#__fpga_hash_default	src/hash.c hash_default	free		free
+hash.rb Object#__fpga_hash_default	src/hash.c hash_default	free	free	
 hash.rb Object#__fpga_hash_delete_key	src/hash.c mrb_hash_delete_key		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_hash_dup	src/hash.c mrb_hash_dup	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Object#__fpga_hash_fetch	src/hash.c mrb_hash_fetch		arena_restore arena_save free realloc	
@@ -399,7 +432,7 @@ hash.rb Object#__fpga_ht_rehash	src/hash.c ht_rehash	free realloc	arena_restore 
 hash.rb Object#__fpga_ht_set	src/hash.c ht_set	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Object#__fpga_ht_set_as_ar	src/hash.c ht_set_as_ar	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Object#__fpga_ht_shift	src/hash.c ht_shift	protect	arena_restore arena_save free protect realloc	
-hash.rb Object#__fpga_ht_to_ar	src/hash.c ht_to_ar	free realloc	realloc	free
+hash.rb Object#__fpga_ht_to_ar	src/hash.c ht_to_ar	free realloc	free realloc	
 hash.rb Object#__fpga_ib_init	src/hash.c ib_init		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_ib_it_find_by_key	src/hash.c ib_it_find_by_key		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_ib_it_init	src/hash.c ib_it_init		arena_restore arena_save free realloc	

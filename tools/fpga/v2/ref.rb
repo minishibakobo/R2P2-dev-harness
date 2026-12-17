@@ -811,11 +811,13 @@ module FpgaV2
 
     # 枠を 1 つ、罠に落ちずに作れるか (負債が正にならない、free_heaps が空でない、arena に積んでも 1 つ空く D91)
     def obj_alloc_fast?
-      gc_debt + 1 <= 0 && !r32(GC_AT[:gc_free_heaps]).zero? && r32(GC_AT[:gc_arena_idx]) + 2 <= r32(GC_AT[:gc_arena_capa])
+      stress = r32(IMG.fetch(:gc_stress) * WORD)
+      (stress.zero? || r32(IMG.fetch(:gc_stress_count) * WORD) + 1 < stress) && gc_debt + 1 <= 0 && !r32(GC_AT[:gc_free_heaps]).zero? && r32(GC_AT[:gc_arena_idx]) + 2 <= r32(GC_AT[:gc_arena_capa])
     end
 
     # 枠を 1 つ (obj_alloc_fast? を確かめてから)。回路は負債を数え、freelist から外し、live を数え、arena に積み、0 で埋めて見出しを書く
     def obj_alloc(tt, cls)
+      w32(IMG.fetch(:gc_stress_count) * WORD, r32(IMG.fetch(:gc_stress_count) * WORD) + 1) unless r32(IMG.fetch(:gc_stress) * WORD).zero?
       d = gc_debt + 1
       w32(GC_AT[:gc_debt], d >> 32)
       w32(GC_AT[:gc_debt_lo], d)
@@ -981,6 +983,7 @@ module FpgaV2
           when "__fpga_shl" then int(s64(args[0][1] << args[1][1]))
           when "__fpga_shr" then int(args[0][1] >> args[1][1])
           when "__fpga_copy" then (put_bytes(args[0][1], bytes_at(args[1][1], args[2][1])); NIL) # 記憶の写し (dst, src, n)
+          when "__fpga_fill" then (@m.clear(args[1][1], args[0][1], args[2][1]) if args[2][1].positive?; NIL) # 記憶を 1 バイトで埋める (memset、D17。dst, byte, n)
           when "__fpga_core" then obj(r32(@core + args[0][1] * WORD)) # 組み込みのクラスの表
           when "__fpga_rem" then int(args[0][1].remainder(args[1][1])) # 0 に向けて切った剰余 (C の %、除算器の余り)。0 で割るのは呼ぶ側が調べる
           when "__fpga_halt" then raise Halt
@@ -992,6 +995,8 @@ module FpgaV2
             return unwind_ret(args[0][1], args[1])
           when "__fpga_run" then return run_irep(args[0][1], args[1], a) # (proc, self): Proc は firmware が作る (load.c の mrb_load_exec)
           when "__fpga_obj_alloc" # (tt, cls): 枠を 1 つ。速い道に乗らなければ primitive ごと firmware の mrb_obj_alloc_core へ
+            raise Error, "object allocation while the GC is collecting (plan S6 section 3.5: firmware has no RData dfree)" unless r32(IMG.fetch(:gc_collecting) * WORD).zero?
+
             unless obj_alloc_fast?
               @stats[:obj_alloc_trap] += 1
               return trap_call("__fpga_obj_alloc_core", [args[0], args[1]], resume: [:value, a], above: a + n + 2)

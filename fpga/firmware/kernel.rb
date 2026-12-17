@@ -128,7 +128,11 @@ module Kernel
   # C: src/kernel.c mrb_f_defined_ivar
   def __defined_ivar?(name)
     sym = __fpga_obj_to_sym(name)
-    return nil unless __fpga_iv_p(self) # mrb_iv_defined の obj_iv_p
+    unless __fpga_iv_p(self) # mrb_iv_defined の obj_iv_p
+      return nil unless __fpga_image(1110) > 0 && __fpga_giv_obj_p(self) # L:IMG_giv
+      t = __fpga_giv_tbl(self, false)
+      return __fpga_tbl_find(t, sym) > 0 ? __fpga_obj_freeze("instance-variable") : nil
+    end
     __fpga_const_row(__fpga_addr(self), sym) > 0 ? __fpga_obj_freeze("instance-variable") : nil # mrb_obj_iv_defined
   end
 

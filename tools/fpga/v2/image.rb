@@ -31,6 +31,7 @@ module FpgaV2
       ["Symbol", "Object", :class], ["String", "Object", :class],
       ["Array", "Object", :class], ["Hash", "Object", :class], ["Range", "Object", :class],
       ["Proc", "Object", :class],
+      ["GC", nil, :module],
       ["Exception", "Object", :class], ["ScriptError", "Exception", :class], ["NotImplementedError", "ScriptError", :class], ["AbstractMethodError", "ScriptError", :class],
       ["StandardError", "Exception", :class], ["RuntimeError", "StandardError", :class], ["FrozenError", "RuntimeError", :class],
       ["ArgumentError", "StandardError", :class], ["LocalJumpError", "StandardError", :class], ["RangeError", "StandardError", :class],
@@ -61,7 +62,7 @@ module FpgaV2
       __fpga_putc __fpga_obj_alloc __fpga_mcache_fill __fpga_mcache_clear __fpga_invoke __fpga_run __fpga_mid __fpga_halt
       __fpga_int __fpga_hi __fpga_lo __fpga_image __fpga_reg __fpga_setreg __fpga_irep __fpga_tclass __fpga_and __fpga_or
       __fpga_xor __fpga_shl __fpga_shr __fpga_copy __fpga_core __fpga_rem __fpga_proc
-      __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id
+      __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id __fpga_fill
     ].freeze
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)
@@ -70,9 +71,10 @@ module FpgaV2
     attr_reader :mem, :syms, :classes, :top
 
     # heap_size: estalloc の pool の大きさ (小さいヒープの像、計画 S6 §9.3)。既定は記憶の残り全部
-    def initialize(firmware:, mrblib: nil, programs: [], heap_size: nil)
+    def initialize(firmware:, mrblib: nil, programs: [], heap_size: nil, gc_stress: 0)
       @fw_bin = firmware
       @heap_end = heap_size ? POOL_BASE + heap_size : MEM_SIZE
+      @gc_stress = gc_stress
       @mrblib = mrblib
       @programs = programs
       @mem = "\0".b * MEM_SIZE
@@ -497,7 +499,7 @@ end
       end
     end
 
-    # gc.c の mrb_gc_init (arena、heap page 1 枚、ratio)。GC の本体は S6-4 なので disabled で起動 (D88)、generational は無し (D21)
+    # gc.c の mrb_gc_init (arena、heap page 1 枚、ratio)。generational は無し (D21)
     # C: src/gc.c mrb_gc_init
     def gc_init
       gc_w(:gc_arena, palloc(MRB_GC_ARENA_SIZE * WORD))
@@ -508,7 +510,6 @@ end
       gc_w(:gc_step_ratio, DEFAULT_GC_STEP_RATIO)
       gc_w(:gc_malloc_threshold, MRB_GC_MALLOC_THRESHOLD)
       gc_w(:gc_auto_step, 1)
-      gc_w(:gc_disabled, 1)
     end
 
     # --- 全体
@@ -552,7 +553,7 @@ end
         true_class: "TrueClass", false_class: "FalseClass", nil_class: "NilClass", symbol_class: "Symbol", kernel_module: "Kernel",
         symidx: @syms.size, symtbl: @sym_table, symcapa: SYM_CAPA, eException_class: "Exception", eStandardError_class: "StandardError",
         heap_start: POOL_BASE, heap_end: @heap_end, core_classes: core, fw_entry: boot, programs: progs, nprograms: @programs.size,
-        prims: prims, mrblib: mrblib, version: IMG_VERSION
+        prims: prims, mrblib: mrblib, version: IMG_VERSION, gc_stress: @gc_stress
       }
       state.each { |k, v| w32(IMG.fetch(k) * WORD, v.is_a?(String) ? @classes.fetch(v) : v) }
       @mem

@@ -110,6 +110,17 @@ class Object
   # iv の表を写す (dest の表を新しく作る)
   # C: src/variable.c mrb_iv_copy (D06)
   def __fpga_iv_copy(dest, obj)
+    unless __fpga_iv_p(obj)
+      # 枠の無い型は、dest が自分の entry を捨て、src の entry の写しを持つ
+      if __fpga_image(1110) > 0 && __fpga_giv_obj_p(obj) # L:IMG_giv
+        __fpga_gc_free_giv(__fpga_addr(dest)) if __fpga_gc_giv_p(__fpga_addr(dest))
+        t = __fpga_giv_tbl(obj, false)
+        if t > 0 && __fpga_ld32(t + 0) > 0 # L:MT_COUNT
+          __fpga_giv_store(__fpga_addr(dest), t)
+        end
+      end
+      return
+    end
     t = __fpga_ld32(__fpga_addr(obj) + 60) # L:IV
     __fpga_st32(__fpga_addr(dest) + 60, 0) # L:IV
     return if t == 0
@@ -138,6 +149,7 @@ class Object
       __fpga_st32(__fpga_addr(dest) + 28, 0) # L:C_OUTER
     end
     __fpga_iv_copy(dest, obj) if t == 8 || t == 11 || t == 12 || t == 13 || t == 14 # L:TT_OBJECT L:TT_SCLASS L:TT_HASH L:TT_CDATA L:TT_EXCEPTION
+    __fpga_iv_copy(dest, obj) unless __fpga_iv_p(obj) # 枠の無い型は側の表の entry を写す (mrb_obj_iv_slot_p)
     return if __fpga_func_basic_p(dest, __fpga_addr(:initialize_copy), Kernel)
     __fpga_sendv(dest, :initialize_copy, [obj], nil, true) # mrb_funcall_argv (private の initialize_copy も呼ぶ)
   end

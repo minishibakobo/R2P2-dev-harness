@@ -1,6 +1,6 @@
 # firmware: 記憶の管理 (mruby の src/gc.c、計画 S6)。確保 (mrb_obj_alloc_core と heap page、mrb_malloc 系) と arena。
 # mrb_state.gc (struct mrb_gc) の欄は記憶の IMG の語 (tools/fpga/v2/layout.rb の gc_*)。可変長の確保は estalloc (estalloc.rb) の上。
-# GC の本体 (印と sweep) は計画 S6-4。それまでは像が gc.disabled を立てて起動する (D88) ので、GC を呼ぶ所は早く戻る。
+# GC の本体 (印と sweep、write barrier、gcroot、giv) は S6-4。駆動は 1 周を終える (D20)。
 # このファイルの def は物を作る命令を持たない (firmware_test、計画 S6 §3.5)
 class Object
   # mrb_int の欄 (gc_debt は上と下の 2 語)
@@ -15,18 +15,10 @@ class Object
     __fpga_st32(1054 * 4, v) # L:IMG_gc_debt_lo L:WORD
   end
 
-  # 記憶を 0 で埋める (libc の memset、D17)
+  # 記憶を 0 で埋める (libc の memset、D17。回路の primitive __fpga_fill で 1 命令)
   # C: none (D17)
   def __fpga_memzero(p, n)
-    k = 0
-    while k + 4 <= n
-      __fpga_st32(p + k, 0)
-      k += 4
-    end
-    while k < n
-      __fpga_st8(p + k, 0)
-      k += 1
-    end
+    __fpga_fill(p, 0, n)
   end
 
   # C: src/gc.c mrb_realloc_simple
@@ -188,6 +180,13 @@ class Object
   # 枠を 1 つ作る (見出しの語 ttype と、クラス cls)。回路の速い道 (__fpga_obj_alloc) が条件に合わない時の落ち先
   # C: src/gc.c mrb_obj_alloc_core
   def __fpga_obj_alloc_core(ttype, cls)
+    if __fpga_image(1111) > 0 # L:IMG_gc_stress MRB_GC_STRESS (D87: N 回に 1 回)
+      __fpga_st32(1112 * 4, __fpga_image(1112) + 1) # L:IMG_gc_stress_count L:WORD
+      if __fpga_image(1112) >= __fpga_image(1111) # L:IMG_gc_stress_count L:IMG_gc_stress
+        __fpga_st32(1112 * 4, 0) # L:IMG_gc_stress_count L:WORD
+        __fpga_full_gc
+      end
+    end
     debt = __fpga_gc_debt + 1
     __fpga_gc_set_debt(debt)
     if debt > 0
@@ -206,7 +205,19 @@ class Object
           capacity += 128 # L:MRB_HEAP_PAGE_SIZE
           page = __fpga_ld32(page + 4) # L:HP_NEXT
         end
-        __fpga_full_gc if __fpga_image(1052) + 128 / 2 < capacity # L:IMG_gc_live_after_mark L:MRB_HEAP_PAGE_SIZE
+        slack = capacity / 10
+        slack = 64 if slack < 64 # MRB_HEAP_PAGE_SIZE/2
+        hold = __fpga_image(1108) # L:IMG_gc_reclaim_hold
+        if capacity < hold
+          hold = 0
+          __fpga_st32(1108 * 4, 0) # L:IMG_gc_reclaim_hold L:WORD
+        end
+        if __fpga_image(1052) + slack < capacity && (hold == 0 || capacity >= hold + hold / 2) # L:IMG_gc_live_after_mark
+          before = __fpga_image(1051) # L:IMG_gc_live
+          __fpga_full_gc
+          freed = before > __fpga_image(1051) ? before - __fpga_image(1051) : 0 # L:IMG_gc_live
+          __fpga_st32(1108 * 4, freed < slack ? capacity : 0) # L:IMG_gc_reclaim_hold L:WORD
+        end
       end
       __fpga_add_heap if __fpga_image(22) == 0 # L:IMG_gc_free_heaps
     end
@@ -226,7 +237,794 @@ class Object
     p
   end
 
-  # GC の一歩 (gc.c の incremental_gc_run は計画 S6-4)。disabled の間は何もしない (D88)
+  # --- 色 (gc.c の paint_* と is_*)。色は見出しの語の bit 8〜10 (gray 0、white A 1、white B 2、black 4、red 7)
+  # C: src/gc.c GC_COLOR_MASK
+  def __fpga_gc_color(o)
+    __fpga_and(__fpga_shr(__fpga_ld32(o + 4), 8), 7) # L:H_FLAGS L:H_COLOR_SHIFT L:GC_COLOR_MASK
+  end
+
+  # C: src/gc.c paint_gray
+  def __fpga_gc_paint(o, color)
+    __fpga_st32(o + 4, __fpga_or(__fpga_and(__fpga_ld32(o + 4), -1793), __fpga_shl(color, 8))) # L:H_FLAGS L:H_COLOR_SHIFT -1793 は色の 3bit を消す
+  end
+
+  # C: src/gc.c is_white
+  def __fpga_is_white(o)
+    __fpga_and(__fpga_gc_color(o), 3) > 0 # L:GC_WHITES
+  end
+
+  # C: src/gc.c is_dead
+  def __fpga_is_dead(o)
+    f = __fpga_ld32(o + 4) # L:H_FLAGS
+    other = __fpga_xor(__fpga_image(1059), 3) # L:IMG_gc_current_white_part L:GC_WHITES other_white_part
+    __fpga_and(__fpga_and(__fpga_shr(f, 8), other), 3) > 0 || __fpga_and(f, 255) == 4 # L:H_COLOR_SHIFT L:GC_WHITES L:TT_FREE
+  end
+
+  # 値 v が物なら印を付ける
+  # C: include/mruby.h mrb_gc_mark_value
+  def __fpga_gc_mark_value(v)
+    __fpga_gc_mark(__fpga_addr(v)) if __fpga_tag(v) == 7 # L:TAG_OBJ
+  end
+
+  # C: src/gc.c add_gray_list
+  def __fpga_add_gray_list(obj)
+    __fpga_gc_paint(obj, 0) # paint_gray
+    top = __fpga_image(1049) # L:IMG_gc_gray_stack_top
+    if top < 1024 # L:MRB_GRAY_STACK_SIZE
+      __fpga_st32((25 + top) * 4, obj) # L:IMG_gc_gray_stack L:WORD
+      __fpga_st32(1049 * 4, top + 1) # L:IMG_gc_gray_stack_top L:WORD
+    else
+      __fpga_st32(1050 * 4, 1) # L:IMG_gc_gray_overflow L:WORD
+    end
+  end
+
+  # C: src/gc.c mrb_gc_mark
+  def __fpga_gc_mark(obj)
+    return if obj == 0
+    f = __fpga_ld32(obj + 4) # L:H_FLAGS
+    color = __fpga_and(__fpga_shr(f, 8), 7) # L:H_COLOR_SHIFT L:GC_COLOR_MASK
+    return if __fpga_and(color, 3) == 0 # L:GC_WHITES !is_white
+    return if color == 7 # L:GC_RED is_red
+    tt = __fpga_and(f, 255)
+    if tt == 18 # L:TT_STRING
+      if __fpga_and(f, 2147483648) == 0 # L:MRB_FL_HAS_GIV (fshared は無い、D132)
+        __fpga_gc_paint(obj, 4) # L:GC_BLACK paint_black
+        __fpga_gc_mark(__fpga_ld32(obj + 0)) # L:H_CLASS
+        return
+      end
+    elsif tt == 6 || tt == 7 || tt == 27 # L:TT_INTEGER L:TT_CPTR L:TT_BIGINT leaf types
+      __fpga_gc_paint(obj, 4) # L:GC_BLACK
+      __fpga_gc_mark(__fpga_ld32(obj + 0)) # L:H_CLASS
+      return
+    end
+    __fpga_add_gray_list(obj)
+  end
+
+  # iv の表 (variable.c の iv_tbl、D06) の値に印を付ける。数を返す
+  # C: src/variable.c mark_tbl (D06)
+  def __fpga_gc_mark_tbl(t)
+    return 0 if t == 0
+    capa = __fpga_ld32(t + 4) # L:MT_CAPA
+    rows = __fpga_ld32(t + 8) # L:MT_ROWS
+    k = 0
+    while k < capa
+      __fpga_gc_mark_value(__fpga_ldv(rows + k * 20 + 4)) if __fpga_ld32(rows + k * 20) < 4294967295 # L:IV_ENTRY L:MT_EMPTY
+      k += 1
+    end
+    __fpga_ld32(t + 0) # L:MT_COUNT
+  end
+
+  # C: src/variable.c mrb_gc_mark_gv
+  def __fpga_gc_mark_gv
+    __fpga_gc_mark_tbl(__fpga_image(2)) # L:IMG_globals
+  end
+
+  # C: src/variable.c mrb_gc_mark_iv
+  def __fpga_gc_mark_iv(obj)
+    __fpga_gc_mark_tbl(__fpga_ld32(obj + 60)) # L:IV
+  end
+
+  # iv の表を返す (D06)
+  # C: src/variable.c iv_free (D06)
+  def __fpga_iv_free(t)
+    __fpga_free(__fpga_ld32(t + 8)) # L:MT_ROWS
+    __fpga_free(t)
+  end
+
+  # C: src/variable.c mrb_gc_free_iv
+  def __fpga_gc_free_iv(obj)
+    t = __fpga_ld32(obj + 60) # L:IV
+    __fpga_iv_free(t) if t > 0
+  end
+
+  # メソッド表 (D05) の実行時の層の Proc に印を付ける。ROM の層 (C_ROM) は辿らない (D80)。数を返す
+  # C: src/class.c mrb_gc_mark_mt
+  def __fpga_gc_mark_mt(c)
+    t = __fpga_ld32(c + 12) # L:C_MT
+    return 0 if t == 0
+    capa = __fpga_ld32(t + 4) # L:MT_CAPA
+    rows = __fpga_ld32(t + 8) # L:MT_ROWS
+    k = 0
+    while k < capa
+      if __fpga_ld32(rows + k * 8) < 4294967295 # L:MT_ENTRY L:MT_EMPTY
+        v = __fpga_and(__fpga_ld32(rows + k * 8 + 4), -4) # 下位 2bit は可視性 (VIS_MASK)
+        __fpga_gc_mark(v) if v > 0
+      end
+      k += 1
+    end
+    __fpga_ld32(t + 0) # L:MT_COUNT
+  end
+
+  # C: src/class.c mrb_gc_free_mt
+  def __fpga_gc_free_mt(c)
+    t = __fpga_ld32(c + 12) # L:C_MT
+    return if t == 0
+    __fpga_free(__fpga_ld32(t + 8)) # L:MT_ROWS
+    __fpga_free(t)
+  end
+
+  # C: src/hash.c mrb_gc_mark_hash
+  def __fpga_gc_mark_hash(h)
+    size = __fpga_h_size(h)
+    return 0 if size == 0
+    ea = __fpga_h_ea(h)
+    capa = __fpga_h_ea_capa(h)
+    k = 0
+    seen = 0
+    while k < capa && seen < size
+      e = ea + k * 32 # L:HASH_ENTRY
+      unless __fpga_tag(__fpga_ldv(e)) == 6 # L:TAG_UNDEF 消した行
+        __fpga_gc_mark_value(__fpga_ldv(e))
+        __fpga_gc_mark_value(__fpga_ldv(e + 16)) # L:HE_VAL
+        seen += 1
+      end
+      k += 1
+    end
+    size * 2
+  end
+
+  # C: src/range.c mrb_gc_mark_range
+  def __fpga_gc_mark_range(r)
+    return 0 if __fpga_and(__fpga_ld32(r + 4), 4096) == 0 # L:H_FLAGS L:RANGE_INITIALIZED_FLAG (flags の bit 0 は語の 1 << 12)
+    e = __fpga_ld32(r + 8) # L:RG_EDGES
+    __fpga_gc_mark_value(__fpga_ldv(e))
+    __fpga_gc_mark_value(__fpga_ldv(e + 16)) # L:VALUE
+    2
+  end
+
+  # 値の領域 (REnv の stack、RArray の ptr) の n 個に印を付ける
+  # C: src/gc.c gc_mark_children
+  def __fpga_gc_mark_values(p, n)
+    k = 0
+    while k < n
+      __fpga_gc_mark_value(__fpga_ldv(p + k * 16)) # L:VALUE
+      k += 1
+    end
+  end
+
+  # C: src/gc.c gc_mark_children
+  def __fpga_gc_mark_children(obj)
+    children = 0
+    __fpga_gc_paint(obj, 4) # L:GC_BLACK paint_black
+    __fpga_gc_mark(__fpga_ld32(obj + 0)) # L:H_CLASS
+    children += __fpga_gc_mark_giv(obj) if __fpga_gc_giv_p(obj)
+    f = __fpga_ld32(obj + 4) # L:H_FLAGS
+    tt = __fpga_and(f, 255)
+    if tt == 15 # L:TT_ICLASS
+      children += __fpga_gc_mark_mt(obj) if __fpga_and(f, 1073741824) > 0 # L:CLASS_IS_ORIGIN
+      __fpga_gc_mark(__fpga_ld32(obj + 8)) # L:C_SUPER
+      children += 1
+    elsif tt == 9 || tt == 10 || tt == 11 # L:TT_CLASS L:TT_MODULE L:TT_SCLASS
+      __fpga_gc_mark(__fpga_ld32(obj + 8)) # L:C_SUPER
+      children += __fpga_gc_mark_mt(obj)
+      children += 1
+      __fpga_gc_mark(__fpga_ld32(obj + 28)) # L:C_OUTER mruby は __outer__ と __attached__ を iv に置く (D04)
+      children += __fpga_gc_mark_iv(obj)
+    elsif tt == 8 || tt == 13 # L:TT_OBJECT L:TT_CDATA
+      children += __fpga_gc_mark_iv(obj)
+    elsif tt == 16 # L:TT_PROC
+      __fpga_gc_mark(__fpga_ld32(obj + 12)) # L:P_UPPER
+      __fpga_gc_mark(__fpga_ld32(obj + 16)) # L:P_ENV
+      __fpga_gc_mark(__fpga_ld32(obj + 20)) # L:P_TCLASS e.env と e.target_class は C では同じ共用体
+      children += 2
+    elsif tt == 20 # L:TT_ENV
+      len = __fpga_and(__fpga_shr(f, 12), 255) # L:H_FLAGS_SHIFT MRB_ENV_LEN
+      __fpga_gc_mark_values(__fpga_ld32(obj + 8), len) # L:E_STACK
+      children += len
+    elsif tt == 17 || tt == 22 # L:TT_ARRAY L:TT_STRUCT
+      len = __fpga_ld32(obj + 8) # L:A_LEN
+      __fpga_gc_mark_values(__fpga_ld32(obj + 16), len) # L:A_PTR
+      children += len
+    elsif tt == 12 # L:TT_HASH
+      children += __fpga_gc_mark_iv(obj)
+      children += __fpga_gc_mark_hash(obj)
+    elsif tt == 19 # L:TT_RANGE
+      children += __fpga_gc_mark_range(obj)
+    elsif tt == 24 # L:TT_BREAK
+      __fpga_gc_mark_value(__fpga_ldv(obj + 16)) # L:BRK_VAL
+      children += 1
+    elsif tt == 14 # L:TT_EXCEPTION
+      children += __fpga_gc_mark_iv(obj)
+      if __fpga_ld32(obj + 8) > 0 # L:EX_MESG
+        __fpga_gc_mark(__fpga_ld32(obj + 8))
+        children += 1
+      end
+      if __fpga_ld32(obj + 12) > 0 # L:EX_BACKTRACE
+        __fpga_gc_mark(__fpga_ld32(obj + 12))
+        children += 1
+      end
+    elsif tt == 28 # L:TT_BACKTRACE
+      children += __fpga_ld32(obj + 8) # L:BT_LEN
+    end
+    children
+  end
+
+  # C: include/mruby/internal.h mrb_ci_nregs
+  def __fpga_ci_nregs(ci)
+    n = __fpga_ld32(ci + 28) # L:CI_ARGC 窓に広げた本当の引数の数 (D12)
+    n += 1 if __fpga_and(__fpga_ld8(ci + 0), 16) > 0 # L:CI_N L:CI_KW_BIT
+    nregs = n + 2 # ci_bidx + 1
+    pr = __fpga_ld32(ci + 8) # L:CI_PROC
+    if pr > 0 && __fpga_and(__fpga_ld32(pr + 24), 3) == 0 # L:P_FLAGS L:PROC_IREP
+      ir = __fpga_ld32(pr + 8) # L:P_BODY
+      if ir > 0
+        rn = __fpga_u16(ir + 2) # L:I_NREGS
+        nregs = rn if rn > nregs
+      end
+    end
+    nregs
+  end
+
+  # C: src/gc.c mark_context_stack
+  def __fpga_mark_context_stack(c)
+    stbase = __fpga_ld32(c + 4) # L:CTX_STBASE
+    return if stbase == 0
+    stend = __fpga_ld32(c + 8) # L:CTX_STEND
+    ci = __fpga_ld32(c + 12) # L:CTX_CI
+    e = 0
+    if ci > 0
+      stack = __fpga_ld32(ci + 16) # L:CI_STACK
+      e = __fpga_shr(stack - stbase, 4) if stack > 0 # VALUE の 16 バイトは 4 bit
+      e += __fpga_ci_nregs(ci)
+    end
+    e = __fpga_shr(stend - stbase, 4) if stbase + e * 16 > stend # L:VALUE
+    i = 0
+    while i < e
+      __fpga_gc_mark_value(__fpga_ldv(stbase + i * 16)) # L:VALUE
+      i += 1
+    end
+    __fpga_fill(stbase + e * 16, 0, stend - (stbase + e * 16)) # L:VALUE SET_NIL_VALUE を stend まで (D81)
+  end
+
+  # C: src/gc.c mark_context
+  def __fpga_mark_context(c)
+    while true
+      return if __fpga_ld32(c + 28) == 5 # L:CTX_STATUS MRB_FIBER_TERMINATED
+      __fpga_mark_context_stack(c)
+      cibase = __fpga_ld32(c + 16) # L:CTX_CIBASE
+      if cibase > 0
+        ci = cibase
+        top = __fpga_ld32(c + 12) # L:CTX_CI
+        while ci <= top
+          __fpga_gc_mark(__fpga_ld32(ci + 8)) # L:CI_PROC
+          __fpga_gc_mark(__fpga_ld32(ci + 24)) # L:CI_U ci->u.target_class
+          ci += 64 # L:CI_SIZE
+        end
+      end
+      __fpga_gc_mark(__fpga_ld32(c + 32)) # L:CTX_FIB
+      c = __fpga_ld32(c + 0) # L:CTX_PREV
+      return if c == 0
+    end
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_mark_all
+  def __fpga_task_mark_all
+    return if __fpga_image(1097) == 0 && __fpga_image(1098) == 0 && __fpga_image(1099) == 0 && __fpga_image(1100) == 0 # L:IMG_task_q_dormant L:IMG_task_q_ready L:IMG_task_q_waiting L:IMG_task_q_suspended
+    # task は context も object も持たない (D103)。各 task の stack と ci は S7 で足す
+  end
+
+  # --- khash.h (gcroot と giv の表の型。key と値は 4 バイト、KHASH_INITIAL_SIZE 16 (D26) なので小さい表 (n_buckets 0) には入らない)。
+  # h: {data (u32), n_buckets (u32), size (u32)}。data = [keys][vals][flags (2bit ずつ: 空き 2、消した 1)]
+  # C: include/mruby/khash.h KHASH_DEFINE
+  def __fpga_kh_alloc(h, n)
+    p = __fpga_malloc(n * 8 + __fpga_shr(n, 2))
+    __fpga_st32(h + 0, p)
+    __fpga_st32(h + 4, n)
+    __fpga_st32(h + 8, 0)
+    __fpga_fill(p + n * 8, 170, __fpga_shr(n, 2)) # kh__clear_flags (0xaa)
+  end
+
+  # C: include/mruby/khash.h kh_init_data
+  def __fpga_kh_init_data(h, size)
+    size = 8 if size < 8 # KHASH_MIN_SIZE
+    size -= 1
+    size = __fpga_or(size, __fpga_shr(size, 1))
+    size = __fpga_or(size, __fpga_shr(size, 2))
+    size = __fpga_or(size, __fpga_shr(size, 4))
+    size = __fpga_or(size, __fpga_shr(size, 8))
+    size = __fpga_or(size, __fpga_shr(size, 16))
+    size += 1 # khash_power2
+    __fpga_kh_alloc(h, size)
+  end
+
+  # C: include/mruby/khash.h kh_init_size
+  def __fpga_kh_init_size(size)
+    h = __fpga_calloc(1, 12)
+    __fpga_kh_init_data(h, size)
+    h
+  end
+
+  # C: include/mruby/khash.h kh_init
+  def __fpga_kh_init
+    __fpga_kh_init_size(16) # KHASH_INITIAL_SIZE (D26)
+  end
+
+  # key の hash (gcroot_hash_func と giv_hash_func: mrb_int_hash_func に key >> 4)
+  # C: src/gc.c gcroot_hash_func
+  def __fpga_kh_hash(key)
+    x = __fpga_shr(key, 4)
+    __fpga_and(__fpga_xor(__fpga_xor(x, __fpga_shl(x, 2)), __fpga_shr(x, 2)), 4294967295)
+  end
+
+  # 位置 i の flags の bit (empty 2、del 1) が立っているか
+  # C: include/mruby/khash.h __ac_isempty
+  def __fpga_kh_flag(flags, i, bit)
+    __fpga_and(__fpga_ld8(flags + __fpga_shr(i, 2)), __fpga_shl(bit, __fpga_and(i, 3) * 2)) > 0
+  end
+
+  # 無ければ n_buckets (kh_end)
+  # C: include/mruby/khash.h kh_get
+  def __fpga_kh_get(h, key)
+    n = __fpga_ld32(h + 4)
+    data = __fpga_ld32(h + 0)
+    flags = data + n * 8
+    k = __fpga_and(__fpga_kh_hash(key), n - 1)
+    step = 0
+    probes = n
+    while __fpga_kh_flag(flags, k, 2) == false && probes > 0
+      probes -= 1
+      return k if __fpga_kh_flag(flags, k, 1) == false && __fpga_ld32(data + k * 4) == key
+      step += 1
+      k = __fpga_and(k + step, n - 1)
+    end
+    n
+  end
+
+  # n 個の新しい表へ、古い表の生きている行を移す (kh__alloc が h を新しい空の表にする。移す間は確保しない)
+  # C: include/mruby/khash.h KHASH_DEFINE
+  def __fpga_kh_rebuild(h, new_n)
+    n = __fpga_ld32(h + 4)
+    old = __fpga_ld32(h + 0)
+    __fpga_kh_alloc(h, new_n)
+    data = __fpga_ld32(h + 0)
+    oflags = old + n * 8
+    size = 0
+    i = 0
+    while i < n
+      unless __fpga_kh_flag(oflags, i, 3)
+        key = __fpga_ld32(old + i * 4)
+        k = __fpga_and(__fpga_kh_hash(key), new_n - 1)
+        step = 0
+        while __fpga_kh_flag(data + new_n * 8, k, 2) == false
+          step += 1
+          k = __fpga_and(k + step, new_n - 1)
+        end
+        __fpga_kh_insert(data, new_n, k, key)
+        __fpga_st32(data + new_n * 4 + k * 4, __fpga_ld32(old + n * 4 + i * 4))
+        size += 1
+      end
+      i += 1
+    end
+    __fpga_st32(h + 8, size)
+    __fpga_free(old)
+  end
+
+  # C: include/mruby/khash.h KHASH_DEFINE
+  def __fpga_kh_insert(data, n, k, key)
+    __fpga_st32(data + k * 4, key)
+    fp = data + n * 8 + __fpga_shr(k, 2)
+    __fpga_st8(fp, __fpga_and(__fpga_ld8(fp), __fpga_xor(__fpga_shl(3, __fpga_and(k, 3) * 2), 255)))
+  end
+
+  # C: include/mruby/khash.h kh_resize
+  def __fpga_kh_resize(h, new_n)
+    new_n = 8 if new_n < 8 # KHASH_MIN_SIZE
+    new_n -= 1
+    new_n = __fpga_or(new_n, __fpga_shr(new_n, 1))
+    new_n = __fpga_or(new_n, __fpga_shr(new_n, 2))
+    new_n = __fpga_or(new_n, __fpga_shr(new_n, 4))
+    new_n = __fpga_or(new_n, __fpga_shr(new_n, 8))
+    new_n = __fpga_or(new_n, __fpga_shr(new_n, 16))
+    new_n += 1
+    __fpga_kh_rebuild(h, new_n)
+  end
+
+  # 位置 k に戻り (ret << 32 | k): ret は 0 (既にある)、1 (空きに入れた)、2 (消した所に入れた)。C の int *ret の代わり
+  # C: include/mruby/khash.h kh_put
+  def __fpga_kh_put(h, key)
+    n = __fpga_ld32(h + 4)
+    __fpga_kh_resize(h, n * 2) if __fpga_ld32(h + 8) >= n - __fpga_shr(n, 3) # KH_UPPER_BOUND
+    while true
+      n = __fpga_ld32(h + 4)
+      data = __fpga_ld32(h + 0)
+      flags = data + n * 8
+      step = 0
+      probes = n
+      k = __fpga_and(__fpga_kh_hash(key), n - 1)
+      del_k = n
+      while __fpga_kh_flag(flags, k, 2) == false && probes > 0
+        probes -= 1
+        if __fpga_kh_flag(flags, k, 1) == false
+          return k if __fpga_ld32(data + k * 4) == key
+        elsif del_k == n
+          del_k = k
+        end
+        step += 1
+        k = __fpga_and(k + step, n - 1)
+      end
+      if (del_k == n) == false
+        __fpga_kh_insert(data, n, del_k, key)
+        __fpga_st32(h + 8, __fpga_ld32(h + 8) + 1)
+        return 2 * 4294967296 + del_k
+      elsif __fpga_kh_flag(flags, k, 2) == false
+        __fpga_kh_resize(h, n)
+      else
+        __fpga_kh_insert(data, n, k, key)
+        __fpga_st32(h + 8, __fpga_ld32(h + 8) + 1)
+        return 4294967296 + k
+      end
+    end
+  end
+
+  # C: include/mruby/khash.h kh_del
+  def __fpga_kh_del(h, x)
+    n = __fpga_ld32(h + 4)
+    fp = __fpga_ld32(h + 0) + n * 8 + __fpga_shr(x, 2)
+    __fpga_st8(fp, __fpga_or(__fpga_ld8(fp), __fpga_shl(1, __fpga_and(x, 3) * 2)))
+    __fpga_st32(h + 8, __fpga_ld32(h + 8) - 1)
+  end
+
+  # 位置 k の値の語の番地 (kh_value)
+  # C: include/mruby/khash.h kh_val
+  def __fpga_kh_val_at(h, k)
+    __fpga_ld32(h + 0) + __fpga_ld32(h + 4) * 4 + k * 4
+  end
+
+  # C: src/gc.c mark_gc_roots
+  def __fpga_mark_gc_roots
+    h = __fpga_image(20) # L:IMG_gc_root
+    return if h == 0
+    n = __fpga_ld32(h + 4)
+    data = __fpga_ld32(h + 0)
+    k = 0
+    while k < n
+      __fpga_gc_mark(__fpga_ld32(data + k * 4)) if __fpga_kh_flag(data + n * 8, k, 3) == false
+      k += 1
+    end
+  end
+
+  # C: src/gc.c mrb_gc_register
+  def __fpga_gc_register(obj)
+    return unless __fpga_tag(obj) == 7 # L:TAG_OBJ mrb_immediate_p
+    ai = __fpga_gc_arena_save
+    __fpga_gc_protect_value(obj)
+    h = __fpga_image(20) # L:IMG_gc_root
+    if h == 0
+      h = __fpga_kh_init
+      __fpga_st32(20 * 4, h) # L:IMG_gc_root L:WORD
+    end
+    r = __fpga_kh_put(h, __fpga_addr(obj))
+    vp = __fpga_kh_val_at(h, __fpga_and(r, 4294967295))
+    if __fpga_shr(r, 32) > 0
+      __fpga_st32(vp, 1)
+    else
+      __fpga_st32(vp, __fpga_ld32(vp) + 1)
+    end
+    __fpga_gc_arena_restore(ai)
+  end
+
+  # C: src/gc.c mrb_gc_unregister
+  def __fpga_gc_unregister(obj)
+    return unless __fpga_tag(obj) == 7 # L:TAG_OBJ mrb_immediate_p
+    h = __fpga_image(20) # L:IMG_gc_root
+    return if h == 0
+    k = __fpga_kh_get(h, __fpga_addr(obj))
+    return if k == __fpga_ld32(h + 4)
+    vp = __fpga_kh_val_at(h, k)
+    __fpga_st32(vp, __fpga_ld32(vp) - 1)
+    __fpga_kh_del(h, k) if __fpga_ld32(vp) == 0
+  end
+
+  # C: src/gc.c root_scan_phase
+  def __fpga_root_scan_phase
+    __fpga_st32(1049 * 4, 0) # L:IMG_gc_gray_stack_top L:WORD
+    __fpga_st32(1050 * 4, 0) # L:IMG_gc_gray_overflow L:WORD
+    __fpga_gc_mark_gv
+    __fpga_mark_gc_roots
+    i = 0
+    e = __fpga_image(1074) # L:IMG_gc_arena_idx
+    while i < e
+      __fpga_gc_mark(__fpga_ld32(__fpga_image(1072) + i * 4)) # L:IMG_gc_arena
+      i += 1
+    end
+    i = 5 # L:IMG_object_class mrb->object_class から kernel_module まで (組み込みのクラス)
+    while i <= 19 # L:IMG_kernel_module
+      __fpga_gc_mark(__fpga_image(i))
+      i += 1
+    end
+    __fpga_gc_mark(__fpga_image(1078)) # L:IMG_eException_class
+    __fpga_gc_mark(__fpga_image(1079)) # L:IMG_eStandardError_class
+    __fpga_gc_mark(__fpga_image(4)) # L:IMG_top_self
+    __fpga_gc_mark(__fpga_image(3)) # L:IMG_exc
+    __fpga_mark_context(__fpga_image(0)) # L:IMG_c
+    __fpga_mark_context(__fpga_image(1)) if (__fpga_image(1) == __fpga_image(0)) == false # L:IMG_root_c
+    __fpga_task_mark_all
+  end
+
+  # C: src/gc.c gc_gray_rescan
+  def __fpga_gc_gray_rescan
+    __fpga_st32(1050 * 4, 0) # L:IMG_gc_gray_overflow L:WORD
+    page = __fpga_image(21) # L:IMG_gc_heaps
+    while page > 0
+      k = 0
+      while k < 128 # L:MRB_HEAP_PAGE_SIZE
+        p = page + 16 + k * 64 # L:HP_OBJECTS L:SLOT
+        if __fpga_gc_color(p) == 0 && (__fpga_and(__fpga_ld32(p + 4), 255) == 4) == false # L:H_FLAGS L:TT_FREE
+          if __fpga_image(1049) >= 1024 # L:IMG_gc_gray_stack_top L:MRB_GRAY_STACK_SIZE
+            __fpga_st32(1050 * 4, 1) # L:IMG_gc_gray_overflow L:WORD
+            return
+          end
+          __fpga_st32((25 + __fpga_image(1049)) * 4, p) # L:IMG_gc_gray_stack L:IMG_gc_gray_stack_top L:WORD
+          __fpga_st32(1049 * 4, __fpga_image(1049) + 1) # L:IMG_gc_gray_stack_top L:WORD
+        end
+        k += 1
+      end
+      page = __fpga_ld32(page + 4) # L:HP_NEXT
+    end
+  end
+
+  # C: src/gc.c gc_mark_gray_list
+  def __fpga_gc_mark_gray_list
+    while true
+      while __fpga_image(1049) > 0 # L:IMG_gc_gray_stack_top
+        top = __fpga_image(1049) - 1 # L:IMG_gc_gray_stack_top
+        __fpga_st32(1049 * 4, top) # L:IMG_gc_gray_stack_top L:WORD
+        __fpga_gc_mark_children(__fpga_image(25 + top)) # L:IMG_gc_gray_stack
+      end
+      return if __fpga_image(1050) == 0 # L:IMG_gc_gray_overflow
+      __fpga_gc_gray_rescan
+    end
+  end
+
+  # C: src/gc.c incremental_marking_phase
+  def __fpga_incremental_marking_phase(limit)
+    tried = 0
+    while tried < limit
+      if __fpga_image(1049) > 0 # L:IMG_gc_gray_stack_top
+        top = __fpga_image(1049) - 1 # L:IMG_gc_gray_stack_top
+        __fpga_st32(1049 * 4, top) # L:IMG_gc_gray_stack_top L:WORD
+        tried += __fpga_gc_mark_children(__fpga_image(25 + top)) # L:IMG_gc_gray_stack
+      elsif __fpga_image(1050) > 0 # L:IMG_gc_gray_overflow
+        __fpga_gc_gray_rescan
+        break if __fpga_image(1049) == 0 # L:IMG_gc_gray_stack_top
+      else
+        break
+      end
+    end
+    tried
+  end
+
+  # 前もって作った例外 (nomem_err ほか) を、黒にして中身を捨てる
+  # C: src/gc.c clear_error_object
+  def __fpga_clear_error_object(obj)
+    return if obj == 0
+    return unless __fpga_is_white(obj)
+    __fpga_gc_paint(obj, 4) # L:GC_BLACK paint_black
+    __fpga_gc_mark(__fpga_ld32(obj + 0)) # L:H_CLASS
+    __fpga_gc_free_iv(obj)
+    __fpga_st32(obj + 60, 0) # L:IV err->iv = NULL
+    __fpga_st32(obj + 8, 0) # L:EX_MESG
+    __fpga_st32(obj + 12, 0) # L:EX_BACKTRACE
+  end
+
+  # C: src/gc.c final_marking_phase
+  def __fpga_final_marking_phase
+    i = 0
+    e = __fpga_image(1074) # L:IMG_gc_arena_idx
+    while i < e
+      __fpga_gc_mark(__fpga_ld32(__fpga_image(1072) + i * 4)) # L:IMG_gc_arena
+      i += 1
+    end
+    __fpga_gc_mark_gv
+    __fpga_mark_gc_roots
+    __fpga_mark_context(__fpga_image(0)) # L:IMG_c
+    __fpga_mark_context(__fpga_image(1)) if (__fpga_image(0) == __fpga_image(1)) == false # L:IMG_c L:IMG_root_c
+    __fpga_task_mark_all
+    __fpga_gc_mark(__fpga_image(3)) # L:IMG_exc
+    __fpga_clear_error_object(__fpga_image(1080)) # L:IMG_nomem_err
+    __fpga_clear_error_object(__fpga_image(1081)) # L:IMG_stack_err
+    __fpga_gc_mark_gray_list
+  end
+
+  # C: src/gc.c prepare_incremental_sweep
+  def __fpga_prepare_incremental_sweep
+    __fpga_st32(1056 * 4, 2) # L:IMG_gc_state L:MRB_GC_STATE_SWEEP L:WORD
+    __fpga_st32(23 * 4, 0) # L:IMG_gc_sweeps L:WORD
+    __fpga_st32(1052 * 4, __fpga_image(1051)) # L:IMG_gc_live_after_mark L:IMG_gc_live L:WORD
+  end
+
+  # 生きている枠の中身を解放する。tt を FREE にする
+  # C: src/gc.c obj_free
+  def __fpga_obj_free(obj)
+    __fpga_gc_free_giv(obj) if __fpga_gc_giv_p(obj)
+    f = __fpga_ld32(obj + 4) # L:H_FLAGS
+    tt = __fpga_and(f, 255)
+    if tt == 8 || tt == 14 # L:TT_OBJECT L:TT_EXCEPTION
+      __fpga_gc_free_iv(obj)
+    elsif tt == 9 || tt == 10 || tt == 11 # L:TT_CLASS L:TT_MODULE L:TT_SCLASS
+      __fpga_gc_free_mt(obj)
+      __fpga_gc_free_iv(obj)
+      __fpga_mcache_clear # mrb_mc_clear_by_class (D90)
+    elsif tt == 15 # L:TT_ICLASS
+      __fpga_gc_free_mt(obj) if __fpga_and(f, 1073741824) > 0 # L:CLASS_IS_ORIGIN
+      __fpga_mcache_clear # mrb_mc_clear_by_class (D90)
+    elsif tt == 20 # L:TT_ENV
+      __fpga_free(__fpga_ld32(obj + 8)) if __fpga_ld32(obj + 12) == 0 # L:E_STACK L:E_CXT !MRB_ENV_ONSTACK_P
+    elsif tt == 17 || tt == 22 # L:TT_ARRAY L:TT_STRUCT
+      __fpga_free(__fpga_ld32(obj + 16)) # L:A_PTR
+    elsif tt == 12 # L:TT_HASH
+      __fpga_gc_free_iv(obj)
+      __fpga_h_free_table(obj)
+    elsif tt == 18 # L:TT_STRING
+      __fpga_free(__fpga_ld32(obj + 16)) # L:S_PTR mrb_gc_free_str
+    elsif tt == 19 # L:TT_RANGE
+      __fpga_free(__fpga_ld32(obj + 8)) # L:RG_EDGES mrb_gc_free_range
+    elsif tt == 13 # L:TT_CDATA
+      __fpga_gc_free_iv(obj)
+    elsif tt == 28 # L:TT_BACKTRACE
+      __fpga_free(__fpga_ld32(obj + 12)) # L:BT_LOCATIONS (irep は参照の数を数えない、D130)
+    end
+    __fpga_st32(obj + 4, __fpga_or(__fpga_and(__fpga_ld32(obj + 4), -256), 4)) # L:H_FLAGS L:TT_FREE obj->tt = MRB_TT_FREE
+  end
+
+  # C: src/gc.c incremental_sweep_phase
+  def __fpga_incremental_sweep_phase(limit)
+    prev = __fpga_image(23) # L:IMG_gc_sweeps
+    page = prev > 0 ? __fpga_ld32(prev + 4) : __fpga_image(21) # L:HP_NEXT L:IMG_gc_heaps
+    tried = 0
+    while page > 0 && tried < limit
+      freed = 0
+      dead_slot = true
+      p = page + 16 # L:HP_OBJECTS
+      e = p + 128 * 64 # L:MRB_HEAP_PAGE_SIZE L:SLOT
+      while p < e
+        if __fpga_is_dead(p)
+          unless __fpga_and(__fpga_ld32(p + 4), 255) == 4 # L:H_FLAGS L:TT_FREE
+            __fpga_obj_free(p)
+            __fpga_st32(p + 8, __fpga_ld32(page + 0)) # L:FREE_NEXT L:HP_FREELIST p->as.free.next = page->freelist
+            __fpga_st32(page + 0, p) # L:HP_FREELIST
+            freed += 1
+          end
+        else
+          __fpga_gc_paint(p, __fpga_image(1059)) # L:IMG_gc_current_white_part paint_partial_white (generational は無い、D21)
+          dead_slot = false
+        end
+        p += 64 # L:SLOT
+      end
+      if dead_slot && __fpga_and(__fpga_ld32(page + 12), 2) == 0 # L:HP_FLAGS L:HP_REGION
+        nxt = __fpga_ld32(page + 4) # L:HP_NEXT
+        __fpga_st32(prev + 4, nxt) if prev > 0 # L:HP_NEXT
+        __fpga_st32(21 * 4, __fpga_ld32(page + 4)) if __fpga_image(21) == page # L:IMG_gc_heaps L:HP_NEXT L:WORD
+        __fpga_free(page)
+        page = nxt
+      else
+        __fpga_st32(page + 12, __fpga_and(__fpga_ld32(page + 12), -2)) # L:HP_FLAGS page->old = FALSE (bit 0 を消す)
+        prev = page
+        page = __fpga_ld32(page + 4) # L:HP_NEXT
+      end
+      tried += 128 # L:MRB_HEAP_PAGE_SIZE
+      __fpga_st32(1051 * 4, __fpga_image(1051) - freed) # L:IMG_gc_live L:WORD
+      __fpga_st32(1052 * 4, __fpga_image(1052) - freed) # L:IMG_gc_live_after_mark L:WORD
+    end
+    __fpga_st32(23 * 4, prev) # L:IMG_gc_sweeps L:WORD
+    __fpga_st32(22 * 4, 0) # L:IMG_gc_free_heaps L:WORD free_heaps を作り直す
+    pg = __fpga_image(21) # L:IMG_gc_heaps
+    while pg > 0
+      if __fpga_ld32(pg + 0) > 0 # L:HP_FREELIST
+        __fpga_st32(pg + 8, __fpga_image(22)) # L:HP_FREE_NEXT L:IMG_gc_free_heaps
+        __fpga_st32(22 * 4, pg) # L:IMG_gc_free_heaps L:WORD
+      end
+      pg = __fpga_ld32(pg + 4) # L:HP_NEXT
+    end
+    tried
+  end
+
+  # C: src/gc.c incremental_gc
+  def __fpga_incremental_gc_phase(limit)
+    state = __fpga_image(1056) # L:IMG_gc_state
+    if state == 0 # L:MRB_GC_STATE_ROOT
+      __fpga_root_scan_phase
+      __fpga_st32(1056 * 4, 1) # L:IMG_gc_state L:MRB_GC_STATE_MARK L:WORD
+      __fpga_st32(1059 * 4, __fpga_xor(__fpga_image(1059), 3)) # L:IMG_gc_current_white_part L:GC_WHITES L:WORD flip_white_part
+      return 0
+    elsif state == 1 # L:MRB_GC_STATE_MARK
+      if __fpga_image(1049) > 0 || __fpga_image(1050) > 0 # L:IMG_gc_gray_stack_top L:IMG_gc_gray_overflow
+        return __fpga_incremental_marking_phase(limit)
+      end
+      __fpga_final_marking_phase
+      __fpga_prepare_incremental_sweep
+      return 0
+    end
+    tried = __fpga_incremental_sweep_phase(limit)
+    __fpga_st32(1056 * 4, 0) if tried == 0 # L:IMG_gc_state L:MRB_GC_STATE_ROOT L:WORD
+    tried
+  end
+
+  # run_to_root なら 1 周を終えるまで。そうでなければ limit まで (D20: S6-4 の駆動は run_to_root)
+  # C: src/gc.c run_incremental
+  def __fpga_run_incremental(limit, run_to_root)
+    result = 0
+    if run_to_root
+      while true
+        result += __fpga_incremental_gc_phase(limit)
+        break if __fpga_image(1056) == 0 # L:IMG_gc_state L:MRB_GC_STATE_ROOT
+      end
+    else
+      while result < limit
+        result += __fpga_incremental_gc_phase(limit)
+        break if __fpga_image(1056) == 0 # L:IMG_gc_state L:MRB_GC_STATE_ROOT
+      end
+    end
+    result
+  end
+
+  # collecting を立てて回す (MRB_TRY / MRB_CATCH は写さない、D92)
+  # C: src/gc.c gc_drive
+  def __fpga_gc_drive(limit, run_to_root)
+    was = __fpga_image(1064) # L:IMG_gc_collecting
+    __fpga_st32(1064 * 4, 1) # L:IMG_gc_collecting L:WORD
+    result = __fpga_run_incremental(limit, run_to_root)
+    __fpga_st32(1064 * 4, was) # L:IMG_gc_collecting L:WORD
+    result
+  end
+
+  # C: src/gc.c incremental_gc_finish
+  def __fpga_incremental_gc_finish
+    __fpga_gc_drive(4294967295, true) # SIZE_MAX (32bit)
+  end
+
+  # 1 回の GC の一歩。S6-4 は 1 周を終える (D20) ので上限は効かない (D23)
+  # C: src/gc.c incremental_gc_step
+  def __fpga_incremental_gc_step
+    ratio = __fpga_image(1058) # L:IMG_gc_step_ratio
+    limit = 10 * ratio # GC_STEP_SIZE/100 * step_ratio
+    limit = 4294967295 if limit > 4294967295
+    sl = __fpga_image(1067) # L:IMG_gc_step_limit
+    limit = sl if sl > 0 && limit > sl
+    result = __fpga_gc_drive(limit, true) # D20
+    __fpga_gc_set_debt(__fpga_gc_debt - result)
+    result
+  end
+
+  # 1 周の終わりの勘定 (credit)
+  # C: src/gc.c incremental_gc_run
+  def __fpga_gc_credit
+    lam = __fpga_image(1052) # L:IMG_gc_live_after_mark
+    credit = lam / 100 * __fpga_image(1057) - lam # L:IMG_gc_interval_ratio
+    credit = 1024 if credit < 1024 # L:GC_STEP_SIZE
+    __fpga_gc_set_debt(0 - credit)
+  end
+
+  # C: src/gc.c incremental_gc_run
+  def __fpga_incremental_gc_run
+    work = __fpga_incremental_gc_step
+    if __fpga_image(1056) == 0 # L:IMG_gc_state L:MRB_GC_STATE_ROOT
+      __fpga_st32(1068 * 4, 0) # L:IMG_gc_malloc_increase L:WORD
+      __fpga_gc_credit
+    end
+    work
+  end
+
   # C: src/gc.c mrb_incremental_gc
   def __fpga_incremental_gc
     return if __fpga_image(1061) > 0 || __fpga_image(1060) > 0 || __fpga_image(1065) == 0 # L:IMG_gc_disabled L:IMG_gc_iterating L:IMG_gc_auto_step
@@ -237,7 +1035,136 @@ class Object
   def __fpga_full_gc
     return if __fpga_image(0) == 0 # L:IMG_c
     return if __fpga_image(1061) > 0 || __fpga_image(1060) > 0 # L:IMG_gc_disabled L:IMG_gc_iterating
+    __fpga_incremental_gc_finish if __fpga_image(1056) > 0 # L:IMG_gc_state L:MRB_GC_STATE_ROOT finish half baked GC cycle (generational は無い、D21)
     __fpga_incremental_gc_finish
+    __fpga_st32(1068 * 4, 0) # L:IMG_gc_malloc_increase L:WORD
+    __fpga_gc_credit
+  end
+
+  # C: src/gc.c mrb_garbage_collect
+  def __fpga_garbage_collect
+    __fpga_full_gc
+  end
+
+  # 黒い obj が白い value を指したら value を灰色に (S6-6 で呼ぶ所を足す)
+  # C: src/gc.c mrb_field_write_barrier
+  def __fpga_field_write_barrier(obj, value)
+    return if value == 0
+    return unless __fpga_gc_color(obj) == 4 # L:GC_BLACK is_black
+    return unless __fpga_is_white(value)
+    return if __fpga_gc_color(value) == 7 # L:GC_RED is_red
+    if __fpga_image(1056) == 1 # L:IMG_gc_state L:MRB_GC_STATE_MARK (generational は無い、D21)
+      __fpga_add_gray_list(value)
+    else
+      __fpga_gc_paint(obj, __fpga_image(1059)) # L:IMG_gc_current_white_part paint_partial_white for never write barriers
+    end
+  end
+
+  # C: include/mruby.h mrb_field_write_barrier_value
+  def __fpga_field_write_barrier_value(obj, v)
+    __fpga_field_write_barrier(obj, __fpga_addr(v)) if __fpga_tag(v) == 7 # L:TAG_OBJ
+  end
+
+  # C: src/gc.c mrb_write_barrier
+  def __fpga_write_barrier(obj)
+    return unless __fpga_gc_color(obj) == 4 # L:GC_BLACK is_black
+    __fpga_gc_paint(obj, 0) # paint_gray
+    if __fpga_image(1049) < 1024 # L:IMG_gc_gray_stack_top L:MRB_GRAY_STACK_SIZE
+      __fpga_st32((25 + __fpga_image(1049)) * 4, obj) # L:IMG_gc_gray_stack L:IMG_gc_gray_stack_top L:WORD
+      __fpga_st32(1049 * 4, __fpga_image(1049) + 1) # L:IMG_gc_gray_stack_top L:WORD
+    else
+      __fpga_st32(1050 * 4, 1) # L:IMG_gc_gray_overflow L:WORD
+    end
+  end
+
+  # --- iv の枠が無い型 (String、Array ほか) の instance variable の側の表 (variable.c の giv)。
+  # mrb->giv は khash (key は物の番地、値は iv の表)。印は見出しの MRB_FL_HAS_GIV (Proc は gc.giv_proc)
+  # C: src/variable.c giv_obj_p
+  def __fpga_giv_obj_p(v)
+    return false unless __fpga_tag(v) == 7 # L:TAG_OBJ
+    t = __fpga_tt(__fpga_addr(v))
+    t == 18 || t == 17 || t == 22 || t == 21 || t == 23 || t == 16 # L:TT_STRING L:TT_ARRAY L:TT_STRUCT L:TT_FIBER L:TT_ISTRUCT L:TT_PROC
+  end
+
+  # C: include/mruby/internal.h mrb_gc_giv_p
+  def __fpga_gc_giv_p(obj)
+    return false if __fpga_image(1110) == 0 # L:IMG_giv
+    t = __fpga_tt(obj)
+    return __fpga_image(1109) > 0 if t == 16 # L:IMG_gc_giv_proc L:TT_PROC
+    return __fpga_and(__fpga_ld32(obj + 4), 2147483648) > 0 if t == 18 || t == 17 || t == 22 || t == 21 || t == 23 # L:H_FLAGS L:MRB_FL_HAS_GIV L:TT_STRING L:TT_ARRAY L:TT_STRUCT L:TT_FIBER L:TT_ISTRUCT
+    false
+  end
+
+  # iv の表を写す (空なら 0)
+  # C: src/variable.c iv_copy
+  def __fpga_iv_tbl_copy(t)
+    return 0 if t == 0 || __fpga_ld32(t + 0) == 0 # L:MT_COUNT
+    t2 = __fpga_tbl_new(__fpga_ld32(t + 4)) # L:MT_CAPA
+    capa = __fpga_ld32(t + 4)
+    rows = __fpga_ld32(t + 8) # L:MT_ROWS
+    k = 0
+    while k < capa
+      sym = __fpga_ld32(rows + k * 20) # L:IV_ENTRY
+      __fpga_tbl_set(t2, sym, __fpga_ldv(rows + k * 20 + 4)) if sym < 4294967295 # L:MT_EMPTY
+      k += 1
+    end
+    t2
+  end
+
+  # key に表を持たせる。表を作る間に GC が走り、mark は entry を引き、sweep は消えた物の entry を消すので、先に空 (0) の entry を出す
+  # C: src/variable.c giv_store
+  def __fpga_giv_store(key, src)
+    h = __fpga_image(1110) # L:IMG_giv
+    k = __fpga_and(__fpga_kh_put(h, key), 4294967295)
+    __fpga_st32(__fpga_kh_val_at(h, k), 0)
+    if __fpga_tt(key) == 16 # L:TT_PROC
+      __fpga_st32(1109 * 4, 1) # L:IMG_gc_giv_proc L:WORD
+    else
+      __fpga_st32(key + 4, __fpga_or(__fpga_ld32(key + 4), 2147483648)) # L:H_FLAGS L:MRB_FL_HAS_GIV
+    end
+    t = src == 0 ? __fpga_tbl_new(8) : __fpga_iv_tbl_copy(src)
+    k = __fpga_kh_get(h, key)
+    __fpga_st32(__fpga_kh_val_at(h, k), t)
+    t
+  end
+
+  # 表の番地 (無ければ 0)。create なら作る
+  # C: src/variable.c giv_tbl
+  def __fpga_giv_tbl(v, create)
+    h = __fpga_image(1110) # L:IMG_giv
+    key = __fpga_addr(v)
+    return 0 if create == false && __fpga_gc_giv_p(key) == false
+    if h == 0
+      return 0 if create == false
+      h = __fpga_kh_init
+      __fpga_st32(1110 * 4, h) # L:IMG_giv L:WORD
+    end
+    k = __fpga_kh_get(h, key)
+    if (k == __fpga_ld32(h + 4)) == false
+      t = __fpga_ld32(__fpga_kh_val_at(h, k))
+      return t if t > 0 || create == false
+    elsif create == false
+      return 0
+    end
+    __fpga_giv_store(key, 0)
+  end
+
+  # C: src/variable.c mrb_gc_mark_giv
+  def __fpga_gc_mark_giv(obj)
+    t = __fpga_giv_tbl(__fpga_obj(obj), false)
+    return 0 if t == 0
+    __fpga_gc_mark_tbl(t)
+  end
+
+  # C: src/variable.c mrb_gc_free_giv
+  def __fpga_gc_free_giv(obj)
+    h = __fpga_image(1110) # L:IMG_giv
+    k = __fpga_kh_get(h, obj)
+    return if k == __fpga_ld32(h + 4)
+    t = __fpga_ld32(__fpga_kh_val_at(h, k))
+    __fpga_iv_free(t) if t > 0
+    __fpga_kh_del(h, k)
+    __fpga_st32(obj + 4, __fpga_and(__fpga_ld32(obj + 4), 2147483647)) unless __fpga_tt(obj) == 16 # L:H_FLAGS L:TT_PROC obj->flags &= ~MRB_FL_HAS_GIV
   end
 
   # C の関数ポインタ (mrb_each_object_callback) の呼び出し。firmware は Proc を作らないので、写した callback を名前で分ける (D93)

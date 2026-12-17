@@ -1,7 +1,7 @@
 # firmware: Hash の C の所 (mruby の src/hash.c と mruby-hash-ext の src/hash_ext.c、vm.c の OP_HASH / HASHADD / HASHCAT)。
 # 表は hash.c と同じ 2 つの形: ar (16 行まで、hash_entry の並び ea を線形に探す) と ht (ib の bit 詰めの開番地法で ea の位置を引く)。
 # 挿入の順は ea の順。32bit の形 (MRB_32BIT) なので ar の ea_capa / ea_n_used と ht の ib_bit は見出しの flags に置く。
-# 関数の引数の h は struct RHash の番地、hash は値 (C の mrb_value)。mrb_free は S6 (確保は bump のまま)
+# 関数の引数の h は struct RHash の番地、hash は値 (C の mrb_value)。
 class Object
   # --- flags の欄 (hash.c の DEFINE_FLAG_ACCESSOR / DEFINE_SWITCHER。見出しの語の H_FLAGS_SHIFT から上が flags:20)
   # C: src/hash.c DEFINE_FLAG_ACCESSOR
@@ -627,6 +627,7 @@ class Object
     __fpga_ea_compress(ea, __fpga_ld32(ht + 8)) # L:HT_EA_N_USED
     ea_capa = __fpga_ea_next_capa_for(size, 16) # L:AR_MAX_SIZE ea_adjust
     ea = __fpga_ea_resize(ea, size, ea_capa)
+    __fpga_free(ht) # mrb_free(h_ht(h))
     __fpga_ar_init(h, size, ea, ea_capa, size)
   end
 
@@ -893,9 +894,20 @@ class Object
     __fpga_ar_init(h, 0, 0, 0, 0)
   end
 
-  # h_free_table は S6
+  # ar は ea を、ht は ea と hash_table を返す (mrb_free)
+  # C: src/hash.c h_free_table
+  def __fpga_h_free_table(h)
+    if __fpga_h_ht_p(h)
+      __fpga_free(__fpga_ld32(__fpga_ld32(h + 12) + 0)) # L:HS_HSH L:HT_EA ht_free
+      __fpga_free(__fpga_ld32(h + 12)) # L:HS_HSH
+    else
+      __fpga_free(__fpga_ld32(h + 12)) # L:HS_HSH ar_free
+    end
+  end
+
   # C: src/hash.c h_clear
   def __fpga_h_clear(h)
+    __fpga_h_free_table(h)
     __fpga_h_init(h)
   end
 
@@ -945,6 +957,7 @@ class Object
       ea_capa = __fpga_ld32(ht0 + 4) # L:HT_EA_CAPA
       ea = __fpga_ea_dup(__fpga_ld32(ht0 + 0), ea_capa) # L:HT_EA
       ht = __fpga_ht_dup(orig_h)
+      __fpga_h_free_table(h)
       __fpga_h_ht_set(h, true)
       __fpga_st32(h + 12, ht) # L:HS_HSH
       __fpga_st32(h + 8, size) # L:HS_SIZE
@@ -953,6 +966,7 @@ class Object
     else
       ea_capa = __fpga_ar_ea_capa(orig_h)
       ea = __fpga_ea_dup(__fpga_ld32(orig_h + 12), ea_capa) # L:HS_HSH
+      __fpga_h_free_table(h)
       __fpga_ar_init(h, size, ea, ea_capa, __fpga_ar_ea_n_used(orig_h))
     end
   end
