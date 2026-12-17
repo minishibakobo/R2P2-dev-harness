@@ -324,59 +324,64 @@ hash.rb Hash#[]	src/hash.c mrb_hash_aget	free	arena_restore arena_save free real
 hash.rb Hash#[]=	src/hash.c mrb_hash_aset	barrier	arena_restore arena_save free realloc	barrier
 hash.rb Hash#__compact	src/hash.c mrb_hash_compact		arena_restore arena_save free realloc	
 hash.rb Hash#__delete	src/hash.c mrb_hash_delete		arena_restore arena_save free realloc	
-hash.rb Hash#__except	src/hash.c mrb_hash_except_keys	arena_restore arena_save barrier protect	arena_restore arena_save free realloc	barrier protect
-hash.rb Hash#__merge	mrbgems/mruby-hash-ext/src/hash_ext.c hash_merge	arena_restore arena_save barrier protect	arena_restore arena_save free realloc	barrier protect
+hash.rb Hash#__except	src/hash.c mrb_hash_except_keys	arena_restore arena_save barrier protect	arena_restore arena_save free protect realloc	barrier
+hash.rb Hash#__merge	mrbgems/mruby-hash-ext/src/hash_ext.c hash_merge	arena_restore arena_save barrier protect	arena_restore arena_save free protect realloc	barrier
 hash.rb Hash#__pat_values	src/hash.c mrb_hash_pat_values	arena_restore arena_save barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Hash#__value_eq	mrbgems/mruby-hash-ext/src/hash_ext.c hash_value_eq		arena_restore arena_save free realloc	
 hash.rb Hash#assoc	src/hash.c mrb_hash_assoc		arena_restore arena_save free realloc	
 hash.rb Hash#clear	src/hash.c mrb_hash_clear		arena_restore arena_save free realloc	
+hash.rb Hash#compare_by_identity	src/hash.c mrb_hash_compare_by_identity	free realloc	arena_restore arena_save free realloc	
 hash.rb Hash#default	src/hash.c mrb_hash_default	free	arena_restore arena_save free realloc	
 hash.rb Hash#default=	src/hash.c mrb_hash_set_default	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Hash#default_proc	src/hash.c mrb_hash_default_proc	free		free
 hash.rb Hash#default_proc=	src/hash.c mrb_hash_set_default_proc	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Hash#eql?	src/hash.c mrb_hash_eql		arena_restore arena_save free realloc	
-hash.rb Hash#except	mrbgems/mruby-hash-ext/src/hash_ext.c hash_except	arena_restore arena_save barrier protect realloc	arena_restore arena_save free realloc	barrier protect
+hash.rb Hash#except	mrbgems/mruby-hash-ext/src/hash_ext.c hash_except	arena_restore arena_save barrier protect realloc	arena_restore arena_save free protect realloc	barrier
 hash.rb Hash#has_key?	src/hash.c mrb_hash_has_key		arena_restore arena_save free realloc	
 hash.rb Hash#has_value?	src/hash.c mrb_hash_has_value		arena_restore arena_save free realloc	
 hash.rb Hash#initialize	src/hash.c mrb_hash_init	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Hash#initialize_copy	src/hash.c mrb_hash_init_copy	barrier free realloc	arena_restore arena_save free realloc	barrier
-hash.rb Hash#key	mrbgems/mruby-hash-ext/src/hash_ext.c hash_key		arena_restore arena_save free realloc	
+hash.rb Hash#key	mrbgems/mruby-hash-ext/src/hash_ext.c hash_key		arena_restore arena_save free protect realloc	
 hash.rb Hash#keys	src/hash.c mrb_hash_keys	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Hash#rassoc	src/hash.c mrb_hash_rassoc		arena_restore arena_save free realloc	
 hash.rb Hash#rehash	src/hash.c mrb_hash_rehash	free realloc	arena_restore arena_save free realloc	
 hash.rb Hash#shift	src/hash.c mrb_hash_shift		arena_restore arena_save free protect realloc	
-hash.rb Hash#slice	mrbgems/mruby-hash-ext/src/hash_ext.c hash_slice	arena_restore arena_save barrier protect realloc	arena_restore arena_save free realloc	barrier protect
-hash.rb Hash#slice!	mrbgems/mruby-hash-ext/src/hash_ext.c hash_slice_bang	arena_restore arena_save barrier protect realloc	arena_restore arena_save free realloc	barrier protect
+hash.rb Hash#slice	mrbgems/mruby-hash-ext/src/hash_ext.c hash_slice	arena_restore arena_save barrier protect realloc	arena_restore arena_save free protect realloc	barrier
+hash.rb Hash#slice!	mrbgems/mruby-hash-ext/src/hash_ext.c hash_slice_bang	arena_restore arena_save barrier protect realloc	arena_restore arena_save free protect realloc	barrier
 hash.rb Hash#to_s	src/hash.c mrb_hash_to_s	arena_restore arena_save barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Hash#values	src/hash.c mrb_hash_values	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Hash#values_at	mrbgems/mruby-hash-ext/src/hash_ext.c hash_values_at	arena_restore arena_save barrier free realloc	arena_restore arena_save free realloc	barrier
-hash.rb Hash.[]	mrbgems/mruby-hash-ext/src/hash_ext.c hash_s_create	arena_restore arena_save barrier protect realloc	arena_restore arena_save free realloc	barrier protect
+hash.rb Hash.[]	mrbgems/mruby-hash-ext/src/hash_ext.c hash_s_create	arena_restore arena_save barrier protect realloc	arena_restore arena_save free protect realloc	barrier
 hash.rb Object#__fpga_ar_adjust_ea	src/hash.c ar_adjust_ea	realloc	realloc	
 hash.rb Object#__fpga_ar_compress	src/hash.c ar_compress	realloc	realloc	
 hash.rb Object#__fpga_ar_delete	src/hash.c ar_delete		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_ar_get	src/hash.c ar_get		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_ar_rehash	src/hash.c ar_rehash	realloc	arena_restore arena_save free realloc	
 hash.rb Object#__fpga_ar_set	src/hash.c ar_set	barrier free realloc	arena_restore arena_save free realloc	barrier
-hash.rb Object#__fpga_ar_shift	src/hash.c ar_shift	protect		protect
+hash.rb Object#__fpga_ar_shift	src/hash.c ar_shift	protect	protect	
 hash.rb Object#__fpga_ea_get_by_key	src/hash.c ea_get_by_key		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_ea_resize	src/hash.c ea_resize	realloc	realloc	
 hash.rb Object#__fpga_ensure_hash_type	src/object.c mrb_ensure_hash_type		arena_restore arena_save free realloc	
+hash.rb Object#__fpga_entry_check_vacated	src/hash.c entry_check_vacated		arena_restore arena_save free realloc	
+hash.rb Object#__fpga_entry_holds_key_p	src/hash.c entry_holds_key_p		arena_restore arena_save free realloc	
+hash.rb Object#__fpga_entry_key_eql	src/hash.c entry_key_eql		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_h_check_modified_validate	src/hash.c h_check_modified_validate		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_h_delete	src/hash.c h_delete		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_h_get	src/hash.c h_get		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_h_key_for	src/hash.c h_key_for	barrier free		barrier free
 hash.rb Object#__fpga_h_obj_hash_code	src/hash.c obj_hash_code		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_h_rehash	src/hash.c h_rehash	free realloc	arena_restore arena_save free realloc	
+hash.rb Object#__fpga_h_repair	src/hash.c h_repair	free realloc	free realloc	
 hash.rb Object#__fpga_h_replace	src/hash.c h_replace	barrier		barrier
 hash.rb Object#__fpga_h_set	src/hash.c h_set		arena_restore arena_save free realloc	
-hash.rb Object#__fpga_h_shift	src/hash.c h_shift		arena_restore arena_save free realloc	
+hash.rb Object#__fpga_h_shift	src/hash.c h_shift		arena_restore arena_save free protect realloc	
 hash.rb Object#__fpga_hash_default	src/hash.c hash_default	free		free
 hash.rb Object#__fpga_hash_delete_key	src/hash.c mrb_hash_delete_key		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_hash_dup	src/hash.c mrb_hash_dup	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Object#__fpga_hash_fetch	src/hash.c mrb_hash_fetch		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_hash_get	src/hash.c mrb_hash_get	free	arena_restore arena_save free realloc	
 hash.rb Object#__fpga_hash_key_p	src/hash.c mrb_hash_key_p		arena_restore arena_save free realloc	
-hash.rb Object#__fpga_hash_merge	src/hash.c mrb_hash_merge	arena_restore arena_save barrier protect	arena_restore arena_save free realloc	barrier protect
+hash.rb Object#__fpga_hash_merge	src/hash.c mrb_hash_merge	arena_restore arena_save barrier protect	arena_restore arena_save free protect realloc	barrier
 hash.rb Object#__fpga_hash_modify	src/hash.c hash_modify		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_hash_new_capa	src/hash.c mrb_hash_new_capa	realloc	arena_restore arena_save free realloc	
 hash.rb Object#__fpga_hash_replace	src/hash.c hash_replace	barrier free realloc	arena_restore arena_save free realloc	barrier
@@ -389,7 +394,7 @@ hash.rb Object#__fpga_ht_init	src/hash.c ht_init	realloc	arena_restore arena_sav
 hash.rb Object#__fpga_ht_rehash	src/hash.c ht_rehash	free realloc	arena_restore arena_save free realloc	
 hash.rb Object#__fpga_ht_set	src/hash.c ht_set	barrier free realloc	arena_restore arena_save free realloc	barrier
 hash.rb Object#__fpga_ht_set_as_ar	src/hash.c ht_set_as_ar	barrier free realloc	arena_restore arena_save free realloc	barrier
-hash.rb Object#__fpga_ht_shift	src/hash.c ht_shift	protect	arena_restore arena_save free realloc	protect
+hash.rb Object#__fpga_ht_shift	src/hash.c ht_shift	protect	arena_restore arena_save free protect realloc	
 hash.rb Object#__fpga_ht_to_ar	src/hash.c ht_to_ar	free realloc	realloc	free
 hash.rb Object#__fpga_ib_init	src/hash.c ib_init		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_ib_it_find_by_key	src/hash.c ib_it_find_by_key		arena_restore arena_save free realloc	
@@ -397,7 +402,7 @@ hash.rb Object#__fpga_ib_it_init	src/hash.c ib_it_init		arena_restore arena_save
 hash.rb Object#__fpga_obj_eql	src/hash.c obj_eql		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_op_HASH	src/vm.c OP_HASH		arena_restore arena_save free realloc	
 hash.rb Object#__fpga_op_HASHADD	src/vm.c OP_HASHADD		arena_restore arena_save free realloc	
-hash.rb Object#__fpga_op_HASHCAT	src/vm.c OP_HASHCAT		arena_restore arena_save free realloc	
+hash.rb Object#__fpga_op_HASHCAT	src/vm.c OP_HASHCAT		arena_restore arena_save free protect realloc	
 kernel.rb BasicObject#method_missing	src/class.c mrb_obj_missing	arena_restore arena_save barrier free realloc	arena_restore arena_save free realloc	barrier
 kernel.rb Kernel#!~	src/kernel.c mrb_obj_not_match	arena_restore arena_save	arena_restore arena_save	
 kernel.rb Kernel#<=>	src/kernel.c mrb_cmp_m		arena_restore arena_save free realloc	
@@ -489,6 +494,7 @@ numeric.rb Object#__fpga_int_pow	src/numeric.c mrb_int_pow		arena_restore arena_
 numeric.rb Object#__fpga_intdivmod	src/numeric.c intdivmod		arena_restore arena_save free realloc	
 numeric.rb Object#__fpga_prepare_int_rounding	src/numeric.c prepare_int_rounding		arena_restore arena_save free realloc	
 object.rb Kernel#__case_eqq	src/kernel.c mrb_obj_ceqq		arena_restore arena_save free realloc	
+object.rb Kernel#__check_frozen	src/kernel.c obj_check_frozen		arena_restore arena_save free realloc	
 object.rb Kernel#dup	src/class.c mrb_obj_dup	barrier free realloc	arena_restore arena_save free realloc	barrier
 object.rb Kernel#initialize_copy	src/kernel.c mrb_obj_init_copy		arena_restore arena_save free realloc	
 object.rb Kernel#inspect	src/kernel.c mrb_obj_inspect	barrier free realloc	arena_restore arena_save free realloc	barrier
