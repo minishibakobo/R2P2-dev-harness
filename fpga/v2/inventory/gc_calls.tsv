@@ -326,7 +326,7 @@ gc.rb Object#__fpga_kh_resize	include/mruby/khash.h kh_resize		free
 gc.rb Object#__fpga_malloc	src/gc.c mrb_malloc	realloc	realloc	
 gc.rb Object#__fpga_obj_alloc_core	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save free realloc	barrier
 gc.rb Object#__fpga_obj_free	src/gc.c obj_free	barrier free	free	barrier
-gc.rb Object#__fpga_raise_nomemory	src/error.c mrb_raise_nomemory		arena_restore arena_save free realloc	
+gc.rb Object#__fpga_raise_nomemory	src/error.c mrb_raise_nomemory (D139)		arena_restore arena_save free realloc	
 gc.rb Object#__fpga_realloc	src/gc.c mrb_realloc		arena_restore arena_save free	
 gc.rb Object#__fpga_realloc_simple	src/gc.c mrb_realloc_simple	barrier free	free	barrier
 gc.rb Object#__fpga_run_incremental	src/gc.c run_incremental	barrier free	free	barrier

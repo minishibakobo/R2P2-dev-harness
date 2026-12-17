@@ -836,8 +836,14 @@ module FpgaV2
       p
     end
 
+    # GC の collecting の間は物を作らない (C は作れるが、firmware に RData の dfree が無いので作る道が無い。ref だけの検査、乖離表 D137)
+    def no_alloc_while_collecting!
+      raise Error, "object allocation while the GC is collecting (plan S6 section 3.5: firmware has no RData dfree)" unless r32(IMG.fetch(:gc_collecting) * WORD).zero?
+    end
+
     # 空の配列 (ary_new_capa(0): 枠だけ、中身の番地 0、容量 0)。速い道の条件を確かめてから
     def new_array_fast
+      no_alloc_while_collecting!
       @stats[:array_alloc] += 1
       obj(obj_alloc(TT[:ARRAY], r32(@core + CORE_ARRAY * WORD)))
     end
@@ -995,7 +1001,7 @@ module FpgaV2
             return unwind_ret(args[0][1], args[1])
           when "__fpga_run" then return run_irep(args[0][1], args[1], a) # (proc, self): Proc は firmware が作る (load.c の mrb_load_exec)
           when "__fpga_obj_alloc" # (tt, cls): 枠を 1 つ。速い道に乗らなければ primitive ごと firmware の mrb_obj_alloc_core へ
-            raise Error, "object allocation while the GC is collecting (plan S6 section 3.5: firmware has no RData dfree)" unless r32(IMG.fetch(:gc_collecting) * WORD).zero?
+            no_alloc_while_collecting!
 
             unless obj_alloc_fast?
               @stats[:obj_alloc_trap] += 1

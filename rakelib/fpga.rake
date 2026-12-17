@@ -821,21 +821,22 @@ namespace :fpga do
       raise "differ from host: #{bad.join(', ')}" unless bad.empty?
     end
 
-    desc "Differential fuzzing of v2: random mruby source programs on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:fuzz[100,1])"
-    task :fuzz, [:count, :seed] => "fpga:picoruby" do |_, args|
+    desc "Differential fuzzing of v2: random mruby source programs on host PicoRuby vs the v2 reference + firmware; gc_stress N runs a full GC every N allocations (e.g. rake fpga:v2:fuzz[100,1,1])"
+    task :fuzz, [:count, :seed, :gc_stress] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/fuzz"
       count = (args[:count] || 100).to_i
       seed = (args[:seed] || 1).to_i
+      stress = (args[:gc_stress] || 0).to_i
       rng = Random.new(seed)
       srcs = Array.new(count) { FpgaV2::Fuzz.program(rng) } # 親が seed の順に作る (並べても同じ列)
-      results = FpgaParallel.map(srcs) { |src| FpgaV2::Fuzz.check(src, picoruby: FpgaConverter.default_picoruby) }
+      results = FpgaParallel.map(srcs) { |src| FpgaV2::Fuzz.check(src, picoruby: FpgaConverter.default_picoruby, gc_stress: stress) }
       dir = File.join(FPGA_BUILD_DIR, "v2fuzz")
       FileUtils.mkdir_p dir
       bad = results.each_with_index.reject { |r, _| r.ok }
-      bad.each { |r, i| File.write(File.join(dir, "seed#{seed}_#{i}.rb"), r.src) }
+      bad.each { |r, i| File.write(File.join(dir, "seed#{seed}_stress#{stress}_#{i}.rb"), r.src) }
       stats = Hash.new(0)
       results.each { |r| r.stats.each { |k, v| stats[k] += v } }
-      puts "v2 fuzz: #{count} program(s) (seed #{seed}), #{count - bad.size} same as host, #{bad.size} differ"
+      puts "v2 fuzz: #{count} program(s) (seed #{seed}, gc_stress #{stress}), #{count - bad.size} same as host, #{bad.size} differ"
       puts "  reached: " + stats.sort.map { |k, v| "#{k} #{v}" }.join(", ")
       raise "#{bad.size} program(s) differ (kept in #{fpga_rel(dir)})" unless bad.empty?
     end

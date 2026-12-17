@@ -85,7 +85,8 @@ class Object
     p
   end
 
-  # C: src/error.c mrb_raise_nomemory
+  # nomem_err が NULL の時の mrb_core_init_abort は無い
+  # C: src/error.c mrb_raise_nomemory (D139)
   def __fpga_raise_nomemory
     __fpga_exc_raise(__fpga_obj(__fpga_image(1080))) # L:IMG_nomem_err
   end
@@ -233,7 +234,7 @@ class Object
       k += 4
     end
     __fpga_st32(p + 0, cls) # L:H_CLASS
-    __fpga_st32(p + 4, __fpga_or(ttype, __fpga_shl(__fpga_image(1059), 8))) # L:H_FLAGS L:IMG_gc_current_white_part L:H_COLOR_SHIFT paint_partial_white
+    __fpga_st32(p + 4, __fpga_or(ttype, __fpga_shl(__fpga_image(1059), 8))) # L:H_FLAGS L:IMG_gc_current_white_part L:H_COLOR_SHIFT paint_partial_white (MRB_TT_OBJECT の MRB_FL_OBJ_SHAPED は立てない、D138)
     p
   end
 
@@ -418,14 +419,14 @@ class Object
       __fpga_gc_mark(__fpga_ld32(obj + 8)) # L:C_SUPER
       children += __fpga_gc_mark_mt(obj)
       children += 1
-      __fpga_gc_mark(__fpga_ld32(obj + 28)) # L:C_OUTER mruby は __outer__ と __attached__ を iv に置く (D04)
+      __fpga_gc_mark(__fpga_ld32(obj + 28)) # L:C_OUTER mruby は __outer__ と __attached__ を iv に置く (D135)
       children += __fpga_gc_mark_iv(obj)
     elsif tt == 8 || tt == 13 # L:TT_OBJECT L:TT_CDATA
       children += __fpga_gc_mark_iv(obj)
     elsif tt == 16 # L:TT_PROC
       __fpga_gc_mark(__fpga_ld32(obj + 12)) # L:P_UPPER
       __fpga_gc_mark(__fpga_ld32(obj + 16)) # L:P_ENV
-      __fpga_gc_mark(__fpga_ld32(obj + 20)) # L:P_TCLASS e.env と e.target_class は C では同じ共用体
+      __fpga_gc_mark(__fpga_ld32(obj + 20)) # L:P_TCLASS e.env と e.target_class は C では同じ共用体 (D135)
       children += 2
     elsif tt == 20 # L:TT_ENV
       len = __fpga_and(__fpga_shr(f, 12), 255) # L:H_FLAGS_SHIFT MRB_ENV_LEN
@@ -1006,7 +1007,7 @@ class Object
     result
   end
 
-  # 1 周の終わりの勘定 (credit)
+  # 1 周の終わりの勘定 (credit)。C は incremental_gc_run と mrb_full_gc に同じ 4 行を書き、firmware は 1 つの def にまとめた
   # C: src/gc.c incremental_gc_run
   def __fpga_gc_credit
     lam = __fpga_image(1052) # L:IMG_gc_live_after_mark
@@ -1046,7 +1047,7 @@ class Object
     __fpga_full_gc
   end
 
-  # 黒い obj が白い value を指したら value を灰色に (S6-6 で呼ぶ所を足す)
+  # 黒い obj が白い value を指したら value を灰色に (呼ぶ所は S6-6 で足す、D136)
   # C: src/gc.c mrb_field_write_barrier
   def __fpga_field_write_barrier(obj, value)
     return if value == 0
@@ -1189,7 +1190,7 @@ class Object
     end
   end
 
-  # FREE と死んだ物を除いて辿る
+  # 死んだ物 (is_dead、FREE を含む) を除いて辿る
   # C: src/gc.c mrb_gc_each_live_object
   def __fpga_gc_each_live_object(callback, data)
     page = __fpga_image(21) # L:IMG_gc_heaps
@@ -1197,7 +1198,7 @@ class Object
       k = 0
       while k < 128 # L:MRB_HEAP_PAGE_SIZE
         p = page + 16 + k * 64 # L:HP_OBJECTS L:SLOT
-        unless __fpga_and(__fpga_ld32(p + 4), 255) == 4 || __fpga_object_dead_p(p) # L:H_FLAGS L:TT_FREE
+        unless __fpga_is_dead(p)
           return if __fpga_gc_callback(callback, p, data) == 1 # MRB_EACH_OBJ_BREAK
         end
         k += 1

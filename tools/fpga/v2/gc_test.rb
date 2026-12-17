@@ -85,4 +85,29 @@ class FpgaV2GcTest < Minitest::Test
     assert_operator ref.r32(L::IMG.fetch(:gc_heaps) * 4), :>, 0
   end
 
+  # stress 1 (確保ごとに full GC、D87): 罠の途中 (キーワードとブロックの send、rescue) と、heap を辿る道 (継承されたクラスと module の ==
+  # が mrb_gc_each_live_object を呼ぶ) で、生きている物が消えない
+  STRESS_PROGRAM = <<~RUBY
+    class A; end
+    class B < A; end
+    class A
+      def ==(o) = o == :a
+    end
+    module Q
+      def ==(o) = o == :q
+    end
+    class C; include Q; end
+    def kw(a, b: [a], &blk) = blk.call(a.to_s + b.inspect)
+    s = kw(1, b: { k: "v" }) { |x| x * 2 }
+    e = begin; raise ArgumentError, "z" * 3; rescue => ex; ex; end
+    puts B.new == :a, C.new == :q, C.new == :a, s, e.message, [1, [2, "3"]].inspect
+  RUBY
+
+  def test_stress_keeps_live_objects
+    skip_without_mrbc!
+    out, ref = FpgaV2::Build.run_source(STRESS_PROGRAM, max_steps: 1_000_000_000, gc_stress: 1)
+    assert_equal "true\ntrue\nfalse\n1{k: \"v\"}1{k: \"v\"}\nzzz\n[1, [2, \"3\"]]\n", out
+    assert_operator ref.r32(L::IMG.fetch(:gc_stress) * 4), :==, 1
+  end
+
 end

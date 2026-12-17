@@ -8,6 +8,7 @@ require_relative "build"
 module FpgaV2
   module Fuzz
     Result = Struct.new(:ok, :src, :host, :ref, :stats, keyword_init: true)
+    STRESS_MAX_STEPS = 1_000_000_000 # stress 1 で 1 本 7,000 万命令ほど (seed 1 の 1 本目)
 
     module_function
 
@@ -144,12 +145,13 @@ module FpgaV2
     end
 
     # 1本を host と参照で走らせて比べる
-    def check(src, picoruby:)
+    # gc_stress: N 回の確保に 1 回 full GC (Image の gc_stress、乖離表 D87。0 は無し、1 は毎回)。GC の命令も数えるので、上限は stress の時に広げる
+    def check(src, picoruby:, gc_stress: 0)
       Dir.mktmpdir do |dir|
         rb = File.join(dir, "fuzz.rb")
         File.write(rb, src)
         host, = Open3.capture2e("timeout", "10", picoruby, rb)
-        st = Ref.new(Build.image([Build.compile([rb])]), max_steps: 20_000_000) # 同じ file の名前 (捕まらなかった例外の backtrace)
+        st = Ref.new(Build.image([Build.compile([rb])], gc_stress: gc_stress), max_steps: gc_stress.zero? ? 20_000_000 : STRESS_MAX_STEPS) # 同じ file の名前 (捕まらなかった例外の backtrace)
         ref = st.run
         Result.new(ok: host.b == ref.b, src: src, host: host, ref: ref, stats: st.stats)
       end

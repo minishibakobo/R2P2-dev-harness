@@ -46,16 +46,16 @@ module FpgaV2
     end
     def mrblib = compile(mrblib_sources, debug: false)
 
-    def image(programs)
-      Image.new(firmware: firmware, mrblib: mrblib, programs: programs).build
+    def image(programs, gc_stress: 0)
+      Image.new(firmware: firmware, mrblib: mrblib, programs: programs, gc_stress: gc_stress).build
     end
 
     # プログラム (.rb の中身) を走らせてコンソールの出力を返す
-    def run_source(src, max_steps: 10_000_000)
+    def run_source(src, max_steps: 10_000_000, gc_stress: 0)
       Dir.mktmpdir do |dir|
         rb = File.join(dir, "prog.rb")
         File.write(rb, src)
-        ref = Ref.new(image([compile([rb])]), max_steps: max_steps)
+        ref = Ref.new(image([compile([rb])], gc_stress: gc_stress), max_steps: max_steps)
         [ref.run, ref]
       end
     end
