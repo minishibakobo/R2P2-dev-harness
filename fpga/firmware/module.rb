@@ -282,7 +282,7 @@ class Module
       return __fpga_const_get(__fpga_obj(__fpga_image(5)), id) if __fpga_const_in_object_p(__fpga_addr(mod), id, top) # L:IMG_object_class
       return __fpga_const_get(mod, id)
     end
-    row = __fpga_const_row(__fpga_addr(mod), id) # mrb_const_lookup_at
+    row = __fpga_const_lookup(__fpga_addr(mod), id, true) # mrb_const_lookup_at
     return __fpga_ldv(row + 4) if row > 0
     mod.const_missing(__fpga_mkval(4, id)) # L:TAG_SYM
   end
@@ -395,6 +395,28 @@ class Module
     __fpga_mkval(4, mid) # L:TAG_SYM
   end
 
+  # この名前を引く時に path を require させる。もうある定数はそのまま (Module#autoload)
+  # C: src/class.c mrb_mod_autoload
+  def autoload(*args)
+    __fpga_check_argc(args, 2, 2) # MRB_ARGS_REQ(2)
+    id = __fpga_obj_to_sym(__fpga_aref(args, 0)) # mrb_get_args の n
+    path = __fpga_ensure_string_type(__fpga_aref(args, 1)) # mrb_get_args の S
+    __fpga_name_error(id, "autoload must be constant name: %n", [__fpga_mkval(4, id)]) unless __fpga_const_name_p(id) # L:TAG_SYM
+    __fpga_raise(ArgumentError, "empty feature name") if __fpga_ld32(__fpga_addr(path) + 8) == 0 # L:S_LEN
+    __fpga_check_frozen(__fpga_addr(self))
+    __fpga_autoload_define(__fpga_addr(self), id, path)
+    nil
+  end
+
+  # 待っている autoload の path。inherit なら祖先も (Module#autoload?)
+  # C: src/class.c mrb_mod_autoload_p
+  def autoload?(*args)
+    __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
+    id = __fpga_obj_to_sym(__fpga_aref(args, 0)) # mrb_get_args の n
+    inherit = __fpga_alen(args) == 2 ? __fpga_tag(__fpga_aref(args, 1)) > 1 : true # mrb_get_args の b
+    __fpga_autoload_path(__fpga_addr(self), id, inherit)
+  end
+
   # C: src/class.c mrb_mod_remove_const
   def remove_const(name)
     id = __fpga_obj_to_sym(name)
@@ -404,6 +426,7 @@ class Module
     __fpga_name_error(id, "constant %n not defined", [__fpga_mkval(4, id)]) if row == 0 # L:TAG_SYM
     v = __fpga_ldv(row + 4)
     __fpga_tbl_delete(__fpga_ld32(__fpga_addr(self) + 60), id) # L:C_IV mrb_iv_remove
+    return nil if __fpga_autoload_check(v) > 0 # 待っている autoload は何も残さずに消える
     v
   end
 

@@ -138,7 +138,7 @@ module Kernel
     sym = __fpga_obj_to_sym(name)
     ci = __fpga_ld32(__fpga_image(0) + 12) - 64 # L:IMG_c L:CTX_CI L:CI_SIZE ci[-1]
     return nil unless ci >= __fpga_cibase && __fpga_ld32(ci + 8) > 0 # L:CI_PROC
-    __fpga_vm_const_get_noraise(ci, sym) > 0 ? __fpga_obj_freeze("constant") : nil # mrb_vm_const_defined_p
+    __fpga_vm_const_get_noraise(ci, sym, false) > 0 ? __fpga_obj_freeze("constant") : nil # mrb_vm_const_defined_p
   end
 
   # C: src/kernel.c mrb_f_defined_yield
@@ -177,6 +177,26 @@ module Kernel
     nil
   end
 
+  # Kernel#autoload / autoload? を登録する module: 呼んだ側の cref (特異クラスと cref の無い所は Object)
+  # C: src/kernel.c autoload_cref_class
+  def __fpga_autoload_cref_class
+    ci = __fpga_ld32(__fpga_image(0) + 12) - 64 - 64 # L:IMG_c L:CTX_CI L:CI_SIZE 呼んだ def のさらに呼んだ側 (ci[-2])
+    c = 0
+    c = __fpga_cref_class(ci) if ci >= __fpga_cibase && __fpga_ld32(ci + 8) > 0 # L:CI_PROC
+    c = __fpga_addr(__fpga_core(13)) if c == 0 || __fpga_tt(c) == 11 # L:CORE_OBJECT L:TT_SCLASS
+    c
+  end
+
+  # C: src/kernel.c mrb_f_autoload
+  def autoload(name, path)
+    __fpga_sendv(__fpga_obj(__fpga_autoload_cref_class), :autoload, [name, path], nil, true) # mrb_funcall_argv
+  end
+
+  # C: src/kernel.c mrb_f_autoload_p
+  def autoload?(name, inherit = true)
+    __fpga_sendv(__fpga_obj(__fpga_autoload_cref_class), :autoload?, [name, inherit], nil, true) # mrb_funcall_argv
+  end
+
   # C: src/kernel.c mrb_f_defined_const_path
   def __defined_const_path?(start, path)
     __fpga_ensure_array_type(path) # mrb_get_args の A
@@ -187,18 +207,22 @@ module Kernel
     if __fpga_tag(start) == 0 # L:TAG_NIL
       ci = __fpga_ld32(__fpga_image(0) + 12) - 64 # L:IMG_c L:CTX_CI L:CI_SIZE ci[-1]
       return nil if ci < __fpga_cibase || __fpga_ld32(ci + 8) == 0 # L:CI_PROC
-      row = __fpga_vm_const_get_noraise(ci, __fpga_addr(__fpga_aref(path, 0)))
+      row = __fpga_vm_const_get_noraise(ci, __fpga_addr(__fpga_aref(path, 0)), len > 1)
       return nil if row == 0
       outer = __fpga_ldv(row + 4)
       i = 1
     else
       outer = start
     end
-    while i < len
+    # autoload は Ruby を走らせ、path を縮めたり outer を指す定数を落としたりできる: 長さは毎回読み、outer は arena で守る
+    ai = __fpga_gc_arena_save
+    while i < __fpga_alen(path)
+      __fpga_gc_arena_restore(ai)
+      __fpga_gc_protect_value(outer)
       t = __fpga_tag(outer) == 7 ? __fpga_tt(__fpga_addr(outer)) : 0 # L:TAG_OBJ
       return nil unless t == 9 || t == 10 || t == 11 # L:TT_CLASS L:TT_MODULE L:TT_SCLASS
       return nil unless __fpga_tag(__fpga_aref(path, i)) == 4 # L:TAG_SYM
-      row = __fpga_const_walk(__fpga_addr(outer), __fpga_addr(__fpga_aref(path, i)), false) # mrb_const_get_noraise (const_get_nohook)
+      row = __fpga_const_walk(__fpga_addr(outer), __fpga_addr(__fpga_aref(path, i)), false, i < __fpga_alen(path) - 1) # mrb_const_get_noraise (const_get_nohook)
       return nil if row == 0
       outer = __fpga_ldv(row + 4)
       i += 1
