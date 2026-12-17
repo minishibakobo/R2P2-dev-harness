@@ -1,4 +1,4 @@
-require "minitest/autorun"
+require_relative "../test_helper"
 require_relative "build"
 
 # firmware (fpga/firmware/*.rb) の決まりを確かめる
@@ -33,6 +33,7 @@ class FpgaV2FirmwareTest < Minitest::Test
 
   # 写し元の注釈 (計画 S2-4): firmware の全 def と layout.rb の全定数に `# C:`、写し元の名前がその file にある
   def test_every_def_and_layout_field_names_its_c_source
+    skip_without_vendor!
     require_relative "annotations"
     assert_equal [], FpgaV2::Annotations.check
     assert_equal [], FpgaV2::Annotations.check_layout
@@ -40,18 +41,21 @@ class FpgaV2FirmwareTest < Minitest::Test
 
   # SEND 先 (計画 S2-4): firmware の def が送るのは、写し元の C の関数が動的に呼ぶもの (棚卸しの dyn) と __fpga_ だけ
   def test_sends_only_what_the_c_source_dispatches
+    skip_without_mrbc!
     require_relative "annotations"
     assert_equal [], FpgaV2::Annotations.check_sends
   end
 
   # 計画 S6 §3.4 / §3.5: firmware は Proc を作らない (firmware のフレームは irep の番地で判る)、GC の本体は確保しない
   def test_no_proc_making_and_no_allocation_inside_the_gc
+    skip_without_mrbc!
     require_relative "annotations"
     assert_equal [], FpgaV2::Annotations.check_alloc_ops
   end
 
   # 計画 S6 §3.5: GC の関所の表 (C の関数が辿って使う GC の API を firmware も使うか) は、commit したものが今の firmware と C から作ったものと同じ
   def test_gc_calls_table_is_current
+    skip_without_mrbc!
     require_relative "annotations"
     assert_equal File.read(FpgaV2::Annotations::GC_CALLS), FpgaV2::Annotations.gc_calls_tsv, "rake fpga:v2:inventory で作り直す"
   end
@@ -74,6 +78,7 @@ class FpgaV2FirmwareTest < Minitest::Test
 
   # 探索の外れの罠は、中で命令と __fpga_* だけを使う (自分がまた外れて罠に入らない、設計 §14)
   def test_lookup_trap_calls_only_privileged_primitives
+    skip_without_mrbc!
     img = FpgaV2::Image.new(firmware: FpgaV2::Build.firmware)
     img.build
     obj = img.classes.fetch("Object")

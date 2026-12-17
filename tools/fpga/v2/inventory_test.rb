@@ -1,4 +1,4 @@
-require "minitest/autorun"
+require_relative "../test_helper"
 require "tmpdir"
 require_relative "inventory"
 require_relative "vm_table"
@@ -102,6 +102,7 @@ class FpgaV2InventoryTest < Minitest::Test
 
   # 板の gem の集合は R2P2 の build_config から出す (gembox の条件は板: vm_mruby、posix でない)
   def test_board_gems_follow_r2p2_config
+    skip_without_vendor!
     board = I.board_gems
     %w[picoruby-gpio picoruby-machine picoruby-shell picoruby-littlefs picoruby-vfs mruby-task].each { |g| assert_includes board, g }
     %w[picoruby-bin-picoruby picoruby-posix-io].each { |g| refute_includes board, g } # posix の build だけの gem
@@ -134,6 +135,7 @@ class FpgaV2InventoryTest < Minitest::Test
 
   # 命令の表 (計画 S2-2): ops.h の全命令に vm.c の CASE があり、arena の restore と goto の先を辿れている
   def test_ops_table_follows_vm_c
+    skip_without_vendor!
     ops, uncovered = FpgaV2::VmTable.build
     assert_equal 119, ops.size
     assert_equal [], ops.select { |o| o[:line] == "-" }.map { |o| o[:op] }

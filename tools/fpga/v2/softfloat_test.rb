@@ -1,4 +1,4 @@
-require "minitest/autorun"
+require_relative "../test_helper"
 require "fiddle"
 require_relative "build"
 
@@ -39,6 +39,7 @@ class FpgaV2SoftFloatTest < Minitest::Test
 
   # pairs の各組に firmware の helper を当てた結果 (Integer の並び)
   def run_fw(helper, xs, ys = nil)
+    skip_without_mrbc!
     src = +"xs = [#{xs.join(', ')}]\n"
     src << "ys = [#{ys.join(', ')}]\n" if ys
     src << "i = 0\nwhile i < xs.size\n"

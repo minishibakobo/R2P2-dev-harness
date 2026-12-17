@@ -1,4 +1,4 @@
-require "minitest/autorun"
+require_relative "../test_helper"
 require "open3"
 require "tmpdir"
 require_relative "accept"
@@ -10,10 +10,12 @@ class FpgaV2AcceptTest < Minitest::Test
   def picoruby = FpgaConverter.default_picoruby
 
   def test_committed_scope_rows_are_justified
+    skip_without_vendor!
     assert_equal [], A.check_scope
   end
 
   def test_scope_row_without_its_sign_is_rejected
+    skip_without_vendor!
     rows = [{ file: "array", name: "Array#push", code: "D31" }]
     assert_match(/no sign of D31/, A.check_scope(rows).first.to_s)
     rows = [{ file: "array", name: "Array#push", code: "D99" }]
@@ -42,6 +44,7 @@ class FpgaV2AcceptTest < Minitest::Test
   end
 
   def test_body_finds_escaped_quote_names
+    skip_without_vendor!
     body = A.body("module", "Module#method_defined? with inherit false reports only the module's own methods")
     assert_match(/TestNotImplement/, body)
   end

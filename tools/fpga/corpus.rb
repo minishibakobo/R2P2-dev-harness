@@ -104,14 +104,28 @@ module FpgaCorpus
     names.uniq.sort
   end
 
+  # -g の debug 情報に file 名がそのまま入る。機械の path (/home/user/...) に依らず、caller や picotest が見る「絶対 path」でもあるように、
+  # どの機械にもある /tmp の決まった場所 (harness root からの相対の path) に写してから compile する
+  STAGE = "/tmp/r2p2-fpga-src".freeze
+
+  def stage(path)
+    dest = File.join(STAGE, path.delete_prefix("#{ROOT}/"))
+    body = File.binread(path)
+    return dest if File.file?(dest) && File.binread(dest) == body
+    FileUtils.mkdir_p File.dirname(dest)
+    tmp = "#{dest}.#{Process.pid}.#{Thread.current.object_id}"
+    File.binwrite(tmp, body)
+    File.rename(tmp, dest) # 並べて写しても途中の file を読ませない
+    dest
+  end
+
   # src -> [mrb bytes, dump lines]。プレリュードと gem を前に付けて1つの irep にする
   def compile(src, mrbc, strict: true)
     raise Error, "mrbc not found at #{mrbc}. Run `rake fpga:picoruby`, or set MRBC=" unless File.executable?(mrbc)
     Dir.mktmpdir do |dir|
       out = File.join(dir, "out.mrb")
-      # -g の debug 情報に file 名が入るので、harness root からの相対で渡す (.mrb が機械の path に依らない。CI と手元で同じ)
-      files = [*PRELUDE, *gem_files(src, strict: strict), src].map { |p| p.delete_prefix("#{ROOT}/") }
-      stdout, stderr, st = Open3.capture3(File.expand_path(mrbc), "-g", "-v", "-o", out, *files, chdir: ROOT)
+      files = [*PRELUDE, *gem_files(src, strict: strict), src].map { |p| stage(p) }
+      stdout, stderr, st = Open3.capture3(mrbc, "-g", "-v", "-o", out, *files)
       raise Error, "mrbc failed on #{src}: #{stderr}" unless st.success?
       # 命令の行と、irep の区切り ("irep"。mrbc のアドレスは毎回違うので捨てる)
       dump = stdout.scrub.lines.filter_map { |l| l.start_with?("irep ") ? "irep\n" : (l =~ DUMP_LINE ? l.strip + "\n" : nil) }

@@ -59,6 +59,7 @@ class FpgaRefVmTest < Minitest::Test
   CRUBY_CANNOT = %w[watchdog tasks psg mml int64 picotest caller].freeze
 
   def test_corpus_agrees_with_cruby
+    skip_without_vendor!
     Dir[File.join(CORPUS, "*.rb")].sort.each do |src|
       name = File.basename(src, ".rb")
       next if File.file?(File.join(CORPUS, "#{name}.stim")) || CRUBY_CANNOT.include?(name)
