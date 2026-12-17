@@ -764,19 +764,24 @@ namespace :fpga do
     end
   end
 
-  desc "Resource gate: synthesize RTL parts with yosys for Cyclone IV and compare LE / M9K / logic depth with the budget (e.g. rake fpga:synth[counter8])"
-  task :synth, [:name] do |_, args|
-    names = args[:name] ? [args[:name]] : FpgaSynth::TARGETS.keys
-    over = []
-    names.each do |name|
-      t = FpgaSynth::TARGETS.fetch(name) { raise "unknown synth target #{name} (#{FpgaSynth::TARGETS.keys.join(', ')})" }
-      r = FpgaSynth.run(files: t[:files].map { |f| File.join(HARNESS_ROOT, f) }, top: t[:top], params: t[:params] || {},
-                        blackbox: t[:blackbox] || [])
-      puts FpgaSynth.report(r, t[:budget])
-      over << name unless r.over(t[:budget]).empty?
-    end
-    raise "over budget: #{over.join(', ')}" unless over.empty?
+  desc "Resource gate: count RTL parts with yosys for a board (gw5a = ModRetro Chromatic, the default; cycloneiv = PERIDOT-Air) and compare with the budget (e.g. rake fpga:synth[rite_core] or rake fpga:synth[rite_core,cycloneiv])"
+  task :synth, [:name, :device] do |_, args|
+    raise "fpga:synth: device must be one of #{FpgaSynth::DEVICES.join(', ')}" if args[:device] && !FpgaSynth::DEVICES.include?(args[:device].to_sym)
+    fpga_synth_gate(args[:name] ? [args[:name]] : FpgaSynth::TARGETS.keys, (args[:device] || :gw5a).to_sym)
   end
+end
+
+def fpga_synth_gate(names, device)
+  over = []
+  names.each do |name|
+    t = FpgaSynth::TARGETS.fetch(name) { raise "unknown synth target #{name} (#{FpgaSynth::TARGETS.keys.join(', ')})" }
+    budget = t[:budget].fetch(device)
+    r = FpgaSynth.run(files: t[:files].map { |f| File.join(HARNESS_ROOT, f) }, top: t[:top], params: t[:params] || {},
+                      blackbox: t[:blackbox] || [], device: device)
+    puts FpgaSynth.report(r, budget)
+    over << name unless r.over(budget).empty?
+  end
+  raise "over budget (#{device}): #{over.join(', ')}" unless over.empty?
 end
 
 # v2 のコア (docs/superpowers/plans/2026-09-27-fpga-v2.md)。参照 v2 と firmware を host の PicoRuby と比べる
@@ -963,10 +968,12 @@ namespace :fpga do
       raise "differ: #{bad.map { |b| File.basename(b) }.join(' ')}" unless bad.empty?
     end
 
-    desc "Synthesize rite_core for PERIDOT-Air with Quartus (USER_LED[0] = pin 28, USER_LED[1] = error). e.g. rake fpga:rite:build[fpga/rite/blink.rb]"
+    desc "Synthesize rite_core for PERIDOT-Air with Quartus after the Cyclone IV budget check (USER_LED[0] = pin 28, USER_LED[1] = error). e.g. rake fpga:rite:build[fpga/rite/blink.rb]"
     task :build, [:src] => "fpga:picoruby" do |_t, args|
       require_relative "../tools/fpga/rite_rtl"
       src = args[:src] || File.join(FpgaRite::DIR, "blink.rb")
+      # PERIDOT-Air は R3 で凍結した板。載せる前だけ、そのコアの割り当て (LE 4,000) を見る
+      fpga_synth_gate(["rite_core"], :cycloneiv) if FpgaSynth.available?
       fpga_quartus_compile(FpgaQuartus.write_rite_project(FPGA_BOARD_BUILD, FpgaRite.rom_hex(src)))
     end
   end

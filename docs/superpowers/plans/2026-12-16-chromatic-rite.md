@@ -144,6 +144,22 @@ Mac の Claude Code では、ブラウザが要る作業 (配布物を落とす�
 | SRAM 版 (18.13) でメニューの版とゲームの目視、電源断と USB 抜きの後に 18.14 に戻るかの目視 | 完了の線引きは実機 |
 | (任意) 外部 flash の読み出し (書かない) の承認 | Codex Edition が公開ソースより新しければ、読み出しが唯一の実物になる |
 
+## 資源の予算 (2026-12-17、user と決めた)
+
+関所の正を PERIDOT-Air (Cyclone IV、LE 6,272) から ModRetro Chromatic (GW5A-25) に移した。PERIDOT-Air は R3 (今の Lチカ) で凍結し、`rake fpga:rite:build` の前だけそのコアの割り当て (LE 4,000) を見る。R3 の rite_core は 3,991 LE で、PERIDOT-Air には新しい機能を載せない。
+
+| 資源 | GW5A-25 | rite_core の仮の予算 | 今 (yosys 0.33 の synth_gowin) |
+|---|---:|---:|---:|
+| LUT (LUT1〜4 + ALU) | 23,040 | 8,000 | 6,160 (LUT 5,190 + ALU 970) |
+| FF | 23,040 | 6,000 | 1,957 |
+| BSRAM (18 Kbit) | 56 | 24 | 3 (ほかの小さい表は SSRAM 128 個) |
+| DSP | 28 | 4 (64bit の乗算) | 0 |
+| 段数 (`synth -lut 4` の ltp) | — | 13 (100 MHz の目安) | 6 |
+
+- 残りは BSP (LCD・音・USB・PSRAM・system_monitor) とデバイス (C2〜C5) と余白。BSP の量は公式の実合成まで分からないので、**C0 で公式 v18.14 の報告が取れたら「23,040 × 0.9 − (公式 − EMU)」で rite_core の予算を決め直す**
+- yosys 0.33 の `synth_gowin` は GW5A の family を持たず、汎用の Gowin で写す。LUT1 のうち定数 (INIT 00 / 11) と素通し (INIT 10) は、幅の広い mux (MUX2_LUT5) の入力に置かれた残骸なので数えない (rite_core で 2,313 個)。SSRAM (RAM16*) は LUT の場所を使うので別に出す
+- 測りの正は Gowin の実合成の報告 (`rake chromatic:report`)。yosys の数は段ごとの目安
+
 ## L0: 値と整数を Lean で書く
 
 置き場所 `fpga/lean/` (lake、toolchain は `fpga/lean/lean-toolchain` で固定)。rake は `fpga:lean:build` / `fpga:lean:vectors` / `fpga:lean:check`。Lean は Linux ならホストか container、Mac は Apple container (elan と toolchain を volume に、Mac に elan を入れない)。
@@ -177,3 +193,4 @@ Mac の Claude Code では、ブラウザが要る作業 (配布物を落とす�
 | 2026-12-16 | C0-m の続き (accept) | compiler2 にして `rake fpga:v2:accept` が全 51 file で回った: 範囲内 891 (下限 756 → 891 に上げた)、host と同じ 597。`rake test:fpga` green |
 | 2026-12-16 | L0 の見直し | レビュー (モレ・ムラ・ダブリ) で、`0 % 0` (正しくは ZeroDivisionError) と `x << MIN` (正しくは 0 か -1) の定義が C と違い、CRuby の照合も同じ誤りを写していたと分かった。直した上で、照合を host の PicoRuby (oracle) に替え、10560 行で不一致 0。比較 (`== > >=`)、ADDI 系、ビット演算、halves の `==` を足し、シフトの仕様を 1 本にそろえ、共有の補題を `Lemmas.lean` に 1 回だけ置いた。網羅表と公理は `MrbInt.lean` の頭。`**` と乗除算・シフトの halves は後段 |
 | 2026-12-16 | RTL の見直し | レビュー (FPGA の書き方) で rite_core を整理した: 幅を `$clog2` で導出、番号に名前、`proc_t`、繰り返しの式を wire に、状態を動かす macro を `RITE_GOTO_*` に、ROM_BYTES の検査、`rite_ram` の同時読み書きを simulation で x に (使われていないのを確かめた)。ピンの列と命令ごとの trace は前後で同じ。yosys 3,994 → 3,991 LE、depth 6。戻り先の小さい enum は +90 LE で予算 4,000 を超えるので見送り、書き戻しの mux の分割は 1 命令の cycle が増えるので見送り。`rake fpga:test` green (Icarus の peridot_air_top_tb は単独で 14 分) |
+| 2026-12-17 | 予算の見直し | 関所の正を GW5A-25 に移した (user)。`rake fpga:synth` は既定で yosys の `synth_gowin` で数え、rite_core は LUT 6,160 / 8,000、FF 1,957、BSRAM 3、depth 6。PERIDOT-Air は R3 で凍結し、`fpga:rite:build` の前だけ LE 4,000 を見る (今 3,991)。C0 で公式の実合成が取れたら予算を決め直す |
