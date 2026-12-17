@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require_relative "../test_helper"
 require_relative "build"
 require_relative "gc_edges"
 
@@ -56,6 +57,7 @@ class FpgaV2GcTest < Minitest::Test
   end
 
   def test_everything_reachable_is_alive
+    skip_without_mrbc!
     out, ref = FpgaV2::Build.run_source(PROGRAM, max_steps: 80_000_000)
     assert_equal "6\n30\n[1, \"g\", :s, 2.5, nil]\n{x: [\"aaaaaaaaaa\"]}\n[\"tag\", {t: 1}]\nboom\n2\n[\"classivar\", 3]\n", out
     pages = walk(ref)
