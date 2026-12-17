@@ -148,6 +148,7 @@ module FpgaV2
     MRB_HASH_DEFAULT = 1024
     MRB_HASH_PROC_DEFAULT = 2048
     MRB_HASH_HT = 4096
+    MRB_HASH_COMPARE_BY_IDENTITY = 8192
     # hash.c の大きさの定数 (IB_INIT_BIT は ib_upper_bound_for(16) <= AR_MAX_SIZE なので 5、EA_MAX_CAPA は IB_MAX_CAPA - 2)
     # C: src/hash.c AR_MAX_SIZE
     AR_MAX_SIZE = 16
@@ -170,13 +171,14 @@ module FpgaV2
     IT_SHIFT2 = 32
     IT_STEP = 36
     IT_SIZE = 40
-    # struct h_check_modified (hash.c): flags、tbl、ht_ea_capa、ht_ea
+    # struct h_check_modified (hash.c): flags、tbl、ht_ea_capa、ht_ea、size
     # C: src/hash.c h_check_modified
     HCM_FLAGS = 0
     HCM_TBL = 4
     HCM_EA_CAPA = 8
     HCM_EA = 12
-    HCM_SIZE = 16
+    HCM_H_SIZE = 16
+    HCM_SIZE = 20
     # C: src/hash.c H_CHECK_MODIFIED_FLAGS_MASK
     H_CHECK_MODIFIED_FLAGS_MASK = 4127
     # 見出しの語の frozen の bit (MRB_OBJECT_HEADER の frozen:1、tt 8bit と gc の色 3bit の上)

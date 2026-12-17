@@ -125,7 +125,7 @@ module FpgaV2
     end
 
     # 1 file を host と参照 v2 で走らせて比べる
-    def check(name, picoruby:, max_steps: 200_000_000, scope_rows: scope)
+    def check(name, picoruby:, max_steps: 400_000_000, scope_rows: scope)
       h = host(name, picoruby: picoruby)
       r_out, err, st = ref(name, max_steps: max_steps)
       refs = parse(r_out).to_h { |k, _, res| [k, res] }

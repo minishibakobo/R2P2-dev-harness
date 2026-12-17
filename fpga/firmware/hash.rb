@@ -47,6 +47,16 @@ class Object
     __fpga_h_set_flags(h, __fpga_or(__fpga_xor(__fpga_or(__fpga_h_flags(h), 31), 31), v)) # L:MRB_HASH_IB_BIT_MASK
   end
 
+  # C: src/hash.c h_identity_p
+  def __fpga_h_identity_p(h)
+    __fpga_and(__fpga_h_flags(h), 8192) > 0 # L:MRB_HASH_COMPARE_BY_IDENTITY
+  end
+
+  # C: src/hash.c h_identity_on
+  def __fpga_h_identity_on(h)
+    __fpga_h_set_flags(h, __fpga_or(__fpga_h_flags(h), 8192)) # L:MRB_HASH_COMPARE_BY_IDENTITY
+  end
+
   # C: src/hash.c DEFINE_SWITCHER
   def __fpga_h_ht_p(h)
     __fpga_and(__fpga_h_flags(h), 4096) > 0 # L:MRB_HASH_HT
@@ -84,12 +94,13 @@ class Object
   def __fpga_h_check_modified_init(h)
     tbl = __fpga_ld32(h + 12) # L:HS_HSH
     return 0 if tbl == 0
-    c = __fpga_temp_alloc(16) # L:HCM_SIZE struct h_check_modified (D84)
+    c = __fpga_temp_alloc(20) # L:HCM_SIZE struct h_check_modified (D84)
     __fpga_st32(c + 0, __fpga_and(__fpga_h_flags(h), 4127)) # L:HCM_FLAGS L:H_CHECK_MODIFIED_FLAGS_MASK
     __fpga_st32(c + 4, tbl) # L:HCM_TBL
     ht = __fpga_h_ht_p(h)
     __fpga_st32(c + 8, ht ? __fpga_ld32(tbl + 4) : 0) # L:HCM_EA_CAPA L:HT_EA_CAPA
     __fpga_st32(c + 12, ht ? __fpga_ld32(tbl + 0) : 0) # L:HCM_EA L:HT_EA
+    __fpga_st32(c + 16, __fpga_h_size(h)) # L:HCM_H_SIZE 削除は size と行の key しか触らず、ほかの欄は同じまま残る (GHSA-2778-fvwg-5m8w)
     c
   end
 
@@ -102,14 +113,24 @@ class Object
       bad = true unless __fpga_ld32(c + 8) == __fpga_ld32(tbl + 4) # L:HCM_EA_CAPA L:HT_EA_CAPA
       bad = true unless __fpga_ld32(c + 12) == __fpga_ld32(tbl + 0) # L:HCM_EA L:HT_EA
     end
+    bad = true unless __fpga_ld32(c + 16) == __fpga_h_size(h) # L:HCM_H_SIZE
     __fpga_raise(RuntimeError, "hash modified") if bad
   end
 
   # --- ハッシュの値
   # C: src/hash.c mrb_obj_hash_code
   def __fpga_obj_hash_code(key)
+    __fpga_key_hash_code(key, 0)
+  end
+
+  # key が h の中で何に hash されるか (h が 0 なら eql? の hash)。identity は key の object そのもの (何も呼ばない)
+  # C: src/hash.c key_hash_code
+  def __fpga_key_hash_code(key, h)
     t = __fpga_tag(key)
-    if t == 7 && __fpga_tt(__fpga_addr(key)) == 18 # L:TAG_OBJ L:TT_STRING
+    if h > 0 && __fpga_h_identity_p(h)
+      id = __fpga_obj_id(key) # (uint64_t)mrb_obj_id。shr は符号を伸ばすが、下 32bit は同じ
+      hc = __fpga_and(__fpga_xor(id, __fpga_shr(id, 32)), 4294967295) # U32(id ^ (id >> 32))
+    elsif t == 7 && __fpga_tt(__fpga_addr(key)) == 18 # L:TAG_OBJ L:TT_STRING
       hc = __fpga_str_hash(key)
     elsif t <= 2 # L:TAG_TRUE nil、false、true (MRB_TT_FALSE / TRUE の mrb_fixnum)
       hc = __fpga_and(__fpga_int(key), 4294967295)
@@ -141,7 +162,7 @@ class Object
     hc = 0
     c = __fpga_h_check_modified_init(h)
     if c > 0
-      hc = __fpga_obj_hash_code(key)
+      hc = __fpga_key_hash_code(key, h)
       __fpga_h_check_modified_validate(c, h)
     end
     hc
@@ -170,6 +191,31 @@ class Object
   end
 
   # --- hash_entry の並び (ea)
+  # 探した行が、eql? を呼んでいる間に空けられていないか (削除して挿入すると size も番地も同じまま)。今の key が比べた key と同じ物でなければ RuntimeError
+  # C: src/hash.c entry_check_vacated
+  def __fpga_entry_check_vacated(e, stored)
+    k = __fpga_ldv(e + 0) # L:HE_KEY
+    __fpga_raise(RuntimeError, "hash modified") unless __fpga_tag(k) == __fpga_tag(stored) && __fpga_int(k) == __fpga_int(stored) # mrb_obj_eq
+  end
+
+  # C: src/hash.c entry_key_eql
+  def __fpga_entry_key_eql(h, e, key)
+    stored = __fpga_ldv(e + 0) # L:HE_KEY
+    return false unless __fpga_obj_eql(key, stored, h)
+    __fpga_entry_check_vacated(e, stored)
+    true
+  end
+
+  # h が identity なら同じ物か (何も呼ばない)、そうでなければ eql?
+  # C: src/hash.c entry_holds_key_p
+  def __fpga_entry_holds_key_p(h, e, key)
+    if __fpga_h_identity_p(h)
+      k = __fpga_ldv(e + 0) # L:HE_KEY
+      return __fpga_tag(key) == __fpga_tag(k) && __fpga_int(key) == __fpga_int(k) # mrb_obj_eq
+    end
+    __fpga_entry_key_eql(h, e, key)
+  end
+
   # C: src/hash.c entry_deleted_p
   def __fpga_entry_deleted_p(e)
     __fpga_ld32(e + 0) == 6 # L:HE_KEY L:TAG_UNDEF
@@ -217,10 +263,12 @@ class Object
       end
       r += 32 # L:HASH_ENTRY
     end
+    n = (w - ea) / 32 # L:HASH_ENTRY
     while w < en
       __fpga_entry_delete(w)
       w += 32 # L:HASH_ENTRY
     end
+    n
   end
 
   # C: src/hash.c ea_dup
@@ -235,8 +283,17 @@ class Object
   def __fpga_ea_get_by_key(ea, ea_capa, size, key, h)
     e = ea
     en = ea + ea_capa * 32 # L:HASH_ENTRY
+    if __fpga_h_identity_p(h) # 探す前に 1 度だけ聞く
+      while size > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en # EA_EACH
+        k = __fpga_ldv(e + 0) # L:HE_KEY
+        return e if __fpga_tag(key) == __fpga_tag(k) && __fpga_int(key) == __fpga_int(k) # mrb_obj_eq
+        e += 32 # L:HASH_ENTRY
+        size -= 1
+      end
+      return 0
+    end
     while size > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en # EA_EACH
-      return e if __fpga_obj_eql(key, __fpga_ldv(e + 0), h) # L:HE_KEY
+      return e if __fpga_entry_key_eql(h, e, key)
       e += 32 # L:HASH_ENTRY
       size -= 1
     end
@@ -331,10 +388,15 @@ class Object
     en = ea + __fpga_ar_ea_capa(h) * 32 # L:HASH_ENTRY
     e = __fpga_entry_skip_deleted_bounded(ea, en) # EA_EACH
     return nil unless size > 0 && e < en
-    kv = [__fpga_ldv(e + 0), __fpga_ldv(e + 16)] # L:HE_KEY L:HE_VAL
+    key = __fpga_ldv(e + 0) # L:HE_KEY
+    val = __fpga_ldv(e + 16) # L:HE_VAL
+    # 行を消す前に arena へ。消すと対は C の局所変数だけが持ち、GC は見ない。mrb_gc_protect は arena を広げる realloc の失敗で GC を回すので、
+    # 守る前に集められ得る (GHSA-f3mm-x76x-jmcv)
+    __fpga_gc_protect_value(key)
+    __fpga_gc_protect_value(val)
     __fpga_entry_delete(e)
     __fpga_st32(h + 8, size - 1) # L:HS_SIZE
-    kv
+    [key, val]
   end
 
   # C: src/hash.c ar_rehash
@@ -347,7 +409,10 @@ class Object
     en = ea + ea_capa * 32 # L:HASH_ENTRY
     n = size
     while n > 0 && (r = __fpga_entry_skip_deleted_bounded(r, en)) < en # EA_EACH
-      w = __fpga_ea_get_by_key(ea, ea_capa, w_size, __fpga_ldv(r + 0), h) # L:HE_KEY
+      # この行の key で探し、すでに書いた key の eql? を呼ぶ。Ruby がその間に読む行を空けられる
+      key = __fpga_ldv(r + 0) # L:HE_KEY
+      w = __fpga_ea_get_by_key(ea, ea_capa, w_size, key, h)
+      __fpga_entry_check_vacated(r, key)
       if w > 0
         __fpga_stv(w + 16, __fpga_ldv(r + 16)) # L:HE_VAL
         size -= 1
@@ -355,7 +420,7 @@ class Object
         __fpga_entry_delete(r)
       else
         unless w_size == (r - ea) / 32 # L:HASH_ENTRY
-          __fpga_ea_set(ea, w_size, __fpga_ldv(r + 0), __fpga_ldv(r + 16)) # L:HE_KEY L:HE_VAL
+          __fpga_ea_set(ea, w_size, key, __fpga_ldv(r + 16)) # L:HE_VAL
           __fpga_entry_delete(r)
         end
         w_size += 1
@@ -370,13 +435,18 @@ class Object
   # --- ib (Index Buckets)。it は index_buckets_iter の記憶 (layout.rb の IT_*)
   # C: src/hash.c ib_it_init
   def __fpga_ib_it_init(h, key)
+    __fpga_ib_it_init_code(h, __fpga_h_obj_hash_code(key, h))
+  end
+
+  # C: src/hash.c ib_it_init_code
+  def __fpga_ib_it_init_code(h, hash_code)
     it = __fpga_temp_alloc(40) # L:IT_SIZE index_buckets_iter (D84)
     bit = __fpga_ib_bit(h)
     mask = __fpga_shl(1, bit) - 1 # ib_bit_to_capa
     __fpga_st32(it + 0, h) # L:IT_H
     __fpga_st32(it + 4, bit) # L:IT_BIT
     __fpga_st32(it + 8, mask) # L:IT_MASK
-    pos = __fpga_and(__fpga_h_obj_hash_code(key, h), mask) # ib_it_pos_for
+    pos = __fpga_and(hash_code, mask) # ib_it_pos_for
     __fpga_st32(it + 12, pos) # L:IT_INITIAL_POS
     __fpga_st32(it + 16, pos) # L:IT_POS
     __fpga_st32(it + 36, 0) # L:IT_STEP
@@ -434,7 +504,7 @@ class Object
       __fpga_ib_it_next(it)
       return false if __fpga_ib_it_empty_p(it)
       if __fpga_ib_it_deleted_p(it) == false
-        return true if __fpga_obj_eql(key, __fpga_ldv(__fpga_ib_it_entry(it) + 0), h) # L:HE_KEY
+        return true if __fpga_entry_holds_key_p(h, __fpga_ib_it_entry(it), key)
       end
     end
   end
@@ -603,8 +673,7 @@ class Object
     while true
       __fpga_ib_it_next(it)
       if __fpga_ib_it_active_p(it)
-        e = __fpga_ib_it_entry(it)
-        next unless __fpga_obj_eql(key, __fpga_ldv(e + 0), h) # L:HE_KEY
+        next unless __fpga_entry_holds_key_p(h, __fpga_ib_it_entry(it), key)
         __fpga_stv(__fpga_ib_it_entry(it) + 16, val) # L:HE_VAL
       elsif __fpga_ib_it_deleted_p(it)
         next
@@ -645,11 +714,14 @@ class Object
     while true
       __fpga_ib_it_next(it)
       next unless __fpga_ld32(it + 24) == (e - ea) / 32 # L:IT_EA_INDEX L:HASH_ENTRY ib_it_get
-      kv = [__fpga_ldv(e + 0), __fpga_ldv(e + 16)] # L:HE_KEY L:HE_VAL
+      key = __fpga_ldv(e + 0) # L:HE_KEY
+      val = __fpga_ldv(e + 16) # L:HE_VAL
+      __fpga_gc_protect_value(key) # ar_shift と同じ
+      __fpga_gc_protect_value(val)
       __fpga_ib_it_delete(it)
       __fpga_entry_delete(e)
       __fpga_st32(h + 8, __fpga_h_size(h) - 1) # L:HS_SIZE ht_dec_size
-      return kv
+      return [key, val]
     end
   end
 
@@ -664,27 +736,32 @@ class Object
     w_size = 0
     ht = __fpga_ld32(h + 12) # L:HS_HSH
     ea_capa = __fpga_ld32(ht + 4) # L:HT_EA_CAPA
+    ea_n_used = __fpga_ld32(ht + 8) # L:HT_EA_N_USED
     ea = __fpga_ld32(ht + 0) # L:HT_EA
     __fpga_ht_init(h, 0, ea, ea_capa, ht, __fpga_ib_bit_for(size))
     ht = __fpga_ld32(h + 12) # L:HS_HSH
     __fpga_st32(h + 8, size) # L:HS_SIZE
-    __fpga_st32(ht + 8, __fpga_ld32(ht + 8)) # L:HT_EA_N_USED ht_set_ea_n_used(h, ht_ea_n_used(h))
+    __fpga_st32(ht + 8, ea_n_used) # L:HT_EA_N_USED Ruby が足す行は、まだ読む行の後に置く
     r = ea
     en = ea + ea_capa * 32 # L:HASH_ENTRY
     n = size
     while n > 0 && (r = __fpga_entry_skip_deleted_bounded(r, en)) < en # EA_EACH
-      it = __fpga_ib_it_init(h, __fpga_ldv(r + 0)) # L:HE_KEY IB_CYCLE_BY_KEY
+      # 周りが この行の key の hash を聞き、出会う key が eql? に答える。どちらも Ruby で、読む行を空けたり compress で動かしたりできる
+      key = __fpga_ldv(r + 0) # L:HE_KEY
+      it = __fpga_ib_it_init(h, key) # IB_CYCLE_BY_KEY
       while true
         __fpga_ib_it_next(it)
         if __fpga_ib_it_active_p(it)
-          next unless __fpga_obj_eql(__fpga_ldv(r + 0), __fpga_ldv(__fpga_ib_it_entry(it) + 0), h) # L:HE_KEY
+          next unless __fpga_entry_holds_key_p(h, __fpga_ib_it_entry(it), key)
+          __fpga_entry_check_vacated(r, key)
           __fpga_stv(__fpga_ib_it_entry(it) + 16, __fpga_ldv(r + 16)) # L:HE_VAL
           size -= 1
           __fpga_st32(h + 8, size) # L:HS_SIZE
           __fpga_entry_delete(r)
         else
+          __fpga_entry_check_vacated(r, key)
           unless w_size == (r - ea) / 32 # L:HASH_ENTRY
-            __fpga_ea_set(ea, w_size, __fpga_ldv(r + 0), __fpga_ldv(r + 16)) # L:HE_KEY L:HE_VAL
+            __fpga_ea_set(ea, w_size, key, __fpga_ldv(r + 16)) # L:HE_VAL
             __fpga_entry_delete(r)
           end
           __fpga_ib_it_set(it, w_size)
@@ -695,7 +772,7 @@ class Object
       r += 32 # L:HASH_ENTRY
       n -= 1
     end
-    __fpga_st32(ht + 8, size) # L:HT_EA_N_USED
+    __fpga_st32(__fpga_ld32(h + 12) + 8, size) # L:HS_HSH L:HT_EA_N_USED
     if size <= 16 # L:AR_MAX_SIZE
       __fpga_ht_to_ar(h)
     else
@@ -703,10 +780,100 @@ class Object
     end
   end
 
+  # key の hash が Ruby を呼ぶか (identity なら呼ばない)
+  # C: src/hash.c key_hash_calls_p
+  def __fpga_key_hash_calls_p(h, key)
+    return false if __fpga_h_identity_p(h)
+    t = __fpga_tag(key)
+    return false if t <= 5 # L:TAG_FLOAT nil、false、true、Integer、Symbol、Float
+    __fpga_tt(__fpga_addr(key)) == 18 ? false : true # L:TT_STRING
+  end
+
+  # 直す間に key を引く hash。hash が raise する key と、ask が false の間に Ruby を呼ぶ key は 0 (固定の 1 本の鎖) に置く。
+  # その key は引けなくなるが、表は壊れない (mrb_protect_error)
+  # C: src/hash.c repair_hash_code
+  def __fpga_repair_hash_code(h, key, ask)
+    return 0 if ask == false && __fpga_key_hash_calls_p(h, key)
+    begin
+      __fpga_key_hash_code(key, h)
+    rescue Exception
+      0
+    end
+  end
+
+  # rehash が途中で raise した後に h を整える。行を詰めて数え、index を空にしてから、先に hash を全部集めて index へ入れる。
+  # 集める間に Ruby が表を替えたら最初からやり直し、数回で Ruby に聞くのをやめる
+  # C: src/hash.c h_repair
+  def __fpga_h_repair(h)
+    round = 0
+    while true
+      unless __fpga_h_ht_p(h)
+        return if __fpga_ld32(h + 12) == 0 # L:HS_HSH 空にされた
+        n = __fpga_ea_compress(__fpga_ld32(h + 12), __fpga_ar_ea_n_used(h)) # L:HS_HSH
+        __fpga_st32(h + 8, n) # L:HS_SIZE
+        __fpga_ar_set_ea_n_used(h, n)
+        return
+      end
+      ea = __fpga_h_ea(h)
+      n = __fpga_ea_compress(ea, __fpga_ld32(__fpga_ld32(h + 12) + 8)) # L:HS_HSH L:HT_EA_N_USED
+      __fpga_st32(h + 8, n) # L:HS_SIZE
+      __fpga_st32(__fpga_ld32(h + 12) + 8, n) # L:HS_HSH L:HT_EA_N_USED
+      if n <= 16 # L:AR_MAX_SIZE
+        __fpga_ht_to_ar(h)
+        return
+      end
+      bit = __fpga_ib_bit_for(n)
+      ib_size = __fpga_ib_byte_size_for(bit)
+      ht = __fpga_realloc(__fpga_ld32(h + 12), 12 + ib_size) # L:HS_HSH L:HT_IB
+      __fpga_st32(h + 12, ht) # L:HS_HSH
+      k = 0
+      while k < ib_size # memset 0xff
+        __fpga_st32(ht + 12 + k, 4294967295) # L:HT_IB
+        k += 4
+      end
+      __fpga_ib_set_bit(h, bit)
+      codes = __fpga_malloc(4 * n)
+      i = 0
+      while i < n
+        __fpga_st32(codes + i * 4, __fpga_repair_hash_code(h, __fpga_ldv(ea + i * 32 + 0), round < 3)) # L:HASH_ENTRY L:HE_KEY
+        # Ruby が表を替えた (ar に戻った、table / ea / 数 / bit が動いた) か
+        moved = __fpga_h_ht_p(h) ? false : true
+        moved = true unless __fpga_ld32(h + 12) == ht # L:HS_HSH
+        moved = true unless __fpga_h_ea(h) == ea
+        moved = true unless __fpga_h_size(h) == n
+        moved = true unless __fpga_ld32(ht + 8) == n # L:HT_EA_N_USED
+        moved = true unless __fpga_ib_bit(h) == bit
+        break if moved
+        i += 1
+      end
+      if i == n
+        k = 0
+        while k < ib_size
+          __fpga_st32(ht + 12 + k, 4294967295) # L:HT_IB
+          k += 4
+        end
+        i = 0
+        while i < n
+          it = __fpga_ib_it_init_code(h, __fpga_ld32(codes + i * 4))
+          while true # do { ib_it_next } while (!ib_it_empty_p)
+            __fpga_ib_it_next(it)
+            break if __fpga_ib_it_empty_p(it)
+          end
+          __fpga_ib_it_set(it, i)
+          i += 1
+        end
+        __fpga_free(codes)
+        return
+      end
+      __fpga_free(codes)
+      round += 1
+    end
+  end
+
   # 挿入する鍵: 凍っていない String は凍った写しにする
   # C: src/hash.c h_key_for
   def __fpga_h_key_for(h, key)
-    if __fpga_tag(key) == 7 && __fpga_tt(__fpga_addr(key)) == 18 && __fpga_frozen_p(__fpga_addr(key)) == false # L:TAG_OBJ L:TT_STRING
+    if __fpga_tag(key) == 7 && __fpga_tt(__fpga_addr(key)) == 18 && __fpga_frozen_p(__fpga_addr(key)) == false && __fpga_h_identity_p(h) == false # L:TAG_OBJ L:TT_STRING
       s = __fpga_addr(key)
       key = __fpga_str_new(__fpga_ld32(s + 16), __fpga_ld32(s + 8)) # L:S_PTR L:S_LEN mrb_str_dup
       k = __fpga_addr(key)
@@ -756,10 +923,15 @@ class Object
   def __fpga_h_rehash(h)
     if __fpga_h_size(h) == 0
       __fpga_h_clear(h)
-    elsif __fpga_h_ht_p(h)
-      __fpga_ht_rehash(h)
-    else
+    elsif __fpga_h_ht_p(h) == false
       __fpga_ar_rehash(h)
+    else
+      begin # mrb_protect_error(ht_rehash_body)。index は その場で作り直すので、まだ届かない行には index が無いまま raise される
+        __fpga_ht_rehash(h)
+      rescue Exception => exc
+        __fpga_h_repair(h)
+        __fpga_exc_raise(exc)
+      end
     end
   end
 
@@ -832,8 +1004,8 @@ class Object
     else
       __fpga_iv_remove(hash, name)
     end
-    f = __fpga_xor(__fpga_or(__fpga_h_flags(h), 3072), 3072) # MRB_HASH_DEFAULT | MRB_HASH_PROC_DEFAULT
-    __fpga_h_set_flags(h, __fpga_or(f, __fpga_and(__fpga_h_flags(orig_h), 3072)))
+    f = __fpga_xor(__fpga_or(__fpga_h_flags(h), 11264), 11264) # mask = MRB_HASH_DEFAULT | MRB_HASH_PROC_DEFAULT | MRB_HASH_COMPARE_BY_IDENTITY
+    __fpga_h_set_flags(h, __fpga_or(f, __fpga_and(__fpga_h_flags(orig_h), 11264)))
   end
 
   # C: src/hash.c mrb_hash_dup
@@ -910,15 +1082,22 @@ class Object
     h2 = __fpga_addr(hash2)
     return if h1 == h2
     return if __fpga_h_size(h2) == 0
+    ai = __fpga_gc_arena_save
     n = __fpga_h_size(h2)
     e = __fpga_h_ea(h2)
     en = e + __fpga_h_ea_capa(h2) * 32 # L:HASH_ENTRY H_EACH
     while n > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en
+      key = __fpga_ldv(e + 0) # L:HE_KEY
+      val = __fpga_ldv(e + 16) # L:HE_VAL
+      # set の前に arena へ。set は key の hash と eql? を聞き、Ruby がその間に h2 から対を消せる。消すと対は この frame の局所変数だけが持ち、GC は見ない。行から読み直すのも当てにならない
+      __fpga_gc_protect_value(key)
+      __fpga_gc_protect_value(val)
       c = __fpga_h_check_modified_init(h2)
       if c > 0
-        __fpga_h_set(h1, __fpga_ldv(e + 0), __fpga_ldv(e + 16)) # L:HE_KEY L:HE_VAL
+        __fpga_h_set(h1, key, val)
         __fpga_h_check_modified_validate(c, h2)
       end
+      __fpga_gc_arena_restore(ai)
       e += 32 # L:HASH_ENTRY
       n -= 1
     end
@@ -977,6 +1156,14 @@ class Hash
     return true if __fpga_tag(hash2) == 7 && __fpga_addr(hash2) == __fpga_addr(self) # L:TAG_OBJ mrb_obj_equal
     return false unless __fpga_hash_p(hash2)
     return false unless __fpga_h_size(__fpga_addr(self)) == __fpga_h_size(__fpga_addr(hash2))
+    # CRuby と同じく、鍵の見分け方の違う Hash は両方空の時だけ等しい
+    # CRuby と同じく、鍵の見分け方の違う Hash は両方空の時だけ等しい
+    if __fpga_h_size(__fpga_addr(self)) > 0
+      id1 = __fpga_h_identity_p(__fpga_addr(self))
+      id2 = __fpga_h_identity_p(__fpga_addr(hash2))
+      return false if id1 == true && id2 == false
+      return false if id1 == false && id2 == true
+    end
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI mrb->c->ci
     return true if __fpga_recursive_func_p(ci, __fpga_addr(:==), self, hash2)
     h1 = __fpga_addr(self)
@@ -986,12 +1173,14 @@ class Hash
     en = e + __fpga_h_ea_capa(h1) * 32 # L:HASH_ENTRY H_EACH
     while n > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en
       val2 = __fpga_undef
+      stored = __fpga_ldv(e + 0) # L:HE_KEY
       c = __fpga_h_check_modified_init(h1)
       if c > 0
-        val2 = __fpga_h_get(h2, __fpga_ldv(e + 0)) # L:HE_KEY
+        val2 = __fpga_h_get(h2, stored)
         __fpga_h_check_modified_validate(c, h1)
       end
       return false if __fpga_tag(val2) == 6 # L:TAG_UNDEF
+      __fpga_entry_check_vacated(e, stored) # 探す eql? はこの行を size を変えずに空けられる
       c = __fpga_h_check_modified_init(h1)
       if c > 0
         return false unless __fpga_equal(__fpga_ldv(e + 16), val2) # L:HE_VAL
@@ -1008,6 +1197,14 @@ class Hash
     return true if __fpga_tag(hash2) == 7 && __fpga_addr(hash2) == __fpga_addr(self) # L:TAG_OBJ mrb_obj_equal
     return false unless __fpga_hash_p(hash2)
     return false unless __fpga_h_size(__fpga_addr(self)) == __fpga_h_size(__fpga_addr(hash2))
+    # CRuby と同じく、鍵の見分け方の違う Hash は両方空の時だけ等しい
+    # CRuby と同じく、鍵の見分け方の違う Hash は両方空の時だけ等しい
+    if __fpga_h_size(__fpga_addr(self)) > 0
+      id1 = __fpga_h_identity_p(__fpga_addr(self))
+      id2 = __fpga_h_identity_p(__fpga_addr(hash2))
+      return false if id1 == true && id2 == false
+      return false if id1 == false && id2 == true
+    end
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI mrb->c->ci
     return true if __fpga_recursive_func_p(ci, __fpga_addr(:eql?), self, hash2)
     h1 = __fpga_addr(self)
@@ -1017,12 +1214,14 @@ class Hash
     en = e + __fpga_h_ea_capa(h1) * 32 # L:HASH_ENTRY H_EACH
     while n > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en
       val2 = __fpga_undef
+      stored = __fpga_ldv(e + 0) # L:HE_KEY
       c = __fpga_h_check_modified_init(h1)
       if c > 0
-        val2 = __fpga_h_get(h2, __fpga_ldv(e + 0)) # L:HE_KEY
+        val2 = __fpga_h_get(h2, stored)
         __fpga_h_check_modified_validate(c, h1)
       end
       return false if __fpga_tag(val2) == 6 # L:TAG_UNDEF
+      __fpga_entry_check_vacated(e, stored) # 探す eql? はこの行を size を変えずに空けられる
       c = __fpga_h_check_modified_init(h1)
       if c > 0
         return false unless __fpga_eql(__fpga_ldv(e + 16), val2) # L:HE_VAL
@@ -1201,10 +1400,7 @@ class Hash
     h = __fpga_addr(self)
     __fpga_hash_modify(self)
     return nil if __fpga_h_size(h) == 0
-    kv = __fpga_h_shift(h) # [del_key, del_val] (h_shift が mrb_assoc_new の配列にして返す)
-    __fpga_gc_protect_value(__fpga_aref(kv, 0))
-    __fpga_gc_protect_value(__fpga_aref(kv, 1))
-    kv
+    __fpga_h_shift(h) # [del_key, del_val] (h_shift が mrb_assoc_new の配列にして返す。arena へは ar_shift / ht_shift が積む)
   end
 
   # C: src/hash.c mrb_hash_values
@@ -1251,6 +1447,7 @@ class Hash
           __fpga_str_cat_str(ret, __fpga_inspect(key))
           __fpga_h_check_modified_validate(c, h)
         end
+        __fpga_entry_check_vacated(e, key) # 鍵の inspect が この行を空けると、下の値はその行から読む
         __fpga_gc_arena_restore(ai)
         __fpga_str_cat_str(ret, " => ")
       end
@@ -1265,6 +1462,7 @@ class Hash
       i += 1
     end
     __fpga_str_cat_str(ret, "}")
+    ret
   end
 
   alias inspect to_s # hash.c は to_s と inspect に同じ関数 mrb_hash_to_s を置く
@@ -1274,6 +1472,22 @@ class Hash
     __fpga_hash_modify(self)
     __fpga_h_rehash(__fpga_addr(self))
     self
+  end
+
+  # identity を switch して、持っている鍵を index し直す
+  # C: src/hash.c mrb_hash_compare_by_identity
+  def compare_by_identity
+    h = __fpga_addr(self)
+    return self if __fpga_h_identity_p(h)
+    __fpga_hash_modify(self)
+    __fpga_h_identity_on(h)
+    __fpga_h_rehash(h)
+    self
+  end
+
+  # C: src/hash.c mrb_hash_compare_by_identity_p
+  def compare_by_identity?
+    __fpga_h_identity_p(__fpga_addr(self))
   end
 
   # C: src/hash.c mrb_hash_to_hash
@@ -1288,7 +1502,11 @@ class Hash
     e = __fpga_h_ea(h)
     en = e + __fpga_h_ea_capa(h) * 32 # L:HASH_ENTRY H_EACH
     while n > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en
-      return [__fpga_ldv(e + 0), __fpga_ldv(e + 16)] if __fpga_obj_eql(__fpga_ldv(e + 0), key, h) # L:HE_KEY L:HE_VAL
+      stored = __fpga_ldv(e + 0) # L:HE_KEY 持っている key が eql? に答え、自分の行を空けられる
+      if __fpga_obj_eql(stored, key, h)
+        __fpga_entry_check_vacated(e, stored)
+        return [stored, __fpga_ldv(e + 16)] # L:HE_VAL
+      end
       e += 32 # L:HASH_ENTRY
       n -= 1
     end
@@ -1302,11 +1520,29 @@ class Hash
     e = __fpga_h_ea(h)
     en = e + __fpga_h_ea_capa(h) * 32 # L:HASH_ENTRY H_EACH
     while n > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en
-      return [__fpga_ldv(e + 0), __fpga_ldv(e + 16)] if __fpga_obj_eql(__fpga_ldv(e + 16), value, h) # L:HE_KEY L:HE_VAL
+      stored = __fpga_ldv(e + 0) # L:HE_KEY
+      if __fpga_obj_eql(__fpga_ldv(e + 16), value, h) # L:HE_VAL
+        __fpga_entry_check_vacated(e, stored)
+        return [stored, __fpga_ldv(e + 16)] # L:HE_VAL
+      end
       e += 32 # L:HASH_ENTRY
       n -= 1
     end
     nil
+  end
+
+  # index の bucket のうち、消した行 (key が undef) を指すものを消した印にする
+  # C: src/hash.c ib_delete_vacated
+  def __fpga_ib_delete_vacated(h)
+    it = __fpga_ib_it_init_code(h, 0)
+    mask = __fpga_ld32(it + 8) # L:IT_MASK
+    pos = 0
+    while pos <= mask
+      __fpga_st32(it + 16, pos) # L:IT_POS
+      __fpga_ib_it_next(it)
+      __fpga_ib_it_delete(it) if __fpga_ib_it_active_p(it) && __fpga_entry_deleted_p(__fpga_ib_it_entry(it))
+      pos += 1
+    end
   end
 
   # 値が nil の行を消す (compact! の中身)。消した行が無ければ nil
@@ -1328,7 +1564,8 @@ class Hash
       n -= 1
     end
     return nil if dec == 0
-    __fpga_st32(h + 8, size - dec) # L:HS_SIZE
+    __fpga_st32(h + 8, size - dec) # L:HS_SIZE ht_set_size / ar_set_size
+    __fpga_ib_delete_vacated(h) if __fpga_h_ht_p(h)
     self
   end
 
@@ -1363,15 +1600,17 @@ class Hash
     e = __fpga_h_ea(h)
     en = e + __fpga_h_ea_capa(h) * 32 # L:HASH_ENTRY H_EACH
     while n > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en
+      stored = __fpga_ldv(e + 0) # L:HE_KEY
       found = false
       i = 0
       while i < klen && i < __fpga_alen(keys)
         eq = false
         c = __fpga_h_check_modified_init(h)
         if c > 0
-          eq = __fpga_equal(__fpga_ldv(e + 0), __fpga_aref(keys, i)) # L:HE_KEY
+          eq = __fpga_equal(stored, __fpga_aref(keys, i))
           __fpga_h_check_modified_validate(c, h)
         end
+        __fpga_entry_check_vacated(e, stored) # key が #== に答える間に、自分の行を空けられる
         if eq
           found = true
           break
@@ -1379,9 +1618,13 @@ class Hash
         i += 1
       end
       if found == false
+        val = __fpga_ldv(e + 16) # L:HE_VAL
+        # set の前に arena へ (mrb_hash_merge と同じ)
+        __fpga_gc_protect_value(stored)
+        __fpga_gc_protect_value(val)
         c = __fpga_h_check_modified_init(h)
         if c > 0
-          __fpga_hash_set(result, __fpga_ldv(e + 0), __fpga_ldv(e + 16)) # L:HE_KEY L:HE_VAL
+          __fpga_hash_set(result, stored, val)
           __fpga_h_check_modified_validate(c, h)
         end
       end
@@ -1407,15 +1650,29 @@ class Hash
     result
   end
 
+  # 新しい Hash dst (まだ空) が src と同じに鍵を見分ける
+  # C: mrbgems/mruby-hash-ext/src/hash_ext.c copy_identity
+  def __fpga_copy_identity(dst, src)
+    d = __fpga_addr(dst)
+    __fpga_h_set_flags(d, __fpga_or(__fpga_h_flags(d), __fpga_and(__fpga_h_flags(__fpga_addr(src)), 8192))) # L:MRB_HASH_COMPARE_BY_IDENTITY
+  end
+
   # C: mrbgems/mruby-hash-ext/src/hash_ext.c hash_slice
   def slice(*args)
     argc = __fpga_alen(args)
     result = __fpga_hash_new_capa(argc)
+    __fpga_copy_identity(result, self)
+    return result if argc == 0
+    ai = __fpga_gc_arena_save
     i = 0
     while i < argc
       key = __fpga_aref(args, i)
       val = __fpga_hash_fetch(self, key, __fpga_undef)
-      __fpga_hash_set(result, key, val) unless __fpga_tag(val) == 6 # L:TAG_UNDEF
+      unless __fpga_tag(val) == 6 # L:TAG_UNDEF
+        __fpga_gc_protect_value(val) # set は key の hash と eql? を聞き、Ruby がその間に self から対を消せる
+        __fpga_hash_set(result, key, val)
+      end
+      __fpga_gc_arena_restore(ai)
       i += 1
     end
     result
@@ -1440,7 +1697,10 @@ class Hash
       c = __fpga_h_check_modified_init(h)
       if c > 0
         key = __fpga_ldv(e + 0) # L:HE_KEY
-        keys_to_remove.__fpga_push1(key) unless __fpga_hash_key_p(keep_keys, key) # slice_bang_i
+        ai = __fpga_gc_arena_save # slice_bang_i
+        __fpga_gc_protect_value(key) # 検索は key の hash と eql? を聞き、Ruby がその間に この対を消せる。push は確保するので、配列が持つまで key は arena が守る
+        keys_to_remove.__fpga_push1(key) unless __fpga_hash_key_p(keep_keys, key)
+        __fpga_gc_arena_restore(ai)
         __fpga_h_check_modified_validate(c, h)
       end
       e += 32 # L:HASH_ENTRY
@@ -1448,10 +1708,14 @@ class Hash
     end
     len = __fpga_alen(keys_to_remove)
     removed_hash = __fpga_hash_new_capa(len)
+    ai = __fpga_gc_arena_save
     i = 0
     while i < len
       key = __fpga_ary_ref(keys_to_remove, i)
-      __fpga_hash_set(removed_hash, key, __fpga_hash_delete_key(self, key))
+      val = __fpga_hash_delete_key(self, key)
+      __fpga_gc_protect_value(val) # 消した対は この frame だけが持つ。set が key の hash を聞く間 arena が守る
+      __fpga_hash_set(removed_hash, key, val)
+      __fpga_gc_arena_restore(ai)
       i += 1
     end
     removed_hash
@@ -1459,7 +1723,9 @@ class Hash
 
   # C: mrbgems/mruby-hash-ext/src/hash_ext.c hash_except
   def except(*args)
+    # 受け手のクラスと default は引き継がない (CRuby と同じ)。鍵の見分け方は同じ
     result = __fpga_hash_new_capa(__fpga_h_size(__fpga_addr(self)))
+    __fpga_copy_identity(result, self)
     __fpga_hash_merge(result, self)
     i = 0
     while i < __fpga_alen(args)
@@ -1479,7 +1745,11 @@ class Hash
     while n > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en
       c = __fpga_h_check_modified_init(h)
       if c > 0
-        return __fpga_ldv(e + 0) if __fpga_equal(__fpga_ldv(e + 16), val) # L:HE_KEY L:HE_VAL hash_key_i
+        ai = __fpga_gc_arena_save # hash_key_i
+        k = __fpga_ldv(e + 0) # L:HE_KEY
+        __fpga_gc_protect_value(k) # == は Ruby で、この対を消せる。見つけた時は arena に残す (答えは C が運ぶ)
+        return k if __fpga_equal(__fpga_ldv(e + 16), val) # L:HE_VAL
+        __fpga_gc_arena_restore(ai)
         __fpga_h_check_modified_validate(c, h)
       end
       e += 32 # L:HASH_ENTRY
@@ -1521,6 +1791,7 @@ class Hash
       obj = __fpga_aref(args, 0)
       if __fpga_hash_p(obj)
         hash = __fpga_hash_new
+        __fpga_copy_identity(hash, obj)
         __fpga_hash_merge(hash, obj)
         __fpga_st32(__fpga_addr(hash) + 0, klass) unless klass == __fpga_image(11) # L:H_CLASS L:IMG_hash_class
         return hash
@@ -1528,6 +1799,7 @@ class Hash
       if __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 17 # L:TAG_OBJ L:TT_ARRAY
         ary_len = __fpga_alen(obj)
         hash = __fpga_hash_new_capa(ary_len)
+        ai = __fpga_gc_arena_save
         i = 0
         while i < ary_len
           elem = __fpga_ary_ref(obj, i)
@@ -1544,7 +1816,10 @@ class Hash
           else
             __fpga_raisef(ArgumentError, "invalid number of elements (%i for 1..2)", [elem_len])
           end
+          __fpga_gc_protect_value(key) # set は key の eql? を聞き、Ruby がその間に obj を空にできる
+          __fpga_gc_protect_value(val)
           __fpga_hash_set(hash, key, val)
+          __fpga_gc_arena_restore(ai)
           i += 1
         end
         __fpga_st32(__fpga_addr(hash) + 0, klass) unless klass == __fpga_image(11) # L:H_CLASS L:IMG_hash_class
