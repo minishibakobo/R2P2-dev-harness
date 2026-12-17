@@ -328,6 +328,17 @@ module Kernel
     __fpga_tag(self) == 7 ? __fpga_frozen_p(__fpga_addr(self)) : true # L:TAG_OBJ mrb_immediate_p
   end
 
+  # mrblib の Ruby のメソッド (gsub! など) が先頭で呼ぶ。MRB_MT_PRIVATE の印は付けない。error.c の mrb_check_frozen_value を含む
+  # C: src/kernel.c obj_check_frozen
+  def __check_frozen
+    if __fpga_tag(self) == 7 # L:TAG_OBJ mrb_immediate_p
+      __fpga_check_frozen(__fpga_addr(self))
+    else
+      __fpga_raisef(FrozenError, "can't modify frozen %T", [self]) # frozen_error
+    end
+    nil
+  end
+
   # C: src/kernel.c mrb_obj_init_copy
   def initialize_copy(orig)
     return self if __fpga_tag(orig) == __fpga_tag(self) && __fpga_int(orig) == __fpga_int(self) # mrb_obj_equal

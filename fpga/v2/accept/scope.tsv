@@ -19,3 +19,5 @@ sysfail	mrb_sys_fail without SystemCallError	D31
 vformat	mrb_vformat	D31
 syntax	*	D32
 codegen	register window of calls (#3783)	D32
+string	String#length over every lead byte	D116
+string	character indexing of a string already read as UTF-8	D116
