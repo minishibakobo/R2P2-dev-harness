@@ -109,7 +109,9 @@ module FpgaCorpus
     raise Error, "mrbc not found at #{mrbc}. Run `rake fpga:picoruby`, or set MRBC=" unless File.executable?(mrbc)
     Dir.mktmpdir do |dir|
       out = File.join(dir, "out.mrb")
-      stdout, stderr, st = Open3.capture3(mrbc, "-g", "-v", "-o", out, *PRELUDE, *gem_files(src, strict: strict), src)
+      # -g の debug 情報に file 名が入るので、harness root からの相対で渡す (.mrb が機械の path に依らない。CI と手元で同じ)
+      files = [*PRELUDE, *gem_files(src, strict: strict), src].map { |p| p.delete_prefix("#{ROOT}/") }
+      stdout, stderr, st = Open3.capture3(File.expand_path(mrbc), "-g", "-v", "-o", out, *files, chdir: ROOT)
       raise Error, "mrbc failed on #{src}: #{stderr}" unless st.success?
       # 命令の行と、irep の区切り ("irep"。mrbc のアドレスは毎回違うので捨てる)
       dump = stdout.scrub.lines.filter_map { |l| l.start_with?("irep ") ? "irep\n" : (l =~ DUMP_LINE ? l.strip + "\n" : nil) }

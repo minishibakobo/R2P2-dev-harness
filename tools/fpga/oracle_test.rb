@@ -34,7 +34,7 @@ class FpgaOracleTest < Minitest::Test
       assert_equal [:exit, "3\n"], [r.status, r.out]
       File.write(prog, "puts 1\nloop { }\n")
       r = FpgaOracle.run(prog, dir: dir, timeout: 1)
-      assert_equal [:timeout, "1\n"], [r.status, r.out] # 切る前の出力も取れる (stdbuf)
+      assert_equal [:timeout, "1\n"], [r.status, r.out], "stderr: #{r.err}" # 切る前の出力も取れる (stdbuf)
     end
   end
 end

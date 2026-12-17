@@ -518,10 +518,25 @@ module FpgaV2
       def add_test_dependency(*, **) = nil
       def method_missing(name, *) = name.end_with?("?") ? false : Sink.new
       def respond_to_missing?(*) = true
+      # rake の中の外への作用 (shell、git、表示) は走らせない。dir は空の文字列 (Sink) なので、走らせると / の下を書きにいく
+      def `(*) = ""
+      def system(*) = false
+      def sh(*) = nil
+      def puts(*) = nil
     end
 
     module GemRake
       MRUBY_ROOT = VENDOR
+
+      # mrbgem.rake の FileUtils (mkdir_p、ln_sf、rm_rf) は何もしない。評価が機械の状態 (権限、既にある file) に依らないように
+      module FileUtils
+        def self.method_missing(*) = nil
+        def self.respond_to_missing?(*) = true
+      end
+      def self.`(*) = ""
+      def self.system(*) = false
+      def self.sh(*) = nil
+      def self.puts(*) = nil
 
       # MRUBY_CONFIG などの build の定数は知らない物として扱う (問いは偽)
       def self.const_missing(_) = Sink.new
