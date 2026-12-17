@@ -31,7 +31,7 @@ module FpgaV2
       ["Symbol", "Object", :class], ["String", "Object", :class],
       ["Array", "Object", :class], ["Hash", "Object", :class], ["Range", "Object", :class],
       ["Proc", "Object", :class],
-      ["Exception", "Object", :class], ["ScriptError", "Exception", :class], ["NotImplementedError", "ScriptError", :class],
+      ["Exception", "Object", :class], ["ScriptError", "Exception", :class], ["NotImplementedError", "ScriptError", :class], ["AbstractMethodError", "ScriptError", :class],
       ["StandardError", "Exception", :class], ["RuntimeError", "StandardError", :class], ["FrozenError", "RuntimeError", :class],
       ["ArgumentError", "StandardError", :class], ["LocalJumpError", "StandardError", :class], ["RangeError", "StandardError", :class],
       ["FloatDomainError", "RangeError", :class], ["RegexpError", "StandardError", :class], ["TypeError", "StandardError", :class],

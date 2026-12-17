@@ -179,13 +179,119 @@ class Object
     __fpga_tbl_find(__fpga_ld32(c + 60), sym) # L:C_IV
   end
 
-  # base から親へ (skip は base 自身を飛ばす)。見つからなければ 0 (行の番地)
+  # 待っている autoload の入れ物 (variable.c の struct autoload を、class が 0 の CDATA の枠の iv の表に置く、D118)。
+  # 定数の値そのものとして置かれ、Ruby には出ない。入れ物なら枠の番地、そうでなければ 0
+  # C: src/variable.c autoload_check
+  def __fpga_autoload_check(v)
+    return 0 unless __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 13 && __fpga_ld32(__fpga_addr(v) + 0) == 0 # L:TAG_OBJ L:TT_CDATA L:H_CLASS
+    __fpga_addr(v)
+  end
+
+  # autoload の file を読んでいる間か (struct autoload の loading)
+  # C: src/variable.c autoload_check
+  def __fpga_autoload_loading_p(m)
+    __fpga_tag(__fpga_ldv(__fpga_tbl_find(__fpga_ld32(m + 60), __fpga_addr(:__autoload_loading__)) + 4)) == 2 # L:IV L:TAG_TRUE
+  end
+
+  # struct autoload の path (表の文字列)
+  # C: src/variable.c autoload_check
+  def __fpga_autoload_path_of(m)
+    __fpga_ldv(__fpga_tbl_find(__fpga_ld32(m + 60), __fpga_addr(:__autoload_path__)) + 4) # L:IV
+  end
+
+  # `c::sym` の autoload の file を top self の require で読む。読み終えたら (定義されても、されなくても) autoload は終わり。
+  # 読んでいて raise したものは残す
+  # C: src/variable.c autoload_load
+  def __fpga_autoload_load(c, sym, m)
+    __fpga_gc_protect_value(__fpga_obj(c))
+    ai = __fpga_gc_arena_save
+    path = __fpga_autoload_path_of(m)
+    top = __fpga_obj(__fpga_image(4)) # L:IMG_top_self
+    if __fpga_search(__fpga_addr(__fpga_class_of(top)), __fpga_addr(:require)) == 0 # mrb_obj_respond_to
+      __fpga_raisef(NotImplementedError, "autoload of %C::%n needs Kernel#require to load \"%s\"", [__fpga_obj(c), __fpga_mkval(4, sym), path])
+    end
+    __fpga_gc_protect_value(__fpga_obj(m))
+    path = __fpga_str_dup(path)
+    __fpga_tbl_set(__fpga_ld32(m + 60), __fpga_addr(:__autoload_loading__), true) # L:IV
+    error = nil
+    begin # mrb_protect_error(autoload_require)
+      __fpga_sendv(top, :require, [path], nil, true)
+    rescue Exception => exc
+      error = exc
+    end
+    __fpga_tbl_set(__fpga_ld32(m + 60), __fpga_addr(:__autoload_loading__), false) # L:IV
+    unless error.nil?
+      __fpga_gc_arena_restore(ai)
+      __fpga_exc_raise(error)
+    end
+    t = __fpga_ld32(c + 60) # L:C_IV 表から直接 (c は iclass でも凍っていてもよい)
+    row = t == 0 ? 0 : __fpga_tbl_find(t, sym)
+    if row > 0
+      v = __fpga_ldv(row + 4)
+      __fpga_tbl_delete(t, sym) if __fpga_tag(v) == 7 && __fpga_addr(v) == m # L:TAG_OBJ iv_del
+    end
+    __fpga_gc_arena_restore(ai)
+  end
+
+  # c の表だけから sym を引く。load なら待っている autoload を読んでからもう一度引き、そうでなければあるものとして見つける
+  # (defined? と const_defined? 用)。file を読んでいる最中のものと、読んでも名前を autoload し直しただけのものは無い。
+  # 定数の表の行の番地か 0
+  # C: src/variable.c const_lookup
+  def __fpga_const_lookup(c, sym, load)
+    row = __fpga_const_row(c, sym)
+    return 0 if row == 0
+    m = __fpga_autoload_check(__fpga_ldv(row + 4))
+    if m > 0
+      return 0 if __fpga_autoload_loading_p(m)
+      if load
+        __fpga_autoload_load(c, sym, m)
+        row = __fpga_const_row(c, sym)
+        return 0 if row == 0
+        return 0 if __fpga_autoload_check(__fpga_ldv(row + 4)) > 0
+      end
+    end
+    row
+  end
+
+  # c にこれから sym を引く時に path を require させる。もうある定数はそのまま、待っている autoload は置き換える
+  # C: src/variable.c mrb_autoload_define
+  def __fpga_autoload_define(c, sym, path)
+    row = __fpga_const_row(c, sym)
+    return if row > 0 && __fpga_autoload_check(__fpga_ldv(row + 4)) == 0
+    m = __fpga_slot(0, 13) # L:TT_CDATA mrb_data_object_alloc(mrb, NULL, NULL, &autoload_type)
+    t = __fpga_iv_tbl(m)
+    __fpga_tbl_set(t, __fpga_addr(:__autoload_path__), __fpga_obj_freeze(__fpga_str_dup(path)))
+    __fpga_tbl_set(t, __fpga_addr(:__autoload_loading__), false)
+    __fpga_check_frozen(c) # mrb_obj_iv_set
+    __fpga_tbl_set(__fpga_iv_tbl(c), sym, __fpga_obj(m))
+    __fpga_sendv(__fpga_obj(c), :const_added, [__fpga_mkval(4, sym)], nil, true) # L:TAG_SYM mrb_funcall_argv
+  end
+
+  # c か (inherit なら) 祖先に待っている autoload の path。先に定数が定義されたか、file を読んでいる最中なら nil
+  # C: src/variable.c mrb_autoload_path
+  def __fpga_autoload_path(c, sym, inherit)
+    while c > 0
+      if __fpga_and(__fpga_ld32(c + 4), 2147483648) == 0 # L:H_FLAGS L:CLASS_IS_PREPENDED
+        row = __fpga_const_row(c, sym)
+        if row > 0
+          m = __fpga_autoload_check(__fpga_ldv(row + 4))
+          return nil if m == 0 || __fpga_autoload_loading_p(m)
+          return __fpga_str_dup(__fpga_autoload_path_of(m))
+        end
+        return nil unless inherit
+      end
+      c = __fpga_ld32(c + 8) # L:C_SUPER
+    end
+    nil
+  end
+
+  # base から親へ (skip は base 自身を飛ばす)。load なら待っている autoload を読む。見つからなければ 0 (行の番地)
   # C: src/variable.c mrb_vm_const_get
-  def __fpga_const_walk(base, sym, skip)
+  def __fpga_const_walk(base, sym, skip, load)
     obj = __fpga_addr(__fpga_core(13)) # L:CORE_OBJECT
     c = skip ? __fpga_ld32(base + 8) : base # L:C_SUPER
     while c > 0
-      row = __fpga_and(__fpga_ld32(c + 4), 2147483648) > 0 ? 0 : __fpga_const_row(c, sym) # L:H_FLAGS L:CLASS_IS_PREPENDED
+      row = __fpga_and(__fpga_ld32(c + 4), 2147483648) > 0 ? 0 : __fpga_const_lookup(c, sym, load) # L:H_FLAGS L:CLASS_IS_PREPENDED
       return row if row > 0
       c = __fpga_ld32(c + 8)
       return 0 if c == obj && skip == false
@@ -193,7 +299,7 @@ class Object
     if skip && __fpga_tt(base) == 10 # L:TT_MODULE: module なら Object からもう一度
       c = obj
       while c > 0
-        row = __fpga_const_row(c, sym)
+        row = __fpga_const_lookup(c, sym, load)
         return row if row > 0
         c = __fpga_ld32(c + 8)
       end
@@ -208,7 +314,7 @@ class Object
     mod_retry = false
     while true
       while tmp > 0
-        return true if __fpga_const_row(tmp, id) > 0
+        return true if __fpga_const_lookup(tmp, id, false) > 0 # const_lookup (autoload は読まない)
         break if recurse == false && (klass == __fpga_image(5)) == false # L:IMG_object_class
         tmp = __fpga_ld32(tmp + 8) # L:C_SUPER
       end
@@ -259,7 +365,7 @@ class Object
   # C: src/vm.c OP_GETCONST
   def __fpga_op_GETCONST(a, b, c)
     sym = __fpga_irep_sym(__fpga_irep, b)
-    row = __fpga_vm_const_get_noraise(__fpga_ci, sym) # mrb_vm_const_get
+    row = __fpga_vm_const_get_noraise(__fpga_ci, sym, true) # mrb_vm_const_get
     if row == 0
       c = __fpga_vm_const_base(__fpga_ci)
       c = __fpga_const_sclass_base(c) if __fpga_tt(c) == 11 # L:TT_SCLASS
@@ -271,24 +377,24 @@ class Object
   # ci の字句の scope で定数を引く (cref、upper の鎖の字句の scope、cref の祖先)。定数の表の行か 0 (hook は呼ばない)。
   # base は hook を送る先 (特異クラスなら付いているクラス)
   # C: src/variable.c mrb_vm_const_get_noraise
-  def __fpga_vm_const_get_noraise(ci, sym)
+  def __fpga_vm_const_get_noraise(ci, sym, load)
     c = __fpga_vm_const_base(ci)
-    row = __fpga_const_row(c, sym)
+    row = __fpga_const_lookup(c, sym, load)
     return row if row > 0
     pr = __fpga_ld32(__fpga_ld32(ci + 8) + 12) # L:CI_PROC L:P_UPPER
     while pr > 0 && __fpga_ld32(pr + 12) > 0 # L:P_UPPER
       if __fpga_lexical_scope_p(pr)
-        row = __fpga_const_row(__fpga_proc_class(pr), sym)
+        row = __fpga_const_lookup(__fpga_proc_class(pr), sym, load)
         return row if row > 0
       end
       pr = __fpga_ld32(pr + 12) # L:P_UPPER
     end
     if __fpga_tt(c) == 11 # L:TT_SCLASS
-      row = __fpga_const_walk(c, sym, true)
+      row = __fpga_const_walk(c, sym, true, load)
       return row if row > 0
       c = __fpga_const_sclass_base(c)
     end
-    __fpga_const_walk(c, sym, true) # const_get_nohook
+    __fpga_const_walk(c, sym, true, load) # const_get_nohook
   end
 
   # 引く所の cref (無ければ Object)
@@ -334,7 +440,7 @@ class Object
 
   # C: src/variable.c mrb_const_get
   def __fpga_const_get(mod, sym)
-    row = __fpga_const_walk(__fpga_addr(mod), sym, false) # const_get_nohook
+    row = __fpga_const_walk(__fpga_addr(mod), sym, false, true) # const_get_nohook
     return __fpga_const_hook(__fpga_addr(mod), sym) if row == 0
     __fpga_ldv(row + 4)
   end
@@ -376,7 +482,7 @@ class Object
   def __fpga_op_GETMCNST(a, b, c)
     base = __fpga_addr(__fpga_reg(a))
     sym = __fpga_irep_sym(__fpga_irep, b)
-    row = __fpga_const_walk(base, sym, false)
+    row = __fpga_const_walk(base, sym, false, true)
     return __fpga_setreg(a, __fpga_const_missing(base, sym)) if row == 0
     __fpga_setreg(a, __fpga_ldv(row + 4))
   end
@@ -507,8 +613,8 @@ class Object
     end
     __fpga_check_if_class_or_module(base)
     outer = __fpga_addr(base)
-    row = __fpga_const_row(outer, id)
-    if row > 0 # mrb_obj_iv_defined: 再オープン
+    row = __fpga_const_lookup(outer, id, true) # mrb_const_lookup_at (待っている autoload は先に読む)
+    if row > 0 # 再オープン
       v = __fpga_ldv(row + 4)
       __fpga_raisef(TypeError, "%!v is not a class", [v]) unless __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 9 # L:TAG_OBJ L:TT_CLASS
       if __fpga_tag(sup) == 7 && (__fpga_real(__fpga_ld32(__fpga_addr(v) + 8)) == __fpga_addr(sup)) == false # L:TAG_OBJ L:C_SUPER
@@ -534,7 +640,7 @@ class Object
     end
     __fpga_check_if_class_or_module(base) # mrb_vm_define_module
     outer = __fpga_addr(base)
-    row = __fpga_const_row(outer, id)
+    row = __fpga_const_lookup(outer, id, true) # mrb_const_lookup_at (待っている autoload は先に読む)
     if row > 0
       old = __fpga_ldv(row + 4)
       __fpga_raisef(TypeError, "%!v is not a module", [old]) unless __fpga_tag(old) == 7 && __fpga_tt(__fpga_addr(old)) == 10 # L:TAG_OBJ L:TT_MODULE mrb_module_p
