@@ -907,13 +907,14 @@ class Object
     end
     while __fpga_ld8(p) == 48 # 先頭の 0
       p += 1
+      a = p
       any_digits = true
     end
     while __fpga_isdigit(__fpga_ld8(p)) # 整数の所
       if nd < 19
         d = __fpga_u64_add(__fpga_mul64(d, 10, false), __fpga_ld8(p) - 48)
         nd += 1
-      elsif trunc < 100000
+      elsif trunc < 200000 # 指数の 99999 と 308 を足しても超える数で止める (#6958)
         trunc += 1
       end
       any_digits = true
@@ -924,7 +925,7 @@ class Object
       p += 1
       if nd == 0
         while __fpga_ld8(p) == 48
-          dp += 1
+          dp += 1 if dp < 200000
           p += 1
           any_digits = true
         end
@@ -1206,59 +1207,64 @@ class Object
     __fpga_byte_hash8(f)
   end
 
+  # badcheck の道 (Kernel#Float、mruby-kernel-ext) は写していない。nul_terminated は NOFREE の印を持たないので s[len] == 0 だけを見る。
+  # 数を読む前に写す buf は C の sbuf / heap でなく temp_alloc (D84)
   # C: src/string.c mrb_str_len_to_dbl
   def __fpga_str_len_to_dbl(s, len, badcheck)
-    __fpga_halt if badcheck # badcheck の道 (Kernel#Float、mruby-kernel-ext) は写していない
+    __fpga_halt if badcheck
+    return 0 if s == 0 # if (!p) return 0.0
     p = s
     pend = p + len
-    buf = __fpga_temp_alloc(80) # char buf[DBL_DIG * 4 + 20] (D84)
+    nul_terminated = __fpga_ld8(s + len) == 0 # mrb_str_to_dbl の !RSTR_NOFREE_P && s[len] == '\0'
     prev = 0
-    dot = false
+    strip_us = false
+    parse = 0
     p += 1 while p < pend && __fpga_isspace(__fpga_ld8(p))
     p2 = p
     if pend - p > 2 && __fpga_ld8(p) == 48 && (__fpga_ld8(p + 1) == 120 || __fpga_ld8(p + 1) == 88) # "0x"
-      return 0
+      return 0 # !badcheck
     end
-    nocopy = false
-    while p < pend
-      if __fpga_ld8(p) == 0
-        pend = p
-        p = p2
-        nocopy = true
+    while p < pend # fmask: '+' '-' '.' '0'..'9' 'E' 'e'
+      c = __fpga_ld8(p)
+      unless c == 43 || c == 45 || c == 46 || (c >= 48 && c <= 57) || c == 69 || c == 101
+        if c == 95 # '_'
+          strip_us = true
+        else
+          parse = p2
+        end
         break
       end
-      if badcheck == false && __fpga_ld8(p) == 32
-        pend = p
-        p = p2
-        nocopy = true
-        break
-      end
-      break if __fpga_ld8(p) == 95 # '_'
       p += 1
     end
-    unless nocopy
-      p = p2
-      n = buf
-      while p < pend
-        c = __fpga_ld8(p)
-        p += 1
-        dot = true if c == 46
-        if c == 95 # '_' 数字の間の _ を除く
-          break if n == buf || __fpga_isdigit(prev) == false || p == pend
+    if parse == 0
+      if strip_us == false && nul_terminated
+        parse = p2
+      else
+        copylen = pend - p2
+        buf = __fpga_temp_alloc(copylen + 1) # D84
+        if strip_us == false
+          __fpga_copy(buf, p2, copylen)
+          __fpga_st8(buf + copylen, 0)
         else
-          if n == buf + 79 # buffer overflow
-            break if dot # 小数の残りを切る
-            return 9218868437227405312 # INFINITY
+          p = p2
+          n = buf
+          while p < pend
+            c = __fpga_ld8(p)
+            p += 1
+            if c == 95 # '_' 数字の間の _ を除く
+              break if n == buf || __fpga_isdigit(prev) == false || p == pend
+            else
+              __fpga_st8(n, c)
+              n += 1
+            end
+            prev = c
           end
-          __fpga_st8(n, c)
-          n += 1
+          __fpga_st8(n, 0)
         end
-        prev = c
+        parse = buf
       end
-      __fpga_st8(n, 0)
-      p = buf
     end
-    r = __fpga_read_float(p)
+    r = __fpga_read_float(parse)
     return 0 unless __fpga_aref(r, 0)
     __fpga_aref(r, 2)
   end

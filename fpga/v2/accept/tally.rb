@@ -3,10 +3,22 @@
 # C: none (D31)
 $t_results = []
 
+# 参照 v2 の命令の数の上限 (accept.rb の max_steps) に収まらない assert (乖離表 D116)。host も参照も本文を走らせず、"Budget" とだけ記す。
+# 名前は scope.tsv の D116 の行と同じ (accept_test が確かめる)
+$t_budget = [
+  "String#length over every lead byte",
+  "character indexing of a string already read as UTF-8"
+]
+
 alias __t_assert assert
 
 def assert(str = "assert", iso = "", &block)
   return __t_assert(str, iso, &block) if $mrbtest_assert_idx && !$mrbtest_assert_idx.empty?
+
+  if $t_budget.include?(str)
+    $t_results << ["Budget", str]
+    return nil
+  end
 
   ok = $ok_test
   ko = $ko_test

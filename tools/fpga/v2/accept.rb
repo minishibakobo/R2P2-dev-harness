@@ -26,7 +26,8 @@ module FpgaV2
       "D31" => /Mrbtest|AryShared|__env_|TestVFormat|TestSysFail|TestNotImplement/,
       "D32" => /`/,
       "D33" => /GC\.stat\b|GC\.(generational_mode|step_limit|interval_ratio|step_ratio)/,
-      "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/
+      "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/,
+      "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\|/
     }.freeze
 
     Row = Struct.new(:key, :name, :host, :ref, :scope, keyword_init: true)

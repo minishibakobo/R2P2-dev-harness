@@ -260,7 +260,9 @@ class Object
       else
         obj = __fpga_aref(args, n)
         n += 1
+        named = false # L_cat_class: クラスは to_s を呼ばず mrb_mod_to_s (クラスの道) で綴る
         if ch == 67 || ch == 116 || ch == 84 # 'C' 't' 'T'
+          named = true
           obj = __fpga_obj_class(obj) if ch == 84
           obj = __fpga_class_of(obj) if ch == 116 # mrb_class
         elsif ch == 89 # 'Y'
@@ -268,9 +270,10 @@ class Object
             inspect = true
           else
             obj = __fpga_obj_class(obj)
+            named = true
           end
         end
-        __fpga_str_cat_str(result, inspect ? __fpga_inspect(obj) : __fpga_obj_as_string(obj))
+        __fpga_str_cat_str(result, named ? __fpga_mod_to_s(obj) : (inspect ? __fpga_inspect(obj) : __fpga_obj_as_string(obj)))
       end
       __fpga_gc_arena_restore(ai) # L_cat_plain
       b = k
@@ -286,13 +289,18 @@ class Object
     __fpga_obj_as_string(v)
   end
 
+  # 組み込みの値 (Integer など) は mrb_obj_as_string_nomethod の C の関数ではなく、その to_s を呼んで写す (D117)。
+  # to_s が String を返さなければ mrb_any_to_s (mrb_type_convert の String の時の落ち先)。クラスも object で、to_s を呼ぶ
+  # (object.c の mrb_type_convert と convert_type の String の道を含む)
   # C: src/string.c mrb_obj_as_string
   def __fpga_obj_as_string(v)
     return v if __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 18 # L:TAG_OBJ L:TT_STRING
-    return __fpga_mod_to_s(v) if __fpga_tag(v) == 7 && __fpga_class_p(__fpga_addr(v)) # L:TAG_OBJ
-    s = v.to_s # mrb_type_convert
-    __fpga_raise(TypeError, "can't convert to String") unless __fpga_tag(s) == 7 && __fpga_tt(__fpga_addr(s)) == 18 # L:TAG_OBJ L:TT_STRING
-    s
+    unless __fpga_search(__fpga_addr(__fpga_class_of(v)), __fpga_addr(:to_s)) > 0 # convert_type の mrb_respond_to
+      __fpga_raisef(TypeError, "can't convert %Y into String", [v])
+    end
+    s = __fpga_sendv(v, :to_s, [], nil, true) # mrb_funcall_argv
+    return s if __fpga_tag(s) == 7 && __fpga_tt(__fpga_addr(s)) == 18 # L:TAG_OBJ L:TT_STRING
+    __fpga_any_to_s(v)
   end
 
   # 名前の道 (class.c の mrb_class_path)。名前は C_NAME と C_OUTER から作る (mruby は __classname__ の iv に持つ、D04)。無名は nil

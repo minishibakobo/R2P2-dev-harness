@@ -1593,6 +1593,11 @@ class Object
     len2 = rlen - idx2 if __fpga_int_add_overflow(idx2, len2) || rlen < idx2 + len2
     rp = __fpga_ld32(__fpga_addr(replace) + 16) # L:S_PTR
     return __fpga_str_cat(str, rp + idx2, len2) if idx1 == __fpga_ld32(s + 8) # L:S_LEN 終わりの空の範囲は足すこと
+    # 詰めた後に読むので、自分自身を足す時は呼んだ時の中身を取っておく
+    if __fpga_addr(replace) == s
+      replace = __fpga_str_dup(replace)
+      rp = __fpga_ld32(__fpga_addr(replace) + 16) # L:S_PTR
+    end
     __fpga_str_modify(s)
     slen = __fpga_ld32(s + 8) # L:S_LEN
     if len1 >= len2

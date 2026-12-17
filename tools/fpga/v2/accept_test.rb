@@ -20,6 +20,12 @@ class FpgaV2AcceptTest < Minitest::Test
     assert_match(/unknown reason/, A.check_scope(rows).first.to_s)
   end
 
+  # tally.rb の $t_budget (走らせない assert) は、scope.tsv の D116 の行と同じ名前
+  def test_budget_names_match_scope_rows
+    names = File.read(File.join(A::ACCEPT_DIR, "tally.rb"), encoding: "UTF-8")[/\$t_budget = \[(.*?)\]/m, 1].scan(/"([^"]+)"/).flatten
+    assert_equal A.scope.select { |r| r[:code] == "D116" }.map { |r| r[:name] }.sort, names.sort
+  end
+
   def test_in_scope_minimum_is_recorded
     assert_operator File.read(A::IN_SCOPE_MIN).to_i, :>, 0
   end
