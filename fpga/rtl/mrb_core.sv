@@ -636,6 +636,10 @@ module mrb_core
   logic [HB-1:0]       walk_env;
   logic [VAL_BITS-1:0] walk_live;
   assign walk_env  = ha(val_of(heap[ha(val_of(walk_p)) + HB'(2)]));
+  // ノンブロッキング代入の左辺の番地に関数を書かない (Verilator 5.032 の V3Delayed が "Multiple Write refs on LHS of NBA" で落ちる)
+  logic [HB-1:0] ra1_h1, env_h;
+  assign ra1_h1 = ha(val_of(ra1)) + HB'(1);
+  assign env_h  = ha(val_of(env));
   assign walk_live = heap[walk_env + HB'(1)];
   assign walk_proc = tag_of(walk_p) == TAG_OBJ && heap[ha(val_of(walk_p))][31:16] == CLS_PROC;
   // 今の Proc は lambda か
@@ -1683,7 +1687,7 @@ module mrb_core
             if (set_up) regs[iu[RB-1:0]] <= ra;
             if (pop_len) heap[arr_p + HB'(1)] <= mk_int(INT_BITS'({16'd0, arr_len - 16'd1}));
             if (trunc_len) heap[arr_p + HB'(1)] <= mk_int(INT_BITS'({16'd0, ra1[15:0]}));
-            if (set_lam) heap[ha(val_of(ra1)) + HB'(1)] <= mk_int(val_of(heap[ha(val_of(ra1)) + HB'(1)]) | INT_BITS'(32'h0080_0000));
+            if (set_lam) heap[ra1_h1] <= mk_int(val_of(heap[ra1_h1]) | INT_BITS'(32'h0080_0000));
             if (set_const) begin
               consts[b[CB-1:0]] <= ra;
               cvalid[b[CB-1:0]] <= 1'b1;
@@ -2468,11 +2472,11 @@ module mrb_core
           // ---- 戻る前に env へ fn 本のレジスタを写し、env を「退避済み」(nil) にする
           S_DETACH: begin
             if (m_k == (HB+1)'(fn)) begin
-              heap[ha(val_of(env)) + HB'(1)] <= V_NIL;
+              heap[env_h + HB'(1)] <= V_NIL;
               env   <= V_NIL;
               state <= dcont;
             end else begin
-              heap[ha(val_of(env)) + HB'(2) + m_k[HB-1:0]] <= regs[bp + m_k[RB-1:0]];
+              heap[env_h + HB'(2) + m_k[HB-1:0]] <= regs[bp + m_k[RB-1:0]];
               m_k <= m_k + 1'b1;
             end
           end

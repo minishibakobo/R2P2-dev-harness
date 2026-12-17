@@ -137,11 +137,14 @@ module FpgaOracle
     t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     out, err, st = Open3.capture3("timeout", "-s", "KILL", timeout.to_s, "stdbuf", "-o0", "-e0", picoruby, copy, stdin_data: "")
     sec = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
-    status = if st.termsig == 9 || st.exitstatus == 137 then :timeout
+    # 時間切れ: GNU coreutils の timeout -s KILL は 137、Rust 版 (uutils、Ubuntu 25.10 以降の既定) は 124 を返す
+    status = if st.termsig == 9 || [124, 137].include?(st.exitstatus) then :timeout
              elsif st.success? then :exit
              else :error
              end
-    Result.new(path: path, status: status, out: out.force_encoding("UTF-8").scrub, err: err.force_encoding("UTF-8").scrub, seconds: sec.round(2))
+    err = err.force_encoding("UTF-8").scrub
+    err += "(exit #{st.exitstatus.inspect}, signal #{st.termsig.inspect})\n" if status == :error # 止まり方 (CI で stderr が空の時の手がかり)
+    Result.new(path: path, status: status, out: out.force_encoding("UTF-8").scrub, err: err, seconds: sec.round(2))
   end
 
   # host の出力と FPGA の出力 (コンソールのバイト列) を比べる。どちらかが途中で切られた (host の :timeout、FPGA の命令数の上限)
