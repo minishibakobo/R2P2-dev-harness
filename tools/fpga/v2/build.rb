@@ -55,7 +55,7 @@ module FpgaV2
     # rake の gc_stress の引数: 数は N、"inc" は incremental の stress (確保ごとに 1 step、N = 1)。[N, incremental か]
     def stress_arg(a) = a.to_s == "inc" ? [1, true] : [a.to_i, false]
 
-    def stress_gc_ok?(stats, n) = stats[:gc] >= [1, stats[:stress_alloc] / n / 2].max
+    def stress_gc_ok?(stats, n) = stats[:gc].to_i >= [1, stats[:stress_alloc].to_i / n / 2].max
 
     # プログラム (.rb の中身) を走らせてコンソールの出力を返す
     def run_source(src, max_steps: 10_000_000, gc_stress: 0, gc_stress_boot: false, heap_size: nil, gc_stress_incremental: false)

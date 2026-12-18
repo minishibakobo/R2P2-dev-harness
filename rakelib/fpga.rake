@@ -805,11 +805,11 @@ namespace :fpga do
         rescue FpgaV2::Ref::Error => e
           ["[ref stopped: #{e.message}]", nil]
         end
-        st = ref ? ref.stats.slice(:trap, :gc, :gc_freed, :heap_page_free, :stress_alloc) : {}
+        st = ref ? %i[trap gc gc_freed heap_page_free stress_alloc].to_h { |k| [k, ref.stats[k]] } : {}
         [File.basename(path, ".rb"), host.b == out, ref&.steps.to_i, st]
       end
       results.each do |name, ok, steps, st|
-        gc = st.key?(:gc) ? format("  gc %d freed %d pages freed %d E %d", st[:gc], st[:gc_freed], st[:heap_page_free], st[:stress_alloc]) : ""
+        gc = heap_size || !gc_stress.zero? ? format("  gc %d freed %d pages freed %d E %d", st[:gc], st[:gc_freed], st[:heap_page_free], st[:stress_alloc]) : ""
         puts format("%-4s %-16s %10d insns %6d traps%s", ok ? "ok" : "DIFF", name, steps, st[:trap].to_i, gc)
       end
       bad = results.reject { |r| r[1] }.map(&:first)
