@@ -2,9 +2,12 @@
 # Ref に prepend し、ふだんの道 (w32、レジスタの書き込み、primitive) には何も足さない。
 #   - 各 GC の後 (collecting が 1 から 0 に戻った時): 根から辿れる物に FREE が無い、辿れる物は heap page の枠か RED (GcEdges.walk)
 #   - gray stack に積む物の tt が型の範囲の中 (gc.c add_gray_list の MRB_GC_STRESS の abort)
+#   - incremental (S6-6): MARK の途中で一歩を終えた時、黒い物から白い物への辺が無い (barrier の抜け、計画 S6 §9.2 / §9.4)。
+#     開いた ENV (中身が VM のスタック、E_CXT が 0 でない) は除く: スタックへの書き込みは barrier を通らず、C も final_marking_phase の
+#     mark_context_stack で辿り直す
 #   - 解放後の使用: GC が解放した枠の番地と同じ Integer を持つ firmware のフレームのレジスタに印を付け、MOVE と ADDI / ADD (枠の中を指す間)
 #     で運び、別の値を書けば消す。印のあるレジスタが __fpga_ld* / __fpga_st* / __fpga_obj / __fpga_copy / __fpga_fill の番地の引数なら Error
-# stat: gc (終えた GC の数)、gc_freed (解放した枠)、heap_page_free (返した heap page)、stress_alloc (stress が始まった後の枠の確保の数 E、計画 S6 §9.2)
+# stat: gc (GC を回した数。incremental では一歩ごと)、gc_mark_steps (MARK の途中で終えた一歩)、gc_freed (解放した枠)、heap_page_free (返した heap page)、stress_alloc (stress が始まった後の枠の確保の数 E、計画 S6 §9.2)
 require_relative "layout"
 require_relative "gc_edges"
 
@@ -14,6 +17,7 @@ module FpgaV2
       include Layout
 
       COLLECTING = IMG.fetch(:gc_collecting) * WORD
+      STATE = IMG.fetch(:gc_state) * WORD
       STRESS = IMG.fetch(:gc_stress) * WORD
       GRAY_STACK = IMG.fetch(:gc_gray_stack) * WORD
       GRAY_STACK_END = GRAY_STACK + MRB_GRAY_STACK_SIZE * WORD
@@ -68,8 +72,30 @@ module FpgaV2
         bad = GcEdges.walk(self)[:bad]
         raise Error, "GC check #{@gc_checks}: #{bad.first(3).join('; ')}" unless bad.empty?
 
+        check_tricolor if r32(STATE) == MRB_GC_STATE_MARK
         mark_freed_registers unless @gc_freed.empty?
         @gc_freed.clear
+      end
+
+      # MARK の途中: 黒い物から白い物への辺が無い (開いた ENV を除く)
+      def check_tricolor
+        @stats[:gc_mark_steps] += 1
+        givs = GcEdges.giv_map(self)
+        GcEdges.pages(self).each do |pg|
+          MRB_HEAP_PAGE_SIZE.times do |k|
+            o = pg + HP_OBJECTS + k * SLOT
+            f = r32(o + H_FLAGS)
+            next unless ((f >> H_COLOR_SHIFT) & GC_COLOR_MASK) == GC_BLACK && (f & 0xFF) != TT[:FREE]
+            next if (f & 0xFF) == TT[:ENV] && !r32(o + E_CXT).zero?
+
+            GcEdges.children(self, o, givs).each do |c|
+              cc = gc_color(c)
+              next unless cc.anybits?(GC_WHITES) && cc != GC_RED
+
+              raise Error, "GC check #{@gc_checks}: black object #{o} (tt #{f & 0xFF}) points to white #{c} (tt #{r32(c + H_FLAGS) & 0xFF}) in MARK"
+            end
+          end
+        end
       end
 
       def mark_freed_registers

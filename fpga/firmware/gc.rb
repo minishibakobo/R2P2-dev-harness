@@ -1,6 +1,6 @@
 # firmware: 記憶の管理 (mruby の src/gc.c、計画 S6)。確保 (mrb_obj_alloc_core と heap page、mrb_malloc 系) と arena。
 # mrb_state.gc (struct mrb_gc) の欄は記憶の IMG の語 (tools/fpga/v2/layout.rb の gc_*)。可変長の確保は estalloc (estalloc.rb) の上。
-# GC の本体 (印と sweep、write barrier、gcroot、giv) は S6-4。駆動は 1 周を終える (D20)。
+# GC の本体 (印と sweep、write barrier、gcroot、giv) は S6-4、incremental の駆動 (step の上限) と barrier を呼ぶ所は S6-6。
 # このファイルの def は物を作る命令を持たない (firmware_test、計画 S6 §3.5)
 class Object
   # mrb_int の欄 (gc_debt は上と下の 2 語)
@@ -38,7 +38,9 @@ class Object
 
   # C: src/gc.c mrb_realloc_simple
   def __fpga_realloc_simple(p, len)
-    __fpga_full_gc if __fpga_gc_stress_due && __fpga_image(1056) < 2 # L:IMG_gc_state L:MRB_GC_STATE_SWEEP MRB_GC_STRESS && MRB_DEBUG (D87): state != SWEEP (SWEEP は一番大きい状態)
+    if __fpga_image(1114) == 0 && __fpga_gc_stress_due && __fpga_image(1056) < 2 # L:IMG_gc_stress_incremental L:IMG_gc_state L:MRB_GC_STATE_SWEEP
+      __fpga_full_gc # MRB_GC_STRESS && MRB_DEBUG (D87): state != SWEEP (SWEEP は一番大きい状態)。incremental の stress では数えない
+    end
     p2 = __fpga_basic_alloc_func(p, len)
     if p2 == 0 && len > 0 && __fpga_image(21) > 0 && __fpga_image(1064) == 0 && __fpga_image(1061) == 0 && __fpga_image(1060) == 0 # L:IMG_gc_heaps L:IMG_gc_collecting L:IMG_gc_disabled L:IMG_gc_iterating
       if __fpga_image(1056) == 2 # L:IMG_gc_state L:MRB_GC_STATE_SWEEP
@@ -197,7 +199,13 @@ class Object
   # 枠を 1 つ作る (見出しの語 ttype と、クラス cls)。回路の速い道 (__fpga_obj_alloc) が条件に合わない時の落ち先
   # C: src/gc.c mrb_obj_alloc_core
   def __fpga_obj_alloc_core(ttype, cls)
-    __fpga_full_gc if __fpga_gc_stress_due # MRB_GC_STRESS
+    if __fpga_gc_stress_due # MRB_GC_STRESS
+      if __fpga_image(1114) > 0 # L:IMG_gc_stress_incremental incremental の stress は 1 step (D87)
+        __fpga_incremental_gc
+      else
+        __fpga_full_gc
+      end
+    end
     debt = __fpga_gc_debt + 1
     __fpga_gc_set_debt(debt)
     if debt > 0
@@ -975,7 +983,7 @@ class Object
     tried
   end
 
-  # run_to_root なら 1 周を終えるまで。そうでなければ limit まで (D20: S6-4 の駆動は run_to_root)
+  # run_to_root なら 1 周を終えるまで。そうでなければ limit まで
   # C: src/gc.c run_incremental
   def __fpga_run_incremental(limit, run_to_root)
     result = 0
@@ -1008,7 +1016,7 @@ class Object
     __fpga_gc_drive(4294967295, true) # SIZE_MAX (32bit)
   end
 
-  # 1 回の GC の一歩。S6-4 は 1 周を終える (D20) ので上限は効かない (D23)
+  # 1 回の GC の一歩 (limit まで)
   # C: src/gc.c incremental_gc_step
   def __fpga_incremental_gc_step
     ratio = __fpga_image(1058) # L:IMG_gc_step_ratio
@@ -1016,7 +1024,7 @@ class Object
     limit = 4294967295 if limit > 4294967295
     sl = __fpga_image(1067) # L:IMG_gc_step_limit
     limit = sl if sl > 0 && limit > sl
-    result = __fpga_gc_drive(limit, true) # D20
+    result = __fpga_gc_drive(limit, false)
     __fpga_gc_set_debt(__fpga_gc_debt - result)
     result
   end
@@ -1061,7 +1069,7 @@ class Object
     __fpga_full_gc
   end
 
-  # 黒い obj が白い value を指したら value を灰色に (呼ぶ所は S6-6 で足す、D136)
+  # 黒い obj が白い value を指したら value を灰色に
   # C: src/gc.c mrb_field_write_barrier
   def __fpga_field_write_barrier(obj, value)
     return if value == 0

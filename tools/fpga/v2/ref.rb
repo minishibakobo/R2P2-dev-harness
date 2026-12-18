@@ -811,7 +811,50 @@ module FpgaV2
     end
 
     # --- 確保の速い道 (gc.c の mrb_obj_alloc_core の freelist から外す所、計画 S6 §5.1)。記憶の中の mrb_gc を読み書きする
-    GC_AT = %i[gc_debt gc_debt_lo gc_free_heaps gc_live gc_arena gc_arena_capa gc_arena_idx gc_current_white_part].to_h { |k| [k, IMG.fetch(k) * WORD] }.freeze
+    GC_AT = %i[gc_debt gc_debt_lo gc_free_heaps gc_live gc_arena gc_arena_capa gc_arena_idx gc_current_white_part gc_state gc_gray_stack gc_gray_stack_top
+               gc_gray_overflow].to_h { |k| [k, IMG.fetch(k) * WORD] }.freeze
+
+  # --- write barrier の回路 (gc.c の mrb_write_barrier / mrb_field_write_barrier の写し。回路が物へ書く命令: SETUPVAR と、容量の中の
+  # ARYPUSH / ARYCAT。計画 S6 §5.1。firmware の写しは gc.rb の __fpga_write_barrier / __fpga_field_write_barrier)
+  def gc_color(o) = (r32(o + H_FLAGS) >> H_COLOR_SHIFT) & GC_COLOR_MASK
+
+  def gc_paint(o, color)
+    w32(o + H_FLAGS, (r32(o + H_FLAGS) & ~(GC_COLOR_MASK << H_COLOR_SHIFT)) | (color << H_COLOR_SHIFT))
+  end
+
+  # gray stack に積む (add_gray_list の後ろ半分。溢れたら gray_overflow)
+  def gray_push(o)
+    top = r32(GC_AT[:gc_gray_stack_top])
+    if top < MRB_GRAY_STACK_SIZE
+      w32(GC_AT[:gc_gray_stack] + top * WORD, o)
+      w32(GC_AT[:gc_gray_stack_top], top + 1)
+    else
+      w32(GC_AT[:gc_gray_overflow], 1)
+    end
+  end
+
+  # C: src/gc.c mrb_write_barrier
+  def write_barrier(o)
+    return unless gc_color(o) == GC_BLACK
+
+    gc_paint(o, GC_GRAY)
+    gray_push(o)
+  end
+
+  # C: src/gc.c mrb_field_write_barrier (include/mruby.h mrb_field_write_barrier_value)
+  def field_write_barrier_value(o, v)
+    return unless v[0] == TAG_OBJ && gc_color(o) == GC_BLACK
+
+    c = gc_color(v[1])
+    return unless c.anybits?(GC_WHITES) && c != GC_RED
+
+    if r32(GC_AT[:gc_state]) == MRB_GC_STATE_MARK
+      gc_paint(v[1], GC_GRAY) # add_gray_list
+      gray_push(v[1])
+    else
+      gc_paint(o, r32(GC_AT[:gc_current_white_part]))
+    end
+  end
 
     def gc_debt = s64((r32(GC_AT[:gc_debt]) << 32) | r32(GC_AT[:gc_debt_lo]))
 
@@ -1132,7 +1175,10 @@ module FpgaV2
     # OP_SETUPVAR: uvenv(c)[b] = R[a]
     def setupvar(a, b, c)
       e = uvenv(c)
-      wv(r32(e + E_STACK) + b * VALUE, reg(a)) if e && b < env_len(e)
+      return unless e && b < env_len(e)
+
+      wv(r32(e + E_STACK) + b * VALUE, reg(a))
+      write_barrier(e) # vm.c OP_SETUPVAR
     end
 
     # OP_BLKPUSH (vm.c の vm_op_blkpush): 外の枠のブロックを R[a] へ。無ければ LocalJumpError (罠)
@@ -1204,6 +1250,7 @@ module FpgaV2
       return trap_op(i) if r32(x[1] + A_LEN) + r32(v[1] + A_LEN) > r32(x[1] + A_CAPA) # ary_expand_capa (確保)
 
       ary_append(x[1], ary_values(v[1]))
+      write_barrier(x[1]) # array.c ary_concat
     end
 
     def arypush(i, a, b)
@@ -1211,7 +1258,9 @@ module FpgaV2
       return trap_op(i) unless array?(x)
       return trap_op(i) if r32(x[1] + A_LEN) + b > r32(x[1] + A_CAPA) # ary_expand_capa (確保)
 
-      ary_append(x[1], (1..b).map { |k| reg(a + k) })
+      vals = (1..b).map { |k| reg(a + k) }
+      ary_append(x[1], vals)
+      vals.each { |v| field_write_barrier_value(x[1], v) } # array.c mrb_ary_push
     end
 
     # 配列の後ろに足す (array.c の mrb_ary_push / mrb_ary_concat の容量の中の所。容量を越えるのは罠)

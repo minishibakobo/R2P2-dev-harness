@@ -147,12 +147,12 @@ module FpgaV2
     # 1本を host と参照で走らせて比べる
     # gc_stress: N 回の確保に 1 回 full GC (Image の gc_stress、乖離表 D87。0 は無し、1 は毎回)。GC の命令も数えるので、上限は stress の時に広げる
     # heap_size: 小さいヒープ (計画 S6 §9.3、GC の検査も付ける)。参照が止まった (GC の検査を含む) 時は違いに数え、理由を出力に残す
-    def check(src, picoruby:, gc_stress: 0, heap_size: nil)
+    def check(src, picoruby:, gc_stress: 0, heap_size: nil, gc_stress_incremental: false)
       Dir.mktmpdir do |dir|
         rb = File.join(dir, "fuzz.rb")
         File.write(rb, src)
         host, = Open3.capture2e("timeout", "10", picoruby, rb)
-        img = Build.image([Build.compile([rb])], gc_stress: gc_stress, heap_size: heap_size) # 同じ file の名前 (捕まらなかった例外の backtrace)
+        img = Build.image([Build.compile([rb])], gc_stress: gc_stress, heap_size: heap_size, gc_stress_incremental: gc_stress_incremental) # 同じ file の名前 (捕まらなかった例外の backtrace)
         st = Ref.new(img, max_steps: gc_stress.zero? ? 20_000_000 : STRESS_MAX_STEPS, gc_check: !heap_size.nil?)
         ref = begin
           st.run

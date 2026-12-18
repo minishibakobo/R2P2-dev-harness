@@ -879,6 +879,7 @@ class Object
       key = __fpga_str_new(__fpga_ld32(s + 16), __fpga_ld32(s + 8)) # L:S_PTR L:S_LEN mrb_str_dup
       k = __fpga_addr(key)
       __fpga_st32(k + 4, __fpga_or(__fpga_ld32(k + 4), 2048)) # L:H_FLAGS L:H_FROZEN
+      __fpga_field_write_barrier(h, k)
     end
     key
   end
@@ -969,6 +970,7 @@ class Object
       __fpga_h_free_table(h)
       __fpga_ar_init(h, size, ea, ea_capa, __fpga_ar_ea_n_used(orig_h))
     end
+    __fpga_write_barrier(h)
   end
 
   # --- mrb_hash_* (hash.c の API)
@@ -1048,6 +1050,8 @@ class Object
   def __fpga_hash_set(hash, key, val)
     __fpga_hash_modify(hash)
     __fpga_h_set(__fpga_addr(hash), key, val)
+    __fpga_field_write_barrier_value(__fpga_addr(hash), key)
+    __fpga_field_write_barrier_value(__fpga_addr(hash), val)
   end
 
   # default_proc の Proc の引数の数を見る (lambda は 2 か、2 を受けられる数)
@@ -1111,6 +1115,8 @@ class Object
         __fpga_h_set(h1, key, val)
         __fpga_h_check_modified_validate(c, h2)
       end
+      __fpga_field_write_barrier_value(h1, key)
+      __fpga_field_write_barrier_value(h1, val)
       __fpga_gc_arena_restore(ai)
       e += 32 # L:HASH_ENTRY
       n -= 1

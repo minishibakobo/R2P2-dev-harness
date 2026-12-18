@@ -415,6 +415,7 @@ class Object
     __fpga_raise(TypeError, "can't clone singleton class") if __fpga_tt(__fpga_addr(obj)) == 11 # L:TT_SCLASS
     p = __fpga_slot(__fpga_addr(__fpga_obj_class(obj)), __fpga_tt(__fpga_addr(obj)))
     __fpga_st32(p + 0, __fpga_singleton_class_clone(obj)) # L:H_CLASS
+    __fpga_field_write_barrier(p, __fpga_ld32(p + 0)) # L:H_CLASS
     c = __fpga_obj(p)
     __fpga_init_copy(c, obj)
     __fpga_st32(p + 4, __fpga_or(__fpga_ld32(p + 4), __fpga_and(__fpga_ld32(__fpga_addr(obj) + 4), 2048))) # L:H_FLAGS frozen の bit 11
@@ -460,7 +461,19 @@ class Object
   def __fpga_copy_class(dst, src)
     dc = __fpga_addr(dst)
     sc = __fpga_addr(src)
-    if __fpga_tt(sc) == 15 # L:TT_ICLASS
+    if __fpga_and(__fpga_ld32(sc + 4), 2147483648) > 0 # L:H_FLAGS L:CLASS_IS_PREPENDED copy prepended iclasses
+      c0 = __fpga_ld32(sc + 8) # L:C_SUPER
+      c1 = dc
+      while __fpga_and(__fpga_ld32(c0 + 4), 1073741824) == 0 # L:H_FLAGS L:CLASS_IS_ORIGIN
+        __fpga_st32(c1 + 8, __fpga_addr(__fpga_obj_dup(__fpga_obj(c0)))) # L:C_SUPER
+        c1 = __fpga_ld32(c1 + 8) # L:C_SUPER
+        c0 = __fpga_ld32(c0 + 8) # L:C_SUPER
+      end
+      __fpga_st32(c1 + 8, __fpga_addr(__fpga_obj_dup(__fpga_obj(c0)))) # L:C_SUPER
+      o = __fpga_ld32(c1 + 8) # L:C_SUPER
+      __fpga_st32(o + 4, __fpga_or(__fpga_ld32(o + 4), 1073741824)) # L:H_FLAGS L:CLASS_IS_ORIGIN
+    end
+    if __fpga_tt(sc) == 15 && __fpga_and(__fpga_ld32(sc + 4), 1073741824) == 0 # L:TT_ICLASS L:H_FLAGS L:CLASS_IS_ORIGIN
       __fpga_st32(dc + 12, __fpga_ld32(sc + 12)) # L:C_MT
     else
       __fpga_st32(dc + 12, __fpga_mt_copy(__fpga_ld32(sc + 12))) # L:C_MT

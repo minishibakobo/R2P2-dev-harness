@@ -151,6 +151,7 @@ class Range
     __fpga_check_argc(args, 2, 3) # MRB_ARGS_ANY の後の mrb_get_args の oo|b
     ex = __fpga_alen(args) == 3 ? __fpga_aref(args, 2) : false
     __fpga_range_ptr_init(__fpga_addr(self), __fpga_aref(args, 0), __fpga_aref(args, 1), ex ? true : false) # range_ptr_replace
+    __fpga_write_barrier(__fpga_addr(self)) # range_ptr_replace
     __fpga_obj_freeze(self)
   end
 
@@ -161,6 +162,7 @@ class Range
       __fpga_raise(TypeError, "wrong argument class")
     end
     __fpga_range_ptr_init(__fpga_addr(self), __fpga_range_beg(src), __fpga_range_end(src), __fpga_range_excl(src)) # range_ptr_replace
+    __fpga_write_barrier(__fpga_addr(self)) # range_ptr_replace
     __fpga_obj_freeze(self)
   end
 

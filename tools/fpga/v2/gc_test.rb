@@ -86,4 +86,32 @@ class FpgaV2GcTest < Minitest::Test
     assert_operator ref.r32(L::IMG.fetch(:gc_stress) * 4), :==, 1
   end
 
+  # incremental の stress (確保ごとに 1 step、step_limit 16、S6-6): 黒い物 (印を付け終えた) へ後から書く所 (iv、attr、配列の push と []=、
+  # Hash、外の変数 (SETUPVAR)、Exception の dup) の barrier。ref の検査が MARK の一歩ごとに黒→白の辺が無いことを確かめる
+  INCREMENTAL_PROGRAM = <<~RUBY
+    class Q; attr_accessor :v; end
+    q = Q.new
+    keep = [q]
+    h = {}
+    c = []
+    30.times do |i|
+      q.v = [i, "s\#{i}"]
+      keep << "k\#{i}"
+      keep[0] = q
+      h["h\#{i}"] = [i.to_s]
+      c = c + ["c\#{i}"]
+    end
+    up = nil
+    Proc.new { 20.times { |i| up = "up\#{i}" } }.call
+    e = (raise ArgumentError, "z" * 2 rescue $!)
+    puts q.v.inspect, keep.size, h["h29"].inspect, c.size, up, e.dup.message, e.clone.message
+  RUBY
+
+  def test_incremental_stress_keeps_live_objects
+    skip_without_mrbc!
+    out, ref = FpgaV2::Build.run_source(INCREMENTAL_PROGRAM, max_steps: 1_000_000_000, gc_stress: 1, gc_stress_incremental: true)
+    assert_equal "[29, \"s29\"]\n31\n[\"29\"]\n30\nup19\nzz\nzz\n", out
+    assert_operator ref.stats[:gc_mark_steps], :>, 100
+  end
+
 end

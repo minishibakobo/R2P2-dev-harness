@@ -73,12 +73,14 @@ module FpgaV2
     attr_reader :mem, :syms, :classes, :top
 
     # heap_size: estalloc の pool の大きさ (小さいヒープの像、計画 S6 §9.3)。既定は記憶の残り全部
-    # gc_stress: stress の N (D87)。gc_stress_boot が偽なら起動 (mrblib まで) の後から、真なら起動から (計画 S6 §9.2 の「起動」の集合)
-    def initialize(firmware:, mrblib: nil, programs: [], heap_size: nil, gc_stress: 0, gc_stress_boot: false)
+    # gc_stress: stress の N (D87)。gc_stress_boot が偽なら起動 (mrblib まで) の後から、真なら起動から (計画 S6 §9.2 の「起動」の集合)。
+    # gc_stress_incremental: stress を incremental の 1 step にする (step_limit 16、計画 S6 §9.2 の incremental の stress)
+    def initialize(firmware:, mrblib: nil, programs: [], heap_size: nil, gc_stress: 0, gc_stress_boot: false, gc_stress_incremental: false)
       @fw_bin = firmware
       @heap_end = heap_size ? POOL_BASE + heap_size : MEM_SIZE
       @gc_stress = gc_stress
       @gc_stress_boot = gc_stress_boot
+      @gc_stress_incremental = gc_stress_incremental
       @mrblib = mrblib
       @programs = programs
       @mem = "\0".b * MEM_SIZE
@@ -514,6 +516,7 @@ end
       gc_w(:gc_step_ratio, DEFAULT_GC_STEP_RATIO)
       gc_w(:gc_malloc_threshold, MRB_GC_MALLOC_THRESHOLD)
       gc_w(:gc_auto_step, 1)
+      gc_w(:gc_step_limit, 16) if @gc_stress_incremental # incremental の stress の一歩は小さく (計画 S6 §9.2、D87)
     end
 
     # --- 全体
@@ -558,7 +561,7 @@ end
         symidx: @syms.size, symtbl: @sym_table, symcapa: SYM_CAPA, eException_class: "Exception", eStandardError_class: "StandardError",
         heap_start: POOL_BASE, heap_end: @heap_end, core_classes: core, fw_entry: boot, programs: progs, nprograms: @programs.size,
         prims: prims, mrblib: mrblib, version: IMG_VERSION,
-        gc_stress: @gc_stress_boot ? @gc_stress : 0, gc_stress_programs: @gc_stress
+        gc_stress: @gc_stress_boot ? @gc_stress : 0, gc_stress_programs: @gc_stress, gc_stress_incremental: @gc_stress_incremental ? 1 : 0
       }
       state.each { |k, v| w32(IMG.fetch(k) * WORD, v.is_a?(String) ? @classes.fetch(v) : v) }
       @mem

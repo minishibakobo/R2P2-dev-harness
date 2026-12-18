@@ -69,6 +69,7 @@ class Object
         if __fpga_proc_env(pr) == 0
           __fpga_st32(pr + 16, e) # L:P_ENV
           __fpga_st32(pr + 24, __fpga_or(__fpga_ld32(pr + 24), 1024)) # L:P_FLAGS L:PROC_ENVSET
+          __fpga_field_write_barrier(pr, e)
         end
       end
     end
@@ -141,6 +142,7 @@ class Object
       if row > 0
         __fpga_check_frozen(c)
         __fpga_stv(row + 4, v)
+        __fpga_field_write_barrier_value(c, v)
         return
       end
       c = __fpga_ld32(c + 8) # L:C_SUPER
@@ -157,6 +159,7 @@ class Object
     end
     __fpga_check_frozen(c)
     __fpga_tbl_set(__fpga_iv_tbl(c), sym, v)
+    __fpga_field_write_barrier_value(c, v)
   end
 
   # C: src/vm.c OP_GETCV

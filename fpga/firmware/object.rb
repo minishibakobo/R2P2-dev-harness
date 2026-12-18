@@ -117,6 +117,7 @@ class Object
         t = __fpga_giv_tbl(obj, false)
         if t > 0 && __fpga_ld32(t + 0) > 0 # L:MT_COUNT
           __fpga_giv_store(__fpga_addr(dest), t)
+          __fpga_write_barrier(__fpga_addr(dest))
         end
       end
       return
@@ -132,6 +133,7 @@ class Object
       __fpga_tbl_set(__fpga_iv_tbl(__fpga_addr(dest)), sym, __fpga_ldv(rows + k * 20 + 4)) if sym < 4294967295 # L:MT_EMPTY
       k += 1
     end
+    __fpga_write_barrier(__fpga_addr(dest))
   end
 
   # dup の中身: iv を持つ型は iv を写し、initialize_copy が Kernel のもの (mrb_obj_init_copy) でなければ送る
@@ -149,6 +151,14 @@ class Object
       __fpga_st32(__fpga_addr(dest) + 28, 0) # L:C_OUTER
     end
     __fpga_iv_copy(dest, obj) if t == 8 || t == 11 || t == 12 || t == 13 || t == 14 # L:TT_OBJECT L:TT_SCLASS L:TT_HASH L:TT_CDATA L:TT_EXCEPTION
+    if t == 14 # L:TT_EXCEPTION the message and the backtrace live outside the instance variables
+      d = __fpga_addr(dest)
+      s = __fpga_addr(obj)
+      __fpga_st32(d + 8, __fpga_ld32(s + 8)) # L:EX_MESG
+      __fpga_st32(d + 12, __fpga_ld32(s + 12)) # L:EX_BACKTRACE
+      __fpga_field_write_barrier(d, __fpga_ld32(d + 8)) # L:EX_MESG
+      __fpga_field_write_barrier(d, __fpga_ld32(d + 12)) # L:EX_BACKTRACE
+    end
     __fpga_iv_copy(dest, obj) unless __fpga_iv_p(obj) # 枠の無い型は側の表の entry を写す (mrb_obj_iv_slot_p)
     return if __fpga_func_basic_p(dest, __fpga_addr(:initialize_copy), Kernel)
     __fpga_sendv(dest, :initialize_copy, [obj], nil, true) # mrb_funcall_argv (private の initialize_copy も呼ぶ)
@@ -293,12 +303,18 @@ module Kernel
     __fpga_any_to_s(self)
   end
 
+  # Kernel#dup (kernel.c の MRB_MT_ENTRY は mrb_obj_dup そのもの)
   # C: src/class.c mrb_obj_dup
   def dup
-    return self unless __fpga_tag(self) == 7 # L:TAG_OBJ mrb_immediate_p
-    __fpga_raise(TypeError, "can't dup singleton class") if __fpga_tt(__fpga_addr(self)) == 11 # L:TT_SCLASS
-    d = __fpga_obj(__fpga_slot(__fpga_addr(__fpga_obj_class(self)), __fpga_tt(__fpga_addr(self))))
-    __fpga_init_copy(d, self)
+    __fpga_obj_dup(self)
+  end
+
+  # C: src/class.c mrb_obj_dup
+  def __fpga_obj_dup(obj)
+    return obj unless __fpga_tag(obj) == 7 # L:TAG_OBJ mrb_immediate_p
+    __fpga_raise(TypeError, "can't dup singleton class") if __fpga_tt(__fpga_addr(obj)) == 11 # L:TT_SCLASS
+    d = __fpga_obj(__fpga_slot(__fpga_addr(__fpga_obj_class(obj)), __fpga_tt(__fpga_addr(obj))))
+    __fpga_init_copy(d, obj)
     d
   end
 

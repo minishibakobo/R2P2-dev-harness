@@ -56,7 +56,7 @@ module FpgaV2
     # ROM の mrbc (mruby 4.1.1) が compile できない file は止まった理由に残し (assert は範囲内のまま、host と違う側に数える)、
     # 全体は止めない (test/t の shareable_constant.rb と syntax.rb、2026-12-16)
     # gc_stress: stress の N (D87、起動の後から)。heap_size: estalloc の pool (小さいヒープ、計画 S6 §9.3。nil は普通)
-    def ref(name, max_steps:, gc_stress: 0, heap_size: nil)
+    def ref(name, max_steps:, gc_stress: 0, heap_size: nil, gc_stress_incremental: false)
       begin
         progs = files(name).map { |f| Build.compile([f]) }
       rescue Image::Error => e
@@ -64,7 +64,8 @@ module FpgaV2
       end
       @firmware ||= Build.firmware
       @mrblib ||= Build.mrblib
-      img = Image.new(firmware: @firmware, mrblib: @mrblib, programs: progs, gc_stress: gc_stress, heap_size: heap_size).build
+      img = Image.new(firmware: @firmware, mrblib: @mrblib, programs: progs, gc_stress: gc_stress, heap_size: heap_size,
+                      gc_stress_incremental: gc_stress_incremental).build
       r = Ref.new(img, max_steps: max_steps, gc_check: !heap_size.nil?)
       t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       err = nil
@@ -131,9 +132,9 @@ module FpgaV2
     end
 
     # 1 file を host と参照 v2 で走らせて比べる
-    def check(name, picoruby:, max_steps: 400_000_000, scope_rows: scope, gc_stress: 0, heap_size: nil)
+    def check(name, picoruby:, max_steps: 400_000_000, scope_rows: scope, gc_stress: 0, heap_size: nil, gc_stress_incremental: false)
       h = host(name, picoruby: picoruby)
-      r_out, err, st = ref(name, max_steps: max_steps, gc_stress: gc_stress, heap_size: heap_size)
+      r_out, err, st = ref(name, max_steps: max_steps, gc_stress: gc_stress, heap_size: heap_size, gc_stress_incremental: gc_stress_incremental)
       refs = parse(r_out).to_h { |k, _, res| [k, res] }
       rows = parse(h).map do |key, n, res|
         Row.new(key: key, name: n, host: res, ref: refs[key] || "Absent", scope: out_of_scope?(scope_rows, name, n))

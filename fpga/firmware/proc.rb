@@ -111,6 +111,7 @@ class Object
     if e > 0
       __fpga_st32(p + 16, e) # L:P_ENV
       __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 1024)) # L:P_FLAGS L:PROC_ENVSET
+      __fpga_field_write_barrier(p, e)
     end
   end
 
@@ -208,6 +209,7 @@ class Object
       __fpga_copy(p, __fpga_ld32(e + 8), len * 16) # L:E_STACK L:VALUE stack_copy
       __fpga_st32(e + 8, p) # L:E_STACK
       __fpga_st32(e + 12, 0) # L:E_CXT MRB_ENV_CLOSE
+      __fpga_write_barrier(e)
       return true
     end
     __fpga_st32(e + 8, 0) # L:E_STACK

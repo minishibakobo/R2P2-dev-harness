@@ -34,6 +34,7 @@ class Array
     __fpga_ary_expand_capa(a, len + 1) if len >= __fpga_ld32(a + 12) # L:A_CAPA
     __fpga_stv(__fpga_ld32(a + 16) + len * 16, v) # L:A_PTR L:VALUE
     __fpga_st32(a + 8, len + 1) # L:A_LEN
+    __fpga_field_write_barrier_value(a, v)
   end
 
   # C: src/array.c mrb_ary_empty_p
@@ -617,6 +618,7 @@ class Array
   def slice!(*args)
     __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
     a = __fpga_addr(self)
+    __fpga_write_barrier(a) # mrb_ary_modify
     __fpga_check_frozen(a) # mrb_ary_modify
     if __fpga_alen(args) == 1
       index = __fpga_aref(args, 0)
@@ -682,6 +684,7 @@ class Array
     count = __fpga_alen(args) > 0 ? __fpga_as_int(__fpga_aref(args, 0)) : 1 # mrb_get_args の |i
     a = __fpga_addr(self)
     len = __fpga_ld32(a + 8) # L:A_LEN
+    __fpga_write_barrier(a) # mrb_ary_modify
     __fpga_check_frozen(a) # mrb_ary_modify
     p = __fpga_ld32(a + 16) # L:A_PTR
     return self if len == 0 || count == 0
@@ -823,6 +826,7 @@ class Array
       return self
     end
     length = __fpga_ld32(a + 8) - start if en > __fpga_ld32(a + 8) # L:A_LEN L:A_LEN
+    __fpga_write_barrier(a) # mrb_ary_modify
     __fpga_check_frozen(a) # mrb_ary_modify
     ptr = __fpga_ld32(a + 16) + start * 16 # L:A_PTR L:VALUE
     i = 0
@@ -856,6 +860,7 @@ class Array
   def flatten!(*args)
     __fpga_check_argc(args, 0, 1) # MRB_ARGS_OPT(1)
     level = __fpga_alen(args) > 0 ? __fpga_as_int(__fpga_aref(args, 0)) : -1 # mrb_get_args の |i
+    __fpga_write_barrier(__fpga_addr(self)) # mrb_ary_modify
     __fpga_check_frozen(__fpga_addr(self)) # mrb_ary_modify
     r = __fpga_flatten_internal(self, level)
     return nil if __fpga_aref(r, 1) == false
@@ -902,6 +907,7 @@ class Array
       idx += len + 1
       __fpga_raisef(IndexError, "index %i outside of array bounds", [idx - (len + 1)]) if idx < 0
     end
+    __fpga_write_barrier(a) # mrb_ary_modify
     __fpga_check_frozen(a) # mrb_ary_modify
     __fpga_ary_resize(self, (idx > len ? idx : len) + argc)
     if idx < len
@@ -1251,6 +1257,7 @@ class Object
       end
       __fpga_copy(ptr + head * 16, __fpga_ld32(__fpga_addr(argv) + 16), argc * 16) if argc > 0 # L:A_PTR L:VALUE
     end
+    __fpga_write_barrier(a)
     ary
   end
 
@@ -1423,6 +1430,7 @@ class Object
             result.__fpga_push1(p)
           else
             __fpga_stv(__fpga_ld32(__fpga_addr(result) + 16) + write_pos * 16, p) # L:A_PTR L:VALUE
+            __fpga_write_barrier(__fpga_addr(result)) # mrb_ary_modify
           end
           write_pos += 1
         end
@@ -1442,6 +1450,7 @@ class Object
     a = __fpga_addr(ary)
     __fpga_check_frozen(a) # len <= 1 は mrb_check_frozen、ほかは mrb_ary_modify
     return nil if len <= 1
+    __fpga_write_barrier(a) # mrb_ary_modify
     write_pos = 0 # ary_uniq_bang_body (D42)
     ai = __fpga_gc_arena_save
     read_pos = 0
@@ -1503,6 +1512,7 @@ class Object
   def __fpga_ary_compact_bang(ary)
     a = __fpga_addr(ary)
     len = __fpga_ld32(a + 8) # L:A_LEN
+    __fpga_write_barrier(a) # mrb_ary_modify
     __fpga_check_frozen(a) # mrb_ary_modify
     ptr = __fpga_ld32(a + 16) # L:A_PTR
     i = 0

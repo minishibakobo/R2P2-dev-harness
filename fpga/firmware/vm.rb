@@ -37,6 +37,7 @@ class Object
       ary.__fpga_push1(nil)
     end
     __fpga_stv(__fpga_ld32(__fpga_addr(ary) + 16) + n * 16, val) # L:A_PTR L:VALUE
+    __fpga_field_write_barrier_value(__fpga_addr(ary), val)
   end
 
   # OP_APOST: *rest, post = R[a] (b = 前の数、c = 後ろの数)

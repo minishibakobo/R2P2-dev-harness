@@ -126,10 +126,19 @@ class Object
     unless __fpga_iv_p(obj)
       __fpga_raise(ArgumentError, "cannot set instance variable") unless __fpga_giv_obj_p(obj)
       __fpga_check_frozen(__fpga_addr(obj))
-      return __fpga_tbl_set(__fpga_giv_tbl(obj, true), sym, v)
+      __fpga_tbl_set(__fpga_giv_tbl(obj, true), sym, v)
+      __fpga_field_write_barrier_value(__fpga_addr(obj), v)
+      return v
     end
-    __fpga_check_frozen(__fpga_addr(obj)) # mrb_obj_iv_set
-    __fpga_tbl_set(__fpga_iv_tbl(__fpga_addr(obj)), sym, v)
+    __fpga_obj_iv_set(__fpga_addr(obj), sym, v)
+  end
+
+  # C: src/variable.c mrb_obj_iv_set
+  def __fpga_obj_iv_set(o, sym, v)
+    __fpga_check_frozen(o)
+    __fpga_tbl_set(__fpga_iv_tbl(o), sym, v) # mrb_obj_iv_set_force
+    __fpga_field_write_barrier_value(o, v)
+    v
   end
 
   # 行を消す (開番地法の表なので、消した行を除いて行の並びを作り直す)。消した値か undef
@@ -285,8 +294,7 @@ class Object
     t = __fpga_iv_tbl(m)
     __fpga_tbl_set(t, __fpga_addr(:__autoload_path__), __fpga_obj_freeze(__fpga_str_dup(path)))
     __fpga_tbl_set(t, __fpga_addr(:__autoload_loading__), false)
-    __fpga_check_frozen(c) # mrb_obj_iv_set
-    __fpga_tbl_set(__fpga_iv_tbl(c), sym, __fpga_obj(m))
+    __fpga_obj_iv_set(c, sym, __fpga_obj(m))
     __fpga_sendv(__fpga_obj(c), :const_added, [__fpga_mkval(4, sym)], nil, true) # L:TAG_SYM mrb_funcall_argv
   end
 
@@ -522,8 +530,7 @@ class Object
   # C: src/variable.c mrb_const_set
   def __fpga_const_set(mod, sym, v)
     __fpga_name_class(v, sym, mod) # mrb_type(v) が CLASS か MODULE
-    __fpga_check_frozen(mod) # mrb_obj_iv_set
-    __fpga_tbl_set(__fpga_iv_tbl(mod), sym, v)
+    __fpga_obj_iv_set(mod, sym, v)
     __fpga_sendv(__fpga_obj(mod), :const_added, [__fpga_mkval(4, sym)], nil, true) # L:TAG_SYM mrb_funcall_argv
   end
 
@@ -536,6 +543,7 @@ class Object
     return unless __fpga_ld32(c + 24) == 0 # L:C_NAME __classname__ がある
     __fpga_st32(c + 24, sym) # L:C_NAME
     __fpga_st32(c + 28, outer == __fpga_image(5) ? 0 : outer) # L:C_OUTER L:IMG_object_class
+    __fpga_field_write_barrier(c, outer) # mrb_obj_iv_set (__outer__)
   end
 
   # C: src/vm.c OP_OCLASS
@@ -594,6 +602,7 @@ class Object
     end
     __fpga_st32(meta + 28, c) # L:C_OUTER (付いているクラス)
     __fpga_st32(c + 8, sup)
+    __fpga_field_write_barrier(c, sup) # boot_defclass
     __fpga_st32(c + 12, __fpga_mt_new)
     __fpga_st32(c + 60, __fpga_tbl_new(8))
     __fpga_st32(c + 24, name) # L:C_NAME
@@ -648,6 +657,7 @@ class Object
     s = sup.nil? ? __fpga_addr(__fpga_core(13)) : __fpga_addr(sup)
     cls = __fpga_obj(__fpga_class_new(s, id, outer))
     __fpga_tbl_set(__fpga_iv_tbl(outer), id, cls)
+    __fpga_field_write_barrier_value(outer, cls) # mrb_obj_iv_set
     __fpga_sendv(__fpga_obj(s), :inherited, [cls], nil, true) # class.c の mrb_class_inherited (mrb_funcall_argv、可視性を見ない)
     __fpga_setreg(a, cls)
   end
@@ -671,6 +681,7 @@ class Object
     end
     m = __fpga_obj(__fpga_module_new(id, outer))
     __fpga_tbl_set(__fpga_iv_tbl(outer), id, m)
+    __fpga_field_write_barrier_value(outer, m) # mrb_obj_iv_set
     __fpga_setreg(a, m)
   end
 
@@ -680,6 +691,8 @@ class Object
     cls = __fpga_reg(a)
     pr = __fpga_proc_new(__fpga_ld32(__fpga_ld32(__fpga_irep + 28) + b * 4), __fpga_addr(cls), 18432) # L:I_REPS (OP_EXEC: MRB_PROC_SCOPE | MRB_PROC_CREF)
     __fpga_st32(pr + 12, __fpga_proc) # L:P_UPPER
+    __fpga_field_write_barrier(pr, __fpga_proc)
+    __fpga_field_write_barrier(pr, __fpga_addr(cls)) # MRB_PROC_SET_TARGET_CLASS
     __fpga_setreg(a, __fpga_invoke(cls, pr, nil, nil, nil))
   end
 
@@ -702,6 +715,7 @@ class Object
     __fpga_st32(sc + 4, __fpga_or(__fpga_ld32(sc + 4), __fpga_and(__fpga_ld32(o + 4), 2048))) # L:H_FLAGS L:H_FROZEN prepare_singleton_class の sc->frozen = o->frozen
     __fpga_st32(sc + 4, __fpga_or(__fpga_ld32(sc + 4), 536870912 + __fpga_and(__fpga_ld32(k + 4), 268435456))) # L:H_FLAGS L:CLASS_IS_INHERITED L:CLASS_EQ_DEFINED
     __fpga_st32(o + 0, sc)
+    __fpga_field_write_barrier(o, sc)
     __fpga_mcache_clear
     sc
   end
@@ -847,6 +861,7 @@ class Object
     __fpga_check_frozen(named) # mt_writable
     __fpga_st32(c + 12, __fpga_mt_new) if __fpga_ld32(c + 12) == 0 # L:C_MT mt_writable の mt_new
     __fpga_mt_set(__fpga_ld32(c + 12), sym, val) # L:C_MT
+    __fpga_field_write_barrier(c, __fpga_and(val, -4)) if val > 0 # (struct RBasic*)p。RED の Proc は barrier が見ない
     __fpga_mcache_clear_id(sym) # mc_clear_by_id
     __fpga_builtin_op_update(sym)
     __fpga_eq_defined_mark(named) if sym == __fpga_addr(:==) && __fpga_image(1096) > 0 # L:IMG_bop_builtin mrb->bootstrapping でない
@@ -1240,6 +1255,7 @@ class Object
         ic = __fpga_include_class_new(m, __fpga_ld32(ins_pos + 8)) # L:C_SUPER
         __fpga_st32(m + 4, __fpga_or(__fpga_ld32(m + 4), 536870912)) # L:H_FLAGS L:CLASS_IS_INHERITED
         __fpga_st32(ins_pos + 8, ic) # L:C_SUPER
+        __fpga_field_write_barrier(ins_pos, ic)
         ins_pos = ic
       end
       m = __fpga_ld32(m + 8) # L:C_SUPER
@@ -1269,6 +1285,7 @@ class Object
       __fpga_st32(c + 12, 0) # L:C_MT
       __fpga_st32(origin + 16, __fpga_ld32(c + 16)) # L:C_ROM (D05 の ROM の表も origin へ)
       __fpga_st32(c + 16, 0) # L:C_ROM
+      __fpga_field_write_barrier(c, origin)
       __fpga_st32(c + 4, __fpga_or(__fpga_ld32(c + 4), 2147483648)) # L:H_FLAGS L:CLASS_IS_PREPENDED
     end
     __fpga_raise(ArgumentError, "cyclic prepend detected") if __fpga_include_module_at(c, c, m, 0) < 0
@@ -1334,6 +1351,7 @@ class Module
       e = __fpga_search(c, mid)
       __fpga_method_search_error(c, mid) if e == 0 # mrb_method_search
       __fpga_mt_set(__fpga_ld32(t + 12), mid, __fpga_and(e, -4) + vis) # L:C_MT mt_put
+      __fpga_field_write_barrier(t, __fpga_and(e, -4)) # mod_set_visibility
       __fpga_builtin_op_update(mid)
       k += 1
     end

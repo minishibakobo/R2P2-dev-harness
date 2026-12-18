@@ -253,7 +253,9 @@ class Object
   def __fpga_keep_backtrace(exc)
     return if __fpga_ld32(__fpga_addr(exc) + 12) > 0 # L:EX_BACKTRACE
     ai = __fpga_gc_arena_save
-    __fpga_st32(__fpga_addr(exc) + 12, __fpga_packed_backtrace) # L:EX_BACKTRACE store_backtrace
+    bt = __fpga_packed_backtrace
+    __fpga_st32(__fpga_addr(exc) + 12, bt) # L:EX_BACKTRACE store_backtrace
+    __fpga_field_write_barrier(__fpga_addr(exc), bt)
     __fpga_gc_arena_restore(ai)
   end
 

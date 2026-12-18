@@ -84,6 +84,7 @@ class Object
   def __fpga_exc_mesg_set(e, mesg)
     mesg = __fpga_obj_as_string(mesg) unless __fpga_tag(mesg) == 7 && __fpga_tt(__fpga_addr(mesg)) == 18 # L:TAG_OBJ L:TT_STRING
     __fpga_st32(__fpga_addr(e) + 8, __fpga_addr(mesg)) # L:EX_MESG
+    __fpga_field_write_barrier_value(__fpga_addr(e), mesg)
   end
 
   # C: src/error.c mrb_exc_mesg_get
@@ -651,6 +652,7 @@ class Exception
     return __fpga_obj(bt) if __fpga_tt(bt) == 17 # L:TT_ARRAY
     ary = __fpga_unpack_backtrace(bt)
     __fpga_st32(__fpga_addr(self) + 12, __fpga_addr(ary)) # L:EX_BACKTRACE store_backtrace
+    __fpga_field_write_barrier(__fpga_addr(self), __fpga_addr(ary))
     ary
   end
 
@@ -665,6 +667,7 @@ class Exception
     end
     __fpga_raise(TypeError, "backtrace must be Array of String") unless ok
     __fpga_st32(__fpga_addr(self) + 12, __fpga_addr(bt)) # L:EX_BACKTRACE
+    __fpga_field_write_barrier_value(__fpga_addr(self), bt)
     bt
   end
 end
