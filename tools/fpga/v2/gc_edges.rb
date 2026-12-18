@@ -1,5 +1,5 @@
 # GC の根と辺の表 (計画 S6 §9.4、Ruby コード)。firmware の gc.rb (mruby ソースコード) の写しを使わず、gc.c の `root_scan_phase` と
-# `gc_mark_children` を layout.rb の欄から独立に書き直した物。gc_test が記憶 (ref が走り終えた後) を辿るのに使う。
+# `gc_mark_children` を layout.rb の欄から独立に書き直した物。gc_test (ref が走り終えた後) と gc_check (stress の各 GC の後) が記憶を辿るのに使う。
 # 各行の `# C:` が写し元。辿る実装だけがここにあり、印の付け方 (色、gray stack) は持たない
 require_relative "layout"
 
@@ -69,16 +69,17 @@ module FpgaV2
       r.compact
     end
 
-    # 子 (印を付ける物)
+    # giv の表 (物 → iv の表)
+    # C: src/variable.c mrb_gc_giv_p
+    def giv_map(ref) = kh_pairs(ref, ref.r32(IMG.fetch(:giv) * WORD)).to_h
+
+    # 子 (印を付ける物)。givs は giv_map (辿る間は 1 回だけ作って渡す)
     # C: src/gc.c gc_mark_children
-    def children(ref, o)
+    def children(ref, o, givs = giv_map(ref))
       f = ref.r32(o + H_FLAGS)
       tt = f & 0xFF
       ch = [ref.r32(o + H_CLASS)] # mrb_gc_mark(obj->c)
-      giv = ref.r32(IMG.fetch(:giv) * WORD)
-      if !giv.zero? && (kh_pairs(ref, giv).assoc(o)) # mrb_gc_giv_p
-        ch += tbl_values(ref, kh_pairs(ref, giv).assoc(o)[1])
-      end
+      ch += tbl_values(ref, givs[o]) if givs[o] # mrb_gc_giv_p
       mt = lambda do # C: src/class.c mrb_gc_mark_mt (ROM の層は辿らない、D80)
         t = ref.r32(o + C_MT)
         next [] if t.zero?
@@ -142,6 +143,41 @@ module FpgaV2
         seen += 1
       end
       out
+    end
+
+    # heap page の番地の並び (gc.heaps から HP_NEXT で)
+    def pages(ref)
+      out = []
+      pg = ref.r32(IMG.fetch(:gc_heaps) * WORD)
+      until pg.zero?
+        out << pg
+        pg = ref.r32(pg + HP_NEXT)
+      end
+      out
+    end
+
+    # 根から辿る (計画 S6 §9.4)。{ seen: 辿れた物, slots: heap page の枠, in_heap:, bad: 守られていない所 } を返す。
+    # bad: 辿れる物が FREE、辿れる物が heap page の枠でも RED (像の中の firmware の Proc) でもない
+    def walk(ref)
+      slots = pages(ref).flat_map { |pg| (0...MRB_HEAP_PAGE_SIZE).map { |k| pg + HP_OBJECTS + k * SLOT } }
+      in_heap = slots.to_h { |o| [o, true] }
+      seen = {}
+      bad = []
+      todo = roots(ref)
+      givs = giv_map(ref)
+      until todo.empty?
+        o = todo.pop
+        next if seen[o]
+
+        seen[o] = true
+        f = ref.r32(o + H_FLAGS)
+        color = (f >> H_COLOR_SHIFT) & GC_COLOR_MASK
+        bad << "object #{o} is outside the heap pages and not RED (color #{color})" unless in_heap[o] || color == GC_RED
+        freed = (f & 0xFF) == TT[:FREE]
+        bad << "a freed object is reachable: #{o}" if freed
+        todo.concat(children(ref, o, givs)) unless color == GC_RED || freed
+      end
+      { seen: seen, slots: slots, in_heap: in_heap, bad: bad }
     end
   end
 end

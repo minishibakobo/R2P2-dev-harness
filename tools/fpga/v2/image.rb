@@ -20,6 +20,8 @@ module FpgaV2
     CI_FRAMES = 4096 # mrb_context の ci の並びの数 (1 つは layout.rb の CI_SIZE バイト)
     # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
     POOL_BASE = 8 * 1024 * 1024
+    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 118,616 バイト、2026-12-18) の約 3 倍
+    SMALL_HEAP = 352 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
     # mrb_init_exception ...) と同じ親。mrblib が定義するもの (Comparable、NameError、NoMethodError、StopIteration) と include は mrblib がする
@@ -71,10 +73,12 @@ module FpgaV2
     attr_reader :mem, :syms, :classes, :top
 
     # heap_size: estalloc の pool の大きさ (小さいヒープの像、計画 S6 §9.3)。既定は記憶の残り全部
-    def initialize(firmware:, mrblib: nil, programs: [], heap_size: nil, gc_stress: 0)
+    # gc_stress: stress の N (D87)。gc_stress_boot が偽なら起動 (mrblib まで) の後から、真なら起動から (計画 S6 §9.2 の「起動」の集合)
+    def initialize(firmware:, mrblib: nil, programs: [], heap_size: nil, gc_stress: 0, gc_stress_boot: false)
       @fw_bin = firmware
       @heap_end = heap_size ? POOL_BASE + heap_size : MEM_SIZE
       @gc_stress = gc_stress
+      @gc_stress_boot = gc_stress_boot
       @mrblib = mrblib
       @programs = programs
       @mem = "\0".b * MEM_SIZE
@@ -553,7 +557,8 @@ end
         true_class: "TrueClass", false_class: "FalseClass", nil_class: "NilClass", symbol_class: "Symbol", kernel_module: "Kernel",
         symidx: @syms.size, symtbl: @sym_table, symcapa: SYM_CAPA, eException_class: "Exception", eStandardError_class: "StandardError",
         heap_start: POOL_BASE, heap_end: @heap_end, core_classes: core, fw_entry: boot, programs: progs, nprograms: @programs.size,
-        prims: prims, mrblib: mrblib, version: IMG_VERSION, gc_stress: @gc_stress
+        prims: prims, mrblib: mrblib, version: IMG_VERSION,
+        gc_stress: @gc_stress_boot ? @gc_stress : 0, gc_stress_programs: @gc_stress
       }
       state.each { |k, v| w32(IMG.fetch(k) * WORD, v.is_a?(String) ? @classes.fetch(v) : v) }
       @mem

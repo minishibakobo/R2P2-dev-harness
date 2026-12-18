@@ -238,6 +238,7 @@ class Object
       __fpga_st32(nxt, __fpga_or(__fpga_ld32(nxt), 2)) # SET_PREV_USED
     end
     __fpga_st32(target, __fpga_or(__fpga_ld32(target), 1)) # SET_USED_BLOCK
+    __fpga_fill(target + 8, 170, alloc_size - 8) if __fpga_image(1111) > 0 # L:USED_BLOCK_SIZE L:IMG_gc_stress ESTALLOC_DEBUG の 0xaa (D87)
     target + 8 # L:USED_BLOCK_SIZE
   end
 
@@ -289,6 +290,7 @@ class Object
   def __fpga_est_free(pool, ptr)
     return if ptr == 0
     target = ptr - 8 # L:USED_BLOCK_SIZE BLOCK_ADRS
+    __fpga_fill(ptr, 255, __fpga_est_block_size(target) - 8) if __fpga_image(1111) > 0 # L:USED_BLOCK_SIZE L:IMG_gc_stress ESTALLOC_DEBUG の 0xff (D87)
     nxt = target + __fpga_est_block_size(target) # PHYS_NEXT
     if __fpga_and(__fpga_ld32(nxt), 1) == 0 # IS_FREE_BLOCK
       __fpga_est_remove_free_block(pool, nxt)

@@ -46,42 +46,18 @@ class FpgaV2GcTest < Minitest::Test
     GC.start
   RUBY
 
-  def walk(ref)
-    pages = []
-    pg = ref.r32(L::IMG.fetch(:gc_heaps) * 4)
-    until pg.zero?
-      pages << pg
-      pg = ref.r32(pg + L::HP_NEXT)
-    end
-    pages
-  end
-
   def test_everything_reachable_is_alive
     skip_without_mrbc!
     out, ref = FpgaV2::Build.run_source(PROGRAM, max_steps: 80_000_000)
     assert_equal "6\n30\n[1, \"g\", :s, 2.5, nil]\n{x: [\"aaaaaaaaaa\"]}\n[\"tag\", {t: 1}]\nboom\n2\n[\"classivar\", 3]\n", out
-    pages = walk(ref)
-    slots = pages.flat_map { |pg| (0...L::MRB_HEAP_PAGE_SIZE).map { |k| pg + L::HP_OBJECTS + k * L::SLOT } }
-    in_heap = slots.to_h { |s| [s, true] }
-    used = slots.count { |s| (ref.r32(s + L::H_FLAGS) & 0xFF) != L::TT[:FREE] }
-    seen = {}
-    todo = FpgaV2::GcEdges.roots(ref)
-    until todo.empty?
-      o = todo.pop
-      next if seen[o]
-
-      seen[o] = true
-      f = ref.r32(o + L::H_FLAGS)
-      color = (f >> L::H_COLOR_SHIFT) & L::GC_COLOR_MASK
-      assert in_heap[o] || color == L::GC_RED, "object #{o} is outside the heap pages and not RED (color #{color})"
-      assert_operator f & 0xFF, :!=, L::TT[:FREE], "a freed object is reachable: #{o}"
-      todo.concat(FpgaV2::GcEdges.children(ref, o)) unless color == L::GC_RED
-    end
+    w = FpgaV2::GcEdges.walk(ref)
+    assert_equal [], w[:bad]
+    used = w[:slots].count { |s| (ref.r32(s + L::H_FLAGS) & 0xFF) != L::TT[:FREE] }
     live = ref.r32(L::IMG.fetch(:gc_live) * 4)
     assert_equal used, live, "gc.live is the number of non-free slots"
-    leaked = used - seen.keys.count { |o| in_heap[o] }
+    leaked = used - w[:seen].keys.count { |o| w[:in_heap][o] }
     assert_operator leaked, :>=, 0
-    warn "gc_test: #{used} slots in use, #{used - leaked} reachable, #{leaked} unreachable, #{pages.size} page(s)" if ENV["GC_TEST_VERBOSE"]
+    warn "gc_test: #{used} slots in use, #{used - leaked} reachable, #{leaked} unreachable, #{w[:slots].size / L::MRB_HEAP_PAGE_SIZE} page(s)" if ENV["GC_TEST_VERBOSE"]
     assert_operator ref.r32(L::IMG.fetch(:gc_heaps) * 4), :>, 0
   end
 

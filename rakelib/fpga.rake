@@ -791,18 +791,51 @@ end
 # v2 のコア (docs/superpowers/plans/2026-09-27-fpga-v2.md)。参照 v2 と firmware を host の PicoRuby と比べる
 namespace :fpga do
   namespace :v2 do
-    desc "Run fpga/v2/programs/*.rb on the v2 reference + firmware and compare the output with host PicoRuby"
-    task check: "fpga:picoruby" do
+    # fpga/v2/programs を host と比べる。gc_stress: stress の N (D87、起動の後から)。heap: "small" で小さいヒープ (計画 S6 §9.3)。
+    # stress か小さいヒープの時は GC の検査 (gc_check.rb) が付き、GC の数を出す
+    def v2_programs(gc_stress: 0, heap_size: nil)
       require_relative "../tools/fpga/v2/build"
       progs = Dir[File.join(FPGA_DIR, "v2", "programs", "*.rb")].sort
+      max = gc_stress.zero? ? 10_000_000 : 4_000_000_000
       results = FpgaParallel.map(progs, timing: "v2programs") do |path|
         host, = Open3.capture2(FpgaConverter.default_picoruby, path)
-        out, ref = FpgaV2::Build.run_source(File.read(path))
-        [File.basename(path, ".rb"), host.b == out, ref.steps, ref.stats[:trap]]
+        out, ref = begin
+          FpgaV2::Build.run_source(File.read(path), max_steps: max, gc_stress: gc_stress, heap_size: heap_size)
+        rescue FpgaV2::Ref::Error => e
+          ["[ref stopped: #{e.message}]", nil]
+        end
+        st = ref ? ref.stats.slice(:trap, :gc, :gc_freed, :heap_page_free, :stress_alloc) : {}
+        [File.basename(path, ".rb"), host.b == out, ref&.steps.to_i, st]
       end
-      results.each { |name, ok, steps, traps| puts format("%-4s %-16s %8d insns %6d traps", ok ? "ok" : "DIFF", name, steps, traps) }
+      results.each do |name, ok, steps, st|
+        gc = st.key?(:gc) ? format("  gc %d freed %d pages freed %d E %d", st[:gc], st[:gc_freed], st[:heap_page_free], st[:stress_alloc]) : ""
+        puts format("%-4s %-16s %10d insns %6d traps%s", ok ? "ok" : "DIFF", name, steps, st[:trap].to_i, gc)
+      end
       bad = results.reject { |r| r[1] }.map(&:first)
       raise "differ from host: #{bad.join(', ')}" unless bad.empty?
+      low = gc_stress.zero? ? [] : results.reject { |_, _, _, st| FpgaV2::Build.stress_gc_ok?(st, gc_stress) }.map(&:first)
+      raise "stress did not run enough GCs (plan S6 section 9.2): #{low.join(', ')}" unless low.empty?
+      results
+    end
+
+    desc "Run fpga/v2/programs/*.rb on the v2 reference + firmware and compare the output with host PicoRuby (rake fpga:v2:check[small] for the small heap)"
+    task :check, [:heap] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/image"
+      v2_programs(heap_size: args[:heap] == "small" ? FpgaV2::Image::SMALL_HEAP : nil)
+    end
+
+    desc "GC stress (plan S6 section 9.2, D87): boot with a full GC on every allocation, then fpga/v2/programs with stress N from the end of boot, with the GC checks"
+    task :stress, [:n] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/build"
+      n = (args[:n] || 1).to_i
+      t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      out, ref = FpgaV2::Build.run_source("", max_steps: 40_000_000_000, gc_stress: 1, gc_stress_boot: true)
+      raise "boot under stress printed #{out.inspect}" unless out.empty?
+
+      st = ref.stats
+      puts format("ok   boot (stress 1)    %12d insns  gc %d freed %d E %d  %.0f s", ref.steps, st[:gc], st[:gc_freed], st[:stress_alloc],
+                  Process.clock_gettime(Process::CLOCK_MONOTONIC) - t)
+      v2_programs(gc_stress: n)
     end
 
     desc "Run fpga/v2/board/*.rb (blink, endless loops) on host PicoRuby and the v2 reference with the board model, and compare the pin changes up to a virtual time (e.g. rake fpga:v2:pins[3000], ms)"
@@ -821,24 +854,27 @@ namespace :fpga do
       raise "differ from host: #{bad.join(', ')}" unless bad.empty?
     end
 
-    desc "Differential fuzzing of v2: random mruby source programs on host PicoRuby vs the v2 reference + firmware; gc_stress N runs a full GC every N allocations (e.g. rake fpga:v2:fuzz[100,1,1])"
-    task :fuzz, [:count, :seed, :gc_stress] => "fpga:picoruby" do |_, args|
+    desc "Differential fuzzing of v2: random mruby source programs on host PicoRuby vs the v2 reference + firmware; gc_stress N runs a full GC every N allocations from the end of boot (e.g. rake fpga:v2:fuzz[100,1,1]); heap small for the small heap"
+    task :fuzz, [:count, :seed, :gc_stress, :heap] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/fuzz"
       count = (args[:count] || 100).to_i
       seed = (args[:seed] || 1).to_i
       stress = (args[:gc_stress] || 0).to_i
+      heap = args[:heap] == "small" ? FpgaV2::Image::SMALL_HEAP : nil
       rng = Random.new(seed)
       srcs = Array.new(count) { FpgaV2::Fuzz.program(rng) } # 親が seed の順に作る (並べても同じ列)
-      results = FpgaParallel.map(srcs) { |src| FpgaV2::Fuzz.check(src, picoruby: FpgaConverter.default_picoruby, gc_stress: stress) }
+      results = FpgaParallel.map(srcs) { |src| FpgaV2::Fuzz.check(src, picoruby: FpgaConverter.default_picoruby, gc_stress: stress, heap_size: heap) }
       dir = File.join(FPGA_BUILD_DIR, "v2fuzz")
       FileUtils.mkdir_p dir
       bad = results.each_with_index.reject { |r, _| r.ok }
       bad.each { |r, i| File.write(File.join(dir, "seed#{seed}_stress#{stress}_#{i}.rb"), r.src) }
       stats = Hash.new(0)
       results.each { |r| r.stats.each { |k, v| stats[k] += v } }
-      puts "v2 fuzz: #{count} program(s) (seed #{seed}, gc_stress #{stress}), #{count - bad.size} same as host, #{bad.size} differ"
+      puts "v2 fuzz: #{count} program(s) (seed #{seed}, gc_stress #{stress}#{heap ? ', small heap' : ''}), #{count - bad.size} same as host, #{bad.size} differ"
       puts "  reached: " + stats.sort.map { |k, v| "#{k} #{v}" }.join(", ")
       raise "#{bad.size} program(s) differ (kept in #{fpga_rel(dir)})" unless bad.empty?
+      low = stress.zero? ? [] : results.each_index.reject { |i| FpgaV2::Build.stress_gc_ok?(results[i].stats, stress) }
+      raise "stress did not run enough GCs (plan S6 section 9.2) in program(s) #{low.join(', ')}" unless low.empty?
     end
 
     desc "Inventory: host reflection vs C and mrblib sources, written to fpga/v2/inventory.tsv (plan S2)"
@@ -868,15 +904,20 @@ namespace :fpga do
       puts "  wrote #{fpga_rel(inv::OUT)} and #{fpga_rel(inv::UNMATCHED)}"
     end
 
-    desc "Acceptance: mruby test/t per assert on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:accept or rake fpga:v2:accept[string])"
-    task :accept, [:names] => "fpga:picoruby" do |_, args|
+    desc "Acceptance: mruby test/t per assert on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:accept, rake fpga:v2:accept[string], rake fpga:v2:accept[gc+hash,64] for stress N 64, rake fpga:v2:accept[,0,small] for the small heap)"
+    task :accept, [:names, :gc_stress, :heap] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/accept"
       acc = FpgaV2::Accept
       errors = acc.check_scope
       raise "scope.tsv is wrong:\n  #{errors.join("\n  ")}" unless errors.empty?
-      names = args[:names] ? args[:names].split(/[ +]/) : acc.names
-      results = FpgaParallel.map(names, timing: "accept") { |n| acc.check(n, picoruby: FpgaConverter.default_picoruby) }
-      dir = File.join(FPGA_BUILD_DIR, "v2accept")
+      names = args[:names].to_s.empty? ? acc.names : args[:names].split(/[ +]/)
+      stress = (args[:gc_stress] || 0).to_i
+      heap = args[:heap] == "small" ? FpgaV2::Image::SMALL_HEAP : nil
+      max = stress.zero? ? 400_000_000 : 40_000_000_000
+      results = FpgaParallel.map(names, timing: "accept") do |n|
+        acc.check(n, picoruby: FpgaConverter.default_picoruby, gc_stress: stress, heap_size: heap, max_steps: max)
+      end
+      dir = File.join(FPGA_BUILD_DIR, "v2accept" + (stress.zero? ? "" : "_stress#{stress}") + (heap ? "_small" : ""))
       FileUtils.mkdir_p dir
       rows = results.map do |r|
         File.binwrite(File.join(dir, "#{r.file}.host.txt"), r.host_out)
@@ -893,7 +934,12 @@ namespace :fpga do
       insn = results.sum { |r| r.ref_stats[:insn] }
       puts "v2 accept: #{results.size} file(s), #{in_scope} assert(s) in scope, #{same} same as host " \
            "(ref #{insn} insns in #{format('%.1f', sec)} s, #{sec.positive? ? (insn / sec).round : 0} insns/s). details in #{fpga_rel(dir)}"
-      next if args[:names]
+      unless stress.zero? && heap.nil?
+        results.each { |r| puts format("  %-16s gc %6d  E %8d", r.file, r.ref_stats[:gc].to_i, r.ref_stats[:stress_alloc].to_i) }
+        low = stress.zero? ? [] : results.reject { |r| FpgaV2::Build.stress_gc_ok?(r.ref_stats, stress) }.map(&:file)
+        raise "stress did not run enough GCs (plan S6 section 9.2): #{low.join(', ')}" unless low.empty?
+      end
+      next unless args[:names].to_s.empty? && stress.zero?
 
       # 範囲内の assert の数は減らない (scope.tsv で落ちたものを外せないように)
       min = File.read(acc::IN_SCOPE_MIN).to_i

@@ -71,7 +71,7 @@ class FpgaV2EstallocTest < Minitest::Test
   # firmware の estalloc (est_host で CRuby の上で)。pool は C と使える領域の大きさをそろえる
   class FwEst
     def initialize(usable_size)
-      @base = 64
+      @base = (L::IMG_WORDS * L::WORD + 7) & -8 # 像の見出しの後ろ (見出しの gc_stress は 0 なので、estalloc の DEBUG の埋めは走らない、D87)
       @mem = "\0".b * (@base + usable_size + L::POOL_HEADER_SIZE + 64)
       @h = FpgaV2::EstHost.new(@mem)
       @h.call(:__fpga_est_init, @base, usable_size + L::POOL_HEADER_SIZE)

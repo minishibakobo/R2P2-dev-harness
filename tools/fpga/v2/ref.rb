@@ -125,7 +125,8 @@ module FpgaV2
     # 板のモデル (mmio、board.rb)。番地が MMIO_BASE 以上の __fpga_ld32 / __fpga_st32 はここへ
     def board = @board ||= Board.new
 
-    def initialize(image, max_steps: 10_000_000)
+    # gc_check: GC の検査 (gc_check.rb) を付ける。stress の像 (D87) はいつも付く
+    def initialize(image, max_steps: 10_000_000, gc_check: false)
       @m = Ref.buffer(image)
       @max = max_steps
       @steps = 0
@@ -146,6 +147,11 @@ module FpgaV2
       @object = h.(:object_class)
       @f = nil
       @ai = 0 # 今の活性化の ai (mrb_vm_exec の C の局所変数、記憶の正本は SKIP のフレームの CI_AI、D82)
+      return if h.(:gc_stress_programs).zero? && !gc_check
+
+      # stress の像 (D87) は検査も (gc_check.rb: 各 GC の後の到達、gray stack の tt、解放後の使用。計画 S6 §3.6 / §9.4)
+      singleton_class.prepend(GcCheck)
+      gc_check_init
     end
 
     # ref の CRuby 側に持つもの (計画 S2b: 回路のレジスタ・cache・定数の番地だけ。機械の状態は記憶の中)。ref_test が確かめる。
@@ -1226,3 +1232,5 @@ module FpgaV2
     end
   end
 end
+
+require_relative "gc_check"

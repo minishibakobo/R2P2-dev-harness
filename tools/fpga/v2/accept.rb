@@ -55,15 +55,17 @@ module FpgaV2
     # 参照 v2 の出力と記録。止まったら ref_error に理由
     # ROM の mrbc (mruby 4.1.1) が compile できない file は止まった理由に残し (assert は範囲内のまま、host と違う側に数える)、
     # 全体は止めない (test/t の shareable_constant.rb と syntax.rb、2026-12-16)
-    def ref(name, max_steps:)
+    # gc_stress: stress の N (D87、起動の後から)。heap_size: estalloc の pool (小さいヒープ、計画 S6 §9.3。nil は普通)
+    def ref(name, max_steps:, gc_stress: 0, heap_size: nil)
       begin
         progs = files(name).map { |f| Build.compile([f]) }
       rescue Image::Error => e
-        return ["", "#{e.class}: #{e.message.lines.first(3).join.strip}", { sec: 0, insn: 0, trap: 0, heap: 0 }]
+        return ["", "#{e.class}: #{e.message.lines.first(3).join.strip}", { sec: 0, insn: 0, trap: 0, heap: 0, gc: 0, stress_alloc: 0 }]
       end
       @firmware ||= Build.firmware
       @mrblib ||= Build.mrblib
-      r = Ref.new(Image.new(firmware: @firmware, mrblib: @mrblib, programs: progs).build, max_steps: max_steps)
+      img = Image.new(firmware: @firmware, mrblib: @mrblib, programs: progs, gc_stress: gc_stress, heap_size: heap_size).build
+      r = Ref.new(img, max_steps: max_steps, gc_check: !heap_size.nil?)
       t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       err = nil
       begin
@@ -73,7 +75,7 @@ module FpgaV2
       end
       sec = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t
       err ||= "halted before report" unless r.console.include?("  Total: ")
-      [r.console.dup, err, { sec: sec, insn: r.steps, trap: r.stats[:trap], heap: r.heap_used }]
+      [r.console.dup, err, { sec: sec, insn: r.steps, trap: r.stats[:trap], heap: r.heap_used, gc: r.stats[:gc], stress_alloc: r.stats[:stress_alloc] }]
     end
 
     # "@@ <結果> <名前の inspect>" の行 → [[キー, 名前, 結果]]。同じ名前は出た順に #2 #3 を付ける
@@ -129,9 +131,9 @@ module FpgaV2
     end
 
     # 1 file を host と参照 v2 で走らせて比べる
-    def check(name, picoruby:, max_steps: 400_000_000, scope_rows: scope)
+    def check(name, picoruby:, max_steps: 400_000_000, scope_rows: scope, gc_stress: 0, heap_size: nil)
       h = host(name, picoruby: picoruby)
-      r_out, err, st = ref(name, max_steps: max_steps)
+      r_out, err, st = ref(name, max_steps: max_steps, gc_stress: gc_stress, heap_size: heap_size)
       refs = parse(r_out).to_h { |k, _, res| [k, res] }
       rows = parse(h).map do |key, n, res|
         Row.new(key: key, name: n, host: res, ref: refs[key] || "Absent", scope: out_of_scope?(scope_rows, name, n))

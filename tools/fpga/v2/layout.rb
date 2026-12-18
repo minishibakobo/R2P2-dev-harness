@@ -377,9 +377,10 @@ module FpgaV2
       [:gc_reclaim_hold, 1], [:gc_giv_proc, 1],
       # C: include/mruby.h mrb_state
       [:giv, 1],
-      # stress (D87): N 回の確保ごとに mrb_full_gc (C の MRB_GC_STRESS は毎回で N = 1 が同じ)。0 は無し。像だけの欄 (D18)
+      # stress (D87): N 回の確保ごとに mrb_full_gc (C の MRB_GC_STRESS は毎回で N = 1 が同じ)。0 は無し。像だけの欄 (D18)。
+      # gc_stress_programs: 起動 (mrblib まで) の後、プログラムの前に firmware が gc_stress へ写す N (計画 S6 §9.2 の「起動の後から」)
       # C: none (D87)
-      [:gc_stress, 1], [:gc_stress_count, 1]
+      [:gc_stress, 1], [:gc_stress_count, 1], [:gc_stress_programs, 1]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze

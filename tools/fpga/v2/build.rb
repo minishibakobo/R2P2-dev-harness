@@ -46,16 +46,21 @@ module FpgaV2
     end
     def mrblib = compile(mrblib_sources, debug: false)
 
-    def image(programs, gc_stress: 0)
-      Image.new(firmware: firmware, mrblib: mrblib, programs: programs, gc_stress: gc_stress).build
+    def image(programs, gc_stress: 0, gc_stress_boot: false, heap_size: nil)
+      Image.new(firmware: firmware, mrblib: mrblib, programs: programs, gc_stress: gc_stress, gc_stress_boot: gc_stress_boot,
+                heap_size: heap_size).build
     end
 
+    # stress が効いているか (計画 S6 §9.2): GC の数 (stat gc) が max(1, E / N の半分) 以上。E は stress が始まってからの枠の確保 (stat stress_alloc)
+    def stress_gc_ok?(stats, n) = stats[:gc] >= [1, stats[:stress_alloc] / n / 2].max
+
     # プログラム (.rb の中身) を走らせてコンソールの出力を返す
-    def run_source(src, max_steps: 10_000_000, gc_stress: 0)
+    def run_source(src, max_steps: 10_000_000, gc_stress: 0, gc_stress_boot: false, heap_size: nil)
       Dir.mktmpdir do |dir|
         rb = File.join(dir, "prog.rb")
         File.write(rb, src)
-        ref = Ref.new(image([compile([rb])], gc_stress: gc_stress), max_steps: max_steps)
+        ref = Ref.new(image([compile([rb])], gc_stress: gc_stress, gc_stress_boot: gc_stress_boot, heap_size: heap_size), max_steps: max_steps,
+                      gc_check: !heap_size.nil?)
         [ref.run, ref]
       end
     end

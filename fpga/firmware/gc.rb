@@ -21,8 +21,24 @@ class Object
     __fpga_fill(p, 0, n)
   end
 
+  # MRB_GC_STRESS の「毎回」を N 回に 1 回にする数え (D87)。像の見出しの gc_stress が N (0 は stress でない)。
+  # 枠の確保 (mrb_obj_alloc_core と回路の速い道) と mrb_realloc_simple を同じ数えで数える
+  # C: none (D87)
+  def __fpga_gc_stress_due
+    n = __fpga_image(1111) # L:IMG_gc_stress
+    return false if n == 0
+    c = __fpga_image(1112) + 1 # L:IMG_gc_stress_count
+    if c >= n
+      __fpga_st32(1112 * 4, 0) # L:IMG_gc_stress_count L:WORD
+      return true
+    end
+    __fpga_st32(1112 * 4, c) # L:IMG_gc_stress_count L:WORD
+    false
+  end
+
   # C: src/gc.c mrb_realloc_simple
   def __fpga_realloc_simple(p, len)
+    __fpga_full_gc if __fpga_gc_stress_due && __fpga_image(1056) < 2 # L:IMG_gc_state L:MRB_GC_STATE_SWEEP MRB_GC_STRESS && MRB_DEBUG (D87): state != SWEEP (SWEEP は一番大きい状態)
     p2 = __fpga_basic_alloc_func(p, len)
     if p2 == 0 && len > 0 && __fpga_image(21) > 0 && __fpga_image(1064) == 0 && __fpga_image(1061) == 0 && __fpga_image(1060) == 0 # L:IMG_gc_heaps L:IMG_gc_collecting L:IMG_gc_disabled L:IMG_gc_iterating
       if __fpga_image(1056) == 2 # L:IMG_gc_state L:MRB_GC_STATE_SWEEP
@@ -181,13 +197,7 @@ class Object
   # 枠を 1 つ作る (見出しの語 ttype と、クラス cls)。回路の速い道 (__fpga_obj_alloc) が条件に合わない時の落ち先
   # C: src/gc.c mrb_obj_alloc_core
   def __fpga_obj_alloc_core(ttype, cls)
-    if __fpga_image(1111) > 0 # L:IMG_gc_stress MRB_GC_STRESS (D87: N 回に 1 回)
-      __fpga_st32(1112 * 4, __fpga_image(1112) + 1) # L:IMG_gc_stress_count L:WORD
-      if __fpga_image(1112) >= __fpga_image(1111) # L:IMG_gc_stress_count L:IMG_gc_stress
-        __fpga_st32(1112 * 4, 0) # L:IMG_gc_stress_count L:WORD
-        __fpga_full_gc
-      end
-    end
+    __fpga_full_gc if __fpga_gc_stress_due # MRB_GC_STRESS
     debt = __fpga_gc_debt + 1
     __fpga_gc_set_debt(debt)
     if debt > 0
@@ -884,6 +894,10 @@ class Object
       __fpga_gc_free_iv(obj)
     elsif tt == 28 # L:TT_BACKTRACE
       __fpga_free(__fpga_ld32(obj + 12)) # L:BT_LOCATIONS (irep は参照の数を数えない、D130)
+    end
+    if __fpga_image(1111) > 0 # L:IMG_gc_stress MRB_GC_STRESS && MRB_DEBUG (D87)
+      __fpga_fill(obj, 255, 64) # L:SLOT memset(obj, -1, sizeof(RVALUE))
+      __fpga_gc_paint(obj, 3) # L:GC_WHITES paint_white
     end
     __fpga_st32(obj + 4, __fpga_or(__fpga_and(__fpga_ld32(obj + 4), -256), 4)) # L:H_FLAGS L:TT_FREE obj->tt = MRB_TT_FREE
   end

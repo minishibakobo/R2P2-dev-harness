@@ -29,6 +29,7 @@ class Object
     end
     __fpga_gc_arena_restore(0)
     __fpga_builtin_op_init # mrb_open_core の bootstrapping の後
+    __fpga_st32(1111 * 4, __fpga_image(1113)) if __fpga_image(1113) > 0 # L:IMG_gc_stress L:IMG_gc_stress_programs L:WORD stress を起動の後から (D87)
     progs = __fpga_image(1089) # L:IMG_programs
     n = __fpga_image(1090) # L:IMG_nprograms
     i = 0
