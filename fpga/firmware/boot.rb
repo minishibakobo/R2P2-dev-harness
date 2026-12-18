@@ -89,6 +89,13 @@ class Object
     __fpga_ld8(p) * 256 + __fpga_ld8(p + 1)
   end
 
+  # (int16_t)PEEK_S: 2 バイトの big endian を符号付きで
+  # C: include/mruby/opcode.h PEEK_S
+  def __fpga_s16(p)
+    v = __fpga_u16(p)
+    v >= 32768 ? v - 65536 : v
+  end
+
   # C: include/mruby/dump.h bin_to_uint32
   def __fpga_u32(p)
     __fpga_u16(p) * 65536 + __fpga_u16(p + 2)

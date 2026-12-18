@@ -387,9 +387,9 @@ class Object
   # C: src/class.c mrb_const_missing
   def __fpga_const_missing(c, sym)
     unless __fpga_real(c) == __fpga_image(5) # L:IMG_object_class
-      __fpga_name_error(sym, "uninitialized constant %v::%n", [__fpga_obj(c), __fpga_mkval(4, sym)]) # L:TAG_SYM
+      __fpga_name_error_recv(sym, __fpga_obj(c), "uninitialized constant %v::%n", [__fpga_obj(c), __fpga_mkval(4, sym)]) # L:TAG_SYM
     end
-    __fpga_name_error(sym, "uninitialized constant %n", [__fpga_mkval(4, sym)]) # L:TAG_SYM
+    __fpga_name_error_recv(sym, __fpga_obj(c), "uninitialized constant %n", [__fpga_mkval(4, sym)]) # L:TAG_SYM
   end
 
   # OP_GETCONST: R[a] = 定数 Syms[b]。今のクラス → 字句の外側 (upper の Proc の target_class、一番外は除く) → 祖先 → module なら Object
@@ -993,7 +993,7 @@ class Object
     if e == 0 # vm.c の prepare_missing (super): method_missing が BasicObject のもの (mrb_obj_missing) なら NoMethodError
       args = __fpga_ary_subseq(args, 0, __fpga_alen(args)) # mrb_args_pack_positional
       if __fpga_func_basic_p(recv, __fpga_addr(:method_missing), BasicObject)
-        __fpga_no_method_error(__fpga_addr(mid), args, "no superclass method '%n' for %T", [mid, recv])
+        __fpga_no_method_error_recv(__fpga_addr(mid), recv, args, "no superclass method '%n' for %T", [mid, recv])
       end
       found = __fpga_search_class(__fpga_addr(__fpga_class_of(recv)), __fpga_addr(:method_missing)) # ci->u.target_class = mrb_class(recv)
       e = __fpga_search(found, __fpga_addr(:method_missing))

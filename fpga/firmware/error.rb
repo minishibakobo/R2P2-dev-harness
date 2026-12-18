@@ -143,16 +143,37 @@ class Object
     __fpga_exc_raise(exc)
   end
 
+  # NoMethodError that also records recv, the object the method was called for, for NameError#receiver
+  # C: src/error.c mrb_no_method_error_recv
+  def __fpga_no_method_error_recv(sym, recv, margs, fmt, args)
+    exc = __fpga_exc_new_str(NoMethodError, __fpga_format(fmt, args))
+    __fpga_iv_set(exc, :@name, __fpga_mkval(4, sym)) # L:TAG_SYM
+    __fpga_iv_set(exc, :@args, margs)
+    __fpga_iv_set(exc, :@receiver, recv)
+    __fpga_exc_raise(exc)
+  end
+
+  # NameError that also records recv, the object the name was looked up on, for NameError#receiver
+  # C: src/error.c mrb_name_error_recv
+  def __fpga_name_error_recv(sym, recv, fmt, args)
+    exc = __fpga_exc_new_str(NameError, __fpga_format(fmt, args))
+    __fpga_iv_set(exc, :@name, __fpga_mkval(4, sym)) # L:TAG_SYM
+    __fpga_iv_set(exc, :@receiver, recv)
+    __fpga_exc_raise(exc)
+  end
+
   # C: src/class.c mrb_method_search
   def __fpga_method_search_error(c, mid)
     __fpga_name_error(mid, "undefined method '%n' for class %C", [__fpga_mkval(4, mid), __fpga_obj(c)]) # L:TAG_SYM
   end
 
-  # vm.c の argnum_error (ENTER の引数の数の違い): 期待は 1 つの数。firmware の def (像の中の Proc) は C の関数の写しなので、
+  # vm.c の argnum_error (ENTER の引数の数の違い): min、min+ (rest)、min..max (省略できる引数)。firmware の def (像の中の Proc) は C の関数の写しなので、
   # mruby が C の関数の前にする check_argument_count の mrb_argnum_error の形 (min..max、min+)
   # C: src/vm.c argnum_error
   def __fpga_op_argc(given, min, max)
     return __fpga_raise_argnum(given, min, max) if __fpga_proc < __fpga_image(1085) # L:IMG_heap_start
+    return __fpga_raisef(ArgumentError, "wrong number of arguments (given %i, expected %i+)", [given, min]) if max < 0
+    return __fpga_raisef(ArgumentError, "wrong number of arguments (given %i, expected %i..%i)", [given, min, max]) if max > min
     __fpga_raisef(ArgumentError, "wrong number of arguments (given %i, expected %i)", [given, min])
   end
 
@@ -178,7 +199,7 @@ class Object
       args.__fpga_push1(__fpga_reg(a + k))
       k += 1
     end
-    __fpga_no_method_error(__fpga_addr(mid), args, "%s method '%n' called for %T", [priv ? "private" : "protected", mid, __fpga_reg(a)])
+    __fpga_no_method_error_recv(__fpga_addr(mid), __fpga_reg(a), args, "%s method '%n' called for %T", [priv ? "private" : "protected", mid, __fpga_reg(a)])
   end
 
   # SENDB のブロックの枠を Proc にする (回路が、nil でも Proc でもない時に罠にする)

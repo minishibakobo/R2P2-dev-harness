@@ -178,10 +178,74 @@ class Object
     op = __fpga_and(__fpga_shr(aspec, 13), 31) # MRB_ASPEC_OPT
     ra = __fpga_and(__fpga_shr(aspec, 12), 1) # MRB_ASPEC_REST
     pa = __fpga_and(__fpga_shr(aspec, 7), 31) # MRB_ASPEC_POST
-    strict = __fpga_and(__fpga_ld32(p + 24), 256) > 0 # L:P_FLAGS L:PROC_STRICT
-    return 0 - (ma + pa + 1) if ra > 0 || (strict && op > 0)
-    ma + pa
+  key = __fpga_and(__fpga_shr(aspec, 2), 31) # MRB_ASPEC_KEY
+  kw = key > 0 || __fpga_and(__fpga_shr(aspec, 1), 1) > 0 ? 1 : 0 # MRB_ASPEC_KDICT
+  min = ma + pa
+  min += 1 if key > 0 && __fpga_irep_keyreq_p(irep, aspec)
+  return 0 - (min + 1) if ra > 0
+  return 0 - (min + 1) if __fpga_and(__fpga_ld32(p + 24), 256) > 0 && ma + op + pa + kw != min # L:P_FLAGS L:PROC_STRICT
+  min
+end
+
+# the instruction at pc, past an OP_EXT1/2/3 prefix: [pc か 0 (NULL), ext]
+# C: src/proc.c insn_ext
+def __fpga_insn_ext(pc, en)
+  ext = 0
+  if pc < en && (__fpga_ld8(pc) == 115 || __fpga_ld8(pc) == 116 || __fpga_ld8(pc) == 117) # L:OP_EXT1 L:OP_EXT2 L:OP_EXT3
+    ext = __fpga_ld8(pc)
+    pc += 1
   end
+  [pc < en ? pc : 0, ext]
+end
+
+# the size of the operands of a BB instruction under the prefix ext
+# C: src/proc.c bb_size
+def __fpga_bb_size(ext)
+  return 3 if ext == 115 || ext == 116 # L:OP_EXT1 L:OP_EXT2
+  return 4 if ext == 117 # L:OP_EXT3
+  2
+end
+
+# Whether any keyword parameter of the irep is required (OP_ENTER の後ろの命令を読む)
+# C: src/proc.c irep_keyreq_p
+def __fpga_irep_keyreq_p(irep, aspec)
+  iseq = __fpga_ld32(irep + 8) # L:I_ISEQ
+  pc = iseq + 4 # past OP_ENTER W
+  en = iseq + __fpga_ld32(irep + 4) # L:I_ILEN
+  op = __fpga_and(__fpga_shr(aspec, 13), 31) # MRB_ASPEC_OPT
+  if op > 0
+    pc += op * 3
+    return false if pc + 3 > en || __fpga_ld8(pc) != 38 # L:OP_JMP
+    pc += 3 + __fpga_s16(pc + 1) # PEEK_S
+  end
+  i = 0
+  while i < __fpga_and(__fpga_shr(aspec, 2), 31) # MRB_ASPEC_KEY
+    return false if pc < iseq
+    r = __fpga_insn_ext(pc, en)
+    pc = __fpga_aref(r, 0)
+    ext = __fpga_aref(r, 1)
+    return false if pc == 0
+    return true if __fpga_ld8(pc) == 60 # L:OP_KARG
+    return false if __fpga_ld8(pc) != 58 # L:OP_KEY_P
+    pc += 1 + __fpga_bb_size(ext)
+    # OP_JMPIF a S, to the keyword's OP_KARG
+    r = __fpga_insn_ext(pc, en)
+    pc = __fpga_aref(r, 0)
+    ext = __fpga_aref(r, 1)
+    return false if pc == 0 || __fpga_ld8(pc) != 39 # L:OP_JMPIF
+    pc += (ext == 115 || ext == 117) ? 3 : 2 # L:OP_EXT1 L:OP_EXT3
+    return false if pc + 2 > en
+    pc += 2 + __fpga_s16(pc) # PEEK_S
+    return false if pc < iseq
+    r = __fpga_insn_ext(pc, en)
+    pc = __fpga_aref(r, 0)
+    ext = __fpga_aref(r, 1)
+    return false if pc == 0 || __fpga_ld8(pc) != 60 # L:OP_KARG
+    pc += 1 + __fpga_bb_size(ext)
+    i += 1
+  end
+  false
+end
 
   # ci->u が REnv なら それ、でなければ 0
   # C: src/vm.c mrb_vm_ci_env

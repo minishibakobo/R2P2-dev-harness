@@ -72,7 +72,7 @@ class BasicObject
     __fpga_check_argc(args, 1, -1) # mrb_get_args の n*!
     name = __fpga_aref(args, 0)
     rest = __fpga_ary_subseq(args, 1, __fpga_alen(args) - 1)
-    __fpga_no_method_error(__fpga_obj_to_sym(name), rest, "undefined method '%n' for %T", [name, self]) # mrb_method_missing
+    __fpga_no_method_error_recv(__fpga_obj_to_sym(name), self, rest, "undefined method '%n' for %T", [name, self]) # mrb_method_missing
   end
 end
 
