@@ -6,7 +6,7 @@ class Integer
   # C: src/numeric.c int_to_s
   def to_s(*args)
     __fpga_check_argc(args, 0, 1) # MRB_ARGS_OPT(1)
-    base = __fpga_alen(args) > 0 ? __fpga_aref(args, 0) : 10 # mrb_integer (変換しない)
+    base = __fpga_alen(args) > 0 ? __fpga_as_int(__fpga_aref(args, 0)) : 10 # a String or nil radix must raise, not be read as an Integer's bits
     __fpga_raisef(ArgumentError, "invalid radix %i", [base]) if base < 2 || 36 < base
     x = self
     return "0" if x == 0
@@ -184,7 +184,6 @@ class Integer
   # C: src/numeric.c int_mod
   def %(y)
     a = self
-    return self if a == 0
     if __fpga_tag(y) == 3 # L:TAG_INT
       b = y
       __fpga_raise(ZeroDivisionError, "divided by 0") if b == 0 # mrb_int_zerodiv
