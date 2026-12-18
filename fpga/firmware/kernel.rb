@@ -65,59 +65,12 @@ class BasicObject
     self ? false : true
   end
 
-  # C: src/class.c mrb_obj_missing
-  def method_missing(*args)
-    ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI mrb->c->ci
-    __fpga_st32(ci + 4, 0) # L:CI_MID mrb->c->ci->mid = 0
-    __fpga_check_argc(args, 1, -1) # mrb_get_args の n*!
-    name = __fpga_aref(args, 0)
-    rest = __fpga_ary_subseq(args, 1, __fpga_alen(args) - 1)
-    __fpga_no_method_error_recv(__fpga_obj_to_sym(name), self, rest, "undefined method '%n' for %T", [name, self]) # mrb_method_missing
-  end
-end
-
-module Kernel
-  # C: src/kernel.c mrb_obj_not_match
-  def !~(arg)
-    ai = __fpga_gc_arena_save
-    matched = (self =~ arg) ? true : false # mrb_funcall_argv
-    __fpga_gc_arena_restore(ai)
-    matched ? false : true
-  end
-
-  # <=>: 呼び出しの鎖に同じ self と引数の <=> があれば nil (再帰の印)、== なら 0
-  # C: src/kernel.c mrb_cmp_m
-  def <=>(arg)
-    ci = __fpga_ld32(__fpga_image(0) + 12) - 64 # L:IMG_c L:CTX_CI L:CI_SIZE ci[-1]
-    base = __fpga_cibase
-    cmp = __fpga_addr(:<=>)
-    while ci >= base
-      if __fpga_ld32(ci + 4) == cmp # L:CI_MID
-        s = __fpga_ld32(ci + 16) # L:CI_STACK
-        a0 = __fpga_ldv(s)
-        a1 = __fpga_ldv(s + 16) # L:VALUE
-        if __fpga_tag(a0) == __fpga_tag(self) && __fpga_int(a0) == __fpga_int(self) && __fpga_tag(a1) == __fpga_tag(arg) && __fpga_int(a1) == __fpga_int(arg)
-          return nil
-        end
-      end
-      ci -= 64 # L:CI_SIZE
-    end
-    __fpga_equal(self, arg) ? 0 : nil
-  end
-
-  # C: src/kernel.c mrb_f_block_given_p_m
-  def block_given?
-    __fpga_block_given
-  end
-
-  alias iterator? block_given? # kernel.c は block_given? と iterator? に同じ関数を置く
-
-  # --- defined? の実行時の helper (コンパイラが呼ぶ)。答えは CRuby の文字列 (凍った literal) か nil
+  # --- defined? の実行時の helper (コンパイラが呼ぶ。kernel.c の defined_rom_entries は BasicObject に private で置く)。答えは CRuby の文字列 (凍った literal) か nil
   # C: src/kernel.c mrb_f_defined_method
   def __defined_method?(name)
     sym = __fpga_obj_to_sym(name) # mrb_get_args の n
     rt = __fpga_addr(:respond_to?)
-    if __fpga_func_basic_p(self, rt, Kernel) || __fpga_search(__fpga_addr(__fpga_class_of(self)), rt) == 0 # obj_respond_to、mrb_respond_to
+    if __fpga_func_basic_p(self, rt, ::Kernel) || __fpga_search(__fpga_addr(__fpga_class_of(self)), rt) == 0 # obj_respond_to、mrb_respond_to
       found = __fpga_obj_respond_to_p(self, sym, true)
     else
       found = __fpga_sendv(self, :respond_to?, [__fpga_mkval(4, sym), true], nil, true) ? true : false # L:TAG_SYM mrb_funcall_argv2
@@ -240,7 +193,7 @@ module Kernel
     c = __fpga_search_class(__fpga_addr(__fpga_class_of(recv)), sym)
     if c == 0 # MRB_METHOD_UNDEF_P
       rtm = __fpga_addr(:respond_to_missing?)
-      if __fpga_func_basic_p(recv, rtm, Kernel) == false && __fpga_search(__fpga_addr(__fpga_class_of(recv)), rtm) > 0 # mrb_false、mrb_respond_to
+      if __fpga_func_basic_p(recv, rtm, ::Kernel) == false && __fpga_search(__fpga_addr(__fpga_class_of(recv)), rtm) > 0 # mrb_false、mrb_respond_to
         return __fpga_obj_freeze("method") if __fpga_sendv(recv, :respond_to_missing?, [__fpga_mkval(4, sym), false], nil, true) # L:TAG_SYM
       end
       return nil
@@ -250,6 +203,54 @@ module Kernel
     return nil if __fpga_and(e, 3) == 2 && __fpga_kind_of(self, __fpga_obj(c)) == false # L:VIS_MASK L:VIS_PROTECTED
     __fpga_obj_freeze("method")
   end
+
+  # C: src/class.c mrb_obj_missing
+  def method_missing(*args)
+    ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI mrb->c->ci
+    __fpga_st32(ci + 4, 0) # L:CI_MID mrb->c->ci->mid = 0
+    __fpga_check_argc(args, 1, -1) # mrb_get_args の n*!
+    name = __fpga_aref(args, 0)
+    rest = __fpga_ary_subseq(args, 1, __fpga_alen(args) - 1)
+    __fpga_no_method_error_recv(__fpga_obj_to_sym(name), self, rest, "undefined method '%n' for %T", [name, self]) # mrb_method_missing
+  end
+end
+
+module Kernel
+  # C: src/kernel.c mrb_obj_not_match
+  def !~(arg)
+    ai = __fpga_gc_arena_save
+    matched = (self =~ arg) ? true : false # mrb_funcall_argv
+    __fpga_gc_arena_restore(ai)
+    matched ? false : true
+  end
+
+  # <=>: 呼び出しの鎖に同じ self と引数の <=> があれば nil (再帰の印)、== なら 0
+  # C: src/kernel.c mrb_cmp_m
+  def <=>(arg)
+    ci = __fpga_ld32(__fpga_image(0) + 12) - 64 # L:IMG_c L:CTX_CI L:CI_SIZE ci[-1]
+    base = __fpga_cibase
+    cmp = __fpga_addr(:<=>)
+    while ci >= base
+      if __fpga_ld32(ci + 4) == cmp # L:CI_MID
+        s = __fpga_ld32(ci + 16) # L:CI_STACK
+        a0 = __fpga_ldv(s)
+        a1 = __fpga_ldv(s + 16) # L:VALUE
+        if __fpga_tag(a0) == __fpga_tag(self) && __fpga_int(a0) == __fpga_int(self) && __fpga_tag(a1) == __fpga_tag(arg) && __fpga_int(a1) == __fpga_int(arg)
+          return nil
+        end
+      end
+      ci -= 64 # L:CI_SIZE
+    end
+    __fpga_equal(self, arg) ? 0 : nil
+  end
+
+  # C: src/kernel.c mrb_f_block_given_p_m
+  def block_given?
+    __fpga_block_given
+  end
+
+  alias iterator? block_given? # kernel.c は block_given? と iterator? に同じ関数を置く
+
 
   # C: src/kernel.c mrb_f_block_given_p_m
   def self.block_given?

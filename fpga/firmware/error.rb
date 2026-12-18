@@ -564,7 +564,9 @@ class Object
       env = __fpga_ld32(dst + 16) # L:P_ENV
       dst = __fpga_ld32(dst + 12) # L:P_UPPER
     end
-    if __fpga_and(__fpga_ld32(dst + 24), 1024) == 0 || __fpga_ld32(__fpga_ld32(dst + 16) + 12) == __fpga_image(0) # L:P_FLAGS L:PROC_ENVSET L:P_ENV L:E_CXT L:IMG_c
+    # A lambda or a block installed by define_method is where the return lands, and the frame it runs in is the one that holds env
+    if __fpga_and(__fpga_ld32(dst + 24), 1024) == 0 || __fpga_and(__fpga_ld32(dst + 24), 2048 + 256) > 0 || # L:P_FLAGS L:PROC_ENVSET L:PROC_SCOPE L:PROC_STRICT
+       __fpga_ld32(__fpga_ld32(dst + 16) + 12) == __fpga_image(0) # L:P_ENV L:E_CXT L:IMG_c
       k = ci
       base = __fpga_cibase
       while k >= base

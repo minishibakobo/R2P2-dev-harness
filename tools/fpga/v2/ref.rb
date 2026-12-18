@@ -573,7 +573,20 @@ module FpgaV2
         return call_entry(e[0], a, n, sym, ret_pc, dst, fcall, e[1])
       end
       @stats[:mcache_miss] += 1
+      # firmware の helper (__fpga_、C の関数の直接の呼び出し、D14) を self に呼ぶ所は、self が Object の子でなくても (BasicObject の子)
+      # Object の表から引く。C の関数は self のクラスに依らない
+      cls = @object if fcall == true && fpga_sym?(sym) && !below_object?(cls)
       trap_call("__fpga_trap_lookup", [obj(cls), [TAG_SYM, sym]], resume: [:send, a, n, sym, ret_pc, dst, fcall], above: a + wlen(n) + 2)
+    end
+
+    # クラス c の親の鎖に Object があるか
+    def below_object?(c)
+      until c.zero?
+        return true if c == @object
+
+        c = r32(c + C_SUPER)
+      end
+      false
     end
 
     # メソッド表の値 (Proc の番地 | 可視性) を呼ぶ。private は fcall でなければ見つからないのと同じ (mruby の vm.c: NoMethodError)
