@@ -207,9 +207,16 @@ module FpgaV2
     PROC_CREF   = 16_384
     PROC_METHOD_FLAGS = PROC_STRICT | PROC_SCOPE | PROC_CREF # vm.c の vm_define_method と mrb_method_proc_new
 
-    # 命令の番号 (ops.h の OPCODE の並び。mrb_proc_arity が irep の最初の命令を見る)
+    # 命令の番号 (ops.h の OPCODE の並び。mrb_proc_arity が irep の最初の命令を見、irep_keyreq_p がキーワードの命令を読む)
     # C: include/mruby/ops.h OPCODE
+    OP_JMP = 38
+    OP_JMPIF = 39
     OP_ENTER = 57
+    OP_KEY_P = 58
+    OP_KARG = 60
+    OP_EXT1 = 115
+    OP_EXT2 = 116
+    OP_EXT3 = 117
 
     # REnv (proc.h): 見出し + stack (値の並びの番地) + cxt (mrb_context、0 は閉じた env) + mid。
     # 長さ (下 8bit) と blk の位置 (8〜13bit) は見出しの flags (H_FLAGS の 12bit から、MRB_ENV_LEN / MRB_ENV_BIDX)

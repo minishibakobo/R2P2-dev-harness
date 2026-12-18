@@ -1021,8 +1021,26 @@ class Object
     t = __fpga_tag(v)
     return __fpga_int(v) if t == 5 # L:TAG_FLOAT
     return __fpga_f64_from_int(v) if t == 3 # L:TAG_INT
-    __fpga_raise(TypeError, "can't convert nil into Float") if t == 0 # L:TAG_NIL
-    __fpga_raisef(TypeError, "%Y cannot be converted to Float", [v])
+    __fpga_int(__fpga_numeric_to_f_val(v))
+  end
+
+  # whether a Numeric answers to_f, its respond_to_missing? having a say
+  # C: src/object.c numeric_to_f_p
+  def __fpga_numeric_to_f_p(val)
+    return true if __fpga_search(__fpga_addr(__fpga_class_of(val)), __fpga_addr(:to_f)) > 0 # mrb_respond_to
+    __fpga_sendv(val, :respond_to_missing?, [:to_f, true], nil, true) ? true : false # mrb_test(mrb_funcall_id)
+  end
+
+  # Another Numeric is converted with its to_f, as in CRuby, which must answer a Float
+  # C: src/object.c numeric_to_f_val
+  def __fpga_numeric_to_f_val(val)
+    __fpga_raise(TypeError, "can't convert nil into Float") if __fpga_tag(val) == 0 # L:TAG_NIL
+    if __fpga_kind_of(val, Numeric) && __fpga_numeric_to_f_p(val)
+      f = __fpga_sendv(val, :to_f, [], nil, true) # mrb_funcall_argv
+      __fpga_raisef(TypeError, "can't convert %T into Float (%T#to_f gives %T)", [val, val, f]) unless __fpga_tag(f) == 5 # L:TAG_FLOAT
+      return f
+    end
+    __fpga_raisef(TypeError, "%Y cannot be converted to Float", [val])
   end
 
   # C: include/mruby/numeric.h FIXABLE_FLOAT

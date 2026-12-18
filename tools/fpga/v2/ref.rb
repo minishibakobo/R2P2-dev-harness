@@ -573,7 +573,20 @@ module FpgaV2
         return call_entry(e[0], a, n, sym, ret_pc, dst, fcall, e[1])
       end
       @stats[:mcache_miss] += 1
+      # firmware の helper (__fpga_、C の関数の直接の呼び出し、D14) を self に呼ぶ所は、self が Object の子でなくても (BasicObject の子)
+      # Object の表から引く。C の関数は self のクラスに依らない
+      cls = @object if fcall == true && fpga_sym?(sym) && !below_object?(cls)
       trap_call("__fpga_trap_lookup", [obj(cls), [TAG_SYM, sym]], resume: [:send, a, n, sym, ret_pc, dst, fcall], above: a + wlen(n) + 2)
+    end
+
+    # クラス c の親の鎖に Object があるか
+    def below_object?(c)
+      until c.zero?
+        return true if c == @object
+
+        c = r32(c + C_SUPER)
+      end
+      false
     end
 
     # メソッド表の値 (Proc の番地 | 可視性) を呼ぶ。private は fcall でなければ見つからないのと同じ (mruby の vm.c: NoMethodError)
@@ -840,47 +853,47 @@ module FpgaV2
     GC_AT = %i[gc_debt gc_debt_lo gc_free_heaps gc_live gc_arena gc_arena_capa gc_arena_idx gc_current_white_part gc_state gc_gray_stack gc_gray_stack_top
                gc_gray_overflow].to_h { |k| [k, IMG.fetch(k) * WORD] }.freeze
 
-  # --- write barrier の回路 (gc.c の mrb_write_barrier / mrb_field_write_barrier の写し。回路が物へ書く命令: SETUPVAR と、容量の中の
-  # ARYPUSH / ARYCAT。計画 S6 §5.1。firmware の写しは gc.rb の __fpga_write_barrier / __fpga_field_write_barrier)
-  def gc_color(o) = (r32(o + H_FLAGS) >> H_COLOR_SHIFT) & GC_COLOR_MASK
+    # --- write barrier の回路 (gc.c の mrb_write_barrier / mrb_field_write_barrier の写し。回路が物へ書く命令: SETUPVAR と、容量の中の
+    # ARYPUSH / ARYCAT。計画 S6 §5.1。firmware の写しは gc.rb の __fpga_write_barrier / __fpga_field_write_barrier)
+    def gc_color(o) = (r32(o + H_FLAGS) >> H_COLOR_SHIFT) & GC_COLOR_MASK
 
-  def gc_paint(o, color)
-    w32(o + H_FLAGS, (r32(o + H_FLAGS) & ~(GC_COLOR_MASK << H_COLOR_SHIFT)) | (color << H_COLOR_SHIFT))
-  end
-
-  # gray stack に積む (add_gray_list の後ろ半分。溢れたら gray_overflow)
-  def gray_push(o)
-    top = r32(GC_AT[:gc_gray_stack_top])
-    if top < MRB_GRAY_STACK_SIZE
-      w32(GC_AT[:gc_gray_stack] + top * WORD, o)
-      w32(GC_AT[:gc_gray_stack_top], top + 1)
-    else
-      w32(GC_AT[:gc_gray_overflow], 1)
+    def gc_paint(o, color)
+      w32(o + H_FLAGS, (r32(o + H_FLAGS) & ~(GC_COLOR_MASK << H_COLOR_SHIFT)) | (color << H_COLOR_SHIFT))
     end
-  end
 
-  # C: src/gc.c mrb_write_barrier
-  def write_barrier(o)
-    return unless gc_color(o) == GC_BLACK
-
-    gc_paint(o, GC_GRAY)
-    gray_push(o)
-  end
-
-  # C: src/gc.c mrb_field_write_barrier (include/mruby.h mrb_field_write_barrier_value)
-  def field_write_barrier_value(o, v)
-    return unless v[0] == TAG_OBJ && gc_color(o) == GC_BLACK
-
-    c = gc_color(v[1])
-    return unless c.anybits?(GC_WHITES) && c != GC_RED
-
-    if r32(GC_AT[:gc_state]) == MRB_GC_STATE_MARK
-      gc_paint(v[1], GC_GRAY) # add_gray_list
-      gray_push(v[1])
-    else
-      gc_paint(o, r32(GC_AT[:gc_current_white_part]))
+    # gray stack に積む (add_gray_list の後ろ半分。溢れたら gray_overflow)
+    def gray_push(o)
+      top = r32(GC_AT[:gc_gray_stack_top])
+      if top < MRB_GRAY_STACK_SIZE
+        w32(GC_AT[:gc_gray_stack] + top * WORD, o)
+        w32(GC_AT[:gc_gray_stack_top], top + 1)
+      else
+        w32(GC_AT[:gc_gray_overflow], 1)
+      end
     end
-  end
+
+    # C: src/gc.c mrb_write_barrier
+    def write_barrier(o)
+      return unless gc_color(o) == GC_BLACK
+
+      gc_paint(o, GC_GRAY)
+      gray_push(o)
+    end
+
+    # C: src/gc.c mrb_field_write_barrier (include/mruby.h mrb_field_write_barrier_value)
+    def field_write_barrier_value(o, v)
+      return unless v[0] == TAG_OBJ && gc_color(o) == GC_BLACK
+
+      c = gc_color(v[1])
+      return unless c.anybits?(GC_WHITES) && c != GC_RED
+
+      if r32(GC_AT[:gc_state]) == MRB_GC_STATE_MARK
+        gc_paint(v[1], GC_GRAY) # add_gray_list
+        gray_push(v[1])
+      else
+        gc_paint(o, r32(GC_AT[:gc_current_white_part]))
+      end
+    end
 
     def gc_debt = s64((r32(GC_AT[:gc_debt]) << 32) | r32(GC_AT[:gc_debt_lo]))
 
