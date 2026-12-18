@@ -174,43 +174,43 @@ class Range
     en = __fpga_range_end(self)
     __fpga_st32(__fpga_ld32(__fpga_image(0) + 12) + 4, 0) # L:IMG_c L:CTX_CI L:CI_MID mrb->c->ci->mid = 0
     __fpga_raise(RangeError, "cannot convert endless range to an array") if __fpga_tag(en) == 0 # L:TAG_NIL
-excl = __fpga_range_excl(self)
-if __fpga_tag(beg) == 3 # L:TAG_INT
-  if __fpga_tag(en) == 5 # L:TAG_FLOAT
-    # the Integer end that gives the same elements
-    f = excl ? __fpga_f64_ceil(__fpga_int(en)) : __fpga_f64_floor(__fpga_int(en))
-    top = 4890909195324358656 # -(mrb_float)MRB_INT_MIN = MRB_INT_MAX + 1 (2^63 の double のビット)
-    return [] if __fpga_f64_cmp(f, -4332462841530417152) == -1 # (mrb_float)MRB_INT_MIN (-2^63 の double のビット) mrb_ary_new_capa(mrb, 0)
-    if excl && __fpga_f64_cmp(f, top) == 0
-      en = 9223372036854775807 # MRB_INT_MAX
-      excl = false
-    elsif __fpga_f64_cmp(f, top) == -1
-      en = __fpga_f64_to_int(f)
-    else
-      __fpga_raise(RangeError, "integer range too long")
+    excl = __fpga_range_excl(self)
+    if __fpga_tag(beg) == 3 # L:TAG_INT
+      if __fpga_tag(en) == 5 # L:TAG_FLOAT
+        # the Integer end that gives the same elements
+        f = excl ? __fpga_f64_ceil(__fpga_int(en)) : __fpga_f64_floor(__fpga_int(en))
+        top = 4890909195324358656 # -(mrb_float)MRB_INT_MIN = MRB_INT_MAX + 1 (2^63 の double のビット)
+        return [] if __fpga_f64_cmp(f, -4332462841530417152) == -1 # (mrb_float)MRB_INT_MIN (-2^63 の double のビット) mrb_ary_new_capa(mrb, 0)
+        if excl && __fpga_f64_cmp(f, top) == 0
+          en = 9223372036854775807 # MRB_INT_MAX
+          excl = false
+        elsif __fpga_f64_cmp(f, top) == -1
+          en = __fpga_f64_to_int(f)
+        else
+          __fpga_raise(RangeError, "integer range too long")
+        end
+      end
+      if __fpga_tag(en) == 3 # L:TAG_INT
+        a = beg
+        b = en
+        return [] if a > b # mrb_ary_new_capa(mrb, 0)
+        __fpga_raise(RangeError, "integer range too long") if __fpga_int_sub_overflow(b, a) # too_long
+        len = b - a
+        unless excl
+          __fpga_raise(RangeError, "integer range too long") if len == 9223372036854775807 # MRB_INT_MAX too_long
+          len += 1
+        end
+        ary = __fpga_obj(__fpga_ary_new_capa(len))
+        ai = __fpga_gc_arena_save
+        i = 0
+        while i < len
+          ary.__fpga_push1(a + i) # ptr[i] と ARY_SET_LEN と mrb_field_write_barrier_value
+          __fpga_gc_arena_restore(ai)
+          i += 1
+        end
+        return ary
+      end
     end
-  end
-  if __fpga_tag(en) == 3 # L:TAG_INT
-    a = beg
-    b = en
-    return [] if a > b # mrb_ary_new_capa(mrb, 0)
-    __fpga_raise(RangeError, "integer range too long") if __fpga_int_sub_overflow(b, a) # too_long
-    len = b - a
-    unless excl
-      __fpga_raise(RangeError, "integer range too long") if len == 9223372036854775807 # MRB_INT_MAX too_long
-      len += 1
-    end
-    ary = __fpga_obj(__fpga_ary_new_capa(len))
-    ai = __fpga_gc_arena_save
-    i = 0
-    while i < len
-      ary.__fpga_push1(a + i) # ptr[i] と ARY_SET_LEN と mrb_field_write_barrier_value
-      __fpga_gc_arena_restore(ai)
-      i += 1
-    end
-    return ary
-  end
-end
     nil
   end
 
