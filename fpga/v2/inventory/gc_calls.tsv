@@ -219,6 +219,7 @@ class.rb Object#__fpga_singleton	src/class.c prepare_singleton_class	barrier fre
 class.rb Object#__fpga_slot	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save free realloc	barrier
 class.rb Object#__fpga_tbl_delete	src/variable.c iv_del (D06)		free	
 class.rb Object#__fpga_tbl_set	src/variable.c iv_put (D06)	realloc	free	realloc
+class.rb Object#__fpga_undef_method	src/class.c undef_method	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_vm_const_base	src/variable.c mrb_vm_const_get	arena_restore arena_save barrier free protect realloc		arena_restore arena_save barrier free protect realloc
 class.rb Object#__fpga_vm_const_get_noraise	src/variable.c mrb_vm_const_get_noraise	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
 class.rb Object#__fpga_vm_const_get_path	src/variable.c mrb_vm_const_get_path	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	

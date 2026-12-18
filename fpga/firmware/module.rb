@@ -405,7 +405,7 @@ class Module
     while k < __fpga_alen(names)
       sym = __fpga_obj_to_sym(__fpga_aref(names, k))
       __fpga_name_error(sym, "undefined method '%n' for class '%C'", [__fpga_mkval(4, sym), self]) if __fpga_search(c, sym) == 0 # L:TAG_SYM mrb_undef_method_id
-      __fpga_method_raw(c, sym, 0)
+      __fpga_undef_method(c, sym)
       k += 1
     end
     __fpga_mcache_clear

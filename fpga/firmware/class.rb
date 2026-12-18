@@ -1044,7 +1044,20 @@ class Object
     target = __fpga_check_target_class
     sym = __fpga_irep_sym(__fpga_irep, a)
     __fpga_name_error(sym, "undefined method '%n' for class '%C'", [__fpga_mkval(4, sym), __fpga_obj(target)]) if __fpga_search(target, sym) == 0 # L:TAG_SYM mrb_undef_method_id
-    __fpga_method_raw(target, sym, 0)
+    __fpga_undef_method(target, sym)
+  end
+
+  # 値 0 (MRB_MT_REMOVED) を置き、method_undefined (特異クラスは付いている物の singleton_method_undefined) を呼ぶ
+  # C: src/class.c undef_method
+  def __fpga_undef_method(c, a)
+    __fpga_method_raw(c, a, 0)
+    if __fpga_tt(c) == 11 # L:TT_SCLASS
+      recv = __fpga_obj(__fpga_ld32(c + 28)) # L:C_OUTER __attached__
+      __fpga_sendv(recv, :singleton_method_undefined, [__fpga_mkval(4, a)], nil, true) unless __fpga_func_basic_p(recv, __fpga_addr(:singleton_method_undefined), BasicObject) # L:TAG_SYM mrb_do_nothing
+    else
+      recv = __fpga_obj(c)
+      __fpga_sendv(recv, :method_undefined, [__fpga_mkval(4, a)], nil, true) unless __fpga_func_basic_p(recv, __fpga_addr(:method_undefined), Module) # L:TAG_SYM mrb_do_nothing
+    end
   end
 
   # OP_SUPER (BB): R[a] = super(R[a+1] ... R[a+n])、b = n | キーワード << 4、ブロックは R[a+n+1]。今のメソッドの見つかったクラス (Proc の target_class) の親から
@@ -1104,6 +1117,10 @@ end
 class BasicObject
   # C: src/class.c mrb_do_nothing
   def singleton_method_added(m)
+  end
+
+  # C: src/class.c mrb_do_nothing
+  def singleton_method_undefined(m)
   end
 
   # 引数は取らない (MRB_ARGS_NONE。new に引数を渡して initialize を定義していなければ ArgumentError)
@@ -1271,6 +1288,10 @@ class Module
 
   # C: src/class.c mrb_do_nothing
   def method_added(m)
+  end
+
+  # C: src/class.c mrb_do_nothing
+  def method_undefined(m)
   end
 
   # C: src/class.c mrb_do_nothing
