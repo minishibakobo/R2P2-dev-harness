@@ -618,6 +618,11 @@ module FpgaV2
     end
 
     def call_proc(pr, a, n, mid, ret_pc, dst = nil, found = nil, via: :send)
+      if (r32(pr + P_FLAGS) & PROC_ALIAS) != 0 # vm.c の MRB_PROC_RESOLVE_ALIAS: 元の名前と、元の Proc の見つかったクラスで呼ぶ
+        mid = r32(pr + P_BODY)
+        found = alias_owner(pr, found || r32(pr + P_TCLASS))
+        pr = r32(pr + P_UPPER)
+      end
       case r32(pr + P_FLAGS) & 3
       when PROC_PRIM
         raise Error, "primitive procs with dst" if dst
@@ -634,6 +639,27 @@ module FpgaV2
         b = rv(@stbase + (@f.bp + wlen(n) + 1) * VALUE)
         w32(@f.addr + CI_BLK, b[1]) if b[0] == TAG_OBJ && (r32(b[1] + H_FLAGS) & 0xFF) == TT[:PROC]
       end
+    end
+
+    # vm.c の ci_set_alias_owner: 別名の Proc の target_class (元のメソッドの見つかったクラス、prepend の後は origin)。
+    # module (か その iclass) なら、呼ぶフレームの target_class k (別名の見つかったクラス) の祖先の中のその module の iclass
+    def alias_owner(alias_pr, k)
+      owner = r32(alias_pr + P_TCLASS)
+      return k if owner.zero?
+      if (r32(owner + H_FLAGS) & CLASS_IS_PREPENDED) != 0 # MRB_CLASS_ORIGIN
+        owner = r32(owner + C_SUPER)
+        owner = r32(owner + C_SUPER) while (r32(owner + H_FLAGS) & CLASS_IS_ORIGIN).zero?
+      end
+      t = r32(owner + H_FLAGS) & 0xFF
+      if t == TT[:MODULE] || t == TT[:ICLASS]
+        mod = t == TT[:MODULE] ? owner : r32(owner + H_CLASS)
+        c = k
+        c = r32(c + C_SUPER) while !c.zero? && !((r32(c + H_FLAGS) & 0xFF) == TT[:ICLASS] && r32(c + H_CLASS) == mod)
+        if !c.zero? then owner = c
+        elsif t == TT[:MODULE] then return k
+        end
+      end
+      owner
     end
 
     # フレームを積む。呼んだ側は ret_pc から続ける。dst は結果を置く呼んだ側のレジスタ (nil は呼ばれた側の R0 = 呼んだ側の R[a])

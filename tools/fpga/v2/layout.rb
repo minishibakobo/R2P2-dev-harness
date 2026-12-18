@@ -201,6 +201,9 @@ module FpgaV2
     PROC_ORPHAN = 512
     PROC_ENVSET = 1024
     PROC_SCOPE  = 2048
+    # 別名の Proc (class.c の mrb_alias_method): body は元の名前、upper は元の Proc、target_class は見つかったクラス
+    # C: include/mruby/proc.h MRB_PROC_ALIAS
+    PROC_ALIAS  = 8192
     PROC_CREF   = 16_384
     PROC_METHOD_FLAGS = PROC_STRICT | PROC_SCOPE | PROC_CREF # vm.c の vm_define_method と mrb_method_proc_new
 
@@ -230,6 +233,13 @@ module FpgaV2
     MRB_FL_HAS_GIV = 1 << 31
     # C: include/mruby/class.h MRB_FL_CLASS_EQ_DEFINED
     CLASS_EQ_DEFINED = 1 << 28
+    # private_constant / deprecate_constant が定数に印を付けた (印は隠れた iv の __const_flags__ の Hash)。flags の bit 9 は語の bit 21
+    # C: include/mruby/class.h MRB_FL_CLASS_CONST_FLAGS
+    CLASS_CONST_FLAGS = 1 << 21
+    # C: include/mruby/internal.h MRB_CONST_PRIVATE
+    CONST_PRIVATE = 1
+    # C: include/mruby/internal.h MRB_CONST_DEPRECATED
+    CONST_DEPRECATED = 2
     # 例外の flags の印 (error.c、raise が cause: を渡された例外)。flags の bit 17 は語の bit 29
     # C: src/error.c EXC_CAUSE_GIVEN
     EXC_CAUSE_GIVEN = 1 << 29

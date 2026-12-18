@@ -225,19 +225,16 @@ class Module
     result
   end
 
-  # alias_method (class.c の mrb_mod_alias、名前は n)
+  # alias_method (class.c の mrb_mod_alias、名前は n)。新しい名前を返す
   # C: src/class.c mrb_mod_alias
   def alias_method(*args)
     __fpga_check_argc(args, 2, 2) # mrb_get_args の nn
     new_name = __fpga_obj_to_sym(__fpga_aref(args, 0))
     old_name = __fpga_obj_to_sym(__fpga_aref(args, 1))
     c = __fpga_addr(self)
-    unless new_name == old_name # mrb_alias_method
-      e = __fpga_search(c, old_name)
-      __fpga_method_search_error(c, old_name) if e == 0
-      __fpga_method_raw(c, new_name, e) # MRB_PROC_ALIAS の Proc は S5
-    end
-    self
+    __fpga_alias_method(c, new_name, old_name)
+    __fpga_method_added(c, new_name)
+    __fpga_mkval(4, new_name) # L:TAG_SYM
   end
 
   # class_eval / module_eval (ブロックだけ。文字列は NotImplementedError)
@@ -288,6 +285,46 @@ class Module
     row = __fpga_const_lookup(__fpga_addr(mod), id, true) # mrb_const_lookup_at
     return __fpga_ldv(row + 4) if row > 0
     mod.const_missing(__fpga_mkval(4, id)) # L:TAG_SYM
+  end
+
+  # inherit なら祖先と const_in_object_p を、そうでなければ mod の表だけを見る
+  # C: src/class.c const_defined_sym
+  def __fpga_const_defined_sym(mod, id, inherit, top)
+    __fpga_check_const_name_sym(id)
+    return __fpga_const_lookup(__fpga_addr(mod), id, false) > 0 unless inherit # mrb_const_lookup_at
+    __fpga_const_defined(__fpga_addr(mod), id, true, true) || __fpga_const_in_object_p(__fpga_addr(mod), id, top) # mrb_const_defined
+  end
+
+  # C: src/class.c mrb_mod_const_defined
+  def const_defined?(*args)
+    __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
+    path = __fpga_aref(args, 0)
+    inherit = __fpga_alen(args) == 2 ? __fpga_tag(__fpga_aref(args, 1)) > 1 : true # mrb_get_args の b (nil と false は偽)
+    return __fpga_const_defined_sym(self, __fpga_addr(path), inherit, true) if __fpga_tag(path) == 4 # L:TAG_SYM
+    __fpga_ensure_string_type(path)
+    path = __fpga_str_dup_frozen(path)
+    mod = self
+    len = __fpga_ld32(__fpga_addr(path) + 8) # L:S_LEN
+    ptr = __fpga_ld32(__fpga_addr(path) + 16) # L:S_PTR
+    off = 0
+    if len >= 2 && __fpga_ld8(ptr) == 58 && __fpga_ld8(ptr + 1) == 58 # "::"
+      mod = __fpga_obj(__fpga_image(5)) # L:IMG_object_class
+      off = 2
+    end
+    __fpga_name_error(__fpga_intern_str(path), "wrong constant name '%v'", [path]) if off == len
+    while true
+      en = __fpga_str_index(path, __fpga_ld32(__fpga_addr("::") + 16), 2, off) # L:S_PTR mrb_str_index_lit
+      en = len if en == -1
+      id = __fpga_intern(ptr + off, en - off)
+      __fpga_name_error(id, "wrong constant name '%v'", [path]) if (en == len) == false && en + 2 == len # trailing "::"
+      return false unless __fpga_const_defined_sym(mod, id, inherit, off == 0)
+      return true if en == len
+      mod = __fpga_const_get_sym(mod, id, inherit, off == 0)
+      off = en + 2
+      unless __fpga_tag(mod) == 7 && (__fpga_tt(__fpga_addr(mod)) == 9 || __fpga_tt(__fpga_addr(mod)) == 10) # L:TAG_OBJ L:TT_CLASS L:TT_MODULE mrb_class_p mrb_module_p
+        __fpga_raisef(TypeError, "%v does not refer to class/module", [path])
+      end
+    end
   end
 
   # C: src/string.c mrb_str_dup_frozen
@@ -372,7 +409,7 @@ class Module
       k += 1
     end
     __fpga_mcache_clear
-    nil
+    self
   end
 
   # C: src/class.c mod_define_method
@@ -429,8 +466,42 @@ class Module
     __fpga_name_error(id, "constant %n not defined", [__fpga_mkval(4, id)]) if row == 0 # L:TAG_SYM
     v = __fpga_ldv(row + 4)
     __fpga_tbl_delete(__fpga_ld32(__fpga_addr(self) + 60), id) # L:C_IV mrb_iv_remove
+    __fpga_const_flags_set(__fpga_addr(self), id, __fpga_or(1, 2), false) # L:CONST_PRIVATE L:CONST_DEPRECATED 置き直した定数は印が無い
     return nil if __fpga_autoload_check(v) > 0 # 待っている autoload は何も残さずに消える
     v
+  end
+
+  # 名前ごとに、自分の定数に印を付ける (消す)
+  # C: src/class.c mod_const_mark
+  def __fpga_mod_const_mark(names, flag, on)
+    c = __fpga_addr(self)
+    __fpga_check_frozen(c)
+    i = 0
+    while i < __fpga_alen(names)
+      id = __fpga_obj_to_sym(__fpga_aref(names, i))
+      unless __fpga_const_name_p(id) && __fpga_const_lookup(c, id, false) > 0 # mrb_const_lookup_at
+        __fpga_name_error(id, "constant %C::%n not defined", [self, __fpga_mkval(4, id)]) # L:TAG_SYM
+      end
+      __fpga_const_flags_set(c, id, flag, on)
+      i += 1
+    end
+    self
+  end
+
+  # C: src/class.c mrb_mod_private_constant
+  def private_constant(*names)
+    __fpga_mod_const_mark(names, 1, true) # L:CONST_PRIVATE
+  end
+
+  # C: src/class.c mrb_mod_public_constant
+  def public_constant(*names)
+    __fpga_mod_const_mark(names, 1, false) # L:CONST_PRIVATE
+  end
+
+  # 読んだ時の警告 (const_warn_deprecated) は無い (D113)
+  # C: src/class.c mrb_mod_deprecate_constant
+  def deprecate_constant(*names)
+    __fpga_mod_const_mark(names, 2, true) # L:CONST_DEPRECATED
   end
 
   # Module.new { } の中身 (class.c の mrb_mod_initialize)

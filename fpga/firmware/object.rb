@@ -147,6 +147,7 @@ class Object
     if t == 9 || t == 10 # L:TT_CLASS L:TT_MODULE
       __fpga_copy_class(dest, obj)
       __fpga_iv_copy(dest, obj) # 名前 (__classname__) は C_NAME の欄なので写さない (D04)
+      __fpga_const_flags_copy(__fpga_addr(dest), __fpga_addr(obj))
       __fpga_st32(__fpga_addr(dest) + 24, 0) # L:C_NAME
       __fpga_st32(__fpga_addr(dest) + 28, 0) # L:C_OUTER
     end

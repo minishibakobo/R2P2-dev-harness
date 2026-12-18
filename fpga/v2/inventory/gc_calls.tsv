@@ -141,36 +141,47 @@ class.rb Kernel#respond_to_missing?	src/kernel.c mrb_false		arena_restore arena_
 class.rb Kernel#send	mrbgems/mruby-metaprog/src/metaprog.c mrb_f_send	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Kernel#singleton_class	mrbgems/mruby-metaprog/src/metaprog.c mrb_singleton_class	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#__fpga_attr_define	src/class.c mod_attr_define (D15)	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
-class.rb Module#__fpga_mod_visibility	src/class.c mrb_mod_visibility	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Module#__fpga_mod_class_method_visibility	src/class.c mod_class_method_visibility	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Module#__fpga_mod_visibility	src/class.c mod_set_visibility	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#__fpga_prepare_name	src/class.c prepare_name_common	free realloc	arena_restore arena_save barrier free realloc	
+class.rb Module#__fpga_visibility_result	src/class.c visibility_result		arena_restore arena_save barrier free realloc	
+class.rb Module#append_features	src/class.c mrb_mod_append_features	barrier	arena_restore arena_save barrier free realloc	
 class.rb Module#attr_accessor	src/class.c mrb_mod_attr_accessor	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#attr_reader	src/class.c mrb_mod_attr_reader	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#attr_writer	src/class.c mrb_mod_attr_writer	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
-class.rb Module#const_defined?	src/class.c mrb_mod_const_defined	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 class.rb Module#dup	src/class.c mrb_mod_dup	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Module#extend_object	src/class.c mrb_mod_extend_object	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#include	src/class.c mrb_mod_include	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#module_function	src/class.c mrb_mod_module_function	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#prepend	src/class.c mrb_mod_prepend	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Module#prepend_features	src/class.c mrb_mod_prepend_features	barrier	arena_restore arena_save barrier free realloc	
 class.rb Module#private	src/class.c mrb_mod_private	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Module#private_class_method	src/class.c mrb_mod_private_class_method	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#protected	src/class.c mrb_mod_protected	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#public	src/class.c mrb_mod_public	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Module#public_class_method	src/class.c mrb_mod_public_class_method	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Object#__fpga_alias_method	src/class.c mrb_alias_method	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_autoload_define	src/variable.c mrb_autoload_define	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_autoload_load	src/variable.c autoload_load	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
 class.rb Object#__fpga_autoload_path	src/variable.c mrb_autoload_path		arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_check_const_name_sym	src/class.c check_const_name_sym		arena_restore arena_save barrier free realloc	
+class.rb Object#__fpga_check_feature_base	src/class.c check_feature_base		arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_check_if_class_or_module	src/class.c check_if_class_or_module		arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_check_type_module	src/object.c mrb_check_type	barrier free realloc	arena_restore arena_save barrier free realloc	
-class.rb Object#__fpga_check_type_symbol	src/object.c mrb_check_type	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_class_new	src/class.c boot_defclass	barrier	barrier	
 class.rb Object#__fpga_const_defined	src/variable.c const_defined_0	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
+class.rb Object#__fpga_const_flags	src/variable.c mrb_const_flags		arena_restore arena_save barrier free realloc	
+class.rb Object#__fpga_const_flags_copy	src/variable.c mrb_const_flags_copy	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Object#__fpga_const_flags_set	src/variable.c mrb_const_flags_set	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_const_get	src/variable.c mrb_const_get	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+class.rb Object#__fpga_const_get_nohook	src/variable.c const_get_nohook	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
+class.rb Object#__fpga_const_get_noraise	src/variable.c mrb_const_get_noraise	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
 class.rb Object#__fpga_const_hook	src/variable.c const_get	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 class.rb Object#__fpga_const_lookup	src/variable.c const_lookup	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
 class.rb Object#__fpga_const_missing	src/class.c mrb_const_missing	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_const_row	src/variable.c const_get	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
-class.rb Object#__fpga_const_sclass_base	src/variable.c mrb_vm_const_get	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+class.rb Object#__fpga_const_sclass_base	src/variable.c mrb_vm_const_get	arena_restore arena_save barrier free protect realloc		arena_restore arena_save barrier free protect realloc
 class.rb Object#__fpga_const_set	src/variable.c mrb_const_set	barrier free realloc	arena_restore arena_save barrier free realloc	
-class.rb Object#__fpga_const_walk	src/variable.c mrb_vm_const_get	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 class.rb Object#__fpga_define	src/class.c mrb_define_method_raw	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_include_class_new	src/class.c include_class_new		arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_include_module	src/class.c mrb_include_module	barrier	arena_restore arena_save barrier free realloc	
@@ -182,6 +193,7 @@ class.rb Object#__fpga_iv_set	src/variable.c mrb_iv_set	barrier free realloc	are
 class.rb Object#__fpga_iv_tbl	src/variable.c mrb_obj_iv_set (D06)	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_method_added	src/class.c mrb_method_added	free		free
 class.rb Object#__fpga_method_raw	src/class.c mrb_define_method_raw	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Object#__fpga_mod_const_check	src/variable.c mod_const_check		arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_name_class	src/class.c mrb_class_name_class (D04)	barrier free realloc	barrier	free realloc
 class.rb Object#__fpga_obj_iv_set	src/variable.c mrb_obj_iv_set	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_obj_to_sym	src/etc.c mrb_obj_to_sym	free realloc	arena_restore arena_save barrier free realloc	
@@ -206,8 +218,9 @@ class.rb Object#__fpga_singleton	src/class.c prepare_singleton_class	barrier fre
 class.rb Object#__fpga_slot	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save free realloc	barrier
 class.rb Object#__fpga_tbl_delete	src/variable.c iv_del (D06)		free	
 class.rb Object#__fpga_tbl_set	src/variable.c iv_put (D06)	realloc	free	realloc
-class.rb Object#__fpga_vm_const_base	src/variable.c mrb_vm_const_get	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+class.rb Object#__fpga_vm_const_base	src/variable.c mrb_vm_const_get	arena_restore arena_save barrier free protect realloc		arena_restore arena_save barrier free protect realloc
 class.rb Object#__fpga_vm_const_get_noraise	src/variable.c mrb_vm_const_get_noraise	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
+class.rb Object#__fpga_vm_const_get_path	src/variable.c mrb_vm_const_get_path	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 class.rb Object#__fpga_vm_define_method	src/vm.c vm_define_method	barrier free realloc	arena_restore arena_save barrier free realloc	
 enum.rb Enumerable#__update_hash	src/enum.c enum_update_hash		arena_restore arena_save barrier free realloc	
 enum.rb Enumerable.__update_hash	src/enum.c enum_update_hash		arena_restore arena_save barrier free realloc	
@@ -480,20 +493,26 @@ kwargs.rb Object#__fpga_op_enter_kw	src/vm.c vm_op_enter	barrier free protect re
 kwargs.rb Object#__fpga_op_kwpack	src/vm.c hash_new_from_regs	barrier realloc	arena_restore arena_save barrier free realloc	
 module.rb BasicObject#instance_eval	src/vm.c mrb_obj_instance_eval	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Kernel#lambda	src/proc.c proc_lambda		arena_restore arena_save barrier free realloc	
+module.rb Module#__fpga_const_defined_sym	src/class.c const_defined_sym	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
 module.rb Module#__fpga_const_get_sym	src/class.c const_get_sym	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 module.rb Module#__fpga_const_in_object_p	src/class.c const_in_object_p	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
 module.rb Module#__fpga_const_short_of_object_p	src/class.c const_short_of_object_p	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
+module.rb Module#__fpga_mod_const_mark	src/class.c mod_const_mark	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 module.rb Module#__fpga_str_dup_frozen	src/string.c mrb_str_dup_frozen	free		free
 module.rb Module#alias_method	src/class.c mrb_mod_alias	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Module#ancestors	src/class.c mrb_mod_ancestors	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Module#autoload	src/class.c mrb_mod_autoload	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Module#autoload?	src/class.c mrb_mod_autoload_p		arena_restore arena_save barrier free realloc	
+module.rb Module#const_defined?	src/class.c mrb_mod_const_defined	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 module.rb Module#const_get	src/class.c mrb_mod_const_get	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 module.rb Module#const_missing	src/class.c mrb_mod_const_missing	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Module#const_set	src/class.c mrb_mod_const_set	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Module#define_method	src/class.c mod_define_method	barrier free realloc	arena_restore arena_save barrier free realloc	
+module.rb Module#deprecate_constant	src/class.c mrb_mod_deprecate_constant	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 module.rb Module#method_defined?	src/class.c mrb_mod_method_defined		arena_restore arena_save barrier free realloc	
 module.rb Module#module_eval	src/vm.c mrb_mod_module_eval		arena_restore arena_save barrier free realloc	
+module.rb Module#private_constant	src/class.c mrb_mod_private_constant	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+module.rb Module#public_constant	src/class.c mrb_mod_public_constant	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 module.rb Module#remove_const	src/class.c mrb_mod_remove_const	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Module#undef_method	src/class.c mrb_mod_undef	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Object#__fpga_caller_scope_vis	src/class.c caller_scope_visibility (D19)		arena_restore arena_save barrier free realloc	

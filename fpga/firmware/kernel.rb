@@ -226,9 +226,8 @@ module Kernel
       t = __fpga_tag(outer) == 7 ? __fpga_tt(__fpga_addr(outer)) : 0 # L:TAG_OBJ
       return nil unless t == 9 || t == 10 || t == 11 # L:TT_CLASS L:TT_MODULE L:TT_SCLASS
       return nil unless __fpga_tag(__fpga_aref(path, i)) == 4 # L:TAG_SYM
-      row = __fpga_const_walk(__fpga_addr(outer), __fpga_addr(__fpga_aref(path, i)), false, i < __fpga_alen(path) - 1) # mrb_const_get_noraise (const_get_nohook)
-      return nil if row == 0
-      outer = __fpga_ldv(row + 4)
+      outer = __fpga_const_get_noraise(__fpga_addr(outer), __fpga_addr(__fpga_aref(path, i)), i < __fpga_alen(path) - 1)
+      return nil if __fpga_tag(outer) == 6 # L:TAG_UNDEF
       i += 1
     end
     __fpga_obj_freeze("constant")
@@ -433,6 +432,7 @@ class Object
     __fpga_st32(clone + 8, __fpga_ld32(klass + 8)) # L:C_SUPER
     if __fpga_ld32(klass + 60) > 0 # L:C_IV
       __fpga_iv_copy(__fpga_obj(clone), __fpga_obj(klass))
+      __fpga_const_flags_copy(clone, klass)
     end
     __fpga_st32(clone + 28, __fpga_addr(obj)) # L:C_OUTER __attached__
     __fpga_st32(clone + 12, __fpga_mt_copy(__fpga_ld32(klass + 12))) # L:C_MT
