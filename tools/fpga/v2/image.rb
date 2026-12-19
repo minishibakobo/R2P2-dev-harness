@@ -41,8 +41,8 @@ module FpgaV2
       ["ZeroDivisionError", "StandardError", :class], ["SyntaxError", "ScriptError", :class], ["IndexError", "StandardError", :class],
       ["KeyError", "IndexError", :class], ["NoMatchingPatternError", "StandardError", :class],
       ["SystemStackError", "Exception", :class], ["NoMemoryError", "Exception", :class],
-      # gem の C が起動で定義するクラス (picoruby-env と picoruby-gpio の gem_init の mrb_define_class_id)
-      ["ENVClass", "Object", :class], ["GPIO", "Object", :class]
+      # gem の C が起動で定義するクラス (picoruby-env、picoruby-machine、picoruby-gpio の gem_init の mrb_define_class_id)
+      ["ENVClass", "Object", :class], ["Machine", nil, :module], ["GPIO", "Object", :class]
     ].freeze
     # インスタンスの tt (boot_defclass と MRB_SET_INSTANCE_TT をする所: class.c、error.c、string.c、array.c、hash.c、range.c、proc.c、symbol.c、numeric.c、object.c)。
     # ほかのクラスは親から継ぐ (class.c の boot_defclass)

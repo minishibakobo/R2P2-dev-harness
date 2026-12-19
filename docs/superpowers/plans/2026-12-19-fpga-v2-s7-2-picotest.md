@@ -42,7 +42,9 @@ gem の並びは host の build の `mrb_init_mrbgems` の順 (依存の順) に
 - host の PicoRuby では gem は起動で全部読まれ、`require "json"` は false を返す (picoruby-require の `extern` が prebuilt_gems の表で答える)
 - json の test の `setup` は `femtoruby?` を呼び、それが `ENV['RUBY']` を読むので ENV が要る
 - midibase と midibase-mml は `Machine.uptime_us` を呼ぶ (picoruby-machine の C)。logger は picoruby-time、marshal は pack、benchmark は machine と picorubyvm、yaml は vfs と littlefs が要るので、それぞれ C を写す後の段
-- host の build (`build_config/fpga-tools.rb`) に logger・marshal・yaml・benchmark は入っていない。後の段で足す時に build を作り直す
+- host の build (`build_config/fpga-tools.rb`) には stdlib の gembox で logger・marshal・yaml・benchmark も入っている (prebuilt の表にある)。ref の像に無いので、それらの require は ref で LoadError になる (D106)
+- picoruby-require の mrblib は `$LOADED_FEATURES` を ["require"] から始め直すので、C の init が積んだ表は残らない。`require` は `extern` (prebuilt の表) で false を返し、名前を積む
+- 足りなかった C (test で見つかったもの): String#tr / tr! / tr_s / tr_s!、start_with? / end_with?、strip の 6 つ (mruby-string-ext)、Integer#chr (mruby-string-ext)、Module#remove_method (mruby-metaprog と class.c の mrb_remove_method)
 
 ## 後の段
 

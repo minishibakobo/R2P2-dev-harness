@@ -16,13 +16,16 @@ module FpgaV2
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "gem_scope.tsv")
     SAME_MIN = File.join(ACCEPT_DIR, "gem_same_min.txt")
-    # この段の対象 (mrblib だけで、C に頼らない gem)
-    GEMS = %w[picoruby-json picoruby-uri picoruby-picooptparse].freeze
+    # 対象の gem (計画 S7-2: C を写した require と env、mrblib だけの json・uri・picooptparse。S7-3: Machine の時間を写した midibase と midibase-mml)
+    GEMS = %w[picoruby-require picoruby-env picoruby-json picoruby-midibase picoruby-midibase-mml picoruby-uri picoruby-picooptparse].freeze
     SEPARATOR = "----\n"
     # 範囲外の理由 (乖離表の範囲の行) と、test の本文に無ければならないもの
     REASONS = {
+      "D30" => /\beval\b/,
+      "D106" => /\bFile\b|\bDir\b|__dir__|require_relative|\$LOAD_PATH/,
       "D36" => /\\\\u\h{4}|\.pack\(|\.unpack/,
-      "D37" => /\binstance_method\b|\bmethod\(/
+      "D37" => /\binstance_method\b|\bmethod\(/,
+      "D38" => /\bPlayer\.new\b|\bTask\b/
     }.freeze
     DEVIATIONS = File.join(ROOT, "docs", "fpga-v2-deviations.md")
 
