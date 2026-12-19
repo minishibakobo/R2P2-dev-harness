@@ -1126,12 +1126,16 @@ module FpgaV2
       vm_exec_leave(NIL)
     end
 
-    # vm.c の mrb_task_across_c_boundary: cibase より上に cci > 0 のフレームか firmware のフレーム (C の関数の写し) がある (D105)
+    # vm.c の mrb_task_across_c_boundary: cibase より上に cci > 0 のフレームか firmware のフレーム (C の関数の写し) がある。
+    # 命令の罠のフレーム (D11 の続きの種類が CONT_ADVANCE ほか) は vm.c の中の道なので数えない (D105)
+    TRAP_CONTS = [CONT_ADVANCE, CONT_SEND, CONT_VALUE, CONT_KWSEND, CONT_BLKSEND].freeze
     def across_c_boundary?
       base = r32(@ctx + CTX_CIBASE)
       ci = @f.addr
       while ci > base
-        return true if r8(ci + CI_CCI) > 0 || r32(r32(ci + CI_PROC) + P_BODY) < @heap_start
+        trap = TRAP_CONTS.include?(r8(ci + CI_CONT))
+        by_trap = TRAP_CONTS.include?(r8(ci - CI_SIZE + CI_CONT)) # 罠が呼んだフレームの cci (CINFO_SKIP) も
+        return true if !trap && ((r8(ci + CI_CCI) > 0 && !by_trap) || r32(r32(ci + CI_PROC) + P_BODY) < @heap_start)
 
         ci -= CI_SIZE
       end

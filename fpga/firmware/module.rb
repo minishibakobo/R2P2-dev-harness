@@ -185,7 +185,7 @@ class BasicObject
   def instance_eval(*args, &blk)
     __fpga_check_argc(args, 0, 1) # MRB_ARGS_OPT(1)
     __fpga_raise(NotImplementedError, "instance_eval with string not implemented") if __fpga_alen(args) == 1
-    c = __fpga_tag(self) == 7 ? __fpga_singleton(self) : __fpga_addr(__fpga_class_of(self)) # L:TAG_OBJ mrb_singleton_class_ptr (即値は S5)
+    c = __fpga_singleton_class_ptr(self)
     __fpga_eval_under(self, blk, c)
   end
 end

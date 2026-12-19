@@ -1,7 +1,7 @@
 # firmware: mruby-task (mrbgems/mruby-task/src/task.c) の sleep_ms と scheduler (task の context の切り替え、execute_task、mrb_tick、
 # task_run_body、mrb_task_run) と、FPGA の HAL (ports/posix/task_hal.c の形を板のモデルの mmio で、D102)。時刻は全 task が待つ時だけ進む (D100)。
 # task の状態は mrb_state.task (layout.rb の IMG_task_*)、task の構造体は layout.rb の TK_* (c は中の mrb_context、CTX_*)。
-# task の Ruby の API (Task.new ほか、Task の物) は S7-6b、Task::Queue と Task#raise は S7-6c (D141)
+# Task の Ruby の API はこの file の後ろ。Task::Queue と Task#raise は S7-6c (D141)
 module Kernel
   # C: mrbgems/mruby-task/src/task.c mrb_f_sleep_ms
   def sleep_ms(ms)
@@ -59,7 +59,8 @@ class Object
 
   # C の関数の中か (vm.c の mrb_task_across_c_boundary: 今の context の cibase より上に cci > 0 の ci があるか。Fiber は無い、D132)。
   # firmware のフレーム (像の中の Proc) は C の関数の写し。呼んだ C の関数そのもの (上に続く firmware のフレームの並び) は数えず、
-  # その下に cci > 0 のフレームか firmware のフレームがあれば真 (D105)
+  # その下に cci > 0 のフレームか firmware のフレームがあれば真。命令の罠のフレーム (D11 の続きの種類が 1〜3、6、7) は
+  # vm.c の中の道 (OP_SUPER ほか) なので数えない (D105)
   # C: src/vm.c mrb_task_across_c_boundary (D105)
   def __fpga_task_across_c_boundary
     heap = __fpga_image(1085) # L:IMG_heap_start
@@ -67,10 +68,19 @@ class Object
     base = __fpga_ld32(__fpga_image(0) + 16) # L:IMG_c L:CTX_CIBASE
     ci -= 64 while ci > base && __fpga_ld32(ci + 8) < heap # L:CI_SIZE L:CI_PROC
     while ci > base
-      return true if __fpga_ld8(ci + 1) > 0 || __fpga_ld32(ci + 8) < heap # L:CI_CCI L:CI_PROC
+      trap = __fpga_task_trap_frame_p(ci)
+      by_trap = __fpga_task_trap_frame_p(ci - 64) # L:CI_SIZE 罠が呼んだフレームの cci (CINFO_SKIP) も数えない
+      return true if trap == false && ((__fpga_ld8(ci + 1) > 0 && by_trap == false) || __fpga_ld32(ci + 8) < heap) # L:CI_CCI L:CI_PROC
       ci -= 64 # L:CI_SIZE
     end
     false
+  end
+
+  # 命令の罠のフレームか (D11 の続きの種類が CONT_ADVANCE、CONT_SEND、CONT_VALUE、CONT_KWSEND、CONT_BLKSEND)
+  # C: none (D105)
+  def __fpga_task_trap_frame_p(ci)
+    k = __fpga_ld8(ci + 3) # L:CI_CONT
+    k == 1 || k == 2 || k == 3 || k == 6 || k == 7 # L:CONT_ADVANCE L:CONT_SEND L:CONT_VALUE L:CONT_KWSEND L:CONT_BLKSEND
   end
 
   # 走っている task (mrb->c の task、root の context なら 0)。mrb->c は task の mrb_task の中の c (MRB2TASK_C)。Fiber は無い (D132)
@@ -201,14 +211,16 @@ class Object
     __fpga_st32(c + 28, 0) # L:CTX_STATUS L:TASK_CREATED
   end
 
-  # task の物 (Task の data object の self と mrb_gc_register) は Task の class を写す時 (S7-6b) に作る。今は self は nil (D141)
-  # C: mrbgems/mruby-task/src/task.c task_create_common (D141)
+  # C: mrbgems/mruby-task/src/task.c task_create_common
   def __fpga_task_create_common(pr, name, priority)
     t = __fpga_task_alloc
     __fpga_st8(t + 4, priority) # L:TK_PRIORITY
     __fpga_st8(t + 5, 2) # L:TK_STATUS L:TASK_STATUS_READY
     __fpga_st8(t + 6, 0) # L:TK_REASON L:TASK_REASON_NONE
     __fpga_stv(t + 16, name) # L:TK_NAME
+    task_obj = __fpga_obj(__fpga_data_object_alloc(__fpga_addr(Task), t, 2)) # L:DATA_TYPE_TASK mrb_class_get(mrb, "Task")
+    __fpga_stv(t + 40, task_obj) # L:TK_SELF
+    __fpga_gc_register(task_obj)
     __fpga_task_init_context(t, pr)
     __fpga_task_q_insert(t)
     r = __fpga_image(1098) # L:IMG_task_q_ready
@@ -218,8 +230,8 @@ class Object
     t
   end
 
-  # mrc_create_task (picoruby-mruby の mrc_utils.c) から呼ぶ。Task の物が無いので、t->self の代わりに mrb_task の番地を返す (D141)
-  # C: mrbgems/mruby-task/src/task.c mrb_create_task (D141)
+  # mrc_create_task (picoruby-mruby の mrc_utils.c) から呼ぶ
+  # C: mrbgems/mruby-task/src/task.c mrb_create_task
   def __fpga_create_task(pr, name, priority, top_self)
     __fpga_task_check_scheduler_lock
     prio = 128 # L:TASK_PRIORITY_DEFAULT
@@ -231,7 +243,7 @@ class Object
     name_val = __fpga_tag(name) == 0 ? "(noname)" : name # L:TAG_NIL
     t = __fpga_task_create_common(pr, name_val, prio)
     __fpga_stv(__fpga_ld32(__fpga_ld32(t + 72 + 12) + 16), top_self) unless __fpga_tag(top_self) == 0 # L:TK_C L:CTX_CI L:CI_STACK L:TAG_NIL
-    t
+    __fpga_ldv(t + 40) # L:TK_SELF
   end
 
   # 走らせる task の Task#raise を受け、mrb_vm_exec で task の ci から続ける。捕まらなかった例外は結果になる (exception_as_result、
@@ -438,5 +450,426 @@ class Object
   def __fpga_int32(x)
     u = __fpga_and(x, 4294967295)
     u >= 2147483648 ? u - 4294967296 : u
+  end
+end
+
+# Task の Ruby の API (task.c の mrb_mruby_task_gem_init の mrb_define_*)。Task の物は class Task (CDATA) の data object で、
+# data は mrb_task の番地 (mrb_task_type は DATA_TYPE_TASK、D108)
+class Task
+  # C: mrbgems/mruby-task/src/task.c mrb_task_s_new
+  def self.new(name: __fpga_undef, priority: __fpga_undef, &blk)
+    __fpga_raise(ArgumentError, "tried to create task without a block") if __fpga_tag(blk) == 0 # L:TAG_NIL
+    name_val = nil
+    prio = 128 # L:TASK_PRIORITY_DEFAULT
+    unless __fpga_tag(name) == 6 # L:TAG_UNDEF
+      __fpga_raise(TypeError, "name must be a String") unless __fpga_tag(name) == 7 && __fpga_tt(__fpga_addr(name)) == 18 # L:TAG_OBJ L:TT_STRING
+      name_val = name
+    end
+    unless __fpga_tag(priority) == 6 # L:TAG_UNDEF
+      __fpga_raise(TypeError, "priority must be an Integer") unless __fpga_tag(priority) == 3 # L:TAG_INT
+      prio = priority
+      __fpga_raise(ArgumentError, "priority must be 0-255") if prio < 0 || prio > 255
+    end
+    t = __fpga_task_create_common(__fpga_addr(blk), name_val, prio)
+    __fpga_ldv(t + 40) # L:TK_SELF
+  end
+
+  # root の context は main の task (Task.current が初めて呼ばれた時に作る。queue には入らない)
+  # C: mrbgems/mruby-task/src/task.c mrb_task_s_current
+  def self.current
+    running = __fpga_task_running
+    return __fpga_ldv(running + 40) if running > 0 # L:TK_SELF
+    if __fpga_image(1104) == 0 # L:IMG_task_main_task
+      data = __fpga_data_object_alloc(__fpga_addr(self), 0, 2) # L:DATA_TYPE_TASK
+      t = __fpga_calloc(1, 120) # L:TK_SIZE
+      __fpga_st8(t + 4, 0) # L:TK_PRIORITY
+      __fpga_st8(t + 5, 3) # L:TK_STATUS L:TASK_STATUS_RUNNING
+      __fpga_stv(t + 16, "main") # L:TK_NAME
+      __fpga_stv(t + 40, __fpga_obj(data)) # L:TK_SELF
+      __fpga_st32(data + 12, t) # L:D_DATA
+      __fpga_gc_register(__fpga_ldv(t + 40)) # L:TK_SELF
+      __fpga_st32(1104 * 4, t) # L:IMG_task_main_task L:WORD
+    end
+    __fpga_ldv(__fpga_image(1104) + 40) # L:IMG_task_main_task L:TK_SELF
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_s_list
+  def self.list
+    ary = __fpga_obj(__fpga_ary_new_capa(0))
+    i = 0
+    while i < 4 # MRB_NUM_TASK_QUEUE
+      t = __fpga_image(1097 + i) # L:IMG_task_q_dormant
+      while t > 0
+        ary.__fpga_push1(__fpga_ldv(t + 40)) # L:TK_SELF
+        t = __fpga_ld32(t + 0) # L:TK_NEXT
+      end
+      i += 1
+    end
+    ary
+  end
+
+  # root の context からは ready の task を 1 つ走らせる (task_run_one_iteration)。task の中は切り替えを頼む
+  # C: mrbgems/mruby-task/src/task.c mrb_task_s_pass
+  def self.pass
+    if __fpga_image(0) == __fpga_image(1) # L:IMG_c L:IMG_root_c
+      __fpga_task_run_one_iteration
+    else
+      __fpga_raise(RuntimeError, "can't pass across C function boundary") if __fpga_task_across_c_boundary
+      __fpga_st32(1103 * 4, 1) # L:IMG_task_switching L:WORD
+    end
+    nil
+  end
+
+  # 排他 (mrb_task_excl_enter と MRB_ENSURE) は無い (D141)
+  # C: mrbgems/mruby-task/src/task.c mrb_task_s_stat (D141)
+  def self.stat
+    data = __fpga_hash_new
+    __fpga_hash_set(data, :tick, __fpga_image(1101)) # L:IMG_task_tick
+    __fpga_hash_set(data, :wakeup_tick, __fpga_image(1102)) # L:IMG_task_wakeup_tick
+    __fpga_hash_set(data, :dormant, __fpga_task_stat_sub(__fpga_image(1097))) # L:IMG_task_q_dormant
+    __fpga_hash_set(data, :ready, __fpga_task_stat_sub(__fpga_image(1098))) # L:IMG_task_q_ready
+    __fpga_hash_set(data, :waiting, __fpga_task_stat_sub(__fpga_image(1099))) # L:IMG_task_q_waiting
+    __fpga_hash_set(data, :suspended, __fpga_task_stat_sub(__fpga_image(1100))) # L:IMG_task_q_suspended
+    data
+  end
+
+  # 名前は C の中で比べる (== を送らない)
+  # C: mrbgems/mruby-task/src/task.c mrb_task_s_get
+  def self.get(name)
+    __fpga_ensure_string_type(name) # mrb_get_args の S
+    i = 0
+    while i < 4 # MRB_NUM_TASK_QUEUE
+      t = __fpga_image(1097 + i) # L:IMG_task_q_dormant
+      while t > 0
+        n = __fpga_ldv(t + 16) # L:TK_NAME
+        return __fpga_ldv(t + 40) if __fpga_tag(n) == 7 && __fpga_tt(__fpga_addr(n)) == 18 && __fpga_str_equal(n, name) # L:TK_SELF L:TAG_OBJ L:TT_STRING
+        t = __fpga_ld32(t + 0) # L:TK_NEXT
+      end
+      i += 1
+    end
+    nil
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_s_run
+  def self.run
+    __fpga_task_run
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_s_tick
+  def self.tick
+    __fpga_image(1101) * 4 # L:IMG_task_tick L:TASK_TICK_UNIT
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_status
+  def status
+    s = __fpga_ld8(__fpga_task_get_ptr(self) + 5) # L:TK_STATUS
+    return :RUNNING if s == 3 # L:TASK_STATUS_RUNNING
+    return :READY if s == 2 # L:TASK_STATUS_READY
+    return :WAITING if s == 4 # L:TASK_STATUS_WAITING
+    return :SUSPENDED if s == 8 # L:TASK_STATUS_SUSPENDED
+    return :DORMANT if s == 0 # L:TASK_STATUS_DORMANT
+    :UNKNOWN
+  end
+
+  # "#<Task:%p 名前:状態>"。名前は String か Symbol、ほかは (unnamed)
+  # C: mrbgems/mruby-task/src/task.c mrb_task_inspect
+  def inspect
+    t = __fpga_task_get_ptr(self)
+    s = __fpga_ld8(t + 5) # L:TK_STATUS
+    status_str = "UNKNOWN"
+    status_str = "RUNNING" if s == 3 # L:TASK_STATUS_RUNNING
+    status_str = "READY" if s == 2 # L:TASK_STATUS_READY
+    status_str = "WAITING" if s == 4 # L:TASK_STATUS_WAITING
+    status_str = "SUSPENDED" if s == 8 # L:TASK_STATUS_SUSPENDED
+    status_str = "DORMANT" if s == 0 # L:TASK_STATUS_DORMANT
+    n = __fpga_ldv(t + 16) # L:TK_NAME
+    if __fpga_tag(n) == 7 && __fpga_tt(__fpga_addr(n)) == 18 # L:TAG_OBJ L:TT_STRING
+      name_str = n
+    elsif __fpga_tag(n) == 4 # L:TAG_SYM
+      name_str = __fpga_sym_str(__fpga_addr(n))
+    else
+      name_str = "(unnamed)"
+    end
+    buf = "\x23<Task:"
+    __fpga_str_cat_str(buf, __fpga_ptr_to_str(t))
+    __fpga_str_cat_str(buf, " ")
+    __fpga_str_cat_str(buf, name_str)
+    __fpga_str_cat_str(buf, ":")
+    __fpga_str_cat_str(buf, status_str)
+    __fpga_str_cat_str(buf, ">")
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_name
+  def name
+    n = __fpga_ldv(__fpga_task_get_ptr(self) + 16) # L:TK_NAME
+    return "(noname)" if __fpga_tag(n) == 0 # L:TAG_NIL
+    n
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_set_name
+  def name=(name)
+    t = __fpga_task_get_ptr(self)
+    __fpga_stv(t + 16, name) # L:TK_NAME
+    name
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_priority
+  def priority
+    __fpga_ld8(__fpga_task_get_ptr(self) + 4) # L:TK_PRIORITY
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_set_priority
+  def priority=(priority)
+    t = __fpga_task_get_ptr(self)
+    priority = __fpga_as_int(priority) # mrb_get_args の "i"
+    __fpga_raise(ArgumentError, "priority must be 0-255") if priority < 0 || priority > 255
+    __fpga_st8(t + 4, priority) # L:TK_PRIORITY
+    s = __fpga_ld8(t + 5) # L:TK_STATUS
+    if s == 2 || s == 3 # L:TASK_STATUS_READY L:TASK_STATUS_RUNNING
+      __fpga_task_q_delete(t)
+      __fpga_task_q_insert(t)
+    end
+    priority
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_suspend
+  def suspend
+    t = __fpga_task_get_ptr(self)
+    __fpga_task_check_scheduler_lock
+    __fpga_suspend_task_internal(t)
+    self
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_resume
+  def resume
+    t = __fpga_task_get_ptr(self)
+    __fpga_task_check_scheduler_lock
+    __fpga_resume_task_internal(t)
+    self
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_terminate
+  def terminate
+    t = __fpga_task_get_ptr(self)
+    __fpga_task_check_scheduler_lock
+    __fpga_terminate_task_internal(t)
+    self
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_close
+  def close
+    __fpga_close_task(self)
+    nil
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_join
+  def join
+    t = __fpga_task_get_ptr(self)
+    __fpga_raise(RuntimeError, "join can only be called from running task") if __fpga_image(0) == __fpga_image(1) # L:IMG_c L:IMG_root_c
+    current = __fpga_task_running
+    __fpga_raise(ArgumentError, "can't join self") if t == current
+    return __fpga_ldv(t + 56) if __fpga_ld8(t + 5) == 0 # L:TK_RESULT L:TK_STATUS L:TASK_STATUS_DORMANT
+    __fpga_raise(RuntimeError, "can't join across C function boundary") if __fpga_task_across_c_boundary
+    __fpga_task_check_scheduler_lock
+    __fpga_task_raise_at_wait(current)
+    __fpga_task_q_delete(current)
+    __fpga_st8(current + 5, 4) # L:TK_STATUS L:TASK_STATUS_WAITING
+    __fpga_st8(current + 6, 4) # L:TK_REASON L:TASK_REASON_JOIN
+    __fpga_st32(current + 32, t) # L:TK_JOIN
+    __fpga_task_q_insert(current)
+    __fpga_st32(1103 * 4, 1) # L:IMG_task_switching L:WORD
+    __fpga_ldv(t + 56) # L:TK_RESULT
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_value
+  def value
+    __fpga_task_value(self)
+  end
+end
+
+module Kernel
+  # C: mrbgems/mruby-task/src/task.c mrb_f_sleep
+  def sleep(sec = __fpga_undef)
+    __fpga_f_sleep(sec)
+  end
+
+  # mrb_define_module_function_id の特異メソッドの側
+  # C: mrbgems/mruby-task/src/task.c mrb_f_sleep
+  def self.sleep(sec = __fpga_undef)
+    __fpga_f_sleep(sec)
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_f_usleep
+  def usleep(usec)
+    __fpga_f_usleep(usec)
+  end
+
+  # mrb_define_module_function_id の特異メソッドの側
+  # C: mrbgems/mruby-task/src/task.c mrb_f_usleep
+  def self.usleep(usec)
+    __fpga_f_usleep(usec)
+  end
+end
+
+class Object
+  # TASK_GET_PTR_OR_RAISE: mrb_data_get_ptr (Task でなければ TypeError) の data が NULL (close した task) なら ArgumentError
+  # C: mrbgems/mruby-task/src/task.c TASK_GET_PTR_OR_RAISE
+  def __fpga_task_get_ptr(obj)
+    t = __fpga_data_get_ptr(obj, 2) # L:DATA_TYPE_TASK
+    __fpga_raise(ArgumentError, "invalid task") if t == 0
+    t
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_task_value
+  def __fpga_task_value(task)
+    t = __fpga_data_check_get_ptr(task, 2) # L:DATA_TYPE_TASK
+    return nil if t == 0
+    __fpga_ldv(t + 56) # L:TK_RESULT
+  end
+
+  # 引数が無ければ task を SUSPENDED にする (root の context では何もしない)。秒は uint32_t の µs に収まる所までで、待った秒を返す
+  # C: mrbgems/mruby-task/src/task.c mrb_f_sleep
+  def __fpga_f_sleep(sec)
+    if __fpga_tag(sec) == 6 # L:TAG_UNDEF
+      return nil if __fpga_image(0) == __fpga_image(1) # L:IMG_c L:IMG_root_c
+      __fpga_raise(RuntimeError, "can't sleep across C function boundary") if __fpga_task_across_c_boundary
+      __fpga_task_check_scheduler_lock
+      t = __fpga_task_running
+      __fpga_task_raise_at_wait(t)
+      __fpga_task_q_delete(t)
+      __fpga_st8(t + 5, 8) # L:TK_STATUS L:TASK_STATUS_SUSPENDED
+      __fpga_task_q_insert(t)
+      __fpga_st32(1103 * 4, 1) # L:IMG_task_switching L:WORD
+      return nil
+    end
+    f = __fpga_as_float(sec) # mrb_get_args の "|f"
+    __fpga_raise(ArgumentError, "time interval must be positive") if __fpga_f64_cmp(f, 0) < 0
+    sec_max = 4294 # (mrb_int)(UINT32_MAX / 1000000)
+    if __fpga_f64_cmp(f, __fpga_f64_from_int(sec_max)) > 0
+      ms = sec_max * 1000
+    else
+      ms = __fpga_f64_to_int(__fpga_f64_mul(f, __fpga_f64_from_int(1000))) # (mrb_int)(sec * 1000)
+    end
+    __fpga_sleep_ms_impl(__fpga_uint32(ms))
+    ms / 1000
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_f_usleep
+  def __fpga_f_usleep(usec)
+    usec = __fpga_as_int(usec) # mrb_get_args の "i"
+    __fpga_raise(ArgumentError, "time interval must be positive") if usec < 0
+    __fpga_sleep_us_impl(__fpga_uint32(usec))
+    usec
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_stat_sub
+  def __fpga_task_stat_sub(queue)
+    stat = __fpga_hash_new
+    tasks = __fpga_obj(__fpga_ary_new_capa(0))
+    curr = queue
+    count = 0
+    while curr > 0
+      count += 1
+      tasks.__fpga_push1(__fpga_ldv(curr + 40)) # L:TK_SELF
+      curr = __fpga_ld32(curr + 0) # L:TK_NEXT
+    end
+    __fpga_hash_set(stat, :count, count)
+    __fpga_hash_set(stat, :tasks, tasks)
+    stat
+  end
+
+  # scheduler_hook は無い (D141)
+  # C: mrbgems/mruby-task/src/task.c task_run_one_iteration (D141)
+  def __fpga_task_run_one_iteration
+    t = __fpga_image(1098) # L:IMG_task_q_ready
+    return nil if t == 0
+    return nil if __fpga_task_cleanup_if_stopped(t)
+    __fpga_execute_task(t)
+    nil
+  end
+
+  # WAITING と DORMANT の task も SUSPENDED にする
+  # C: mrbgems/mruby-task/src/task.c suspend_task_internal
+  def __fpga_suspend_task_internal(t)
+    return nil if __fpga_ld8(t + 5) == 8 # L:TK_STATUS L:TASK_STATUS_SUSPENDED
+    need_switch = t == __fpga_image(1098) || __fpga_ld8(t + 5) == 3 # L:IMG_task_q_ready L:TK_STATUS L:TASK_STATUS_RUNNING
+    __fpga_task_change_state(t, 8) # L:TASK_STATUS_SUSPENDED
+    __fpga_st32(1103 * 4, 1) if need_switch # L:IMG_task_switching L:WORD
+    nil
+  end
+
+  # C: mrbgems/mruby-task/src/task.c resume_task_internal
+  def __fpga_resume_task_internal(t)
+    return nil unless __fpga_ld8(t + 5) == 8 # L:TK_STATUS L:TASK_STATUS_SUSPENDED
+    reason = __fpga_ld8(t + 6) # L:TK_REASON
+    target = reason == 0 ? 2 : 4 # L:TASK_REASON_NONE L:TASK_STATUS_READY L:TASK_STATUS_WAITING
+    __fpga_task_change_state(t, target)
+    r = __fpga_image(1098) # L:IMG_task_q_ready
+    if target == 2 && r > 0 && __fpga_ld8(r + 5) == 3 # L:TASK_STATUS_READY L:TK_STATUS L:TASK_STATUS_RUNNING
+      __fpga_st32(1103 * 4, 1) if __fpga_ld8(t + 4) < __fpga_ld8(r + 4) # L:IMG_task_switching L:WORD L:TK_PRIORITY L:TK_PRIORITY
+    end
+    reason = __fpga_ld8(t + 6) # L:TK_REASON
+    qw = __fpga_ld32(t + 36) # L:TK_QUEUE_WAKEUP
+    if reason == 1 || (reason == 8 && (qw == 4294967295) == false) # L:TASK_REASON_SLEEP L:TASK_REASON_QUEUE
+      task_wakeup = reason == 1 ? __fpga_ld32(t + 32) : qw # L:TASK_REASON_SLEEP L:TK_WAKEUP
+      w = __fpga_image(1102) # L:IMG_task_wakeup_tick
+      __fpga_st32(1102 * 4, task_wakeup) if w == 4294967295 || __fpga_int32(task_wakeup - w) < 0 # L:IMG_task_wakeup_tick L:WORD
+    end
+    nil
+  end
+
+  # Fiber は無い (task_abandon_fibers、D132)
+  # C: mrbgems/mruby-task/src/task.c terminate_task_internal (D132)
+  def __fpga_terminate_task_internal(t)
+    return nil if __fpga_ld8(t + 5) == 0 # L:TK_STATUS L:TASK_STATUS_DORMANT
+    was_running = __fpga_ld8(t + 5) == 3 # L:TK_STATUS L:TASK_STATUS_RUNNING
+    __fpga_task_q_delete(t)
+    __fpga_st8(t + 5, 0) # L:TK_STATUS L:TASK_STATUS_DORMANT
+    __fpga_st32(t + 72 + 28, 5) # L:TK_C L:CTX_STATUS L:TASK_STOPPED
+    __fpga_task_q_insert(t)
+    __fpga_wake_up_join_waiters(t)
+    __fpga_st32(1103 * 4, 1) if was_running # L:IMG_task_switching L:WORD
+    nil
+  end
+
+  # C: mrbgems/mruby-task/src/task.c mrb_close_task
+  def __fpga_close_task(task)
+    __fpga_task_check_scheduler_lock
+    t = __fpga_data_check_get_ptr(task, 2) # L:DATA_TYPE_TASK
+    return nil if t == 0
+    if t == __fpga_image(1104) || ((__fpga_image(0) == __fpga_image(1)) == false && t == __fpga_task_running) # L:IMG_task_main_task L:IMG_c L:IMG_root_c
+      __fpga_raise(RuntimeError, "can't close current task")
+    end
+    __fpga_terminate_task_internal(t)
+    __fpga_task_q_delete(t)
+    __fpga_st32(__fpga_addr(task) + 12, 0) # L:D_DATA DATA_PTR(task) = NULL
+    __fpga_env_detach_all(t + 72) # L:TK_C task_unshare_envs
+    __fpga_task_free(t)
+    nil
+  end
+
+  # task の stack を指している env を閉じる (task の stack が無くなる前に)。svar は無い (D132)
+  # C: src/vm.c mrb_env_detach_all (D132)
+  def __fpga_env_detach_all(c)
+    base = __fpga_ld32(c + 16) # L:CTX_CIBASE
+    ci = __fpga_ld32(c + 12) # L:CTX_CI
+    return nil if base == 0 || ci == 0
+    while ci >= base
+      e = __fpga_ci_env(ci)
+      __fpga_env_unshare(e, true) if e > 0 && __fpga_object_dead_p(e) == false && __fpga_ld32(e + 12) > 0 # L:E_CXT MRB_ENV_ONSTACK_P
+      ci -= 64 # L:CI_SIZE
+    end
+    nil
+  end
+
+  # mrb_task_type の dfree。main の task は GC の登録を外さない (mrb_close の中)
+  # C: mrbgems/mruby-task/src/task.c mrb_task_free
+  def __fpga_task_free(t)
+    return nil if t == 0
+    __fpga_gc_unregister(__fpga_ldv(t + 40)) unless t == __fpga_image(1104) # L:TK_SELF L:IMG_task_main_task
+    __fpga_free(__fpga_ld32(t + 72 + 4)) # L:TK_C L:CTX_STBASE
+    __fpga_free(__fpga_ld32(t + 72 + 16)) # L:TK_C L:CTX_CIBASE
+    __fpga_free(t)
+    nil
   end
 end

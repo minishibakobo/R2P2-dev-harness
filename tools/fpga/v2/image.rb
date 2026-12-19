@@ -43,7 +43,9 @@ module FpgaV2
       ["KeyError", "IndexError", :class], ["NoMatchingPatternError", "StandardError", :class],
       ["SystemStackError", "Exception", :class], ["NoMemoryError", "Exception", :class],
       # gem の C が起動で定義するクラス (picoruby-env、picoruby-machine、picoruby-base64、picoruby-gpio の gem_init の mrb_define_class_id)
-      ["ENVClass", "Object", :class], ["Machine", nil, :module], ["Base64", nil, :module], ["GPIO", "Object", :class]
+      ["ENVClass", "Object", :class], ["Machine", nil, :module], ["Base64", nil, :module], ["GPIO", "Object", :class],
+      # mruby-task の mrb_mruby_task_gem_init (Task、Task::Error、mrb_init_task_queue の Task::Queue)
+      ["Task", "Object", :class], ["Task::Error", "StandardError", :class], ["Task::Queue", "Object", :class]
     ].freeze
     # インスタンスの tt (boot_defclass と MRB_SET_INSTANCE_TT をする所: class.c、error.c、string.c、array.c、hash.c、range.c、proc.c、symbol.c、numeric.c、object.c)。
     # ほかのクラスは親から継ぐ (class.c の boot_defclass)
@@ -51,7 +53,8 @@ module FpgaV2
       "BasicObject" => :OBJECT, "Object" => :OBJECT, "Module" => :MODULE, "Class" => :CLASS, # class.c の mrb_init_class
       "Exception" => :EXCEPTION, "String" => :STRING, "Array" => :ARRAY, "Hash" => :HASH, "Range" => :RANGE, "Proc" => :PROC,
       "Symbol" => :SYMBOL, "Integer" => :INTEGER, "Float" => :FLOAT, "NilClass" => :FALSE, "TrueClass" => :TRUE, "FalseClass" => :FALSE,
-      "ENVClass" => :CDATA # picoruby-env の mrb_picoruby_env_gem_init
+      "ENVClass" => :CDATA, # picoruby-env の mrb_picoruby_env_gem_init
+      "Task" => :CDATA, "Task::Queue" => :CDATA # mruby-task の mrb_mruby_task_gem_init と mrb_init_task_queue
     }.freeze
     # Object は Kernel を include する (mruby の mrb_init_kernel)
     CORE_INCLUDES = { "Object" => "Kernel" }.freeze
@@ -283,14 +286,18 @@ end
         w32(c + C_SUPER, sup ? @classes.fetch(sup) : 0)
         w32(c + C_MT, mtable(pool: true))
         w32(c + C_ROM, mtable)
-        w32(c + C_NAME, intern(name))
+        w32(c + C_NAME, intern(name.split("::").last))
+        w32(c + C_OUTER, @classes.fetch(name.split("::")[0..-2].join("::"))) if name.include?("::") # mrb_define_class_under の outer
         w32(c + C_IV, ivtable(name == "Object" ? 128 : 16))
         itt = INSTANCE_TT.key?(name) ? TT.fetch(INSTANCE_TT[name]) : (sup ? (r32(@classes[sup] + H_FLAGS) >> H_FLAGS_SHIFT) & INSTANCE_TT_MASK : 0)
         w32(c + H_FLAGS, r32(c + H_FLAGS) | (itt << H_FLAGS_SHIFT))
         @classes[name] = c
       end
-      # 定数 (Object::Integer ...。mruby の mrb_define_class が Object に置く)
-      CORE.each { |name, *| iv_set(r32(@classes["Object"] + C_IV), @syms.fetch(name), TAG_OBJ, @classes[name]) }
+      # 定数 (Object::Integer ...。mruby の mrb_define_class が Object に置き、mrb_define_class_under が outer に置く)
+      CORE.each do |name, *|
+        *outer, base = name.split("::")
+        iv_set(r32(@classes[outer.empty? ? "Object" : outer.join("::")] + C_IV), @syms.fetch(base), TAG_OBJ, @classes[name])
+      end
       # include (iclass を親との間に挟む。iclass は module の表の見出しを共有する)
       CORE_INCLUDES.each { |name, inc| include_module(@classes[name], @classes.fetch(inc)) }
       # クラスの見出しのクラス: クラスはメタクラス、module は Module
@@ -448,11 +455,14 @@ end
       blob = bytes(@fw_bin)
       top = irep_top(blob)
       regs = {} # レジスタ → クラスの番地 (CLASS / MODULE の後)
+      outer = {} # レジスタ → 入れ物のクラスの名前 (class A::B の GETCONST A)
       each_insn(top) do |i|
         case i.name
-        when "LOADNIL", "LOADSELF", "RETURN", "RETNIL", "STOP", "NOP"
+        when "LOADNIL" then outer.delete(i.a)
+        when "LOADSELF", "RETURN", "RETNIL", "STOP", "NOP"
+        when "GETCONST" then outer[i.a] = sym_name(irep_sym(top, i.b))
         when "CLASS", "MODULE"
-          name = sym_name(irep_sym(top, i.b))
+          name = [outer.delete(i.a), sym_name(irep_sym(top, i.b))].compact.join("::")
           regs[i.a] = @classes.fetch(name) { raise Error, "firmware: #{name} is not a core class (add it to Image::CORE)" }
         when "EXEC"
           class_body(regs.fetch(i.a), irep_rep(top, i.b))

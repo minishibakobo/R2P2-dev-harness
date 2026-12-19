@@ -540,6 +540,14 @@ class Object
     end
   end
 
+  # Task の物でない、data が別の型の時は 0 (NULL)
+  # C: src/etc.c mrb_data_check_get_ptr
+  def __fpga_data_check_get_ptr(obj, type)
+    return 0 unless __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 13 # L:TAG_OBJ L:TT_CDATA mrb_data_p
+    return 0 unless __fpga_ld32(__fpga_addr(obj) + 8) == type # L:D_TYPE
+    __fpga_ld32(__fpga_addr(obj) + 12) # L:D_DATA DATA_PTR
+  end
+
   # C: src/etc.c mrb_data_get_ptr
   def __fpga_data_get_ptr(obj, type)
     __fpga_data_check_type(obj, type)
@@ -568,6 +576,7 @@ class Object
   # C: none (D108)
   def __fpga_data_struct_name(type)
     return "ENV" if type == 1 # L:DATA_TYPE_ENV mrb_env_type
+    return "Task" if type == 2 # L:DATA_TYPE_TASK mrb_task_type
     ""
   end
 
@@ -575,5 +584,6 @@ class Object
   # C: none (D108)
   def __fpga_data_dfree(type, ptr)
     __fpga_env_free(ptr) if type == 1 # L:DATA_TYPE_ENV mrb_env_free
+    __fpga_task_free(ptr) if type == 2 # L:DATA_TYPE_TASK mrb_task_free
   end
 end

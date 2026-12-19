@@ -773,6 +773,14 @@ class Object
     __fpga_setreg(a, __fpga_invoke(cls, pr, nil, nil, nil))
   end
 
+  # nil、false、true はそのクラス、Integer・Symbol・Float は 0 (NULL)、ほかは特異クラス
+  # C: src/class.c mrb_singleton_class_ptr
+  def __fpga_singleton_class_ptr(v)
+    t = __fpga_tag(v)
+    return __fpga_singleton(v) if t < 3 || t == 7 # L:TAG_INT L:TAG_OBJ nil、false、true とオブジェクト
+    0
+  end
+
   # 特異クラス (class.c の mrb_singleton_class): オブジェクトとその class の間に SCLASS を挟む
   # C: src/class.c prepare_singleton_class
   def __fpga_singleton(obj)

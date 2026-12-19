@@ -111,6 +111,8 @@ module FpgaV2
     # mrb_data_type の番号 (C は構造体の番地。firmware は番号で struct_name と dfree を引く、D108)
     # C: picoruby-env/src/mruby/env.c mrb_env_type
     DATA_TYPE_ENV = 1
+    # C: mrbgems/mruby-task/src/task.c mrb_task_type
+    DATA_TYPE_TASK = 2
     # RString: 長さ (バイト)、容量、中身の番地
     # C: include/mruby/string.h RString (D04)
     S_LEN  = 8
@@ -499,6 +501,8 @@ module FpgaV2
     TK_NAME        = 16
     TK_WAKEUP      = 32
     TK_JOIN        = 32
+    TK_QUEUE_TARGET = 32
+    TK_QUEUE_WAKEUP = 36
     TK_SELF        = 40
     TK_RESULT      = 56
     TK_C           = 72
@@ -524,6 +528,7 @@ module FpgaV2
     TASK_REASON_NONE  = 0
     TASK_REASON_SLEEP = 1
     TASK_REASON_JOIN  = 4
+    TASK_REASON_QUEUE = 8
     # Task#raise の来る所 (mrb_task.raise_mode)
     # C: mrbgems/mruby-task/include/task.h MRB_TASK_RAISE_NEVER
     TASK_RAISE_NEVER = 2

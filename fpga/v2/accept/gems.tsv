@@ -886,6 +886,103 @@ syntax	defined? sees through a bare begin around one expression	mruby-io picorub
 syntax	defined? on a call carrying a block	-
 syntax	&nil in formal parameters	mruby-task picoruby-logger
 sysfail	mrb_sys_fail without SystemCallError	mruby-kernel-ext
+task	sleep accepts non-negative values	mruby-task picoruby-machine
+task	sleep accepts non-negative float values	mruby-task picoruby-machine
+task	sleep raises ArgumentError for negative integer	mruby-task picoruby-machine
+task	sleep raises ArgumentError for negative float	mruby-task picoruby-machine
+task	usleep accepts non-negative values	mruby-task
+task	usleep raises ArgumentError for negative value	mruby-task
+task	Task.new creates a task	-
+task	Task.new accepts name	-
+task	Task.new accepts priority	mruby-task
+task	Task.new raises without block	-
+task	Task#status returns symbol	mruby-task picoruby-dfu
+task	new task has READY status	mruby-task picoruby-dfu
+task	Task#inspect returns formatted string	-
+task	Task#inspect shows status	-
+task	Task#suspend doesn't raise	mruby-task picoruby-sandbox
+task	Task#resume doesn't raise	mruby-fiber mruby-task picoruby-midibase-mml picoruby-sandbox
+task	Task#terminate doesn't raise	mruby-task picoruby-sandbox
+task	Task#close removes task and is idempotent	mruby-dir mruby-io mruby-task picoruby-dfu picoruby-logger picoruby-sandbox
+task	Task#close rejects current task	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-sandbox
+task	Task.current in root context	mruby-fiber mruby-task
+task	Task.pass yields control	-
+task	Task.stat returns hash	-
+task	Task.stat includes tick	-
+task	Task.stat includes wakeup_tick	-
+task	Task.stat includes queue counts	-
+task	Task.stat tracks task counts	mruby-task picoruby-machine
+task	Task.new accepts different priorities	mruby-task
+task	Task with string name	-
+task	Task without name returns (noname)	-
+task	Task.get does not call a name's == while walking the queues	mruby-dir mruby-io mruby-task picoruby-dfu picoruby-logger picoruby-sandbox
+task	Task.new with block doesn't execute immediately	-
+task	Task.run inside Task.run is a noop	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#value returns exception object for unhandled task errors	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#terminate on self triggers context switch to next task	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	sleep() no-arg suspends the calling task, not another	mruby-fiber mruby-task picoruby-machine picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	join inside a block called from C fails instead of running on	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	join of a finished task inside a block called from C returns its value	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	join inside a synchronously executed proc fails instead of stalling	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	exception raised from C after blocking past the timeslice is rescuable	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a fiber body that outlives the timeslice runs to its end	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a fiber resumed with a switch pending runs to its end	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a fiber resumed under a C frame with a switch pending runs to its end	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	Fiber.yield and a second resume across pending switches	mruby-enumerator mruby-fiber mruby-proc-ext mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a switch pending inside a fiber is honored once the fiber returns	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	sleep inside a fiber parks the task and lets the others run	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	Task.current inside a fiber resumed outside any task is the main task	mruby-fiber mruby-task picoruby-midibase-mml picoruby-sandbox
+task	Task.current and Task.pass inside a fiber	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task that resumed a fiber runs a new body after reset_context	mruby-enumerator mruby-fiber mruby-proc-ext mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	exception raised from C after blocking is not leaked into Task#value	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	scheduler hook fires at every scheduler entry	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	scheduler hook wakes a queue-blocked task in the same iteration	-
+task	setting a new scheduler hook replaces the previous one	-
+task	scheduler hook cleared with NULL stops firing	-
+task	trace hook records the switches of two tasks joined by join	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	trace hook records a queue wakeup made by another task	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	trace hook reports suspend, resume and terminate as state changes	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	trace hook cleared with NULL stops recording	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	closure escaping a closed task survives GC	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-sandbox
+task	closure escaping a task whose context is reinitialized survives GC	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-sandbox
+task	closure escaping a synchronously executed proc survives GC	-
+task	an exception in a synchronously executed proc comes back as its value	-
+task	sleep inside a synchronously executed proc fails instead of stalling	mruby-task picoruby-machine
+task	a pending task switch does not stall a synchronous execution	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a block run by instance_eval on an immediate does not end the task	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	def in instance_eval on an immediate still raises in a task	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Fiber.current in a task	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a Fiber from Fiber.current outlives its closed task	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a Fiber from Fiber.current outlives a synchronous execution	mruby-fiber mruby-task
+task	a fiber transfers back to Fiber.current of its own task	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a task cannot switch to Fiber.current of another task	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task cannot resume Fiber.current of the root context	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task frees its special variables	mruby-dir mruby-io mruby-task picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task that asked for Fiber.current is still preempted	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.current and Task.pass after Fiber.current in a task	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.current after Fiber.current on the root context	mruby-fiber mruby-task
+task	Task#join and Queue#pop inside a fiber	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task parked in nested fibers comes back through them	mruby-enumerator mruby-fiber mruby-proc-ext mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	an exception raised after a fiber was parked reaches its resumer	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	what a parked fiber holds survives a GC	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a fiber left parked by a closed task is over	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task that terminates itself inside a fiber stops	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a fiber under a C frame or entered by transfer stays unswitchable	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	symbol GC keeps the symbols a task holds	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a slice of reductions ends at the same place every time	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a task spinning inside a fiber gives way when its slice ends	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task that asked for Fiber.current gives way when its slice ends	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a task that only calls methods gives way when its slice ends	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#raise reaches a task where it waits	mruby-fiber mruby-task picoruby-machine picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	Task#raise reaches a task that only computes	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#raise unrescued ends the task with the exception	mruby-task picoruby-dfu picoruby-machine picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#raise on the current task and on a finished one	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.__raise_mode on blocking holds a Task#raise until the task waits	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.__raise_mode on blocking lets a Task#raise wake a waiting task	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.__raise_mode never holds a Task#raise past a wait	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#raise on the current task held by its raise mode	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.__raise_mode on the root context and its range	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#raise on a task the exception's #initialize closes	mruby-dir mruby-io mruby-task picoruby-dfu picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
 true	TrueClass	-
 true	TrueClass true	-
 true	TrueClass#&	-

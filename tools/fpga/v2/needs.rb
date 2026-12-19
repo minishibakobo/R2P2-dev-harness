@@ -65,7 +65,7 @@ module FpgaV2
       rows.each { |r| r[4].split.each { |g| gem_of[r[2]] << g unless g == "mruby-core" || g == "-" } }
       out = []
       Accept.names.each do |file|
-        tree = Prism.parse_file(File.join(Accept::TEST_DIR, "#{file}.rb")).value
+        tree = Prism.parse_file(Accept.path(file)).value
         tree.statements.body.each do |st|
           next unless st.is_a?(Prism::CallNode) && st.name == :assert && st.block
 

@@ -12,6 +12,8 @@ module FpgaV2
     ROOT = Build::ROOT
     MRUBY_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems", "picoruby-mruby", "lib", "mruby")
     TEST_DIR = File.join(MRUBY_DIR, "test", "t")
+    # test/t の外の gem の test (mruby-test が gem ごとに走らせる test/*.rb)。名前 → file。名前は test/t のものと重ならない
+    GEM_TESTS = { "task" => File.join(MRUBY_DIR, "mrbgems", "mruby-task", "test", "task.rb") }.freeze
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "scope.tsv")
     IN_SCOPE_MIN = File.join(ACCEPT_DIR, "in_scope_min.txt")
@@ -31,7 +33,10 @@ module FpgaV2
       "D33" => /GC\.stat\b|GC\.(generational_mode|step_limit|interval_ratio|step_ratio)/,
       "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/,
       "D35" => /\\`/,
-      "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$/
+      "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$/,
+      "D141" => /\.raise\b|__raise_mode/,
+      "D142" => /TaskTest|Fiber/,
+      "D143" => /while true/
     }.freeze
 
     Row = Struct.new(:key, :name, :host, :ref, :scope, keyword_init: true)
@@ -42,11 +47,13 @@ module FpgaV2
 
     module_function
 
-    def names = Dir[File.join(TEST_DIR, "*.rb")].map { |f| File.basename(f, ".rb") }.sort
+    def names = (Dir[File.join(TEST_DIR, "*.rb")].map { |f| File.basename(f, ".rb") } + GEM_TESTS.keys).sort
+
+    def path(name) = GEM_TESTS.fetch(name) { File.join(TEST_DIR, "#{name}.rb") }
 
     def files(name)
       [File.join(ACCEPT_DIR, "shim.rb"), File.join(MRUBY_DIR, "test", "assert.rb"), File.join(ACCEPT_DIR, "tally.rb"),
-       File.join(TEST_DIR, "#{name}.rb"), File.join(ACCEPT_DIR, "report.rb")]
+       path(name), File.join(ACCEPT_DIR, "report.rb")]
     end
 
     # host の出力 (report の Time: の行は時間で変わるので消す)
@@ -109,7 +116,7 @@ module FpgaV2
 
     # assert の本文 (assert(...) の行から、同じ字下げの end まで)
     def body(file, name)
-      lines = File.readlines(File.join(TEST_DIR, "#{file}.rb"), encoding: "UTF-8")
+      lines = File.readlines(path(file), encoding: "UTF-8")
       pat = Regexp.escape(name).gsub(/['"]/) { |q| "\\\\?#{q}" } # 本文では 'module\'s' のように \ が付く
       i = lines.index { |l| l =~ /\A(\s*)assert(_[a-z_]+)?\(\s*(['"])#{pat}\3/ } or return nil
       indent = lines[i][/\A\s*/]
@@ -125,7 +132,7 @@ module FpgaV2
         next "#{r[:file]} #{r[:name]}: unknown reason #{r[:code]}" unless re
         next "#{r[:file]} #{r[:name]}: #{r[:code]} is not in the deviations table" unless dev.include?("| #{r[:code]} |")
 
-        text = r[:name] == "*" ? File.read(File.join(TEST_DIR, "#{r[:file]}.rb"), encoding: "UTF-8") : body(r[:file], r[:name])
+        text = r[:name] == "*" ? File.read(path(r[:file]), encoding: "UTF-8") : body(r[:file], r[:name])
         next "#{r[:file]} #{r[:name]}: assert not found" unless text
         next "#{r[:file]} #{r[:name]}: body has no sign of #{r[:code]}" unless text.match?(re)
       end

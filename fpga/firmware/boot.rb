@@ -46,20 +46,20 @@ class Object
       __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD 捕まらなかった例外 (mrb_lib_run の picorb_print_error)
       i += 1
     end
-    t = 0
+    task = nil
     if n > 0
       ir = __fpga_load(__fpga_ld32(progs + (n - 1) * 8))
       if ir == 0
         __fpga_irep_error # load_irep
         __fpga_print_error
       else
-        t = __fpga_create_task(__fpga_proc_new(ir, __fpga_image(5), 0), "main", nil, self) # L:IMG_object_class mrc_create_task
+        task = __fpga_create_task(__fpga_proc_new(ir, __fpga_image(5), 0), "main", nil, self) # L:IMG_object_class mrc_create_task
       end
     end
     __fpga_task_run
     __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD program_end
-    if t > 0
-      result = __fpga_ldv(t + 56) # L:TK_RESULT mrb_task_value
+    unless __fpga_tag(task) == 0 # L:TAG_NIL
+      result = __fpga_task_value(task)
       if __fpga_tag(result) == 7 && __fpga_tt(__fpga_addr(result)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
         __fpga_st32(3 * 4, __fpga_addr(result)) # L:IMG_exc L:WORD vm->exc = mrb_obj_ptr(result)
         __fpga_print_error # program_end

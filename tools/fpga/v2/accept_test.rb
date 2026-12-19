@@ -28,6 +28,12 @@ class FpgaV2AcceptTest < Minitest::Test
     assert_equal A.scope.select { |r| r[:code] == "D116" }.map { |r| r[:name] }.sort, names.sort
   end
 
+  # tally.rb の $t_norun (本文を走らせない assert) は、scope.tsv の D142 と D143 の行と同じ名前
+  def test_norun_names_match_scope_rows
+    names = File.read(File.join(A::ACCEPT_DIR, "tally.rb"), encoding: "UTF-8")[/\$t_norun = \[(.*?)\]/m, 1].scan(/"([^"]+)"/).flatten
+    assert_equal A.scope.select { |r| %w[D142 D143].include?(r[:code]) }.map { |r| r[:name] }.sort, names.sort
+  end
+
   def test_in_scope_minimum_is_recorded
     assert_operator File.read(A::IN_SCOPE_MIN).to_i, :>, 0
   end
