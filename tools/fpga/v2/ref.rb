@@ -126,7 +126,7 @@ module FpgaV2
     def board = @board ||= Board.new
 
     # gc_check: GC の検査 (gc_check.rb) を付ける。stress の像 (D87) はいつも付く
-    def initialize(image, max_steps: 10_000_000, gc_check: false)
+    def initialize(image, max_steps: 100_000_000, gc_check: false)
       @m = Ref.buffer(image)
       @max = max_steps
       @steps = 0

@@ -73,7 +73,7 @@ module FpgaV2
     def stress_gc_ok?(stats, n) = stats[:gc].to_i >= [1, stats[:stress_alloc].to_i / n / 2].max
 
     # プログラム (.rb の中身) を走らせてコンソールの出力を返す
-    def run_source(src, max_steps: 10_000_000, gc_stress: 0, gc_stress_boot: false, heap_size: nil, gc_stress_incremental: false)
+    def run_source(src, max_steps: 100_000_000, gc_stress: 0, gc_stress_boot: false, heap_size: nil, gc_stress_incremental: false)
       Dir.mktmpdir do |dir|
         rb = File.join(dir, "prog.rb")
         File.write(rb, src)

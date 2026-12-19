@@ -796,7 +796,7 @@ namespace :fpga do
     def v2_programs(gc_stress: 0, heap_size: nil, gc_stress_incremental: false)
       require_relative "../tools/fpga/v2/build"
       progs = Dir[File.join(FPGA_DIR, "v2", "programs", "*.rb")].sort
-      max = gc_stress.zero? ? 10_000_000 : 4_000_000_000
+      max = gc_stress.zero? ? 100_000_000 : 4_000_000_000 # 起動は約 1,200 万命令 (板の gem の mrblib、S7-4)
       results = FpgaParallel.map(progs, timing: "v2programs") do |path|
         host, = Open3.capture2(FpgaConverter.default_picoruby, path)
         out, ref = begin
@@ -941,6 +941,13 @@ namespace :fpga do
         raise "stress did not run enough GCs (plan S6 section 9.2): #{low.join(', ')}" unless low.empty?
       end
       next unless args[:names].to_s.empty? && stress.zero?
+
+      if heap
+        small_min = File.read(acc::SAME_MIN_SMALL).to_i
+        raise "assert(s) same as host on the small heap went down: #{same} < #{small_min} (#{fpga_rel(acc::SAME_MIN_SMALL)})" if same < small_min
+        puts "  same as host on the small heap went up (#{small_min} -> #{same}): raise #{fpga_rel(acc::SAME_MIN_SMALL)}" if same > small_min
+        next
+      end
 
       # 範囲内の assert の数は減らない (scope.tsv で落ちたものを外せないように)
       min = File.read(acc::IN_SCOPE_MIN).to_i

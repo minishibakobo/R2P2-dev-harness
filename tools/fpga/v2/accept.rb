@@ -18,6 +18,9 @@ module FpgaV2
     # host と同じ結果の assert の数の下限。範囲内の数だけを見ていると、ref が途中で止まって file ごと落ちても気づかない
     # (2026-12-16 に picoruby master へ上げた時、hash・kernel・string が 0 になっていた)
     SAME_MIN = File.join(ACCEPT_DIR, "same_min.txt")
+    # 小さいヒープ (Image::SMALL_HEAP) の下限。届かない assert は、生きている物が pool に収まらない NoMemoryError
+    # (352 KB の pool では array・basicobject・hash・module・range・string の 97 件。1〜4 MB の pool では全部が host と同じ、2026-12-19)
+    SAME_MIN_SMALL = File.join(ACCEPT_DIR, "same_min_small.txt")
     DEVIATIONS = File.join(ROOT, "docs", "fpga-v2-deviations.md")
 
     # 範囲外の理由 (乖離表の範囲の行) と、assert の本文に無ければならないもの
