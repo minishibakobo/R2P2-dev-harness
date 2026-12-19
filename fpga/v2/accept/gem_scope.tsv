@@ -20,3 +20,4 @@ picoruby-require	RequireTest#test_dir_without_file_realpath	D106
 picoruby-require	RequireTest#test_dir_and_require_relative_in_eval	D30
 picoruby-yaml	YAMLPsychAPITest#*	D106
 picoruby-yaml	YAMLTest#test_load_file	D106
+picoruby-time	TimeTest#test_now_is_reasonably_recent	D160

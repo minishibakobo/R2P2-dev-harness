@@ -26,6 +26,7 @@ module FpgaV2
       @ticks = 0
       @irq = 0
       @events = []
+      @rng = 2_463_534_242
     end
 
     def ms = @ticks * TASK_TICK_UNIT
@@ -42,6 +43,7 @@ module FpgaV2
       when MMIO_GPIO_PULL_DOWN then @pull_down
       when MMIO_TIMER_TICKS then @ticks & 0xFFFF_FFFF
       when MMIO_IRQ then @irq
+      when MMIO_RNG then rng
       else raise Error, format("mmio read of 0x%08x", a)
       end
     end
@@ -60,6 +62,15 @@ module FpgaV2
     end
 
     private
+
+    # 乱数の装置 (D161): 読むたびに xorshift32 (Marsaglia の 13、17、5) の次の値。種は決まっているので ref は毎回同じ列
+    def rng
+      x = @rng
+      x ^= (x << 13) & 0xFFFF_FFFF
+      x ^= x >> 17
+      x ^= (x << 5) & 0xFFFF_FFFF
+      @rng = x
+    end
 
     def pins
       before = levels

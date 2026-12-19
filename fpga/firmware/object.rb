@@ -160,6 +160,7 @@ class Object
       __fpga_field_write_barrier(d, __fpga_ld32(d + 8)) # L:EX_MESG
       __fpga_field_write_barrier(d, __fpga_ld32(d + 12)) # L:EX_BACKTRACE
     end
+    __fpga_copy(__fpga_addr(dest) + 8, __fpga_addr(obj) + 8, 12) if t == 23 # L:TT_ISTRUCT L:ISTRUCT_DATA mrb_istruct_copy (ISTRUCT_DATA_SIZE)
     __fpga_iv_copy(dest, obj) unless __fpga_iv_p(obj) # 枠の無い型は側の表の entry を写す (mrb_obj_iv_slot_p)
     return if __fpga_func_basic_p(dest, __fpga_addr(:initialize_copy), Kernel)
     __fpga_sendv(dest, :initialize_copy, [obj], nil, true) # mrb_funcall_argv (private の initialize_copy も呼ぶ)
@@ -578,6 +579,8 @@ class Object
     return "ENV" if type == 1 # L:DATA_TYPE_ENV mrb_env_type
     return "Task" if type == 2 # L:DATA_TYPE_TASK mrb_task_type
     return "Task::Queue" if type == 3 # L:DATA_TYPE_TASK_QUEUE mrb_task_queue_type
+    return "Time" if type == 4 # L:DATA_TYPE_TIME mrb_time_type
+    return "TimeMethods" if type == 5 # L:DATA_TYPE_TIME_METHODS mrb_time_methods_type
     ""
   end
 
@@ -587,5 +590,6 @@ class Object
     __fpga_env_free(ptr) if type == 1 # L:DATA_TYPE_ENV mrb_env_free
     __fpga_task_free(ptr) if type == 2 # L:DATA_TYPE_TASK mrb_task_free
     __fpga_free(ptr) if type == 3 # L:DATA_TYPE_TASK_QUEUE mrb_task_queue_free
+    __fpga_time_free(ptr) if type == 4 || type == 5 # L:DATA_TYPE_TIME L:DATA_TYPE_TIME_METHODS mrb_time_free
   end
 end

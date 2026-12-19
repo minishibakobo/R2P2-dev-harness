@@ -115,6 +115,30 @@ module FpgaV2
     DATA_TYPE_TASK = 2
     # C: mrbgems/mruby-task/src/task_queue.c mrb_task_queue_type
     DATA_TYPE_TASK_QUEUE = 3
+    # C: picoruby-time/src/mruby/time.c mrb_time_type
+    DATA_TYPE_TIME = 4
+    # C: picoruby-time/src/mruby/time.c mrb_time_methods_type
+    DATA_TYPE_TIME_METHODS = 5
+    # PICORB_TIME (picoruby-time の data): newlib の struct tm (9 つの int)、unixtime_us (int64_t、上の語と下の語、D01)、
+    # timezone (long、秒の西への差)、utc と fixed (uint8_t)。56 バイト
+    # C: picoruby-time/src/mruby/time.c PICORB_TIME
+    TM_SEC = 0
+    TM_MIN = 4
+    TM_HOUR = 8
+    TM_MDAY = 12
+    TM_MON = 16
+    TM_YEAR = 20
+    TM_WDAY = 24
+    TM_YDAY = 28
+    TM_ISDST = 32
+    TIME_US = 40
+    TIME_TZ = 48
+    TIME_UTC = 52
+    TIME_FIXED = 53
+    TIME_SIZE = 56
+    # RIStruct (istruct.h): 見出しの後ろに ISTRUCT_DATA_SIZE (32bit の板は 12) バイトの中身
+    # C: include/mruby/istruct.h RIStruct
+    ISTRUCT_DATA = 8
     # RString: 長さ (バイト)、容量、中身の番地
     # C: include/mruby/string.h RString (D04)
     S_LEN  = 8
@@ -564,6 +588,9 @@ module FpgaV2
     MMIO_TIMER_TICKS    = 0x0400_0020
     MMIO_WFI            = 0x0400_0024
     MMIO_IRQ            = 0x0400_0028
+    # 板のモデルの乱数 (読むたびに次の 32bit。rp2040 の get_rand_32 の代わり、D161)
+    # C: picoruby-random/ports/rp2040/random.c picorb_random_bytes (D161)
+    MMIO_RNG            = 0x0400_002C
     MMIO_IRQ_TICK       = 1
     # C: none (D101)
     GPIO_PINS = 32

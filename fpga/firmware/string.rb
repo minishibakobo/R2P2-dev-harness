@@ -2318,3 +2318,88 @@ class Object
     c == 32 || c == 9 || c == 10 || c == 13 || c == 12 || c == 11 || c == 0
   end
 end
+
+class String
+  # C: mrbgems/mruby-string-ext/src/string.c str_ljust_core
+  def ljust(width, padstr = " ")
+    pad = __fpga_str_justify_args(self, width, padstr)
+    return __fpga_str_dup(self) if pad == 0
+    __fpga_str_justify(self, padstr, 0, pad)
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_rjust_core
+  def rjust(width, padstr = " ")
+    pad = __fpga_str_justify_args(self, width, padstr)
+    return __fpga_str_dup(self) if pad == 0
+    __fpga_str_justify(self, padstr, pad, 0)
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_center_core
+  def center(width, padstr = " ")
+    pad = __fpga_str_justify_args(self, width, padstr)
+    return __fpga_str_dup(self) if pad == 0
+    __fpga_str_justify(self, padstr, pad / 2, pad - pad / 2)
+  end
+end
+
+class Object
+  # 幅が求める詰め物の文字の数 (もう幅があれば 0)
+  # C: mrbgems/mruby-string-ext/src/string.c str_justify_args
+  def __fpga_str_justify_args(s, width, padstr)
+    width = __fpga_as_int(width) # mrb_get_args の i|S
+    __fpga_ensure_string_type(padstr)
+    __fpga_raise(ArgumentError, "zero width padding") if __fpga_ld32(__fpga_addr(padstr) + 8) == 0 # L:S_LEN
+    char_len = __fpga_str_char_len(s)
+    width <= char_len ? 0 : width - char_len
+  end
+
+  # 詰め物の文字 nchars のバイトの上限 (padstr の丸ごとの写しと、切った 1 つ)
+  # C: mrbgems/mruby-string-ext/src/string.c str_padding_len
+  def __fpga_str_padding_len(padstr, nchars, pad_char_len)
+    pad_len = __fpga_ld32(__fpga_addr(padstr) + 8) # L:S_LEN
+    reps = __fpga_div_trunc(nchars, pad_char_len)
+    __fpga_raise(ArgumentError, "argument too big") if __fpga_int_mul_overflow(reps, pad_len)
+    len = reps * pad_len
+    more = __fpga_rem(nchars, pad_char_len) > 0 ? pad_len : 0
+    __fpga_raise(ArgumentError, "argument too big") if __fpga_int_add_overflow(len, more)
+    len + more
+  end
+
+  # dst に padstr を nchars 文字まで (最後の写しは切る)。写しはその場で倍にする
+  # C: mrbgems/mruby-string-ext/src/string.c str_cat_padding
+  def __fpga_str_cat_padding(dst, padstr, nchars, pad_char_len)
+    pad_len = __fpga_ld32(__fpga_addr(padstr) + 8) # L:S_LEN
+    reps = __fpga_div_trunc(nchars, pad_char_len)
+    rest = __fpga_rem(nchars, pad_char_len)
+    if reps > 0
+      start = __fpga_ld32(__fpga_addr(dst) + 8) # L:S_LEN
+      n = 1
+      __fpga_str_cat_str(dst, padstr)
+      while n <= reps / 2
+        __fpga_str_cat(dst, __fpga_ld32(__fpga_addr(dst) + 16) + start, n * pad_len) # L:S_PTR
+        n *= 2
+      end
+      __fpga_str_cat(dst, __fpga_ld32(__fpga_addr(dst) + 16) + start, (reps - n) * pad_len) if n < reps # L:S_PTR
+    end
+    __fpga_str_cat_str(dst, __fpga_str_substr(padstr, 0, rest)) if rest > 0
+  end
+
+  # self の前に left 文字、後ろに right 文字の詰め物
+  # C: mrbgems/mruby-string-ext/src/string.c str_justify
+  def __fpga_str_justify(s, padstr, left, right)
+    pad_char_len = __fpga_str_char_len(padstr)
+    __fpga_raise(ArgumentError, "zero width padding") if pad_char_len == 0
+    capa = __fpga_ld32(__fpga_addr(s) + 8) # L:S_LEN
+    l = __fpga_str_padding_len(padstr, left, pad_char_len)
+    __fpga_raise(ArgumentError, "argument too big") if __fpga_int_add_overflow(capa, l)
+    capa += l
+    r = __fpga_str_padding_len(padstr, right, pad_char_len)
+    __fpga_raise(ArgumentError, "argument too big") if __fpga_int_add_overflow(capa, r) || __fpga_int_add_overflow(capa + r, 1)
+    result = __fpga_str_new_capa(capa + r + 1)
+    __fpga_str_cat_padding(result, padstr, left, pad_char_len)
+    __fpga_str_cat_str(result, s)
+    __fpga_str_cat_padding(result, padstr, right, pad_char_len)
+    __fpga_str_encoding_set(result, true) if __fpga_str_binary_p(s) # RSTR_ENCODING_SET(MRB_STR_ENCODING_BINARY)
+    result
+  end
+end
