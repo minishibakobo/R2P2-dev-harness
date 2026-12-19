@@ -36,11 +36,11 @@ picoruby の tree (clone でも worktree でも) は harness の外にあるも�
 
 ```sh
 export ESP32_PICORUBY=<picoruby の tree の絶対パス>
-EVQ_VM=mruby  rake "container:rake[esp32:evq_green]" > <scratchpad>/evq-mruby.log  2>&1
-EVQ_VM=mrubyc rake "container:rake[esp32:evq_green]" > <scratchpad>/evq-mrubyc.log 2>&1
+EVQ_VM=mruby  rake "container:rake[esp32:evq_green]" > tmp/work/evq-mruby.log  2>&1
+EVQ_VM=mrubyc rake "container:rake[esp32:evq_green]" > tmp/work/evq-mrubyc.log 2>&1
 ```
 
-- 1 本数分かかる。Bash の background で回す。log の redirect はホスト側なので scratchpad に書いてよい (CLAUDE.md)
+- 1 本数分かかる。Bash の background で回す。log の redirect はホスト側なので harness の `tmp/work/` に書く (CLAUDE.md)
 - 判定は log 末尾の `[esp32:evq_green] PASS: ...` / `FAIL: ...`。`evq_red` は RED が期待どおり
 - 他の evq: `evq_flood_green` / `evq_flood_paced_green` (`rake -T esp32:evq`)
 

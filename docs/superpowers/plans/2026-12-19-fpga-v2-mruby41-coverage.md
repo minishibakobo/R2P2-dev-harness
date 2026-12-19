@@ -1,0 +1,128 @@
+# FPGA v2: mruby 4.1 相当までの不足と範囲外 (issue #30)
+
+FPGA v2 (#4) の目標は「mruby 4.1 相当」。この doc は、参照 v2 (`tools/fpga/v2/ref.rb` と `fpga/firmware`) に何が足りないか、範囲外として外しているものをどう扱うかの正本。issue #30 は議論の場で、決めたことはここと `docs/fpga-v2-deviations.md` に書く。
+
+数字は 2026-12-19 に PR #29 の branch (b83fdef、S7-6 まで) で測った。測り直す時は下の「測り方」を回して、この表を直す。
+
+## 測り方
+
+| 物差し | 道具 | 見るもの |
+|---|---|---|
+| 命令 | `rake fpga:v2:inventory` が vm.c から `fpga/v2/inventory/ops.tsv` を作る | ops.tsv の命令が全部 ref.rb にあるか |
+| test の範囲 | `rake fpga:v2:accept` (`build/fpga/v2accept/summary.tsv` の asserts と in_scope)、範囲外の行は `fpga/v2/accept/scope.tsv` | 範囲内が全部 host と同じか、範囲外がいくつ、何の理由か |
+| 名前のカバー率 | `rake fpga:v2:coverage` (`tools/fpga/v2/coverage.rb`)。結果は `fpga/v2/inventory/coverage.tsv` | host にあるメソッドと定数が、参照 v2 の像の上にあるか |
+
+`fpga:v2:coverage` の中身:
+- `fpga/v2/inventory.tsv` (host の reflection の行、gem の欄つき) の行ごとに、名前を引く mruby ソースコードを作る。
+- 引き方は種類ごとに決まっている: `method_defined?`、`private_method_defined?`、`respond_to?`、`const_defined?`。
+- そのソースを、host の PicoRuby と参照 v2 の両方で走らせる。
+- host で全部 `y` になることを、物差しの確かめにしている。
+
+結果の読み方:
+- `y` (ある)
+- `n` (持ち主のクラスはあるが名前が無い)
+- `noowner` (持ち主のクラスやモジュールが像に無い)
+- `err` (引く途中で例外が出た。参照 v2 に `private_method_defined?` が無い間は、priv の行がこれになる)
+
+名前があるかだけを見ていて、動きが同じかは accept と gem_accept で見る。
+
+## いまのカバー率 (2026-12-19)
+
+| 物差し | 数 |
+|---|---|
+| 命令 (vm.c の OP_*) | 119 / 119 が ref.rb にある |
+| mruby の test/t と mruby-task の test (accept) | 範囲内 976 / 全 1,143 assert。範囲内は全部 host と同じ。範囲外は 167 |
+| 名前 (host の 3,073 行) | y 1,268、n 357、noowner 1,282、err 166 (private) |
+| 名前、mruby-core | 420 / 428 |
+| 名前、mruby の gem を含めた mruby 全体 | 675 / 1,298 (52%) |
+| 名前、PicoRuby の gem | 593 / 1,311 (45%) |
+
+test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*/test`、70 dir) は、まだ accept に入っていない。
+
+## 1. 像に入っていない mruby の gem
+
+`tools/fpga/v2/build.rb` の `MRBLIB_GEMS` と `C_GEMS` に無い (または一部だけの) gem。数は「ref にある名前 / host の名前」。
+
+| gem | 数 | メモ |
+|---|---|---|
+| mruby-math | 0 / 56 | Math が丸ごと無い |
+| mruby-enum-ext | 0 / 36 | MRBLIB_GEMS に無い |
+| mruby-enumerator、mruby-enum-lazy | 0 / 26、0 / 24 | Enumerator は Fiber に依る |
+| mruby-fiber | 0 / 15 | D132 |
+| mruby-method | 0 / 35 | D37 |
+| mruby-kernel-ext | 0 / 34 | |
+| mruby-io、mruby-dir | 2 / 199、0 / 41 | 板の IO は D150。file system は D106 |
+| mruby-random、mruby-data、mruby-errno、mruby-binding、mruby-objectspace | ほぼ 0 | |
+| mruby-eval | 0 / 3 | D30 (下の 3.) |
+| mruby-string-ext、mruby-numeric-ext、mruby-metaprog | 25 / 63、10 / 33、8 / 36 | mrblib は入っているが C の側が足りない |
+
+## 2. accept の範囲外 (167 assert) の内訳
+
+| 範囲外 | 数 | 本当の理由 | 扱い |
+|---|---|---|---|
+| syntax.rb が丸ごと | 91 | file の 2346 行の `class DefinedBareCallGone < TestNotImplement` が NameError で止まる。TestNotImplement は mruby-test の C (`mrbgems/mruby-test/notimplement.c`)。scope.tsv は D32 (backtick) にしているが、止まる所は backtick ではない | TestNotImplement などを accept の側で用意し、backtick の assert だけ D32 で外す |
+| D142 (TaskTest / Fiber を使う task.rb) | 50 | TaskTest は host の build にも無い C | TaskTest を test の helper で用意する。Fiber は mruby-fiber の段で |
+| D31 (mruby-test の C の helper) | 17 | `Mrbtest`、`TestVFormat` など | test の helper を accept の側で用意する |
+| D116 (命令の数の上限) | 5 | ref が遅い | YJIT で ref は 1.8 倍速くなった (下の「cloud の Ruby」)。上限を上げて戻せるか試す |
+| D35 (sub / gsub の `` \` `` と `\'`) | 2 | picoruby-regexp を写していない | S7-9 (regexp) で戻る見込み |
+| D143 (timeslice だけで譲る task) | 1 | 参照の時刻は全 task が待つ時だけ進む (D100) | 時刻の模型を考える |
+
+D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem の test では D30 が 1 件。
+
+## 3. 決めたこと
+
+### D30: 板の上のコンパイル (`eval`)
+
+**決めたこと (2026-12-19、user):** 当面、板の上でコンパイルはしない。PC の mrbc で作った `.mrb` を FPGA で走らせる。D30 は範囲外のまま。
+
+**仕組み (なぜ rite_core で `eval` が動かないか):**
+- PicoRuby の `eval` は、3 段で動く。
+  1. Kernel#eval (C の関数) がコンパイラ (prism と codegen、C の library) を呼ぶ。コンパイラは VM の外にある。
+  2. コンパイラが文字列を irep にする。
+  3. その irep を VM が実行する。
+- Pico 2 W や ESP32 では、VM もコンパイラも同じ CPU の機械語で動く。
+- rite_core では VM が回路で、mruby の bytecode しか実行しない。C の関数は firmware (mruby ソースコードへの写し) として VM の上で動く。
+- なので、機械語のコンパイラを走らせる場所が FPGA の中に無い。
+- 板に送っている picoruby の binary は ARM や Xtensa の機械語なので、FPGA に転送しても走らない。C を mruby の bytecode にする道具も、Ruby で書かれた Ruby のコンパイラも無い。
+- コンパイラの C は約 4.9 万行ある: prism.c 23,902 行、codegen.c 7,489 行、encoding.c 5,345 行など (`vendor/picoruby/mrbgems/mruby-compiler`)。
+
+**将来の候補:** Chromatic の板の ESP32 にコンパイルを任せる。
+1. FPGA の Kernel#eval (firmware) がソースを ESP32 へ送る。
+2. ESP32 がコンパイルして `.mrb` を返す。
+3. FPGA がその irep を実行する。
+
+**その前に検討が要る (ESP32 は空いていない):** 板の ESP32 は今、電源の制御などいろいろな役を担っている。コンパイルを足すなら、まず次を調べて決める:
+- 今の ESP32 の役 (電源の制御、ほかに何をしているか) と、それに残る資源 (CPU の時間、RAM、flash)
+- コンパイラを足した時のトレードオフ (今の役への影響、コンパイル中のメモリ、応答の遅れ)
+- FPGA と ESP32 の間の通り道 (何の bus で、どんな形で受け渡すか)
+- ESP32 の firmware を、上流の Chromatic の物から差し替えるか、横に足すか。拡張の余地
+- ESP32 の flash への書き込みは、人の承認を得てから 1 回ずつ (CLAUDE.md)
+
+### 判断が要らず、写して進めるもの
+
+- **test 専用の C の helper (D31、D142、syntax.rb の TestNotImplement):** 板の機能ではなく比べるための道具なので、accept の側で用意する。
+- **D140 (task 1 つに固定の約 320 KB):** C は realloc で伸ばしているので、それを写して直す。板の RAM も減る。
+- **profile の違い (D21 の minor GC が無い、D33 の GC.stat の値):** 外している assert はほぼ無い。板の build 設定の違いとして残す。
+
+## 段の順 (案)
+
+1. syntax.rb を範囲に戻す。TestNotImplement などの test の helper を accept の側で用意する。
+2. mruby の gem の test (`mrbgems/*/test`) を accept に入れ、gem ごとに範囲内と範囲外を数える。
+3. 像に無い mruby の gem を写す: math → enum-ext → kernel-ext → random → data / errno / objectspace → fiber → enumerator / enum-lazy → method → binding。
+4. string-ext・numeric-ext・metaprog の C の残りを写す。参照 v2 に `private_method_defined?` が入れば、coverage の err も数えられる。
+5. D140 を直す (task の stack と ci を C の realloc の形に)。
+6. D116 の上限を上げて戻す。D143 の時刻の模型。
+
+進行中 (PR #29): S7-8 (time / logger / random / picotest の Double)、S7-9 (regexp)。
+
+## cloud の Ruby (YJIT)
+
+参照 v2 は CRuby で走るので、YJIT の有無で確かめの時間が大きく変わる。
+- 測った例: accept の 2 file (typeerror、module) が 488 秒 → 269 秒 (1.8 倍)。結果と命令数は同じ。
+- accept の全数は約 26 分。
+
+build の仕方 (`tools/cloud/setup_yjit.sh`):
+- `/opt/rubies/3.3.6-yjit` に入れ、`/usr/local/bin` の ruby・rake・gem などをそこへ向ける。
+- ruby-build が `cache.ruby-lang.org` から source を落とすので、環境の許可 host にそれが要る。github の archive (codeload) は proxy に拒まれた。
+- 環境の setup script にこの script を入れれば、新しい session で使える。
+- 効いているかは `rake fpga:doctor` の `yjit  on (3.3.6)` で確かめる。

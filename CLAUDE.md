@@ -14,6 +14,9 @@ Mac でブラウザが要る作業 (Gowin の配布物、ライセンスの申�
 
 ## 作業の規律
 
+- **大事なことは repo・issue・PR に残す。** 測った数字、原因、決めたこと、手順は、その場で repo の doc (`docs/spec.md`、計画 doc、乖離表) か issue・PR に書く。会話の文脈や scratchpad (揮発に近い) に頼らない
+- **作業中の log と一時 file は、worktree の中の `tmp/work/` に置く。** `/tmp/` は .gitignore にあるのでバージョン管理の外。session の scratchpad や `/tmp` は使わない。残す価値のある結果は doc に写してから捨てる
+- **git worktree で FPGA の rake を回す時は `ruby tools/fpga/rake_built.rb <task>`。** worktree は `vendor/` と `build/` を main checkout への symlink で共有するので、plain `rake` は共有の vendor に patch を当て、ほかの作業の build と取り合う。`build/fpga/v2accept*` などの出力も共有なので、同時に回す時は数字を自分の log から取る
 - **置き換えたら古い版をソースに残さない。** 新旧を並べる、環境変数で切り替える、は作らない。戻すのは git (置き換えを1 commit にして `git revert`)
 - **mruby ソースコードと Ruby コードを呼び分ける。** mruby ソースコードは mruby の文法の `.rb` (mrbc で mruby bytecode にし、PicoRuby の VM か FPGA のコアで走る。host の picoruby で走る変換器も)。
   Ruby コードは CRuby で走るもの (rake、`tools/` の道具、テスト)。文法がほぼ同じでも「Ruby で書く」とまとめて言わない
@@ -39,4 +42,4 @@ Mac でブラウザが要る作業 (Gowin の配布物、ライセンスの申�
   - **ポートを開くだけではリセットされない (reset は RTS パルス)。** ポートは `/dev/cu.usbmodem*` の glob でなく `ioreg` の製品名で選ぶ (`tools/esp32/` の各 script がそうしている)
   - **`$>` の2文字は起動時の ESP-IDF boot log に偶然出る。** プロンプト判定は banner の後に受信した bytes だけを見る
   - **短時間に reset を繰り返すと無応答になることがある。** 復旧は USB の抜き差し (物理操作なので人に頼む)
-- firmware の build は数分かかる。長い処理は `nohup ... & disown` で切り離し、ログを scratchpad に書く
+- firmware の build は数分かかる。長い処理は `nohup ... & disown` で切り離し、ログを `tmp/work/` に書く

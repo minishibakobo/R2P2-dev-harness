@@ -905,6 +905,28 @@ namespace :fpga do
       puts "  wrote #{fpga_rel(inv::OUT)} and #{fpga_rel(inv::UNMATCHED)}"
     end
 
+    desc "Coverage: look up every host method and constant (fpga/v2/inventory.tsv) by name on the v2 reference, per gem (issue #30)"
+    task coverage: "fpga:picoruby" do
+      require_relative "../tools/fpga/v2/coverage"
+      cov = FpgaV2::Coverage
+      rows = cov.rows
+      src = cov.probe_source(rows)
+      host = cov.run_host(src, picoruby: FpgaConverter.default_picoruby)
+      bad = rows.each_index.reject { |i| host[i] == "y" }
+      raise "coverage probe is not all y on host (#{bad.size} row(s), first #{bad.first(5).inspect})" unless bad.empty?
+      res, err = cov.run_ref(src)
+      File.write(cov::OUT, cov.tsv(rows, res))
+      s = cov.summary(rows, res)
+      s.sort_by { |g, h| [-h.values.sum, g] }.each do |g, h|
+        puts format("  %-40s y %4d  n %4d  noowner %4d  err %4d  / %4d", g[0, 40], h["y"], h["n"], h["noowner"], h["err"], h.values.sum)
+      end
+      tot = Hash.new(0)
+      s.each_value { |h| h.each { |k, v| tot[k] += v } }
+      puts "v2 coverage: #{rows.size} host row(s), #{tot['y']} on the reference, #{tot['n']} missing, " \
+           "#{tot['noowner']} with no owner, #{tot['err']} not checked (err)#{err ? ", reference stopped: #{err}" : ''}. " \
+           "wrote #{fpga_rel(cov::OUT)}"
+    end
+
     desc "Acceptance: mruby test/t per assert on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:accept, rake fpga:v2:accept[string], rake fpga:v2:accept[gc+hash,64] for stress N 64, rake fpga:v2:accept[,0,small] for the small heap)"
     task :accept, [:names, :gc_stress, :heap] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/accept"
