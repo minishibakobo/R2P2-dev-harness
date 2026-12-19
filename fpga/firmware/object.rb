@@ -517,3 +517,63 @@ class Module
     false
   end
 end
+
+class Object
+  # --- データのオブジェクト (src/etc.c)。type は mrb_data_type の番号 (C は構造体の番地、D108)
+  # C: src/etc.c mrb_data_object_alloc
+  def __fpga_data_object_alloc(klass, ptr, type)
+    data = __fpga_slot(klass, 13) # L:TT_CDATA MRB_OBJ_ALLOC(mrb, MRB_TT_CDATA, klass)
+    __fpga_st32(data + 12, ptr) # L:D_DATA
+    __fpga_st32(data + 8, type) # L:D_TYPE
+    data
+  end
+
+  # C: src/etc.c mrb_data_check_type
+  def __fpga_data_check_type(obj, type)
+    __fpga_check_type_data(obj) unless __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 13 # L:TAG_OBJ L:TT_CDATA mrb_data_p
+    t2 = __fpga_ld32(__fpga_addr(obj) + 8) # L:D_TYPE
+    return if t2 == type
+    if t2 > 0
+      __fpga_raisef(TypeError, "wrong argument type %s (expected %s)", [__fpga_data_struct_name(t2), __fpga_data_struct_name(type)])
+    else
+      __fpga_raisef(TypeError, "uninitialized %t (expected %s)", [obj, __fpga_data_struct_name(type)])
+    end
+  end
+
+  # C: src/etc.c mrb_data_get_ptr
+  def __fpga_data_get_ptr(obj, type)
+    __fpga_data_check_type(obj, type)
+    __fpga_ld32(__fpga_addr(obj) + 12) # L:D_DATA DATA_PTR
+  end
+
+  # mrb_check_type(x, MRB_TT_CDATA)
+  # C: src/object.c mrb_check_type
+  def __fpga_check_type_data(x)
+    t = __fpga_tag(x)
+    if t == 0 # L:TAG_NIL
+      ename = "nil"
+    elsif t == 3 # L:TAG_INT
+      ename = "Integer"
+    elsif t == 4 # L:TAG_SYM
+      ename = "Symbol"
+    elsif t < 7 # L:TAG_OBJ mrb_immediate_p
+      ename = __fpga_obj_as_string(x)
+    else
+      ename = __fpga_mod_to_s(__fpga_obj_class(x)) # mrb_obj_classname
+    end
+    __fpga_raisef(TypeError, "wrong argument type %S (expected C data)", [ename])
+  end
+
+  # mrb_data_type の struct_name を番号で (D108)
+  # C: none (D108)
+  def __fpga_data_struct_name(type)
+    return "ENV" if type == 1 # L:DATA_TYPE_ENV mrb_env_type
+    ""
+  end
+
+  # mrb_data_type の dfree を番号で (D108)
+  # C: none (D108)
+  def __fpga_data_dfree(type, ptr)
+    __fpga_env_free(ptr) if type == 1 # L:DATA_TYPE_ENV mrb_env_free
+  end
+end

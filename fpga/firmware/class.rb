@@ -1123,6 +1123,10 @@ class BasicObject
   def singleton_method_undefined(m)
   end
 
+  # C: src/class.c mrb_do_nothing
+  def singleton_method_removed(m)
+  end
+
   # 引数は取らない (MRB_ARGS_NONE。new に引数を渡して initialize を定義していなければ ArgumentError)
   # C: src/class.c mrb_do_nothing
   def initialize
@@ -1292,6 +1296,24 @@ class Module
 
   # C: src/class.c mrb_do_nothing
   def method_undefined(m)
+  end
+
+  # C: src/class.c mrb_do_nothing
+  def method_removed(m)
+  end
+
+  # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_mod_remove_method
+  def remove_method(*argv)
+    c = __fpga_addr(self)
+    __fpga_check_frozen(c)
+    ai = __fpga_gc_arena_save
+    i = 0
+    while i < __fpga_alen(argv)
+      __fpga_remove_method(c, __fpga_obj_to_sym(__fpga_aref(argv, i)))
+      __fpga_gc_arena_restore(ai)
+      i += 1
+    end
+    self
   end
 
   # C: src/class.c mrb_do_nothing
@@ -1626,5 +1648,59 @@ class Class
   # Class#inherited (private、何もしない)
   # C: src/class.c mrb_do_nothing
   def inherited(klass)
+  end
+end
+
+class Object
+  # c0 の表から mid を消す。ROM の表 (mruby の h->next の鎖) にもあれば、実行時の表に値 0 (墓標、ROM を引かせない) を置く。
+  # 無ければ NameError。method_removed (特異クラスは付いている物の singleton_method_removed) を呼ぶ
+  # C: src/class.c mrb_remove_method
+  def __fpga_remove_method(c0, mid)
+    c = __fpga_class_origin(c0) # MRB_CLASS_ORIGIN
+    found = false
+    h = __fpga_ld32(c + 12) # L:C_MT
+    found = __fpga_mt_del(h, mid) if h > 0
+    if __fpga_mt_get(__fpga_ld32(c + 16), mid) >= 0 # L:C_ROM mt_chain_has(h->next, mid)
+      found = true
+      if h == 0
+        h = __fpga_mt_new
+        __fpga_st32(c + 12, h) # L:C_MT
+      end
+      __fpga_mt_set(h, mid, 0) # tombstone.func = NULL
+    end
+    __fpga_name_error(mid, "method '%n' not defined in %C", [__fpga_mkval(4, mid), __fpga_obj(c)]) unless found # L:TAG_SYM
+    __fpga_mcache_clear_id(mid) # mc_clear_by_id
+    __fpga_builtin_op_update(mid)
+    if __fpga_tt(c0) == 11 # L:TT_SCLASS
+      recv = __fpga_obj(__fpga_ld32(c0 + 28)) # L:C_OUTER __attached__
+      __fpga_sendv(recv, :singleton_method_removed, [__fpga_mkval(4, mid)], nil, true) unless __fpga_func_basic_p(recv, __fpga_addr(:singleton_method_removed), BasicObject) # L:TAG_SYM mrb_do_nothing
+    else
+      recv = __fpga_obj(c0)
+      __fpga_sendv(recv, :method_removed, [__fpga_mkval(4, mid)], nil, true) unless __fpga_func_basic_p(recv, __fpga_addr(:method_removed), Module) # L:TAG_SYM mrb_do_nothing
+    end
+  end
+
+  # 表から sym の行を消す (開番地法なので、残りを入れ直す)。あれば true
+  # C: src/class.c mt_del (D05)
+  def __fpga_mt_del(t, sym)
+    return false if __fpga_mt_get(t, sym) < 0
+    capa = __fpga_ld32(t + 4) # L:MT_CAPA
+    old = __fpga_ld32(t + 8) # L:MT_ROWS
+    rows = __fpga_malloc(capa * 8)
+    k = 0
+    while k < capa
+      __fpga_st32(rows + k * 8, 4294967295) # L:MT_EMPTY
+      k += 1
+    end
+    __fpga_st32(t + 8, rows) # L:MT_ROWS
+    __fpga_st32(t + 0, 0) # L:MT_COUNT
+    k = 0
+    while k < capa
+      e = __fpga_ld32(old + k * 8)
+      __fpga_mt_set(t, e, __fpga_ld32(old + k * 8 + 4)) if e < 4294967295 && (e == sym) == false
+      k += 1
+    end
+    __fpga_free(old)
+    true
   end
 end

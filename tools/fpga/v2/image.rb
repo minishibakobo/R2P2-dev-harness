@@ -41,15 +41,16 @@ module FpgaV2
       ["ZeroDivisionError", "StandardError", :class], ["SyntaxError", "ScriptError", :class], ["IndexError", "StandardError", :class],
       ["KeyError", "IndexError", :class], ["NoMatchingPatternError", "StandardError", :class],
       ["SystemStackError", "Exception", :class], ["NoMemoryError", "Exception", :class],
-      # gem の C が起動で定義するクラス (picoruby-gpio の mrb_picoruby_gpio_gem_init の mrb_define_class_id)
-      ["GPIO", "Object", :class]
+      # gem の C が起動で定義するクラス (picoruby-env と picoruby-gpio の gem_init の mrb_define_class_id)
+      ["ENVClass", "Object", :class], ["GPIO", "Object", :class]
     ].freeze
     # インスタンスの tt (boot_defclass と MRB_SET_INSTANCE_TT をする所: class.c、error.c、string.c、array.c、hash.c、range.c、proc.c、symbol.c、numeric.c、object.c)。
     # ほかのクラスは親から継ぐ (class.c の boot_defclass)
     INSTANCE_TT = {
       "BasicObject" => :OBJECT, "Object" => :OBJECT, "Module" => :MODULE, "Class" => :CLASS, # class.c の mrb_init_class
       "Exception" => :EXCEPTION, "String" => :STRING, "Array" => :ARRAY, "Hash" => :HASH, "Range" => :RANGE, "Proc" => :PROC,
-      "Symbol" => :SYMBOL, "Integer" => :INTEGER, "Float" => :FLOAT, "NilClass" => :FALSE, "TrueClass" => :TRUE, "FalseClass" => :FALSE
+      "Symbol" => :SYMBOL, "Integer" => :INTEGER, "Float" => :FLOAT, "NilClass" => :FALSE, "TrueClass" => :TRUE, "FalseClass" => :FALSE,
+      "ENVClass" => :CDATA # picoruby-env の mrb_picoruby_env_gem_init
     }.freeze
     # Object は Kernel を include する (mruby の mrb_init_kernel)
     CORE_INCLUDES = { "Object" => "Kernel" }.freeze

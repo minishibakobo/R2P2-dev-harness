@@ -104,6 +104,13 @@ module FpgaV2
     # C: src/variable.c iv_tbl (D06)
     IV = 60
     IV_ENTRY = 20
+    # RData (data.h): type (mrb_data_type の番号、D108) と data (C の構造体の番地)。iv の表は IV
+    # C: include/mruby/data.h RData
+    D_TYPE = 8
+    D_DATA = 12
+    # mrb_data_type の番号 (C は構造体の番地。firmware は番号で struct_name と dfree を引く、D108)
+    # C: picoruby-env/src/mruby/env.c mrb_env_type
+    DATA_TYPE_ENV = 1
     # RString: 長さ (バイト)、容量、中身の番地
     # C: include/mruby/string.h RString (D04)
     S_LEN  = 8
@@ -398,7 +405,10 @@ module FpgaV2
       # gc_stress_programs: 起動 (mrblib まで) の後、プログラムの前に firmware が gc_stress へ写す N (計画 S6 §9.2 の「起動の後から」)。
       # gc_stress_incremental: 1 なら stress は full GC でなく incremental の 1 step (像の step_limit は 16)
       # C: none (D87)
-      [:gc_stress, 1], [:gc_stress_count, 1], [:gc_stress_programs, 1], [:gc_stress_incremental, 1]
+      [:gc_stress, 1], [:gc_stress_count, 1], [:gc_stress_programs, 1], [:gc_stress_incremental, 1],
+      # picoruby-env の rp2040 の port の static (TZ の秒の西への差、picoruby-time が読む)。像だけの欄 (D18、計画 S7-2)
+      # C: picoruby-env/ports/rp2040/env.c timezone_offset
+      [:env_timezone_offset, 1]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze

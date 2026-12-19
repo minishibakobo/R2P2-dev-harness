@@ -950,6 +950,37 @@ namespace :fpga do
       raise "assert(s) same as host went down: #{same} < #{same_min} (#{fpga_rel(acc::SAME_MIN)})" if same < same_min
       puts "  same as host went up (#{same_min} -> #{same}): raise #{fpga_rel(acc::SAME_MIN)}" if same > same_min
     end
+
+    desc "Acceptance: board gem tests (picotest) per test method on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:gem_accept, rake fpga:v2:gem_accept[picoruby-json])"
+    task :gem_accept, [:names] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/gem_accept"
+      ga = FpgaV2::GemAccept
+      errors = ga.check_scope
+      raise "gem_scope.tsv is wrong:\n  #{errors.join("\n  ")}" unless errors.empty?
+      gems = args[:names].to_s.empty? ? ga::GEMS : args[:names].split(/[ +]/)
+      results = FpgaParallel.map(gems, timing: "gem_accept") { |g| ga.check(g, picoruby: FpgaConverter.default_picoruby) }.flatten
+      dir = File.join(FPGA_BUILD_DIR, "v2gem_accept")
+      FileUtils.mkdir_p dir
+      rows = results.map do |r|
+        File.binwrite(File.join(dir, "#{r.klass}.host.txt"), r.host_out)
+        File.binwrite(File.join(dir, "#{r.klass}.ref.txt"), r.ref_out + (r.ref_error ? "\n[ref stopped: #{r.ref_error}]\n" : ""))
+        [r.gem, r.klass, r.rows.size, r.in_scope.size, r.same, format("%.1f", r.ref_stats[:sec]), r.ref_stats[:insn], r.ref_error.to_s]
+      end
+      head = %w[gem class tests in_scope same sec insn ref_stopped]
+      File.write(File.join(dir, "summary.tsv"), ([head] + rows).map { |x| x.join("\t") }.join("\n") + "\n")
+      rows.each { |x| puts format("%-22s %-22s %3d tests %3d in scope %3d same  %6ss %10d insns  %s", *x[0..6], x[7][0, 60]) }
+      results.each do |r|
+        r.in_scope.reject { |x| x.host == x.ref }.each { |x| puts "  differs: #{x.key}\n    host: #{x.host[0, 200]}\n    ref:  #{x.ref[0, 200]}" }
+      end
+      in_scope = results.sum { |r| r.in_scope.size }
+      same = results.sum(&:same)
+      puts "v2 gem accept: #{results.size} test class(es), #{in_scope} test(s) in scope, #{same} same as host. details in #{fpga_rel(dir)}"
+      next unless args[:names].to_s.empty?
+
+      same_min = File.read(ga::SAME_MIN).to_i
+      raise "test(s) same as host went down: #{same} < #{same_min} (#{fpga_rel(ga::SAME_MIN)})" if same < same_min
+      puts "  same as host went up (#{same_min} -> #{same}): raise #{fpga_rel(ga::SAME_MIN)}" if same > same_min
+    end
   end
 end
 
