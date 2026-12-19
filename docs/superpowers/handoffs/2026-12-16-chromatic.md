@@ -30,4 +30,4 @@
 
 ## 次に人がする物理操作 (1 回にまとめる)
 
-C0 は 2026-12-19 に Mac の実機で済んだ (detect、2 回の backup、Gowin 1.9.12.04 と `.lic`、公式 v18.14 の実合成、18.13 の SRAM の往復。spec §10)。次は C1 (RGB LED の Lチカ): overlay の top を合成して SRAM に載せ、LED が 500 ms ごとに点滅するのを目視 (人)、スイッチ off と USB 抜き (人) で `fpga` が 18.14 に戻る (Claude)。C1 の前に、資源の予算 (「23,040 × 0.9 − (公式 − EMU)」) を EMU の数で決め直す。
+C0 は 2026-12-19 に Mac の実機で済んだ (detect、2 回の backup、Gowin 1.9.12.04 と `.lic`、公式 v18.14 の実合成、18.13 の SRAM の往復。spec §10)。次は C1 (RGB LED の Lチカ): overlay の top を合成して SRAM に載せ、LED が 500 ms ごとに点滅するのを目視 (人)、スイッチ off と USB 抜き (人) で `fpga` が 18.14 に戻る (Claude)。rite_core の予算は計画の「資源の予算」(Logic 12,114、BSRAM 35 ほか、公式と EMU の合成の数から)。C1 の前に、overlay の top と core の境目 (clock、reset、LED、ROM) を参照 v2 の計画と突き合わせる。

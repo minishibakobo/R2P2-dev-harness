@@ -144,19 +144,23 @@ Mac の Claude Code では、ブラウザが要る作業 (配布物を落とす�
 | カートリッジを挿し、SRAM 版 (18.13) でゲームが動くかの目視。電源断と USB 抜き | 完了の線引きは実機。版は Claude が `chromatic:fwversion` で読む |
 | (任意) 外部 flash の読み出し (書かない) の承認 | Codex Edition が公開ソースより新しければ、読み出しが唯一の実物になる |
 
-## 資源の予算 (2026-12-17、user と決めた)
+## 資源の予算 (式は 2026-12-17 に user と決め、数は 2026-12-19 の公式 v18.14 の合成で決めた)
 
 関所の正を PERIDOT-Air (Cyclone IV、LE 6,272) から ModRetro Chromatic (GW5A-25) に移した。PERIDOT-Air は R3 (今の Lチカ) で凍結し、`rake fpga:rite:build` の前だけそのコアの割り当て (LE 4,000) を見る。R3 の rite_core は 3,991 LE で、PERIDOT-Air には新しい機能を載せない。
 
-| 資源 | GW5A-25 | rite_core の仮の予算 | 今 (yosys 0.33 の synth_gowin) |
-|---|---:|---:|---:|
-| LUT (LUT1〜4 + ALU) | 23,040 | 8,000 | 6,160 (LUT 5,190 + ALU 970) |
-| FF | 23,040 | 6,000 | 1,957 |
-| BSRAM (18 Kbit) | 56 | 24 | 3 (ほかの小さい表は SSRAM 128 個) |
-| DSP | 28 | 4 (64bit の乗算) | 0 |
-| 段数 (`synth -lut 4` の ltp) | — | 13 (100 MHz の目安) | 6 |
+rite_core の予算は「板 × 0.9 − (公式 − EMU)」。EMU は公式の top の `u_emu_system_top` (Gameboy のコア、rite_core と差し替える所)。module ごとの数は合成の報告 (`impl/gwsynthesis/evt1_x2_syn_rsc.xml`) にしか無いので、公式と EMU の両方を合成の数で引く (公式の Logic は合成で 16,137、配置配線の後で 16,234)。
 
-- 残りは BSP (LCD・音・USB・PSRAM・system_monitor) とデバイス (C2〜C5) と余白。BSP の量は公式の実合成まで分からないので、**C0 で公式 v18.14 の報告が取れたら「23,040 × 0.9 − (公式 − EMU)」で rite_core の予算を決め直す**
+| 資源 | GW5A-25 | 公式 (合成) | EMU (合成) | EMU の外 (BSP ほか) | rite_core の予算 | 今 (yosys 0.33 の synth_gowin) |
+|---|---:|---:|---:|---:|---:|---:|
+| Logic (LUT + ALU + ROM16) | 23,040 | 16,137 (14,405 + 1,623 + 109) | 7,515 (6,983 + 532 + 0) | 8,622 | 12,114 | 6,160 (LUT 5,190 + ALU 970) |
+| Register | 23,595 | 8,525 | 3,598 | 4,927 | 16,308 | 1,957 |
+| BSRAM (18 Kbit) | 56 | 44 | 29 | 15 | 35 | 3 (ほかの小さい表は SSRAM 128 個) |
+| DSP | 28 (配置配線の単位) | MULTALU27X18 4、MULT12X12 9、MULTADDALU12X12 3 | MULTALU27X18 4、MULT12X12 2 | MULT12X12 7、MULTADDALU12X12 3 | EMU が使う MULTALU27X18 の 4 個 (64bit の乗算) | 0 |
+| 段数 (`synth -lut 4` の ltp) | — | — | — | — | 13 (100 MHz の目安) | 6 |
+
+- 予算は rite_core とデバイス (C2〜C5) の合計で、余白の 1 割は板全体から先に引いてある
+- DSP は配置配線の報告 (11.5 / 28) と合成の primitive で単位が違うので、換算せず EMU が空ける primitive の数で持つ
+- 参照 v2 (`fpga/v2`) の起動とヒープ (912 KB) は BSRAM (35 × 18 Kbit ≒ 79 KB) に入らない。どこを PSRAM に置くかは v2 の RTL の形を決める時に決める
 - yosys 0.33 の `synth_gowin` は GW5A の family を持たず、汎用の Gowin で写す。LUT1 のうち定数 (INIT 00 / 11) と素通し (INIT 10) は、幅の広い mux (MUX2_LUT5) の入力に置かれた残骸なので数えない (rite_core で 2,313 個)。SSRAM (RAM16*) は LUT の場所を使うので別に出す
 - 測りの正は Gowin の実合成の報告 (`rake chromatic:report`)。yosys の数は段ごとの目安
 - yosys の数は版で変わる。予算は CI の yosys 0.33 (Ubuntu の apt) の数で決めた。Mac の Homebrew の yosys 0.72 では rite_core が LUT 4,417 / FF 1,957 / BSRAM 3 / depth 7 (0.33 は 6,160 / 1,957 / 3 / 6)。Cyclone IV では 0.72 が 1,894 LE、0.33 が 3,991 LE、Quartus の実数が 4,822 LE (2026-12-19)
