@@ -914,7 +914,8 @@ namespace :fpga do
       names = args[:names].to_s.empty? ? acc.names : args[:names].split(/[ +]/)
       stress, inc = FpgaV2::Build.stress_arg(args[:gc_stress] || 0)
       heap = args[:heap] == "small" ? FpgaV2::Image::SMALL_HEAP : nil
-      max = stress.zero? ? 400_000_000 : 40_000_000_000
+      # 命令の数の上限。像の gem の mrblib (S7-2〜S7-5) で GC の 1 周が長くなり、hash は 4.2 億命令 (S7-5) かかる
+      max = stress.zero? ? 600_000_000 : 40_000_000_000
       results = FpgaParallel.map(names, timing: "accept") do |n|
         acc.check(n, picoruby: FpgaConverter.default_picoruby, gc_stress: stress, heap_size: heap, max_steps: max, gc_stress_incremental: inc)
       end

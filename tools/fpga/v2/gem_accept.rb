@@ -16,14 +16,13 @@ module FpgaV2
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "gem_scope.tsv")
     SAME_MIN = File.join(ACCEPT_DIR, "gem_same_min.txt")
-    # 対象の gem (計画 S7-2: C を写した require と env、mrblib だけの json・uri・picooptparse。S7-3: Machine の時間を写した midibase と midibase-mml。S7-4: base64 の C)
-    GEMS = %w[picoruby-require picoruby-env picoruby-base64 picoruby-json picoruby-midibase picoruby-midibase-mml picoruby-uri picoruby-picooptparse].freeze
+    # 対象の gem (計画 S7-2: C を写した require と env、mrblib だけの json・uri・picooptparse。S7-3: Machine の時間を写した midibase と midibase-mml。S7-4: base64 の C。S7-5: mruby-pack の C と、それを使う yaml と marshal)
+    GEMS = %w[picoruby-require picoruby-env picoruby-yaml picoruby-base64 picoruby-json picoruby-marshal picoruby-midibase picoruby-midibase-mml picoruby-uri picoruby-picooptparse].freeze
     SEPARATOR = "----\n"
     # 範囲外の理由 (乖離表の範囲の行) と、test の本文に無ければならないもの
     REASONS = {
       "D30" => /\beval\b/,
       "D106" => /\bFile\b|\bDir\b|__dir__|require_relative|\$LOAD_PATH/,
-      "D36" => /\\\\u\h{4}|\.pack\(|\.unpack/,
       "D37" => /\binstance_method\b|\bmethod\(/,
       "D38" => /\bPlayer\.new\b|\bTask\b/,
       "D111" => /force_encoding|\bdecode64\b/ # 復号した物は BINARY の文字列
@@ -125,10 +124,24 @@ module FpgaV2
 
     # test の本文 (def test_x の行から、同じ字下げの end まで)
     def body(gem, key)
-      meth = key.split("#", 2)[1]
+      klass, meth = key.split("#", 2)
+      return class_body(gem, klass) if meth == "*"
       test_files(gem).each do |path|
         lines = File.readlines(path, encoding: "UTF-8")
         i = lines.index { |l| l =~ /\A(\s*)def #{Regexp.escape(meth)}\b/ } or next
+        indent = lines[i][/\A\s*/]
+        j = (i + 1...lines.size).find { |k| lines[k] =~ /\A#{indent}end\b/ } || lines.size - 1
+        return lines[i..j].join
+      end
+      nil
+    end
+
+    # test のクラスの本文 (class の行から、同じ字下げの end まで)。`Klass#*` の行 (setup や teardown が理由の印を持ち、クラスの
+    # test が全部範囲外) の印を探す所
+    def class_body(gem, klass)
+      test_files(gem).each do |path|
+        lines = File.readlines(path, encoding: "UTF-8")
+        i = lines.index { |l| l =~ /\A(\s*)class #{Regexp.escape(klass)}\b/ } or next
         indent = lines[i][/\A\s*/]
         j = (i + 1...lines.size).find { |k| lines[k] =~ /\A#{indent}end\b/ } || lines.size - 1
         return lines[i..j].join
@@ -150,7 +163,7 @@ module FpgaV2
       end
     end
 
-    def out_of_scope?(rows, gem, key) = rows.any? { |r| r[:gem] == gem && (r[:name] == "*" || r[:name] == key) }
+    def out_of_scope?(rows, gem, key) = rows.any? { |r| r[:gem] == gem && (r[:name] == "*" || r[:name] == key || r[:name] == "#{key.split("#", 2)[0]}#*") }
 
     # 1 つの gem の test のクラスを全部、host と参照 v2 で走らせて比べる
     def check(gem, picoruby:, max_steps: 2_000_000_000, scope_rows: scope)

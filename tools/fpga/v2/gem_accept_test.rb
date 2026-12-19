@@ -13,9 +13,19 @@ class FpgaV2GemAcceptTest < Minitest::Test
 
   def test_scope_row_without_its_sign_is_rejected
     skip_without_vendor!
-    rows = [{ gem: "picoruby-picooptparse", name: "PicoOptionParserTest#test_integer_coercion", code: "D36" }]
+    rows = [{ gem: "picoruby-picooptparse", name: "PicoOptionParserTest#test_integer_coercion", code: "D37" }]
     refute_nil GA.body("picoruby-picooptparse", "PicoOptionParserTest#test_integer_coercion")
-    assert_equal ["picoruby-picooptparse PicoOptionParserTest#test_integer_coercion: body has no sign of D36"], GA.check_scope(rows)
+    assert_equal ["picoruby-picooptparse PicoOptionParserTest#test_integer_coercion: body has no sign of D37"], GA.check_scope(rows)
+  end
+
+  # Klass#* はクラスの test の全部で、印はクラスの本文 (setup や teardown を含む) に探す
+  def test_class_row_covers_the_class_and_looks_in_its_body
+    skip_without_vendor!
+    rows = [{ gem: "picoruby-yaml", name: "YAMLPsychAPITest#*", code: "D106" }]
+    assert_equal [], GA.check_scope(rows)
+    assert GA.out_of_scope?(rows, "picoruby-yaml", "YAMLPsychAPITest#test_freeze")
+    refute GA.out_of_scope?(rows, "picoruby-yaml", "YAMLTest#test_freeze")
+    assert_equal ["picoruby-yaml YAMLPsychAPITest#*: body has no sign of D37"], GA.check_scope([rows[0].merge(code: "D37")])
   end
 
   def test_same_minimum_is_recorded

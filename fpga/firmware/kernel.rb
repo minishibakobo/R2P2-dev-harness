@@ -278,6 +278,43 @@ module Kernel
     val
   end
 
+  # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_obj_ivar_defined
+  def instance_variable_defined?(sym)
+    sym = __fpga_obj_to_sym(sym) # mrb_get_args の n
+    __fpga_iv_name_sym_check(sym)
+    __fpga_iv_defined(self, sym)
+  end
+
+  # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_obj_ivar_get
+  def instance_variable_get(iv_name)
+    iv_name = __fpga_obj_to_sym(iv_name) # mrb_get_args の n
+    __fpga_iv_name_sym_check(iv_name)
+    __fpga_iv_get(self, iv_name)
+  end
+
+  # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_obj_ivar_set
+  def instance_variable_set(iv_name, val)
+    iv_name = __fpga_obj_to_sym(iv_name) # mrb_get_args の no
+    __fpga_iv_name_sym_check(iv_name)
+    __fpga_iv_set(self, iv_name, val)
+    val
+  end
+
+  # 行の順に辿る (D06。mruby は OBJECT を shape の足した順 (D138)、ほかの表を symbol の番号の順に辿る)
+  # C: src/variable.c mrb_obj_instance_variables (D06)
+  def instance_variables
+    ary = []
+    if __fpga_iv_p(self)
+      t = __fpga_ld32(__fpga_addr(self) + 60) # L:IV
+    elsif __fpga_image(1110) > 0 && __fpga_giv_obj_p(self) # L:IMG_giv mrb->giv && giv_obj_p
+      t = __fpga_giv_tbl(self, false)
+    else
+      t = 0
+    end
+    __fpga_iv_names(t, ary) if t > 0
+    ary
+  end
+
   # C: src/class.c mrb_obj_clone
   def clone
     __fpga_obj_clone(self)
@@ -402,6 +439,37 @@ class Object
       k += 1
     end
     true
+  end
+
+  # C: src/variable.c mrb_iv_defined
+  def __fpga_iv_defined(obj, sym)
+    unless __fpga_iv_p(obj)
+      if __fpga_image(1110) > 0 && __fpga_giv_obj_p(obj) # L:IMG_giv
+        t = __fpga_giv_tbl(obj, false)
+        return t > 0 && __fpga_tbl_find(t, sym) > 0
+      end
+      return false
+    end
+    __fpga_tbl_find(__fpga_ld32(__fpga_addr(obj) + 60), sym) > 0 # L:IV mrb_obj_iv_defined
+  end
+
+  # iv_foreach(t, iv_i, &ary): 表の行の順 (D06) に、名前が '@' で始まり '@@' でない iv を ary に積む
+  # C: src/variable.c iv_i (D06)
+  def __fpga_iv_names(t, ary)
+    return if __fpga_ld32(t + 0) == 0 # L:MT_COUNT
+    capa = __fpga_ld32(t + 4) # L:MT_CAPA
+    rows = __fpga_ld32(t + 8) # L:MT_ROWS
+    tab = __fpga_image(1076) # L:IMG_symtbl
+    k = 0
+    while k < capa
+      sym = __fpga_ld32(rows + k * 20) # L:IV_ENTRY
+      if sym < 4294967295 # L:MT_EMPTY
+        s = __fpga_ld32(tab + sym * 8) # mrb_sym_name_len
+        len = __fpga_ld32(tab + sym * 8 + 4)
+        ary.__fpga_push1(__fpga_mkval(4, sym)) if len > 1 && __fpga_ld8(s) == 64 && (__fpga_ld8(s + 1) == 64) == false # L:TAG_SYM '@'
+      end
+      k += 1
+    end
   end
 
   # C: src/variable.c mrb_iv_name_sym_check
