@@ -31,6 +31,7 @@ package rite_image_pkg;
   localparam logic [SW-1:0] N_RSHIFT = SW'(22);  // >>
   localparam logic [SW-1:0] N_EQQ = SW'(23);  // ===
   localparam logic [SW-1:0] N_NOT = SW'(24);  // !
+  localparam logic [SW-1:0] N_READ = SW'(25);  // read
   // クラス (0 は無い)
   localparam logic [CW-1:0] C_BASIC = CW'(1);
   localparam logic [CW-1:0] C_OBJECT = CW'(2);
@@ -63,5 +64,6 @@ package rite_image_pkg;
   localparam logic [FW-1:0] F_RSHIFT = FW'(10);  // numeric.c int_rshift
   localparam logic [FW-1:0] F_EQQ = FW'(11);  // kernel.c mrb_eqq_m
   localparam logic [FW-1:0] F_NOT = FW'(12);  // class.c mrb_bob_not
+  localparam logic [FW-1:0] F_READ = FW'(13);  // picoruby-gpio gpio.c mrb_read
 endpackage
 /* verilator lint_on UNUSEDPARAM */

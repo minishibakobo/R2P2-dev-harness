@@ -7,9 +7,9 @@
 // +TRACE で、実行した命令を `insn <cycle> <ms> <pc> <op>` の行で出す (rake fpga:rite:view)
 `timescale 1ns / 1ps
 module rite_core_tb;
-  // シミュレーションを速くするため 1 ms を 20,000 cycle にする (回路の意味は同じ)。起動 (起動の像、mrblib と .rb を読んで実行し最初の write まで、約 15,000 cycle)
-  // が 1 ms に収まり、host の板のモデルと同じ ms にピンが変わる数 (実機の 50 MHz なら 50,000)
-  localparam int MS_CYCLES = 20_000;
+  // 1 ms は Chromatic の pClk (33.554432 MHz) と同じ 33,554 cycle。起動 (起動の像、mrblib と .rb を読んで実行し、ループの最初の sleep_ms まで)
+  // が 1 ms に収まり、host の板のモデルと同じ ms にピンが変わる (PERIDOT-Air の 50 MHz なら 50,000)
+  localparam int MS_CYCLES = 33_554;
   logic clk;
   initial clk = 1'b0;
   logic rst_n = 1'b0;
@@ -22,21 +22,49 @@ module rite_core_tb;
   logic        halted, error;
   logic [7:0]  error_op;
   logic [15:0] error_pc;
+  logic [31:0] ext_drive = '0, ext_level = '0;
   rite_core #(.ROM_BYTES(4096), .MS_CYCLES(MS_CYCLES)) dut (
-    .clk, .rst_n, .pins, .ms_now, .halted, .error, .error_op, .error_pc
+    .clk, .rst_n, .ext_drive, .ext_level, .pins, .ms_now, .halted, .error, .error_op, .error_pc
   );
 
-  string  rom_file, expect_file;
+  string  rom_file, expect_file, stim_file;
   integer until_ms, fd, n_seen, n_expect, ems, epin, elv;
+  integer n_stim, next_stim, sms, spin, slv;
+  integer stim_ms [0:255], stim_pin [0:255], stim_lv [0:255];
   logic   bad;
   integer seen_ms [0:255], seen_pin [0:255], seen_lv [0:255];
   logic [31:0] last;
   logic        trace;
   longint      cycle;
+
+  task automatic log_pins();
+    if (pins !== last) begin
+      for (int p = 0; p < 32; p++)
+        if (pins[p] !== last[p]) begin
+          $display("pin %0d %0d %0d", ms_now, p, pins[p]);
+          if (n_seen < 256) begin seen_ms[n_seen] = ms_now; seen_pin[n_seen] = p; seen_lv[n_seen] = 32'(pins[p]); end
+          n_seen++;
+        end
+      last = pins;
+    end
+  endtask
+
   initial begin
     if (!$value$plusargs("ROM=%s", rom_file)) rom_file = "fpga/rite/blink.hex";
     if (!$value$plusargs("UNTIL_MS=%d", until_ms)) until_ms = 2000;
     if (!$value$plusargs("EXPECT=%s", expect_file)) expect_file = "fpga/rite/blink.pins";
+    if (!$value$plusargs("STIM=%s", stim_file)) stim_file = "none";
+    n_stim = 0;
+    next_stim = 0;
+    if (stim_file != "none") begin
+      fd = $fopen(stim_file, "r");
+      if (fd == 0) $fatal(1, "no %s", stim_file);
+      while (n_stim < 256 && $fscanf(fd, "%d %d %d\n", sms, spin, slv) == 3) begin
+        stim_ms[n_stim] = sms; stim_pin[n_stim] = spin; stim_lv[n_stim] = slv;
+        n_stim++;
+      end
+      $fclose(fd);
+    end
     $readmemh(rom_file, dut.rom.mem);
     n_seen = 0;
     trace = $test$plusargs("TRACE");
@@ -44,18 +72,18 @@ module rite_core_tb;
     repeat (3) @(posedge clk);
     rst_n = 1'b1;
     last = 32'hFFFF_FFFF;  // 起動の時の水準 (全部入力で pull_down 無し)
-    while (!(halted || error || ms_now > until_ms)) begin
+    while (!(error || ms_now > until_ms || (halted && next_stim >= n_stim))) begin
       @(posedge clk);
       cycle++;
+      #1;
       if (trace && dut.in_exec) $display("insn %0d %0d %0d %0d", cycle, ms_now, dut.op_pc, dut.op);
-      if (pins !== last) begin
-        for (int p = 0; p < 32; p++)
-          if (pins[p] !== last[p]) begin
-            $display("pin %0d %0d %0d", ms_now, p, pins[p]);
-            if (n_seen < 256) begin seen_ms[n_seen] = ms_now; seen_pin[n_seen] = p; seen_lv[n_seen] = 32'(pins[p]); end
-            n_seen++;
-          end
-        last = pins;
+      log_pins();
+      while (next_stim < n_stim && stim_ms[next_stim] <= ms_now) begin
+        ext_drive[stim_pin[next_stim]] = 1'b1;
+        ext_level[stim_pin[next_stim]] = stim_lv[next_stim][0];
+        next_stim++;
+        #0.01;
+        log_pins();
       end
     end
     $display("end halted=%0d error=%0d op=%0d pc=%0d", halted, error, error_op, error_pc);

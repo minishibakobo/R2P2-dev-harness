@@ -13,10 +13,11 @@
 // - 定数 (variable.c の mrb_vm_const_get): 外側のクラスを辿り、次に superclass を辿る。object の ivar は (object、sym) の表
 // - 呼び出し: vm.c の cipush / OP_RETURN の形。呼ばれた側の R0 は呼んだ側の R[a] (レジスタの窓)。枠は 8 段 (M9K)
 // - C の関数 (rite_image_pkg の F_*): Class#new (mrb_instance_new: object を作り initialize を呼ぶ)、gpio.c の _init / set_dir_at /
-//   write、Kernel#sleep_ms、Module#module_function / attr_reader、Integer#& | >>、Kernel#===、BasicObject#!
+//   write / read、Kernel#sleep_ms、Module#module_function / attr_reader、Integer#& | >>、Kernel#===、BasicObject#!
 // - 値: nil、false、true、Integer (32bit。mruby の 64bit でない)、Symbol、クラス、object、Proc (irep、env の窓、target class)。
 //   env は枠が生きている間だけ (枠の外へ出た Proc は範囲外)
-// - ピンの水準は host の板のモデル (firmware-patches/posix-board-gpio.patch) と同じ式: (dir & out) | (~dir & ~pull_down)
+// - ピンの水準は host の板のモデル (firmware-patches/posix-board-gpio.patch) と同じ式で、pull_down は無い:
+//   (dir & out) | (~dir & ((ext_drive & ext_level) | ~ext_drive))
 // - 時刻: MS_CYCLES の cycle ごとに ms を 1 進める。sleep_ms(n) は呼んだ時の ms + n まで待つ
 //
 // 表は全部 M9K の形 (rite_ram、同期読み)。読みは「番地を置く → 1 cycle 待つ (rd_wait) → 読める」。速さより小さく浅くする反復
@@ -30,6 +31,8 @@ module rite_core
 ) (
   input  logic        clk,
   input  logic        rst_n,
+  input  logic [31:0] ext_drive,
+  input  logic [31:0] ext_level,
   output logic [31:0] pins,       // ピンの水準 (bit n = pin n)
   output logic [31:0] ms_now,     // 起動からの ms
   output logic        halted,     // 正しく終わった (最後の .mrb の RETURN / STOP)
@@ -178,7 +181,7 @@ module rite_core
   // ---- GPIO (host の板のモデルと同じ) ----
   localparam logic [31:0] FLAG_IN = 32'd1, FLAG_OUT = 32'd2; // picoruby-gpio/include/gpio.h
   logic [31:0] gpio_out, gpio_dir;
-  assign pins = (gpio_dir & gpio_out) | ~gpio_dir;
+  assign pins = (gpio_dir & gpio_out) | (~gpio_dir & ((ext_drive & ext_level) | ~ext_drive));
   logic        gpio_we, gpio_set_dir, gpio_set_out, gpio_out_v, gpio_dir_v;
   logic [4:0]  gpio_pin;
   logic [31:0] gpio_mask;
@@ -257,7 +260,7 @@ module rite_core
     S_HDR, S_REC, S_SKIP, S_CATCH, S_PLEN, S_PTT, S_PSTR, S_SLEN, S_SYMLEN, S_IN1, S_IN2, S_IN3, S_INDONE,
     S_IDONE, S_UP, S_START,
     S_OP, S_OPND, S_RD0, S_RD1, S_RD2, S_RD3, S_RD4, S_EXEC,
-    S_SEND, S_SCLS_O, S_SCLS_C, S_SENDD, S_NEW2, S_WRITE2, S_MF2, S_MF3, S_MF4, S_SYMRET,
+    S_SEND, S_SCLS_O, S_SCLS_C, S_SENDD, S_NEW2, S_WRITE2, S_READ2, S_MF2, S_MF3, S_MF4, S_SYMRET,
     S_CLS2, S_CLS3, S_CLS4, S_CLS5, S_CLS6, S_MOD2, S_SDEF2, S_CGET2, S_IVGET2,
     S_ENT2, S_CALL, S_CALL2, S_PRS0, S_PRS2, S_PWS, S_PWN, S_FRAME, S_FRAME2, S_RET2,
     S_ML0, S_ML1, S_ML2, S_MD0, S_MD1, S_CL0, S_CL1, S_CL2, S_IVS0, S_IVS1,
@@ -944,6 +947,9 @@ module rite_core
                 if (n_args == 4'd1 && recv.tag == T_OBJ && v1.tag == T_INT && (v1.val == 32'd0 || v1.val == 32'd1))
                   `RITE_CALL_IV(recv.val[OW-1:0], N_AT_PIN, 1'b0, NIL_V, S_WRITE2)
                 else `RITE_GOTO_ERR
+              F_READ:
+                if (n_args == 4'd0 && recv.tag == T_OBJ) `RITE_CALL_IV(recv.val[OW-1:0], N_AT_PIN, 1'b0, NIL_V, S_READ2)
+                else `RITE_GOTO_ERR
               F_SLEEP_MS:
                 if (n_args == 4'd1 && v1.tag == T_INT && !v1.val[31]) begin
                   wake_ms <= ms_now + v1.val;
@@ -988,6 +994,11 @@ module rite_core
               gpio_set_dir <= 1'b0;
               `RITE_WA(value_t'({T_INT, 32'd0}))
             end
+          end
+          S_READ2: begin
+            st <= S_OP;
+            if (tv.tag != T_INT) `RITE_GOTO_ERR
+            else `RITE_WA(value_t'({T_INT, {31'd0, (tv.val < 32'd32) ? pins[tv.val[4:0]] : 1'b1}}))
           end
           S_MF2: begin
             if (!lk_found) `RITE_GOTO_ERR

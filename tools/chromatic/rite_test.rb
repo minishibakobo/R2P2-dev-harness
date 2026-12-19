@@ -158,7 +158,7 @@ class ChromaticRiteTest < Minitest::Test
 
   def test_wrapper_testbench_passes_on_verilator
     skip "verilator is not installed" unless system("which verilator > /dev/null 2>&1")
-    skip "fpga/rite/blink.hex is not there" unless File.file?(File.join(ChromaticRite::ROOT, "fpga/rite/blink.hex"))
+    skip "fpga/rite/button.hex is not there" unless File.file?(File.join(ChromaticRite::ROOT, "fpga/rite/button.hex"))
     assert_includes ChromaticRite.testbench, "PASS chromatic_rite_emu_tb"
   end
 end

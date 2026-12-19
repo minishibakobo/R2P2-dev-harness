@@ -186,11 +186,13 @@ end
       chromatic_gowin_build("marked") { |dir| ChromaticInvariants.set_minor!(dir, minor) }
     end
 
-    desc "Synthesize the official design with rite_core (the R3 blink ROM) in place of the Gameboy core (C1: pins[28] -> green LED, error -> red, reset -> blue, version 18.#{ChromaticRite::MINOR}) into build/chromatic/rite"
-    task rite: "fpga:picoruby" do
+    desc "Synthesize the official design with rite_core running fpga/rite/<src> (default button.rb) in place of the Gameboy core " \
+         "(buttons A B SEL START UP DOWN LEFT RIGHT MENU -> pins 0..8, pins[28] -> green LED, error -> red, reset -> blue, " \
+         "version 18.#{ChromaticRite::MINOR}) into build/chromatic/rite. e.g. rake chromatic:build:rite[fpga/rite/blink.rb]"
+    task :rite, [:src] => "fpga:picoruby" do |_t, args|
       require_relative "../tools/fpga/rite_rtl"
       puts ChromaticRite.testbench.lines.grep(/PASS|FAIL/)
-      rom = FpgaRite.rom_hex(File.join(FpgaRite::DIR, "blink.rb"))
+      rom = FpgaRite.rom_hex(args[:src] || File.join(FpgaRite::DIR, "button.rb"))
       chromatic_gowin_build("rite", rite: true) { |dir| ChromaticRite.apply!(dir, rom_hex: rom) }
     end
   end

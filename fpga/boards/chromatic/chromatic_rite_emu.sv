@@ -78,12 +78,19 @@ module chromatic_rite_emu #(
     else               rst_sync <= {rst_sync[0], 1'b1};
   /* verilator lint_on SYNCASYNCNET */
 
+  logic [8:0] btn_meta, btn_q;
+  always_ff @(posedge pclk) begin
+    btn_meta <= {BTN_MENU, BTN_DPAD_RIGHT, BTN_DPAD_LEFT, BTN_DPAD_DOWN, BTN_DPAD_UP, BTN_START, BTN_SEL, BTN_B, BTN_A};
+    btn_q    <= btn_meta;
+  end
+
   logic [31:0] pins, ms_now;
   logic        halted, error;
   logic [7:0]  error_op;
   logic [15:0] error_pc;
   rite_core #(.ROM_BYTES(ROM_BYTES), .ROM_FILE(ROM_FILE), .MS_CYCLES(MS_CYCLES)) core (
-    .clk(pclk), .rst_n(rst_sync[1]), .pins, .ms_now, .halted, .error, .error_op, .error_pc
+    .clk(pclk), .rst_n(rst_sync[1]), .ext_drive(32'h0000_01ff), .ext_level({23'd0, btn_q}),
+    .pins, .ms_now, .halted, .error, .error_op, .error_pc
   );
 
   assign rite_led = {~error, ~(pins[LED_PIN] & rst_sync[1]), rst_sync[1]};
@@ -115,8 +122,7 @@ module chromatic_rite_emu #(
 
   /* verilator lint_off UNUSEDSIGNAL */
   wire unused = &{1'b0, hclk, fclk, xclk, reset_n, customPaletteEna, paletteBGIn, paletteOBJ0In, paletteOBJ1In, gbc_color_temp,
-                  paletteOff, BTN_NODIAGONAL, BTN_A, BTN_B, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT, BTN_DPAD_UP,
-                  BTN_MENU, BTN_SEL, BTN_START, MENU_CLOSED, CART_D_IN, IR_RX, LINK_IN, LCD_INIT_DONE, latched_cart_rst_n,
+                  paletteOff, BTN_NODIAGONAL, MENU_CLOSED, CART_D_IN, IR_RX, LINK_IN, LCD_INIT_DONE, latched_cart_rst_n,
                   ms_now, halted, error_op, error_pc};
   /* verilator lint_on UNUSEDSIGNAL */
 endmodule
