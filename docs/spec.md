@@ -1399,6 +1399,7 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 
 **実機で確かめたのは、公式の像の合成と SRAM の往復 (反復 C0) と、rite_core の Lチカ (反復 C1) とボタン (反復 C2) を SRAM に載せたものまで。** 計画は [plans/2026-12-16-chromatic-rite.md](superpowers/plans/2026-12-16-chromatic-rite.md)、回し方は skill `r2p2-chromatic`。
 
+- **設計の指針:** rite_core を育てる間、電源管理、充電、メニュー、明るさの操作は、公式の ESP32 の firmware と BSP に任せて使う。電源と充電は誤ると電池と板を傷めるので、実績のある公式の作りを使い、作る対象を rite_core に絞る。そのため BSP は公式のままにし、差し替えるのは `top.v` の EMU (`u_emu_system_top`) だけにする。EMU が出していた信号のうち公式の機能を動かすもの (`o_emulator_reset` → `appear_off` が背光とメニューを、`boot_rom_enabled` が背光を決める) は、公式の機能が動く値にする。MENU は公式の firmware のもので、rite_core の入力に数えない。純正の機能を手放す範囲は反復 C5 (ESP32 を前段に) で表にして決める
 - **石と道具:** FPGA は Gowin GW5A-25 (`GW5A-EV25UG256CC1/I0`、idcode `0x1281b`)。本体の USB-C の先のハブに JTAG ブリッジ GWU2X (`33aa:0120`) と FPGA のソフト USB (UVC・UAC・CDC、`374e`) がつながる。書き込みは `openFPGALoader --cable gwu2x --write-sram`
 - **上流 (GPL-3.0) は commit しない。** `rake chromatic:setup` が `vendor/` に sha で取る: chromatic_fpga v18.14 (a01aa37、Gameboy_MiSTer 44f43d5)、chromatic_mcu v4.6 (63ed3b6、app の版 0.13.8)、mruby-porting-kit eb31334 (MIT)
 - **openFPGALoader:** upstream v1.2.0 は既定で gwu2x を持ち、`--list-fpga` に GW5A-25 がある (Linux で build して確かめた)。Ubuntu 24.04 の apt の 0.12.0 は持たない。Mac の Homebrew の v1.2.0 も `--list-cables` に `gwu2x 0x33aa:0120` を持つ
