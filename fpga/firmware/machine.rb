@@ -1,5 +1,5 @@
 # firmware: picoruby-machine の C の所 (src/mruby/machine.c) のうち時間のもの と、FPGA の port (ports/rp2040/machine.c の形を
-# 板のモデルのタイマーで、D102) と、SIGINT の trap の板の形。Machine の残りの C と mrblib の kernel.rb (puts / p は $stdout と IO が要る) は後の段 (D110)
+# 板のモデルのタイマーで、D102) と、SIGINT の trap の板の形。Machine の残りの C は後の段 (D110)
 module Machine
   # 64bit の数 (mrb_uint64_value。mrb_int を超えれば Bignum だが、板のモデルの tick は 32bit で届かない)
   # C: picoruby-machine/src/mruby/machine.c mrb_s_uptime_us

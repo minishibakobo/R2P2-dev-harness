@@ -20,8 +20,8 @@ module FpgaV2
     CI_FRAMES = 4096 # mrb_context の ci の並びの数 (1 つは layout.rb の CI_SIZE バイト)
     # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
     POOL_BASE = 8 * 1024 * 1024
-    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 310,848 バイト、板の gem の mrblib を入れた S7-5、2026-12-19) の約 3 倍
-    SMALL_HEAP = 912 * 1024
+    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 341,376 バイト、IO と kernel.rb を入れた S7-7、2026-12-19) の約 3 倍
+    SMALL_HEAP = 1000 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
     # mrb_init_exception ...) と同じ親。mrblib が定義するもの (Comparable、NameError、NoMethodError、StopIteration) と include は mrblib がする
@@ -41,8 +41,10 @@ module FpgaV2
       ["ZeroDivisionError", "StandardError", :class], ["SyntaxError", "ScriptError", :class], ["IndexError", "StandardError", :class],
       ["KeyError", "IndexError", :class], ["NoMatchingPatternError", "StandardError", :class],
       ["SystemStackError", "Exception", :class], ["NoMemoryError", "Exception", :class],
-      # gem の C が起動で定義するクラス (picoruby-env、picoruby-machine、picoruby-base64、picoruby-gpio の gem_init の mrb_define_class_id)
-      ["ENVClass", "Object", :class], ["Machine", nil, :module], ["Base64", nil, :module], ["GPIO", "Object", :class]
+      # gem の C が起動で定義するクラス (picoruby-env、picoruby-io-console、picoruby-machine、picoruby-base64、mruby-encoding、
+      # picoruby-gpio の gem_init の mrb_define_class_id)
+      ["ENVClass", "Object", :class], ["IO", "Object", :class], ["IOError", "StandardError", :class], ["Machine", nil, :module],
+      ["Base64", nil, :module], ["Encoding", nil, :module], ["GPIO", "Object", :class]
     ].freeze
     # インスタンスの tt (boot_defclass と MRB_SET_INSTANCE_TT をする所: class.c、error.c、string.c、array.c、hash.c、range.c、proc.c、symbol.c、numeric.c、object.c)。
     # ほかのクラスは親から継ぐ (class.c の boot_defclass)

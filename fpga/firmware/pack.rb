@@ -2,7 +2,7 @@
 # 写す build は host と同じ MRB_INT64 で MRB_USE_BIGINT 無し (pack_int_bits と unpack_long / unpack_quad の BIGINT の枝は無い)。
 # littleendian (mruby/endian.h) は 1: R2P2 の build (RP2350) と host の byte の並び。pack は 1 バイトずつ書くので、
 # 回路の記憶の向き (D01) は見えない。sizeof(int) は 4、sizeof(intptr_t) は 4 (D02、host は 8)。
-# 文字列に BINARY の印は無い (D111): mrb_pack_pack の binary と unpacked_binary は写さない。
+# 結果の文字列は C と同じく BINARY の印を持つ (mrb_pack_pack の binary、unpacked_binary)。
 # 定数: pack_dir は C の enum の順 (CHAR 0、SHORT 1、LONG 2、QUAD 3、BER 4、UTF8 5、DOUBLE 6、FLOAT 7、STR 8、HEX 9、BSTR 10、
 # BASE64 11、UU 12、QENC 13、NUL 14、BACK 15、ABS 16、NONE 17)、pack_type (INTEGER 0、FLOAT 1、STRING 2、NONE 3)、
 # PACK_FLAG_* (s 1、a 2、Z 4、SIGNED 8、GT 16、LT 32、WIDTH 64、LSB 128、COUNT2 256、LITTLEENDIAN 512)
@@ -16,7 +16,8 @@ class Array
     __fpga_fill(__fpga_ld32(__fpga_addr(result) + 16), 0, 128) # L:S_PTR memset
     aidx = 0
     ridx = 0
-    # binary (RSTR_ENCODING_SET の BINARY) は無い (D111)
+    # CRuby と同じく U m M u のほかの directive を使えば結果はバイト (ASCII-8BIT)、それだけなら文字
+    binary = false
     while __fpga_pack_has_tmpl(tmpl)
       t = __fpga_pack_read_tmpl(tmpl)
       dir = __fpga_aref(t, 0)
@@ -25,6 +26,7 @@ class Array
       flags = __fpga_aref(t, 4)
 
       break if dir == 17 # PACK_DIR_NONE
+      binary = true unless dir == 5 || dir == 11 || dir == 13 || dir == 12 # PACK_DIR_UTF8 BASE64 QENC UU
       grow = dir == 14 # PACK_DIR_NUL
       if dir == 15 # PACK_DIR_BACK
         __fpga_pack_check_x(ridx, count, "X")
@@ -104,6 +106,7 @@ class Array
     end
 
     __fpga_str_resize(result, ridx)
+    __fpga_str_encoding_set(result, true) if binary
     result
   end
 end
@@ -121,6 +124,15 @@ class String
 end
 
 class Object
+  # a A Z m M u が積んだばかりの文字列はバイト (CRuby の ASCII-8BIT と同じ): 文字でなくバイトで数える
+  # C: mrbgems/mruby-pack/src/pack.c unpacked_binary
+  def __fpga_pack_unpacked_binary(ary)
+    n = __fpga_alen(ary)
+    return if n == 0 # mrb_ary_entry(ary, -1) は nil
+    s = __fpga_aref(ary, n - 1)
+    __fpga_str_encoding_set(s, true) if __fpga_tag(s) == 7 && __fpga_tt(__fpga_addr(s)) == 18 # L:TAG_OBJ L:TT_STRING
+  end
+
   # 整数の要素のビット (BIGINT が無いので mrb_integer そのまま)
   # C: mrbgems/mruby-pack/src/pack.c pack_int_bits
   def __fpga_pack_int_bits(o)
@@ -1507,7 +1519,6 @@ class Object
       # unpack1 reads one element, so nothing after its first value can raise
       n = single && (count == 0) == false ? 1 : count
       sptr = base + srcidx
-      # unpacked_binary (BINARY の印) は無い (D111)
       if dir == 9 # PACK_DIR_HEX
         srcidx += __fpga_pack_unpack_hex(sptr, srclen - srcidx, result, count, flags)
         break if single # goto single_return
@@ -1518,18 +1529,22 @@ class Object
         next
       elsif dir == 8 # PACK_DIR_STR
         srcidx += __fpga_pack_unpack_str(sptr, srclen - srcidx, result, count, flags)
+        __fpga_pack_unpacked_binary(result)
         break if single
         next
       elsif dir == 11 # PACK_DIR_BASE64
         srcidx += __fpga_pack_unpack_base64(sptr, srclen - srcidx, result)
+        __fpga_pack_unpacked_binary(result)
         break if single
         next
       elsif dir == 12 # PACK_DIR_UU
         srcidx += __fpga_pack_unpack_uu(sptr, srclen - srcidx, result)
+        __fpga_pack_unpacked_binary(result)
         break if single
         next
       elsif dir == 13 # PACK_DIR_QENC
         srcidx += __fpga_pack_unpack_qenc(sptr, srclen - srcidx, result)
+        __fpga_pack_unpacked_binary(result)
         break if single
         next
       elsif dir == 5 # PACK_DIR_UTF8 (reads its whole count in one call)

@@ -53,7 +53,7 @@ class Object
     output
   end
 
-  # 復号した物は BINARY の文字列 (firmware に BINARY の印は無い、D111)
+  # 復号した物は BINARY の文字列 (CRuby の ASCII-8BIT と同じく、添字はバイトを数える)
   # C: picoruby-base64/src/mruby/base64.c base64_decode_value
   def __fpga_base64_decode_value(input, strict)
     __fpga_ensure_string_type(input) # mrb_get_args の S
@@ -62,6 +62,7 @@ class Object
     size = __fpga_base64_decode(__fpga_ld32(__fpga_addr(input) + 16), len, __fpga_ld32(__fpga_addr(output) + 16), strict) # L:S_PTR
     __fpga_raise(ArgumentError, "invalid base64") if size < 0
     __fpga_str_resize(output, size)
+    __fpga_str_encoding_set(output, true)
     output
   end
 
