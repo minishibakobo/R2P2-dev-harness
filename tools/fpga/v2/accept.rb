@@ -32,7 +32,6 @@ module FpgaV2
       "D32" => /`/,
       "D33" => /GC\.stat\b|GC\.(generational_mode|step_limit|interval_ratio|step_ratio)/,
       "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/,
-      "D35" => /\\`/,
       "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$/,
       "D142" => /TaskTest|Fiber/,
       "D143" => /while true/

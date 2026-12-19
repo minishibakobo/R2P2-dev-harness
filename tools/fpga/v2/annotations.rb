@@ -134,7 +134,7 @@ module FpgaV2
 
               ops = []
               sends = collect.(img.irep_rep(body, j.c), [], ops).uniq
-              out[[owner, j.name == "SDEF", img.sym_name(img.irep_sym(body, j.b))]] = [sends, ops.uniq]
+              (out[[owner, j.name == "SDEF", img.sym_name(img.irep_sym(body, j.b))]] ||= []) << [sends, ops.uniq]
             end
           end
         end
@@ -142,7 +142,15 @@ module FpgaV2
       end
     end
 
-    def sends = insns.transform_values(&:first)
+# 同じ持ち主と名前の def が幾つかの file にある (gem が core の版を置き換える、picoruby-regexp の String#slice! など) 時は、
+# file の順 (firmware の compile の順) の何番目かで TDEF / SDEF の並びと合わせる
+def insn_of(d, ins = insns)
+  list = ins[[d.owner, d.sing, d.name]] or return nil
+  k = defs_by_key[[d.owner, d.sing, d.name]].index(d)
+  list[k] || list.last
+end
+
+def defs_by_key = @defs_by_key ||= defs.group_by { |d| [d.owner, d.sing, d.name] }
 
     # C の動的な呼び出しと GC の関所の種類 (c_calls.rb)。firmware の def の写し元の C の関数の全部について 1 回だけ作る
     def c_targets
@@ -170,7 +178,7 @@ module FpgaV2
       ins = insns
       errors = []
       defs.each do |d|
-        ops = ins[[d.owner, d.sing, d.name]]&.last or next
+        ops = insn_of(d, ins)&.last or next
         where = "#{d.file}:#{d.line} #{d.owner}#{d.sing ? '.' : '#'}#{d.name}"
         (ops & %w[LAMBDA BLOCK METHOD]).each { |o| errors << "#{where}: #{o} makes a Proc in firmware (plan S6 §3.4)" }
         next unless GC_FILES.include?(d.file)
@@ -214,7 +222,7 @@ module FpgaV2
           end
           next if !start.include?(d) && api&.match?(CCalls::GC_LEAF)
 
-          (ins[[d.owner, d.sing, d.name]]&.first || []).each do |s|
+          (insn_of(d, ins)&.first || []).each do |s|
             next unless s.start_with?("__fpga_")
 
             by_name[s].each { |x| queue.concat(whole.(x)) }
@@ -271,11 +279,10 @@ module FpgaV2
 
     # SEND 先の間違い: 写し元の C の関数が動的に呼ばない先
     def check_sends
-      sent = sends
       dyn = ccalls.by_src
       c_targets.flat_map do |d, src|
         allowed = dyn[src] or next [] # C の関数でない名前 (label、CASE) は検査しない
-        (sent[[d.owner, d.sing, d.name]] || []).reject { |s| s.start_with?("__fpga_") || allowed.include?(s) }.map do |s|
+        (insn_of(d)&.first || []).reject { |s| s.start_with?("__fpga_") || allowed.include?(s) }.map do |s|
           "#{d.file}:#{d.line} #{d.owner}#{d.sing ? '.' : '#'}#{d.name} sends #{s} (#{d.ann} calls #{allowed.empty? ? 'nothing' : allowed.join(' ')})"
         end
       end

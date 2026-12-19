@@ -20,9 +20,10 @@ module FpgaV2
     CI_FRAMES = 4096 # mrb_context の ci の並びの数 (1 つは layout.rb の CI_SIZE バイト)
     # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
     POOL_BASE = 8 * 1024 * 1024
-    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 662,112 バイト、main の task の stack と ci の
-    # 約 320 KB (D140)、IO・kernel.rb (S7-7)、Task::Queue (S7-6c) を含む、2026-12-19) の約 3 倍
-    SMALL_HEAP = 1940 * 1024
+    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 692,504 バイト、main の task の stack と ci の
+    # 約 320 KB (D140)、IO・kernel.rb (S7-7)、Task::Queue (S7-6c)、Regexp と MatchData と regexp の mrblib と `$~` (S7-9) を含む、
+    # 2026-12-19) の約 3 倍
+    SMALL_HEAP = 2029 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
     # mrb_init_exception ...) と同じ親。mrblib が定義するもの (Comparable、NameError、NoMethodError、StopIteration) と include は mrblib がする
@@ -47,7 +48,9 @@ module FpgaV2
       ["ENVClass", "Object", :class], ["IO", "Object", :class], ["IOError", "StandardError", :class], ["Machine", nil, :module],
       ["Base64", nil, :module], ["Encoding", nil, :module], ["GPIO", "Object", :class],
       # mruby-task の mrb_mruby_task_gem_init (Task、Task::Error、mrb_init_task_queue の Task::Queue)
-      ["Task", "Object", :class], ["Task::Error", "StandardError", :class], ["Task::Queue", "Object", :class]
+      ["Task", "Object", :class], ["Task::Error", "StandardError", :class], ["Task::Queue", "Object", :class],
+      # picoruby-regexp の mrb_picoruby_regexp_gem_init (Regexp と MatchData、MRB_SET_INSTANCE_TT は MRB_TT_DATA)
+      ["Regexp", "Object", :class], ["MatchData", "Object", :class]
     ].freeze
     # インスタンスの tt (boot_defclass と MRB_SET_INSTANCE_TT をする所: class.c、error.c、string.c、array.c、hash.c、range.c、proc.c、symbol.c、numeric.c、object.c)。
     # ほかのクラスは親から継ぐ (class.c の boot_defclass)
@@ -56,7 +59,8 @@ module FpgaV2
       "Exception" => :EXCEPTION, "String" => :STRING, "Array" => :ARRAY, "Hash" => :HASH, "Range" => :RANGE, "Proc" => :PROC,
       "Symbol" => :SYMBOL, "Integer" => :INTEGER, "Float" => :FLOAT, "NilClass" => :FALSE, "TrueClass" => :TRUE, "FalseClass" => :FALSE,
       "ENVClass" => :CDATA, # picoruby-env の mrb_picoruby_env_gem_init
-      "Task" => :CDATA, "Task::Queue" => :CDATA # mruby-task の mrb_mruby_task_gem_init と mrb_init_task_queue
+      "Task" => :CDATA, "Task::Queue" => :CDATA, # mruby-task の mrb_mruby_task_gem_init と mrb_init_task_queue
+      "Regexp" => :CDATA, "MatchData" => :CDATA # picoruby-regexp の mrb_picoruby_regexp_gem_init
     }.freeze
     # Object は Kernel を include する (mruby の mrb_init_kernel)
     CORE_INCLUDES = { "Object" => "Kernel" }.freeze
@@ -72,6 +76,7 @@ module FpgaV2
       __fpga_int __fpga_hi __fpga_lo __fpga_image __fpga_reg __fpga_setreg __fpga_irep __fpga_tclass __fpga_and __fpga_or
       __fpga_xor __fpga_shl __fpga_shr __fpga_copy __fpga_core __fpga_rem __fpga_proc
       __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id __fpga_fill __fpga_vm_exec
+      __fpga_exec_irep
     ].freeze
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)

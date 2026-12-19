@@ -84,7 +84,7 @@ module FpgaV2
     TT = {
       FALSE: 0, TRUE: 1, SYMBOL: 2, UNDEF: 3, FREE: 4, FLOAT: 5, INTEGER: 6, CPTR: 7, OBJECT: 8, CLASS: 9, MODULE: 10,
       SCLASS: 11, HASH: 12, CDATA: 13, EXCEPTION: 14, ICLASS: 15, PROC: 16, ARRAY: 17, STRING: 18, RANGE: 19, ENV: 20,
-      FIBER: 21, STRUCT: 22, ISTRUCT: 23, BREAK: 24, COMPLEX: 25, RATIONAL: 26, BIGINT: 27, BACKTRACE: 28
+      FIBER: 21, STRUCT: 22, ISTRUCT: 23, BREAK: 24, COMPLEX: 25, RATIONAL: 26, BIGINT: 27, BACKTRACE: 28, SET: 29, SVAR: 30
     }.freeze
 
     # 型ごとの欄 (枠の中のバイト位置)。ポインタは 4 バイト、値は VALUE
@@ -115,6 +115,22 @@ module FpgaV2
     DATA_TYPE_TASK = 2
     # C: mrbgems/mruby-task/src/task_queue.c mrb_task_queue_type
     DATA_TYPE_TASK_QUEUE = 3
+    # C: picoruby-regexp/src/mruby/regexp.c regexp_type
+    DATA_TYPE_REGEXP = 4
+    # C: picoruby-regexp/src/mruby/regexp.c match_data_type
+    DATA_TYPE_MATCH_DATA = 5
+    # C: src/variable.c gv_virtual_type
+    DATA_TYPE_GV_VIRTUAL = 6
+    # RSvar (internal.h): slots (MRB_SVAR_MAX 個の値の並びの番地)
+    # C: include/mruby/internal.h RSvar
+    SV_SLOTS = 8
+    # C: include/mruby/internal.h MRB_SVAR_MAX
+    MRB_SVAR_MAX = 2
+    # C: include/mruby/internal.h MRB_SVAR_BACKREF
+    MRB_SVAR_BACKREF = 1
+    # env が閉じた時に locals の後ろに svar の slot を持つ印 (flags の bit 15、見出しの語の bit 27)
+    # C: include/mruby/internal.h MRB_ENV_SVAR_BIT
+    ENV_SVAR = 1 << 27
     # RString: 長さ (バイト)、容量、中身の番地
     # C: include/mruby/string.h RString (D04)
     S_LEN  = 8
@@ -426,7 +442,13 @@ module FpgaV2
       [:task_raise, 1],
       # mruby-task の task_queue.c の static (task_error_class_、wait_retry_、wait_timeout_ の物の番地)。像だけの欄 (D18)
       # C: mrbgems/mruby-task/src/task_queue.c task_error_class_
-      [:task_queue_error_class, 1], [:task_queue_wait_retry, 1], [:task_queue_wait_timeout, 1]
+      [:task_queue_error_class, 1], [:task_queue_wait_retry, 1], [:task_queue_wait_timeout, 1],
+      # mrb_state.svar_used (特別な変数を一度でも書いたか)。番号を付け直さないよう後ろに足した (計画 S7-9)
+      # C: include/mruby.h mrb_state
+      [:svar_used, 1],
+      # vm.c の svar_owner_from の出力の引数 (*cip、*ocp、*envp)。GC の印の途中でも呼ぶので確保しない置き場 (D171)
+      # C: none (D171)
+      [:svar_owner, 3]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze
