@@ -22,8 +22,8 @@ class Object
   # tools/fpga/v2/build.rb の Build.prebuilt_gems と同じであることを firmware_test が確かめる
   # C: picoruby-require/templates/mruby/picogem_init.c.erb prebuilt_gems
   def __fpga_prebuilt_gems
-    ["mruby", "require", "env", "machine", "base64", "json", "picotest", "gpio", "midibase", "midibase-mml", "uri", "picooptparse",
-     "task", "proc-ext", "toplevel-ext", "object-ext", "numeric-ext", "string-ext", "array-ext", "hash-ext", "sprintf", "metaprog"]
+    ["mruby", "require", "env", "machine", "yaml", "base64", "json", "marshal", "picotest", "gpio", "midibase", "midibase-mml", "uri", "picooptparse",
+     "task", "proc-ext", "pack", "toplevel-ext", "object-ext", "numeric-ext", "string-ext", "array-ext", "hash-ext", "sprintf", "metaprog"]
   end
 
   # 定数と $LOADED_FEATURES。版の文字列は picoruby の src/version.c (build の時に作られる) の値で、日付と revision は

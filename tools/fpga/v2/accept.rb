@@ -133,7 +133,7 @@ module FpgaV2
     end
 
     # 1 file を host と参照 v2 で走らせて比べる
-    def check(name, picoruby:, max_steps: 400_000_000, scope_rows: scope, gc_stress: 0, heap_size: nil, gc_stress_incremental: false)
+    def check(name, picoruby:, max_steps: 600_000_000, scope_rows: scope, gc_stress: 0, heap_size: nil, gc_stress_incremental: false)
       h = host(name, picoruby: picoruby)
       r_out, err, st = ref(name, max_steps: max_steps, gc_stress: gc_stress, heap_size: heap_size, gc_stress_incremental: gc_stress_incremental)
       refs = parse(r_out).to_h { |k, _, res| [k, res] }

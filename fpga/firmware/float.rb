@@ -271,6 +271,57 @@ class Object
     f < 0 ? 0 - v : v
   end
 
+  # (float)d: double のビットを float (binary32) のビット (0〜2^32-1) に、最近接の偶数へ丸める。
+  # 大きすぎれば無限大、小さければ非正規化数か 0。NaN は x86 の cvtsd2ss と同じく符号と仮数の上 22bit を残して quiet に
+  # C: none (D50)
+  def __fpga_f64_to_f32(d)
+    sign = d < 0 ? 2147483648 : 0
+    x = __fpga_and(d, 9223372036854775807)
+    return __fpga_or(sign, 2139095040) if x == 9218868437227405312 # 無限大
+    return __fpga_or(__fpga_or(sign, 2143289344), __fpga_and(__fpga_shr(x, 29), 4194303)) if x > 9218868437227405312 # NaN (0x7fc00000)
+    return sign if x == 0
+    be = __fpga_shr(x, 52)
+    m = __fpga_and(x, 4503599627370495)
+    if be == 0
+      e = -1074 # 非正規化数
+    else
+      m += 4503599627370496
+      e = be - 1075
+    end
+    l = e + __fpga_bitlen(m) - 24 # 結果の一番下の桁の重み (2^l)
+    l = -149 if l < -149 # float の非正規化数
+    s = l - e # double の仮数は 53bit までなので s > 0
+    return sign if s > 53 # m < 2^53 は半分 2^(s-1) より小さい
+    sig = __fpga_shr(m, s)
+    rem = __fpga_and(m, __fpga_shl(1, s) - 1)
+    half = __fpga_shl(1, s - 1)
+    if rem > half || (rem == half && __fpga_and(sig, 1) == 1)
+      sig += 1
+      if sig == 16777216 # 2^24
+        sig = 8388608 # 2^23
+        l += 1
+      end
+    end
+    return __fpga_or(sign, sig) if sig < 8388608 # 非正規化数 (指数の欄は 0)
+    biased = l + 150
+    return __fpga_or(sign, 2139095040) if biased >= 255 # 無限大
+    __fpga_or(sign, __fpga_or(__fpga_shl(biased, 23), sig - 8388608))
+  end
+
+  # (double)f: float のビット (0〜2^32-1) を double のビットに (正確に。NaN は x86 の cvtss2sd と同じく仮数を上へ寄せて quiet に)
+  # C: none (D50)
+  def __fpga_f32_to_f64(f)
+    neg = __fpga_and(f, 2147483648) > 0
+    be = __fpga_and(__fpga_shr(f, 23), 255)
+    m = __fpga_and(f, 8388607)
+    if be == 255
+      x = m == 0 ? 9218868437227405312 : __fpga_or(9221120237041090560, __fpga_shl(m, 29)) # 無限大、NaN (0x7ff8...)
+      return neg ? __fpga_or(x, -9223372036854775807 - 1) : x
+    end
+    return __fpga_f64_pack(neg, -149, m) if be == 0 # 0 と非正規化数
+    __fpga_f64_pack(neg, be - 150, m + 8388608)
+  end
+
   # 比べる (C の < == > を double で): -1、0、1、どちらかが NaN なら 2
   # C: none (D50)
   def __fpga_f64_cmp(a, b)

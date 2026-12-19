@@ -1,5 +1,4 @@
-# gem の test の範囲外 (計画 S7-2、tools/fpga/v2/gem_accept.rb)。gem<TAB>test (Klass#test_x)<TAB>理由 (乖離表の D 番号)
-picoruby-json	JsonTest#test_parse_unicode_escape_gives_text	D36
+# gem の test の範囲外 (計画 S7-2、tools/fpga/v2/gem_accept.rb)。gem<TAB>test (Klass#test_x、Klass#* はクラスの test の全部)<TAB>理由 (乖離表の D 番号)
 picoruby-json	JsonTest#test_a_module_included_later_overrides_to_json	D37
 picoruby-require	RequireTest#test_receiver_methods_of_the_same_name_are_not_called	D106
 picoruby-require	RequireTest#test_name_without_extension_prefers_mrb	D106
@@ -23,3 +22,5 @@ picoruby-midibase-mml	MIDIBASEMMLTest#test_internal_player_dispatches_sequence	D
 picoruby-midibase-mml	MIDIBASEMMLTest#test_external_clock_drives_player	D38
 picoruby-base64	Base64Test#test_decoded_text_reads_as_utf8_after_force_encoding	D111
 picoruby-base64	Base64Test#test_decode_gives_bytes	D111
+picoruby-yaml	YAMLPsychAPITest#*	D106
+picoruby-yaml	YAMLTest#test_load_file	D106
