@@ -55,7 +55,7 @@ C1 で RGB LED を rite_core に渡すと、公式の LED の表示 (充電中�
 
 | 反復 | 範囲 | 確かめ | 人がすること | 状態 |
 |---|---|---|---|---|
-| **C0 足場と往復** | 下の「C0 の表」 | `rake chromatic:detect` が `0x1281b`。印を付けた公式 (版 18.13) を SRAM に載せてメニューに 18.13、電源断と USB 抜きで 18.14 に戻る | 下の「人に頼む物」 | 進行中 (cloud の分は済) |
+| **C0 足場と往復** | 下の「C0 の表」 | `rake chromatic:detect` が `0x1281b`。印を付けた公式 (版 18.13) を SRAM に載せて `chromatic:fwversion` の `fpga` が 18.13、電源断と USB 抜きで 18.14 に戻る | 下の「人に頼む物」 | 進行中 (cloud の分は済) |
 | C1 RGB LED で Lチカ | overlay の top (BSP は公式のまま、`EMU` を外して rite_core)。`pins` → `FPGA_LED_R/G/B` (active low)、`MS_CYCLES` は 33.55432 MHz。ROM は R3 と同じ。公式の LED の表示は消える | `rake fpga:rite:check` 不変で green。不変条件の検査。Gowin の合成が通り関所の表に数。SRAM で LED が 500 ms ごとに点滅、電源断で公式に戻る | 電源、目視 | まだ |
 | C2 ボタン | `BTN_*` を GPIO 入力 (`button_debounce.v` は GPL なので `fpga/boards/chromatic/` の中で使う) | `.stim` 入りのピンの列の比較 | ボタン、目視 | まだ |
 | C3 画面 | 文字のタイル 20×18 を BSRAM、ST7785 の経路。Verilator でフレーム → PNG / HTML。ST7785 の経路だけを切り出し、暗号化 IP と VHDL は stub にする | エミュレーターの画像 = host の期待値 | 目視 | まだ |
@@ -81,7 +81,7 @@ C1 で RGB LED を rite_core に渡すと、公式の LED の表示 (充電中�
 | `chromatic:image` | Gowin を走らせる x86_64 Linux の image `r2p2-gowin` (Mac は Apple container、Linux は docker / podman) | ホスト | Mac |
 | `chromatic:detect` | `openFPGALoader --cable gwu2x --detect`。idcode が `0x1281b` でなければ落ちる | ホスト (USB) | Mac (板) |
 | `chromatic:build:official` | 公式の木を `build/chromatic/official/esp32t` に写し、不変条件を検査して `gw_sh build.tcl`。報告を表にし、`.fs` / `.bin` を sha256 付きで `tmp/chromatic-recovery/` に残す (戻す道 2 の像。`rake clean` で消えない) | Gowin のある所 | Mac (Gowin とライセンス) |
-| `chromatic:build:marked[minor]` | 公式から `version` の minor だけを小さくした像 (既定 18.13)。SRAM に載ったのか flash のままかをメニューの版で見分ける | 同上 | 同上 |
+| `chromatic:build:marked[minor]` | 公式から `version` の minor だけを小さくした像 (既定 18.13)。SRAM に載ったのか flash のままかを FPGA の版 (`chromatic:fwversion`) で見分ける | 同上 | 同上 |
 | `chromatic:report[dir]` | 報告の要約 (Logic / Register / BSRAM / DSP / Fmax)。読み取りの形は Gowin 1.9.x の流儀からの推定で、**最初の実物で確かめて直す** | どこでも | Mac |
 | `chromatic:flash:sram[fs]` | `openFPGALoader --cable gwu2x --write-sram <fs>`。`build/chromatic/` か `tmp/chromatic-recovery/` の `.fs` だけ | ホスト (USB) | Mac (板) |
 | `chromatic:backup` | ESP32 の flash を `flash_id` で容量を確かめてから `read_flash` で 2 回吸い出し、一致を確かめて `tmp/chromatic-backup/` に残す。lock (`tools/common/device_lock.rb`) と時間区切り (`tools/pico2w/tmo.rb`)。機体固有 (MAC、NVS) なので commit も共有もしない | ホスト (USB) | Mac (板) |
@@ -115,8 +115,8 @@ USB は container に渡さない。板に触るもの (detect、flash、backup)
 4. MR Updater で公式の最新に更新 (人)
 5. もう一度 `rake chromatic:backup` (更新後の像)
 6. Gowin とライセンスを通す (上の順)。`rake chromatic:build:official` で公式 v18.14 を合成し、使用量と Fmax を記録する。報告の読み取りを実物で直す
-7. カートリッジを挿す (無いとメニューが開かず画面は白いまま、top.v 453〜458 行と 783 行)。`rake chromatic:build:marked` → `rake chromatic:flash:sram`。メニューの FPGA の版が 18.13 になり、ゲームが動くのを目視
-8. スイッチ off → USB を抜く → 数秒 → 入れ直す。メニューの版が 18.14 に戻るのを目視 (USB を抜かずに戻るかも記録する)
+7. カートリッジを挿す (無いとゲームが動かず画面は白いまま、top.v 453〜458 行)。`rake chromatic:build:marked` → `rake chromatic:flash:sram` → `rake chromatic:fwversion` の `fpga` が 18.13。ゲームが動くのを目視
+8. スイッチ off → USB を抜く → 数秒 → 入れ直す。`rake chromatic:fwversion` の `fpga` が 18.14 に戻る (USB を抜かずに戻るかも記録する)
 
 ### C0-m: mruby 4.1 系に固定し直す
 
@@ -141,7 +141,7 @@ Mac の Claude Code では、ブラウザが要る作業 (配布物を落とす�
 | MR Updater で公式の最新に更新 (出荷時の ESP32 を吸い出した後) | 戻す道の起点を最新にする |
 | Gowin のサイトへのログイン。Linux 版 1.9.12.04 は Claude が Claude in Chrome で落として `tmp/gowin-installer/` に置く | 配布はログインが要る |
 | ライセンスの申請の送信の承認と `.lic` の保存 (`tmp/gowin-license/`)。申請の form は Claude が Claude in Chrome で、Claude の決めた MAC で埋める | node-lock。個人の情報は人が確かめる |
-| カートリッジを挿し、SRAM 版 (18.13) でメニューの版とゲームの目視、電源断と USB 抜きの後に 18.14 に戻るかの目視 | 完了の線引きは実機。メニューはカートリッジが無いと開かない |
+| カートリッジを挿し、SRAM 版 (18.13) でゲームが動くかの目視。電源断と USB 抜き | 完了の線引きは実機。版は Claude が `chromatic:fwversion` で読む |
 | (任意) 外部 flash の読み出し (書かない) の承認 | Codex Edition が公開ソースより新しければ、読み出しが唯一の実物になる |
 
 ## 資源の予算 (2026-12-17、user と決めた)
@@ -199,4 +199,4 @@ Mac の Claude Code では、ブラウザが要る作業 (配布物を落とす�
 | 2026-12-17 | S6-4 GC と後続 | 参照 v2 の firmware に gc.c の mark & sweep と GC module、iv の枠が無い型の側の表 (giv) を写した (D20 / D21 / D23 / D81 / D89 / D90 / D92 を今ある、D88 / D114 を削除、新しい行 D130〜D135)。AbstractMethodError と autoload も写した。`rake fpga:v2:accept` は 51 file、範囲内 886、host と同じ 845 (下限 802 → 845)。gc 27/27、hash 57/57、kernel 47/47、autoload 20/20、abstractmethoderror 4/4。`rake test:fpga`、`rake fpga:test` (fuzz 300 本で GC 86 回) green |
 | 2026-12-18 | S6-4 GC のレビューと stress fuzz | 参照 v2 の GC (e2bca7e) を gc.c / variable.c / khash.h と行ごとに比べた (結論を知らない subagent 2 本)。観測できるバグは無し。乖離表に D136 (write barrier を呼ぶ所は S6-6)、D137 (ref の collecting 中の確保検査)、D138 (MRB_FL_OBJ_SHAPED を立てない)、D139 (nomem_err が NULL の道) を足し、D21 / D24 の文言を直した。`__fpga_gc_each_live_object` を C の is_dead に合わせ、ref の collecting 検査を new_array_fast にも掛けた。`rake fpga:v2:fuzz[count,seed,gc_stress]` を足し、stress 1 (確保ごとに full GC) で seed 1〜4 × 100 本が全部 host と同じ (1 seed 約 75 億命令)。gc_test に stress の test。accept は範囲内 886、host と同じ 845 のまま。`rake test:fpga`、`rake fpga:test` green |
 | 2026-12-19 | C0 (Mac、板) | 本体の USB-C を Mac (M 系) に直結。`USB2.0 Hub` の下に `GWU2X` と `Chromatic - Player 01`、CDC は `/dev/cu.usbmodem0123456783` の 1 つ。Homebrew の openFPGALoader v1.2.0 が gwu2x を持つ。`chromatic:detect` は idcode `0x1281b` (0.37 秒)。ESP32 は `ESP32-U4WDH` rev v3.1、flash 4 MB。`chromatic:backup` は 460800 baud で 2 回とも途中 (先頭、0x10a000 の手前、約 24 秒) で `Invalid head of packet (0xBD)`。同じ 460800 baud でも 64 KB は 1.5 秒で読めた。115200 baud に下げて 4 MB を 3 回 (370.3 / 370.5 / 370.2 秒) 読み、3 回とも一致。backup 全体は約 12 分半 (flash_id と 2 回の読み)。Apple container は `--network default,mac=<MAC>` で MAC が固定される (arm64 と amd64 + Rosetta の `eth0`)。cache 済みの image で起動から終了まで 1.14 秒、初回の取得込みで約 7 秒。`chromatic:doctor` 0.48 秒、`test:chromatic` 0.62 秒 (32 件 green)、`rake test` 3.58 秒 (build 済み)。`chromatic:setup` の所要時間は未計測。backup の後、カートリッジ無しで画面は白いまま (user が目視)。RTS で reset して読んだ起動 log は、離してから 0.49 秒で `POWERON_RESET`、1.30 秒で `mcu>` (20 秒の間に再起動なし。8 秒の 1 回目の capture では 2 回起動したが再現せず、理由は未確定)。backup の app は `mcu_fw` 0.13.5 (stackchan-picoruby の `FlashIdentity` で読んだ) |
-| 2026-12-19 | C0 (Mac、準備) | Chromatic Firmware Updater (Mac 版 68,759,547 byte、21.72 秒で取得。app は ModRetro Inc. の Developer ID で署名、Notarized) で v4.6 に更新 (user)。更新後の `chromatic:backup` は 747.36 秒 (370.2 / 370.4 秒、2 回一致)、ESP32 の app は 0.13.5 → 0.13.8。Gowin は 1.9.12.03 が配布に無く (404)、user の決定で Linux 版 1.9.12.04 (966,430,263 byte、117.01 秒で取得) を container に install (49.15 秒、2.9 GB)。image に足りない 5 つの library を足して作り直し (148.80 秒)、`gw_sh` はライセンスの確認まで進む (1.48 秒)。ライセンスは Local、Linux、MAC `02-52-32-50-00-01` で申請 (`.lic` は未着)。picoruby を 222e523 に `rake refresh` (5.61 秒)、`fpga:picoruby` 56.69 秒、`rake test` 37.37 秒 (picoruby-test の作り直し込み)。`test:fpga` は Mac で 2 件落ち (oracle の外部 timeout、inventory の host 依存)、直して 0 failures / 7 skips (518.32 秒)。`fpga:rite:check` blink ok (26.22 秒)、`fpga:lean:check` 13,600 本一致 (116.56 秒、初回の toolchain 込み)。Homebrew で yosys 0.72 と sv2v 0.0.13 (15.13 秒)、`fpga:synth[rite_core]` は LUT 4,417 / FF 1,957 / BSRAM 3 / depth 7 (100.07 秒)。`fpga:rite:build` は Quartus Lite が rite_core の elaboration の `$error` を読めず落ち、`` `ifndef SYNTHESIS `` と qsf の `SYNTHESIS=1` で通した: 4,822 LE / 1,893 register / slack 4.006 ns (1,091.66 秒)。`fpga:tb` は Mac の Icarus 13.0 (enum の代入に cast を求める) と Verilator 5.054 (新しい警告で止まる) で 4 本落ち、CI (Ubuntu) は pass |
+| 2026-12-19 | C0 (Mac、準備) | Chromatic Firmware Updater (Mac 版 68,759,547 byte、21.72 秒で取得。app は ModRetro Inc. の Developer ID で署名、Notarized) で v4.6 に更新 (user)。更新後の `chromatic:backup` は 747.36 秒 (370.2 / 370.4 秒、2 回一致)、ESP32 の app は 0.13.5 → 0.13.8。Gowin は 1.9.12.03 が配布に無く (404)、user の決定で Linux 版 1.9.12.04 (966,430,263 byte、117.01 秒で取得) を container に install (49.15 秒、2.9 GB)。image に足りない 5 つの library を足して作り直し (148.80 秒)、`gw_sh` はライセンスの確認まで進む (1.48 秒)。ライセンスは Local、Linux、MAC `02-52-32-50-00-01` で申請 (`.lic` は未着)。picoruby を 222e523 に `rake refresh` (5.61 秒)、`fpga:picoruby` 56.69 秒、`rake test` 37.37 秒 (picoruby-test の作り直し込み)。`test:fpga` は Mac で 2 件落ち (oracle の外部 timeout、inventory の host 依存)、直して 0 failures / 7 skips (518.32 秒)。`fpga:rite:check` blink ok (26.22 秒)、`fpga:lean:check` 13,600 本一致 (116.56 秒、初回の toolchain 込み)。Homebrew で yosys 0.72 と sv2v 0.0.13 (15.13 秒)、`fpga:synth[rite_core]` は LUT 4,417 / FF 1,957 / BSRAM 3 / depth 7 (100.07 秒)。`fpga:rite:build` は Quartus Lite が rite_core の elaboration の `$error` を読めず落ち、`` `ifndef SYNTHESIS `` と qsf の `SYNTHESIS=1` で通した: 4,822 LE / 1,893 register / slack 4.006 ns (1,091.66 秒)。`fpga:tb` は Mac の Icarus 13.0 (enum の代入に cast を求める) と Verilator 5.054 (新しい警告で止まる) で 4 本落ち、CI (Ubuntu) は pass。`rake chromatic:fwversion` (ESP32 の console の `fwversion`) を足し、`{"mcu":"v0.13.8","fpga":"18.14","chromatic":"v4.6"}` を 3 回とも読んだ (2.01 秒)。メニューを開いて版を目視する手順はこれに替えた (user の決定) |

@@ -10,7 +10,7 @@ description: >-
 
 計画は `docs/superpowers/plans/2026-12-16-chromatic-rite.md`、事実は docs/spec.md §10 の「ModRetro Chromatic」。ここは回し方だけ。
 
-- 実機で動いたとは、SRAM に載せてメニューや LED を目視するまで書かない。合成の exit 0 は中間の証拠
+- 実機で動いたとは、SRAM に載せて `rake chromatic:fwversion` の版を読み、ゲームや LED を目視するまで書かない。合成の exit 0 は中間の証拠
 - **書くのは SRAM だけ。** 外部 flash (`-f` / `--write-flash`) と ESP32 の書き換えは、人の承認を得てから一度ずつ手で打つ。rake にはそのタスクが無い
 - **JTAG を GPIO に転用しない、充電と電源の論理と `ESP32_EN` を残す、自作の build の版は公式より小さく。** gw_sh の前に `tools/chromatic/invariants.rb` が検査して止める
 - 自作の top を電池パック (Power Core) で動かさない。単3電池か USB 給電
@@ -42,7 +42,7 @@ openFPGALoader は gwu2x 入りが要る (`openFPGALoader --list-cables` に `gw
 
 ```sh
 rake chromatic:build:official      # 公式 v18.14。報告 (Logic / Register / BSRAM / DSP / Fmax) と、tmp/chromatic-recovery/ に .fs .bin と sha256
-rake chromatic:build:marked        # 版だけ 18.13 にした公式 (SRAM に載ったかをメニューの版で見分ける)
+rake chromatic:build:marked        # 版だけ 18.13 にした公式 (SRAM に載ったかを FPGA の版で見分ける)
 rake chromatic:report              # 報告だけもう一度
 ```
 
@@ -55,16 +55,18 @@ Linux の docker で、偽の Gowin (配布物の形だけ真似た tarball) を
 rake chromatic:detect              # GWU2X で idcode 0x1281b (GW5A-25)。駄目なら openFPGALoader の gwu2x を先に疑う
 rake chromatic:backup              # ESP32 の flash を flash_id で容量を見てから 2 回吸い出し tmp/chromatic-backup/ (機体固有、commit しない)
 rake chromatic:flash:sram          # 最後の build の .fs を SRAM へ (--write-sram)
+rake chromatic:fwversion           # ESP32 の console の fwversion: {"mcu":..,"fpga":"18.14","chromatic":..} (ESP32 が reset する)
 ```
 
 - CDC のポートは製品名 `Chromatic*` (Mac は ioreg) と VID `374e` (Linux は sysfs) で選ぶ。`CHROMATIC_PORT` で上書き
-- **ポートを開くと ESP32 が reset する** (FPGA が `ESP32_EN <= ~RTS`)。backup の後に ESP32 が起きたかは、RTS を離して読んだ起動 log が `mcu>` まで進むかで見る
-- **メニュー (ESP32 が重ねる OSD) はカートリッジを挿さないと開かない。** 無いと画面は白いままでメニューボタンも効かない (top.v 453〜458 行と 783 行)。メニューの版を目視する手順はカートリッジを挿して行う
+- **ポートを開くと ESP32 が reset する** (FPGA が `ESP32_EN <= ~RTS`)。backup の後に ESP32 が起きたかは `rake chromatic:fwversion` が答えるかで見る
+- **版はメニューを開かずに `rake chromatic:fwversion` で読む。** ESP32 は FPGA からの UART が途切れると light sleep に入り console の入力では起きないので、task は `mcu>` が出たらすぐ送る
+- **メニュー (ESP32 が重ねる OSD) はカートリッジを挿さないと開かない。** 無いと画面は白いままでメニューボタンも効かない (top.v 453〜458 行と 783 行)
 - Linux は GWU2X (33aa:0120) と CDC (374e) の udev の rule が要る (chromatic_mcu の README)
 
 ## 4. 公式に戻す
 
-1. SRAM に書いたものは電源で消える。**スイッチ off に加えて USB も抜く** (USB がつながっていると充電のため FPGA に給電が続く)。入れ直して、メニューの FPGA の版が公式 (18.14) か見る
+1. SRAM に書いたものは電源で消える。**スイッチ off に加えて USB も抜く** (USB がつながっていると充電のため FPGA に給電が続く)。入れ直して、`rake chromatic:fwversion` の `fpga` が公式 (18.14) か見る
 2. 自作の build は版が公式より小さいので、MR Updater が更新を勧めて戻せる。Codex Edition のファームは公開ソースより新しいことがあるので、公式に戻すときは MR Updater を正にする
 3. JTAG: GWU2X は自作の回路が壊れても残る。外部 flash に `tmp/chromatic-recovery/` の公式の `.fs` を書くのは人の承認を得てから一度だけ
 4. 戻す順は FPGA が先、ESP32 が後 (ESP32 は FPGA の CDC 経由で書く)
@@ -101,7 +103,7 @@ GitHub (PR、issue、release) はブラウザでなく `gh api` を使う。
 | USB の抜き差し、電源スイッチ | 物理操作。SRAM を消すのも抜き差し |
 | MR Updater の操作 | 公式の Mac 版の GUI |
 | Gowin と ModRetro のサイトへのログイン、ライセンスの申請の送信の承認、`.lic` の保存 | 本人のアカウントと個人の情報。ページの操作そのものは Claude in Chrome (5.) |
-| カートリッジを挿す。メニューの版、ゲーム、LED の目視 | 物理操作。板の外から観測する手段が無い |
+| カートリッジを挿す。ゲームと LED の目視 | 物理操作。画面と LED は板の外から観測する手段が無い (版は `rake chromatic:fwversion` で Claude が読む) |
 | 外部 flash と ESP32 の書き込みの承認 | 戻す道を壊し得る |
 
 頼むことは 1 回の返答にまとめる。

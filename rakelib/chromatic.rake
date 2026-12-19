@@ -174,8 +174,8 @@ end
     end
 
     # 公式と同じ v18.14 を SRAM に載せると、載ったのか flash のままなのか見分けられない。
-    # version の minor だけを小さくした像を載せ、メニューの FPGA の版が 18.<minor> → 電源断と USB 抜きで 18.14 に戻るのを見る
-    desc "Synthesize the official design with only its version changed to 18.<minor> (default 13) to tell SRAM from flash in the menu"
+    # version の minor だけを小さくした像を載せ、chromatic:fwversion の fpga が 18.<minor> → 電源断と USB 抜きで 18.14 に戻るのを見る
+    desc "Synthesize the official design with only its version changed to 18.<minor> (default 13) to tell SRAM from flash by chromatic:fwversion"
     task :marked, [:minor] do |_t, args|
       minor = (args[:minor] || 13).to_i
       raise "minor must be < #{ChromaticInvariants::OFFICIAL_VERSION[1]}" unless minor < ChromaticInvariants::OFFICIAL_VERSION[1]
@@ -229,6 +229,14 @@ end
     raise "two reads of the ESP32 flash differ; #{chromatic_rel(path)} is not trustworthy" unless same
     puts "backup: #{chromatic_rel(path)} (#{size} bytes, two reads identical; info in #{chromatic_rel(path)}.info.txt)"
     puts "This file is specific to this unit (MAC, NVS). Do not commit or share it. The ESP32 was reset; with no cartridge the screen stays white and the menu does not open."
+  end
+
+  desc "Print the firmware versions (mcu, fpga, chromatic) from the ESP32 console's fwversion over the FPGA USB CDC (the ESP32 resets)"
+  task :fwversion do
+    DeviceLock.synchronize(CHROMATIC_LOCK) do
+      sh RbConfig.ruby, File.join(HARNESS_ROOT, "tools", "pico2w", "tmo.rb"), "30",
+         RbConfig.ruby, File.join(HARNESS_ROOT, "tools", "chromatic", "fwversion.rb"), ChromaticPort.find
+    end
   end
 end
 
