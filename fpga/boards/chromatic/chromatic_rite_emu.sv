@@ -1,0 +1,122 @@
+`timescale 1ns / 1ps
+module chromatic_rite_emu #(
+  parameter int ROM_BYTES = 4096,
+  parameter     ROM_FILE  = "src/rite/rom.hex",
+  parameter int MS_CYCLES = 33_554,
+  parameter int LED_PIN   = 28
+) (
+  input  wire        hclk,
+  input  wire        pclk,
+  input  wire        fclk,
+  input  wire        xclk,
+  input  wire        reset_n,
+  input  wire        POWER_GOOD,
+
+  input  wire        customPaletteEna,
+  input  wire [63:0] paletteBGIn,
+  input  wire [63:0] paletteOBJ0In,
+  input  wire [63:0] paletteOBJ1In,
+  input  wire [2:0]  gbc_color_temp,
+  input  wire        paletteOff,
+  output wire        gbc_mode,
+  output wire [63:0] gpd,
+
+  input  wire        BTN_NODIAGONAL,
+  input  wire        BTN_A,
+  input  wire        BTN_B,
+  input  wire        BTN_DPAD_DOWN,
+  input  wire        BTN_DPAD_LEFT,
+  input  wire        BTN_DPAD_RIGHT,
+  input  wire        BTN_DPAD_UP,
+  input  wire        BTN_MENU,
+  input  wire        BTN_SEL,
+  input  wire        BTN_START,
+  input  wire        MENU_CLOSED,
+  output wire        boot_rom_enabled,
+  output wire [15:0] CART_A,
+  output wire        CART_CLK,
+  output wire        CART_CS,
+  input  wire [7:0]  CART_D_IN,
+  output wire [7:0]  CART_D_OUT,
+  output wire        CART_RD,
+  output wire        CART_WR,
+  output wire        CART_DATA_DIR_E,
+
+  input  wire        IR_RX,
+  output wire        IR_LED,
+
+  inout  wire        LINK_CLK,
+  output wire        LINK_CLK_DIR_LV,
+  input  wire        LINK_IN,
+  output wire        LINK_OUT,
+
+  output wire [15:0] left,
+  output wire [15:0] right,
+
+  output wire        lcd_on_int,
+  output wire        lcd_off_overwrite,
+
+  input  wire        LCD_INIT_DONE,
+  output wire        gb_lcd_clkena,
+  output wire [14:0] gb_lcd_data,
+  output wire [1:0]  gb_lcd_mode,
+  output wire        gb_lcd_on,
+  output wire        gb_lcd_vsync,
+
+  input  wire        latched_cart_rst_n,
+  output wire        o_emulator_reset,
+
+  output wire [2:0]  rite_led
+);
+  logic power_good_q;
+  always_ff @(posedge pclk) power_good_q <= POWER_GOOD;
+
+  /* verilator lint_off SYNCASYNCNET */
+  logic [1:0] rst_sync;
+  always_ff @(posedge pclk or negedge power_good_q)
+    if (!power_good_q) rst_sync <= 2'b00;
+    else               rst_sync <= {rst_sync[0], 1'b1};
+  /* verilator lint_on SYNCASYNCNET */
+
+  logic [31:0] pins, ms_now;
+  logic        halted, error;
+  logic [7:0]  error_op;
+  logic [15:0] error_pc;
+  rite_core #(.ROM_BYTES(ROM_BYTES), .ROM_FILE(ROM_FILE), .MS_CYCLES(MS_CYCLES)) core (
+    .clk(pclk), .rst_n(rst_sync[1]), .pins, .ms_now, .halted, .error, .error_op, .error_pc
+  );
+
+  assign rite_led = {~error, ~(pins[LED_PIN] & rst_sync[1]), rst_sync[1]};
+
+  assign gbc_mode          = 1'b1;
+  assign gpd               = 64'd0;
+  assign boot_rom_enabled  = 1'b1;
+  assign CART_A            = 16'd0;
+  assign CART_CLK          = 1'b0;
+  assign CART_CS           = 1'b1;
+  assign CART_D_OUT        = 8'd0;
+  assign CART_RD           = 1'b1;
+  assign CART_WR           = 1'b1;
+  assign CART_DATA_DIR_E   = 1'b1;
+  assign IR_LED            = 1'b0;
+  assign LINK_CLK          = 1'bz;
+  assign LINK_CLK_DIR_LV   = 1'b0;
+  assign LINK_OUT          = 1'b0;
+  assign left              = 16'd0;
+  assign right             = 16'd0;
+  assign lcd_on_int        = 1'b0;
+  assign lcd_off_overwrite = 1'b0;
+  assign gb_lcd_clkena     = 1'b1;
+  assign gb_lcd_data       = 15'd0;
+  assign gb_lcd_mode       = 2'b00;
+  assign gb_lcd_on         = 1'b1;
+  assign gb_lcd_vsync      = 1'b1;
+  assign o_emulator_reset  = 1'b1;
+
+  /* verilator lint_off UNUSEDSIGNAL */
+  wire unused = &{1'b0, hclk, fclk, xclk, reset_n, customPaletteEna, paletteBGIn, paletteOBJ0In, paletteOBJ1In, gbc_color_temp,
+                  paletteOff, BTN_NODIAGONAL, BTN_A, BTN_B, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT, BTN_DPAD_UP,
+                  BTN_MENU, BTN_SEL, BTN_START, MENU_CLOSED, CART_D_IN, IR_RX, LINK_IN, LCD_INIT_DONE, latched_cart_rst_n,
+                  ms_now, halted, error_op, error_pc};
+  /* verilator lint_on UNUSEDSIGNAL */
+endmodule

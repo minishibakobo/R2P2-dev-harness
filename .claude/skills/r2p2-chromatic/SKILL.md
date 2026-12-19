@@ -43,11 +43,14 @@ openFPGALoader は gwu2x 入りが要る (`openFPGALoader --list-cables` に `gw
 ```sh
 rake chromatic:build:official      # 公式 v18.14。報告 (Logic / Register / BSRAM / DSP / Fmax) と、tmp/chromatic-recovery/ に .fs .bin と sha256
 rake chromatic:build:marked        # 版だけ 18.13 にした公式 (SRAM に載ったかを FPGA の版で見分ける)
+rake chromatic:build:rite          # C1: Gameboy のコアを rite_core (R3 の Lチカ) に差し替えた像、版 18.12
 rake chromatic:report              # 報告だけもう一度
 ```
 
+`build:rite` の LED: 緑の点滅 (500 ms ごと) が動いている印、青は reset が解けていない、赤は rite_core が範囲の外で止まった。画面は黒で backlight も消え、本体が切れているように見えるが止まってはいない。
+
 Linux の docker で、偽の Gowin (配布物の形だけ真似た tarball) を使い `image` → `install.sh` → 包みの `gw_sh` → `build:official` (ライセンスの ini、`GOWIN_MAC`、報告、復旧像) が端から端まで通るのを確かめた (2026-12-16)。docker の `--mac-address` で container の MAC が固定されるのも確かめた。Apple container は `--network default,mac=<MAC>` で固定され、amd64 + Rosetta の container の `eth0` に出る (2026-12-19)。
-報告の読み取り (`tools/chromatic/gowin.rb`) は実物を見ずに書いた。最初の合成の後に `impl/pnr/` の実物に合わせて直す。
+報告の読み取り (`tools/chromatic/gowin.rb`) は Gowin 1.9.12.04 の `impl/pnr/` の実物に合わせてある。
 
 ## 3. 板
 

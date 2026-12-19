@@ -12,6 +12,7 @@ require_relative "../tools/chromatic/container_run"
 require_relative "../tools/chromatic/port"
 require_relative "../tools/chromatic/esp"
 require_relative "../tools/chromatic/invariants"
+require_relative "../tools/chromatic/rite"
 require "digest"
 require_relative "../tools/common/device_lock"
 
@@ -69,13 +70,13 @@ def chromatic_capture(*argv)
 end
 
 # 公式の木を build/chromatic/<name>/esp32t に写して gw_sh build.tcl を回し、報告を出す
-def chromatic_gowin_build(name, official: false)
+def chromatic_gowin_build(name, official: false, rite: false)
   src = File.join(chromatic_vendor(ChromaticPins::FPGA), "esp32t")
   raise "#{chromatic_rel(src)} is not there. Run `rake chromatic:setup`" unless File.directory?(src)
   esp32t = ChromaticGowin.copy_tree(src, File.join(CHROMATIC_BUILD, name, "esp32t"))
   ChromaticGowin.drop_text_timing_option!(esp32t)
   yield esp32t if block_given? # overlay を当てる口 (C1 以降)
-  bad = ChromaticInvariants.violations(esp32t, official: official)
+  bad = ChromaticInvariants.violations(esp32t, official: official, rite: rite)
   raise "#{chromatic_rel(esp32t)} breaks the invariants:\n  #{bad.join("\n  ")}" unless bad.empty?
   gw = ChromaticGowin.gw_sh
   host = ENV["GOWIN_HOST"]
@@ -183,6 +184,14 @@ end
       minor = (args[:minor] || 13).to_i
       raise "minor must be < #{ChromaticInvariants::OFFICIAL_VERSION[1]}" unless minor < ChromaticInvariants::OFFICIAL_VERSION[1]
       chromatic_gowin_build("marked") { |dir| ChromaticInvariants.set_minor!(dir, minor) }
+    end
+
+    desc "Synthesize the official design with rite_core (the R3 blink ROM) in place of the Gameboy core (C1: pins[28] -> green LED, error -> red, reset -> blue, version 18.#{ChromaticRite::MINOR}) into build/chromatic/rite"
+    task rite: "fpga:picoruby" do
+      require_relative "../tools/fpga/rite_rtl"
+      puts ChromaticRite.testbench.lines.grep(/PASS|FAIL/)
+      rom = FpgaRite.rom_hex(File.join(FpgaRite::DIR, "blink.rb"))
+      chromatic_gowin_build("rite", rite: true) { |dir| ChromaticRite.apply!(dir, rom_hex: rom) }
     end
   end
 

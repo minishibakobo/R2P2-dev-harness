@@ -9,6 +9,33 @@ module ChromaticInvariants
              "BACKGROUND_PROGRAMMING" => "jtag_sspi_qsspi", "Multi_Boot" => false }.freeze
   TOP_MUST = [/assign\s+CHG_EN_FPGA\s*=/, /POWER_ON_FPGA/, /ESP32_EN\s*<=/, /ESP32_IO0\s*<=/, /ESP32_EN_INT\s*<=\s*~UART_RTS/].freeze
   OFFICIAL_VERSION = [18, 14].freeze # [major, minor]
+  OFFICIAL_TOP = File.expand_path("../../vendor/chromatic_fpga/esp32t/src/top.v", __dir__)
+  RITE_MODULE = "chromatic_rite_emu".freeze
+  RITE_TOP_MUST = [
+    [/^\s*#{RITE_MODULE}\s+u_emu_system_top\(/, "instantiate #{RITE_MODULE} as u_emu_system_top"],
+    [/\.rite_led\(rite_led\)/, "connect .rite_led(rite_led)"],
+    [/\.POWER_GOOD\(cartridge_ready\)/, "connect .POWER_GOOD(cartridge_ready)"],
+    [/\.cartridge_enable\(~POWER_ON_FPGA\)/, "connect .cartridge_enable(~POWER_ON_FPGA)"],
+    [/if \(~lock_o\) begin\s+FPGA_LED_R <= 1'b1;\s+FPGA_LED_B <= 1'b1;\s+FPGA_LED_G <= 1'b1;/, "keep the ~lock_o all-off LED branch"],
+    [/FPGA_LED_R <= rite_led\[2\];\s+FPGA_LED_G <= rite_led\[1\];\s+FPGA_LED_B <= rite_led\[0\];/, "drive FPGA_LED_R/G/B from rite_led"]
+  ].freeze
+  RITE_WRAPPER_MUST = [
+    [/always_ff @\(posedge pclk\) power_good_q <= POWER_GOOD;/, "register POWER_GOOD in pclk before using it as a clear"],
+    [/always_ff @\(posedge pclk or negedge power_good_q\)\s+if \(!power_good_q\) rst_sync <= 2'b00;/, "hold rite_core in reset while POWER_GOOD is low"],
+    [/assign CART_RD\s+= 1'b1;/, "tie CART_RD inactive (1)"],
+    [/assign CART_WR\s+= 1'b1;/, "tie CART_WR inactive (1)"],
+    [/assign CART_CS\s+= 1'b1;/, "tie CART_CS inactive (1)"],
+    [/assign CART_CLK\s+= 1'b0;/, "tie CART_CLK low"],
+    [/assign CART_DATA_DIR_E\s+= 1'b1;/, "keep the cartridge data bus away from the FPGA (CART_DATA_DIR_E = 1)"],
+    [/assign LINK_CLK\s+= 1'bz;/, "leave LINK_CLK undriven"],
+    [/assign IR_LED\s+= 1'b0;/, "keep IR_LED off"],
+    [/assign left\s+= 16'd0;/, "keep audio left silent"],
+    [/assign right\s+= 16'd0;/, "keep audio right silent"],
+    [/assign o_emulator_reset\s+= 1'b1;/, "report the emulator as in reset (appear_off)"],
+    [/\.clk\(pclk\), \.rst_n\(rst_sync\[1\]\)/, "run rite_core on pclk with the synchronized reset"],
+    [/parameter int MS_CYCLES = 33_554\b/, "MS_CYCLES = 33_554"]
+  ].freeze
+  UNTOUCHED_TOP_LINE = /ESP32_EN|ESP32_IO0|ESP32_MCU_D4|CHG_EN_FPGA|FPGA_LED_EN|POWER_DOWN_IO|SDIO_LS/
 
   module_function
 
@@ -26,8 +53,9 @@ module ChromaticInvariants
   end
 
   # 破っている所の一覧 (空なら守っている)
-  def violations(esp32t, official: false)
+  def violations(esp32t, official: false, rite: false)
     bad = []
+    bad.concat(rite_violations(esp32t)) if rite
     cfg = File.read(File.join(esp32t, "impl", "evt1_x2_process_config.json"))
     CONFIG.each do |k, want|
       got = config_value(cfg, k)
@@ -40,6 +68,26 @@ module ChromaticInvariants
       bad << "system_monitor.sv has no version"
     elsif official ? ver != OFFICIAL_VERSION : (ver <=> OFFICIAL_VERSION) >= 0
       bad << "version #{ver.join('.')} must be #{official ? '==' : '<'} #{OFFICIAL_VERSION.join('.')}"
+    end
+    bad
+  end
+
+  def untouched_top_lines(top) = top.lines.map(&:strip).grep(UNTOUCHED_TOP_LINE)
+
+  def rite_violations(esp32t, official_top: OFFICIAL_TOP)
+    bad = []
+    top = File.read(File.join(esp32t, "src", "top.v"))
+    RITE_TOP_MUST.each { |re, what| bad << "top.v must #{what}" unless top.match?(re) }
+    bad << "top.v still instantiates emu_system_top" if top.match?(/\bemu_system_top\s+u_emu_system_top/)
+    bad << "top.v lines on ESP32_EN / ESP32_IO0 / CHG_EN_FPGA / FPGA_LED_EN differ from the official" unless untouched_top_lines(top) == untouched_top_lines(File.read(official_top))
+    sdc = File.read(File.join(esp32t, "src", "board", "evt1_x2", "evt1_x2.sdc"))
+    bad << "evt1_x2.sdc still constrains cells inside u_emu_system_top" if sdc.match?(%r{^[^#\n]*u_emu_system_top/})
+    wrapper = File.join(esp32t, "src", "rite", "#{RITE_MODULE}.sv")
+    if File.file?(wrapper)
+      sv = File.read(wrapper)
+      RITE_WRAPPER_MUST.each { |re, what| bad << "#{RITE_MODULE}.sv must #{what}" unless sv.match?(re) }
+    else
+      bad << "#{wrapper} is not there"
     end
     bad
   end
