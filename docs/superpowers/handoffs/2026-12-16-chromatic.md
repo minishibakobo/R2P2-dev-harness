@@ -28,7 +28,9 @@
 - Gowin の報告 (`impl/pnr/*.rpt.txt`、`*_tr_content.html`) の実際の形 (読み取りは推定で書いた)
 - スイッチ off + USB 抜きで SRAM が消えて flash の公式に戻るか (USB を挿したままだと給電が続く見込み)
 - ESP32 の backup が 460800 baud で化ける仕組み (115200 baud で回避した。spec §10)
+- Gowin 1.9.12.04 で公式 v18.14 を合成した数が、README の 1.9.12.03 の build と同じか (1.9.12.03 は配布が終わった)
+- メニューの System タブに FPGA の版がどう出るか (人に頼んだ。PR #29 のコメント)
 
 ## 次に人がする物理操作 (1 回にまとめる)
 
-計画の「人に頼む物」の表のとおり。順は: Mac に openFPGALoader v1.2.0 (gwu2x 入り) と esptool を入れる許可 → 板を USB でつなぎスイッチ on → `rake chromatic:detect` / `backup` (Claude) → MR Updater で更新 → `backup` もう一度 → Gowin の配布物を `tmp/gowin-installer/` に置く → Claude が決めた MAC で `.lic` を申請 → `build:marked` を SRAM に載せてメニューの版 (18.13) とゲームを目視 → スイッチ off と USB 抜きで 18.14 に戻るのを目視。
+計画の「人に頼む物」の表のとおり。2026-12-19 に、detect、2 回の backup (出荷時と MR Updater で v4.6 にした後)、Gowin 1.9.12.04 の配布物と container への install、`.lic` の申請 (MAC `02-52-32-50-00-01`) まで済んだ。残りは: 届いた `.lic` を `tmp/gowin-license/` に置く → `chromatic:build:official` (Claude) → メニューの System タブの版を見る → カートリッジを挿して `build:marked` を SRAM に載せ、メニューの版 (18.13) とゲームを目視 → スイッチ off と USB 抜きで 18.14 に戻るのを目視。

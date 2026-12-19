@@ -90,7 +90,7 @@ C1 で RGB LED を rite_core に渡すと、公式の LED の表示 (充電中�
 
 ### Gowin の回し方 (Linux と Mac)
 
-正は **Linux x86_64 版 Gowin 1.9.12.03** の 1 本 (関所の数を OS で変えないため)。macOS 版は使わない。
+正は **Linux x86_64 版 Gowin 1.9.12.04** の 1 本 (関所の数を OS で変えないため)。macOS 版 (1.9.12.04-1) は使わない。chromatic_fpga の README が確かめた 1.9.12.03 は配布が終わったので、公式の合成の報告は 1.9.12.04 の数として記録する (user が 2026-12-19 に決めた)。
 
 | 形 | 使う時 | 決め方 |
 |---|---|---|
@@ -139,7 +139,7 @@ Mac の Claude Code では、ブラウザが要る作業 (配布物を落とす�
 | Mac に入れる許可: openFPGALoader (v1.2.0、gwu2x 入り。brew の版が gwu2x を持たなければソースから) と esptool | Mac をクリーンに保つ規律の例外 |
 | 板を USB でつなぎ、電源スイッチ on (単3電池か USB 給電。Power Core は使わない) | detect と backup |
 | MR Updater で公式の最新に更新 (出荷時の ESP32 を吸い出した後) | 戻す道の起点を最新にする |
-| Gowin のサイトへのログイン。Linux 版 1.9.12.03 は Claude が Claude in Chrome で落として `tmp/gowin-installer/` に置く | 配布はログインが要る |
+| Gowin のサイトへのログイン。Linux 版 1.9.12.04 は Claude が Claude in Chrome で落として `tmp/gowin-installer/` に置く | 配布はログインが要る |
 | ライセンスの申請の送信の承認と `.lic` の保存 (`tmp/gowin-license/`)。申請の form は Claude が Claude in Chrome で、Claude の決めた MAC で埋める | node-lock。個人の情報は人が確かめる |
 | カートリッジを挿し、SRAM 版 (18.13) でメニューの版とゲームの目視、電源断と USB 抜きの後に 18.14 に戻るかの目視 | 完了の線引きは実機。メニューはカートリッジが無いと開かない |
 | (任意) 外部 flash の読み出し (書かない) の承認 | Codex Edition が公開ソースより新しければ、読み出しが唯一の実物になる |
@@ -159,6 +159,7 @@ Mac の Claude Code では、ブラウザが要る作業 (配布物を落とす�
 - 残りは BSP (LCD・音・USB・PSRAM・system_monitor) とデバイス (C2〜C5) と余白。BSP の量は公式の実合成まで分からないので、**C0 で公式 v18.14 の報告が取れたら「23,040 × 0.9 − (公式 − EMU)」で rite_core の予算を決め直す**
 - yosys 0.33 の `synth_gowin` は GW5A の family を持たず、汎用の Gowin で写す。LUT1 のうち定数 (INIT 00 / 11) と素通し (INIT 10) は、幅の広い mux (MUX2_LUT5) の入力に置かれた残骸なので数えない (rite_core で 2,313 個)。SSRAM (RAM16*) は LUT の場所を使うので別に出す
 - 測りの正は Gowin の実合成の報告 (`rake chromatic:report`)。yosys の数は段ごとの目安
+- yosys の数は版で変わる。予算は CI の yosys 0.33 (Ubuntu の apt) の数で決めた。Mac の Homebrew の yosys 0.72 では rite_core が LUT 4,417 / FF 1,957 / BSRAM 3 / depth 7 (0.33 は 6,160 / 1,957 / 3 / 6)。Cyclone IV では 0.72 が 1,894 LE、0.33 が 3,991 LE、Quartus の実数が 4,822 LE (2026-12-19)
 
 ## L0: 値と整数を Lean で書く
 
@@ -198,3 +199,4 @@ Mac の Claude Code では、ブラウザが要る作業 (配布物を落とす�
 | 2026-12-17 | S6-4 GC と後続 | 参照 v2 の firmware に gc.c の mark & sweep と GC module、iv の枠が無い型の側の表 (giv) を写した (D20 / D21 / D23 / D81 / D89 / D90 / D92 を今ある、D88 / D114 を削除、新しい行 D130〜D135)。AbstractMethodError と autoload も写した。`rake fpga:v2:accept` は 51 file、範囲内 886、host と同じ 845 (下限 802 → 845)。gc 27/27、hash 57/57、kernel 47/47、autoload 20/20、abstractmethoderror 4/4。`rake test:fpga`、`rake fpga:test` (fuzz 300 本で GC 86 回) green |
 | 2026-12-18 | S6-4 GC のレビューと stress fuzz | 参照 v2 の GC (e2bca7e) を gc.c / variable.c / khash.h と行ごとに比べた (結論を知らない subagent 2 本)。観測できるバグは無し。乖離表に D136 (write barrier を呼ぶ所は S6-6)、D137 (ref の collecting 中の確保検査)、D138 (MRB_FL_OBJ_SHAPED を立てない)、D139 (nomem_err が NULL の道) を足し、D21 / D24 の文言を直した。`__fpga_gc_each_live_object` を C の is_dead に合わせ、ref の collecting 検査を new_array_fast にも掛けた。`rake fpga:v2:fuzz[count,seed,gc_stress]` を足し、stress 1 (確保ごとに full GC) で seed 1〜4 × 100 本が全部 host と同じ (1 seed 約 75 億命令)。gc_test に stress の test。accept は範囲内 886、host と同じ 845 のまま。`rake test:fpga`、`rake fpga:test` green |
 | 2026-12-19 | C0 (Mac、板) | 本体の USB-C を Mac (M 系) に直結。`USB2.0 Hub` の下に `GWU2X` と `Chromatic - Player 01`、CDC は `/dev/cu.usbmodem0123456783` の 1 つ。Homebrew の openFPGALoader v1.2.0 が gwu2x を持つ。`chromatic:detect` は idcode `0x1281b` (0.37 秒)。ESP32 は `ESP32-U4WDH` rev v3.1、flash 4 MB。`chromatic:backup` は 460800 baud で 2 回とも途中 (先頭、0x10a000 の手前、約 24 秒) で `Invalid head of packet (0xBD)`。同じ 460800 baud でも 64 KB は 1.5 秒で読めた。115200 baud に下げて 4 MB を 3 回 (370.3 / 370.5 / 370.2 秒) 読み、3 回とも一致。backup 全体は約 12 分半 (flash_id と 2 回の読み)。Apple container は `--network default,mac=<MAC>` で MAC が固定される (arm64 と amd64 + Rosetta の `eth0`)。cache 済みの image で起動から終了まで 1.14 秒、初回の取得込みで約 7 秒。`chromatic:doctor` 0.48 秒、`test:chromatic` 0.62 秒 (32 件 green)、`rake test` 3.58 秒 (build 済み)。`chromatic:setup` の所要時間は未計測。backup の後、カートリッジ無しで画面は白いまま (user が目視)。RTS で reset して読んだ起動 log は、離してから 0.49 秒で `POWERON_RESET`、1.30 秒で `mcu>` (20 秒の間に再起動なし。8 秒の 1 回目の capture では 2 回起動したが再現せず、理由は未確定)。backup の app は `mcu_fw` 0.13.5 (stackchan-picoruby の `FlashIdentity` で読んだ) |
+| 2026-12-19 | C0 (Mac、準備) | Chromatic Firmware Updater (Mac 版 68,759,547 byte、21.72 秒で取得。app は ModRetro Inc. の Developer ID で署名、Notarized) で v4.6 に更新 (user)。更新後の `chromatic:backup` は 747.36 秒 (370.2 / 370.4 秒、2 回一致)、ESP32 の app は 0.13.5 → 0.13.8。Gowin は 1.9.12.03 が配布に無く (404)、user の決定で Linux 版 1.9.12.04 (966,430,263 byte、117.01 秒で取得) を container に install (49.15 秒、2.9 GB)。image に足りない 5 つの library を足して作り直し (148.80 秒)、`gw_sh` はライセンスの確認まで進む (1.48 秒)。ライセンスは Local、Linux、MAC `02-52-32-50-00-01` で申請 (`.lic` は未着)。picoruby を 222e523 に `rake refresh` (5.61 秒)、`fpga:picoruby` 56.69 秒、`rake test` 37.37 秒 (picoruby-test の作り直し込み)。`test:fpga` は Mac で 2 件落ち (oracle の外部 timeout、inventory の host 依存)、直して 0 failures / 7 skips (518.32 秒)。`fpga:rite:check` blink ok (26.22 秒)、`fpga:lean:check` 13,600 本一致 (116.56 秒、初回の toolchain 込み)。Homebrew で yosys 0.72 と sv2v 0.0.13 (15.13 秒)、`fpga:synth[rite_core]` は LUT 4,417 / FF 1,957 / BSRAM 3 / depth 7 (100.07 秒)。`fpga:rite:build` は Quartus Lite が rite_core の elaboration の `$error` を読めず落ち、`` `ifndef SYNTHESIS `` と qsf の `SYNTHESIS=1` で通した: 4,822 LE / 1,893 register / slack 4.006 ns (1,091.66 秒)。`fpga:tb` は Mac の Icarus 13.0 (enum の代入に cast を求める) と Verilator 5.054 (新しい警告で止まる) で 4 本落ち、CI (Ubuntu) は pass |

@@ -28,7 +28,7 @@ openFPGALoader は gwu2x 入りが要る (`openFPGALoader --list-cables` に `gw
 
 ## 2. Gowin (合成)
 
-正は Linux x86_64 版 Gowin 1.9.12.03。
+正は Linux x86_64 版 Gowin 1.9.12.04 (chromatic_fpga の README の 1.9.12.03 は配布が終わった)。
 
 | 機械 | 回し方 |
 |---|---|
@@ -83,9 +83,9 @@ GitHub (PR、issue、release) はブラウザでなく `gh api` を使う。
 
 | 作業 | Claude がすること | 人がすること |
 |---|---|---|
-| Gowin EDA の Linux 版 1.9.12.03 を落とす | gowinsemi.com の配布のページを開き、版と OS を読んで (`read_page`) 該当の Linux 版を落とす。落ちた file を `~/Downloads` から `tmp/gowin-installer/` へ `mv` し、大きさと (載っていれば) checksum を照らす | ログインを求められたらログインする |
-| Gowin のライセンスの申請 | 申請のページ (https://www.gowinsemi.com/en/support/license) を開き、決めた MAC (`GOWIN_MAC`) と種類 (local / node-lock) を `form_input` で埋める。**送信の前に、入れた中身を人に見せて止まる** | 名前・連絡先など個人の欄の確認と送信の承認。届いたメールの `.lic` を `tmp/gowin-license/` に保存する (repo の外、commit しない) |
-| MR Updater の Mac 版を落とす | ModRetro の公式のページから Mac 版の配布物を落とし、置き場所を伝える | 入れて GUI で更新を操作する |
+| Gowin EDA の Linux 版 1.9.12.04 を落とす | gowinsemi.com の配布のページ (Software for Linux のタブ) で `Gowin_V1.9.12.04 (Linux x64)` のリンク先 (`eda.gowinsemi.cn`) を読み、HEAD で大きさを見てから `curl` で `tmp/gowin-installer/` に落とし、大きさを照らす | ログインを求められたらログインする |
+| Gowin のライセンスの申請 | 申請のページ (https://www.gowinsemi.com/en/support/license) を開き、Request Type (New License)、Type of License (Local)、Operating System (Linux)、Software (GOWIN EDA)、MAC (`GOWIN_MAC` を `XX-XX-XX-XX-XX-XX` で) を `form_input` で埋め、下の `select` の値を読んで確かめる (見た目の dropdown の label は変わらないことがある)。**送信の前に、入れた中身を人に見せて止まる** | 名前・連絡先など個人の欄、License Purpose、画像認証 (CAPTCHA) と送信。届いたメールの `.lic` を `tmp/gowin-license/` に保存する (repo の外、commit しない) |
+| MR Updater (Chromatic Firmware Updater) の Mac 版を落とす | support.modretro.com の記事「Chromatic Firmware Updater」の Apple Silicon 版のリンク先を読み、`tmp/mr-updater/` に落とす。開く前に dmg を読み取り専用で mount し、app の `codesign` (ModRetro Inc. の Developer ID) と `spctl` (Notarized) を見る | 入れて GUI で更新を操作する。終わりの指示 (USB と電池を抜いて数秒待つ) に従う |
 | 版や手順を上流のページで確かめる (Gowin の release notes、MR Updater の手順) | 読んで要点を記録 (docs/spec.md) に写す | 無し |
 
 - 個人の情報 (名前、メール、住所)、パスワード、ライセンスの中身は Claude が打たない・残さない。画面の写し (gif) を repo に置かない
