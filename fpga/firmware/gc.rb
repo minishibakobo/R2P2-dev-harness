@@ -899,6 +899,8 @@ class Object
     elsif tt == 19 # L:TT_RANGE
       __fpga_free(__fpga_ld32(obj + 8)) # L:RG_EDGES mrb_gc_free_range
     elsif tt == 13 # L:TT_CDATA
+      t = __fpga_ld32(obj + 8) # L:D_TYPE
+      __fpga_data_dfree(t, __fpga_ld32(obj + 12)) if t > 0 # L:D_DATA d->type && d->type->dfree
       __fpga_gc_free_iv(obj)
     elsif tt == 28 # L:TT_BACKTRACE
       __fpga_free(__fpga_ld32(obj + 12)) # L:BT_LOCATIONS (irep は参照の数を数えない、D130)

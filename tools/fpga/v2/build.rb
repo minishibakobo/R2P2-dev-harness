@@ -37,12 +37,27 @@ module FpgaV2
     MRBLIB_GEMS_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems", "picoruby-mruby", "lib", "mruby", "mrbgems")
     MRBLIB_GEMS = %w[mruby-proc-ext mruby-toplevel-ext mruby-object-ext mruby-numeric-ext mruby-string-ext mruby-array-ext
                      mruby-hash-ext mruby-sprintf].freeze
-    # 板の gem (PicoRuby の gem、core の gem の後)。C は firmware に写す (計画 S7-1)
+    # 板の gem (PicoRuby の gem、core の gem の後)。C は firmware に写す (計画 S7-1、S7-2)。並びは host の build の gem_init.c の順。
+    # gem の mrblib は mruby の lib/mruby/gem.rb と同じく mrblib/**/*.rb を名前の順に
     BOARD_GEMS_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems")
-    MRBLIB_BOARD_GEMS = %w[picoruby-gpio].freeze
+    MRBLIB_BOARD_GEMS = %w[picoruby-mruby picoruby-require picoruby-env picoruby-machine picoruby-yaml picoruby-base64 picoruby-json picoruby-marshal picoruby-picotest picoruby-gpio
+                           picoruby-midibase picoruby-midibase-mml picoruby-uri picoruby-picooptparse].freeze
     def mrblib_sources
-      Dir[File.join(MRBLIB_DIR, "*.rb")].sort + MRBLIB_GEMS.flat_map { |g| Dir[File.join(MRBLIB_GEMS_DIR, g, "mrblib", "*.rb")].sort } +
-        MRBLIB_BOARD_GEMS.flat_map { |g| Dir[File.join(BOARD_GEMS_DIR, g, "mrblib", "*.rb")].sort }
+      Dir[File.join(MRBLIB_DIR, "*.rb")].sort + MRBLIB_GEMS.flat_map { |g| Dir[File.join(MRBLIB_GEMS_DIR, g, "mrblib", "**", "*.rb")].sort } +
+        MRBLIB_BOARD_GEMS.flat_map { |g| Dir[File.join(BOARD_GEMS_DIR, g, "mrblib", "**", "*.rb")].sort.reject { |f| MRBLIB_SKIP[g]&.include?(File.basename(f)) } }
+    end
+    # 像に入れない gem の mrblib の file (D110: picoruby-machine の kernel.rb は puts / print / p を $stdout と IO で書き直し、
+    # io/console を require する。IO を写す段で入れる)
+    MRBLIB_SKIP = { "picoruby-machine" => %w[kernel.rb] }.freeze
+    # C を (一部でも) firmware に写した mruby の gem で、mrblib の無いもの
+    C_GEMS = %w[mruby-task mruby-pack mruby-metaprog].freeze
+    # require が見る gem の表 (picoruby-require の mrbgem.rake の collect_gems と templates/mruby/picogem_init.c.erb)。
+    # picoruby- の gem の後に mruby- の gem、それぞれ host の build の順。firmware の __fpga_prebuilt_gems と同じであること
+    HOST_GEM_ORDER = %w[mruby-task mruby-proc-ext mruby-pack mruby-toplevel-ext mruby-object-ext mruby-numeric-ext mruby-string-ext
+                        mruby-array-ext mruby-hash-ext mruby-sprintf mruby-metaprog].freeze
+    def prebuilt_gems
+      mgems = HOST_GEM_ORDER & (MRBLIB_GEMS + C_GEMS)
+      MRBLIB_BOARD_GEMS.map { |g| g.delete_prefix("picoruby-") } + mgems.map { |g| g.delete_prefix("mruby-") }
     end
     def mrblib = compile(mrblib_sources, debug: false)
 
@@ -58,7 +73,7 @@ module FpgaV2
     def stress_gc_ok?(stats, n) = stats[:gc].to_i >= [1, stats[:stress_alloc].to_i / n / 2].max
 
     # プログラム (.rb の中身) を走らせてコンソールの出力を返す
-    def run_source(src, max_steps: 10_000_000, gc_stress: 0, gc_stress_boot: false, heap_size: nil, gc_stress_incremental: false)
+    def run_source(src, max_steps: 100_000_000, gc_stress: 0, gc_stress_boot: false, heap_size: nil, gc_stress_incremental: false)
       Dir.mktmpdir do |dir|
         rb = File.join(dir, "prog.rb")
         File.write(rb, src)

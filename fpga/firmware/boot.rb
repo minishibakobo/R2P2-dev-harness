@@ -15,6 +15,7 @@ class Object
     __fpga_init_version # mrb_init_core の mrb_init_version (mrblib の前)
     __fpga_gc_arena_restore(0)
     __fpga_init_task # mruby-task の mrb_mruby_task_gem_init (gem の C の init)
+    __fpga_init_require # picoruby-require の mrb_picoruby_require_gem_init (gem の C の init、host の build の gem の順)
     __fpga_init_gpio # picoruby-gpio の mrb_picoruby_gpio_gem_init (gem の C の init)
     __fpga_gc_arena_restore(0)
     lib = __fpga_image(1092) # L:IMG_mrblib mrb_open の mrb_init_mrblib (init.c、gem の前)

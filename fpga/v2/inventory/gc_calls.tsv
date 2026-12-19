@@ -113,6 +113,16 @@ backtrace.rb Object#__fpga_packed_backtrace	src/backtrace.c packed_backtrace		ar
 backtrace.rb Object#__fpga_print_error	src/backtrace.c print_backtrace	free realloc	arena_restore arena_save barrier free realloc	
 backtrace.rb Object#__fpga_read_section_debug	src/load.c read_section_debug	barrier free realloc		barrier free realloc
 backtrace.rb Object#__fpga_unpack_backtrace	src/backtrace.c mrb_unpack_backtrace	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64#decode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_decode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64#encode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_encode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64#strict_decode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_strict_decode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64#strict_encode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_strict_encode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64.decode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_decode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64.encode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_encode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64.strict_decode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_strict_decode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64.strict_encode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_strict_encode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Object#__fpga_base64_decode_value	picoruby-base64/src/mruby/base64.c base64_decode_value	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Object#__fpga_base64_encode_value	picoruby-base64/src/mruby/base64.c base64_encode_value	free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_ary_splat	src/array.c mrb_ary_splat	barrier free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_boot	src/load.c mrb_load_irep	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_init_version	src/version.c mrb_init_version	barrier free realloc	arena_restore arena_save barrier free realloc	
@@ -161,6 +171,7 @@ class.rb Module#private_class_method	src/class.c mrb_mod_private_class_method	ba
 class.rb Module#protected	src/class.c mrb_mod_protected	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#public	src/class.c mrb_mod_public	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Module#public_class_method	src/class.c mrb_mod_public_class_method	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Module#remove_method	mrbgems/mruby-metaprog/src/metaprog.c mrb_mod_remove_method	arena_restore arena_save free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_alias_method	src/class.c mrb_alias_method	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_autoload_define	src/variable.c mrb_autoload_define	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_autoload_load	src/variable.c autoload_load	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
@@ -195,6 +206,7 @@ class.rb Object#__fpga_iv_tbl	src/variable.c mrb_obj_iv_set (D06)	barrier free r
 class.rb Object#__fpga_method_added	src/class.c mrb_method_added	free		free
 class.rb Object#__fpga_method_raw	src/class.c mrb_define_method_raw	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_mod_const_check	src/variable.c mod_const_check		arena_restore arena_save barrier free realloc	
+class.rb Object#__fpga_mt_del	src/class.c mt_del (D05)		free	
 class.rb Object#__fpga_name_class	src/class.c mrb_class_name_class (D04)	barrier free realloc	barrier	free realloc
 class.rb Object#__fpga_obj_iv_set	src/variable.c mrb_obj_iv_set	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_obj_to_sym	src/etc.c mrb_obj_to_sym	free realloc	arena_restore arena_save barrier free realloc	
@@ -215,8 +227,9 @@ class.rb Object#__fpga_op_UNDEF	src/vm.c OP_UNDEF		arena_restore arena_save barr
 class.rb Object#__fpga_op_ivget	src/class.c mrb_attr_reader (D15)	free realloc	free	realloc
 class.rb Object#__fpga_op_ivset	src/class.c mrb_attr_writer (D15)	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_prepend_module	src/class.c mrb_prepend_module	barrier	arena_restore arena_save barrier free realloc	
+class.rb Object#__fpga_remove_method	src/class.c mrb_remove_method	free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_singleton	src/class.c prepare_singleton_class	barrier free realloc	arena_restore arena_save barrier free realloc	
-class.rb Object#__fpga_slot	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save free realloc	barrier
+class.rb Object#__fpga_slot	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save free realloc register	barrier
 class.rb Object#__fpga_tbl_delete	src/variable.c iv_del (D06)		free	
 class.rb Object#__fpga_tbl_set	src/variable.c iv_put (D06)	realloc	free	realloc
 class.rb Object#__fpga_undef_method	src/class.c undef_method	barrier free realloc	arena_restore arena_save barrier free realloc	
@@ -226,6 +239,12 @@ class.rb Object#__fpga_vm_const_get_path	src/variable.c mrb_vm_const_get_path	ar
 class.rb Object#__fpga_vm_define_method	src/vm.c vm_define_method	barrier free realloc	arena_restore arena_save barrier free realloc	
 enum.rb Enumerable#__update_hash	src/enum.c enum_update_hash		arena_restore arena_save barrier free realloc	
 enum.rb Enumerable.__update_hash	src/enum.c enum_update_hash		arena_restore arena_save barrier free realloc	
+env.rb ENVClass#[]	picoruby-env/src/mruby/env.c mrb_env_aref	barrier free realloc	arena_restore arena_save barrier free realloc	
+env.rb ENVClass#[]=	picoruby-env/src/mruby/env.c mrb_env_aset	barrier free realloc	arena_restore arena_save barrier free realloc	
+env.rb ENVClass#_hash	picoruby-env/src/mruby/env.c mrb_env__hash	barrier free realloc	arena_restore arena_save barrier free realloc	
+env.rb ENVClass#delete	picoruby-env/src/mruby/env.c mrb_env_delete	barrier free realloc	arena_restore arena_save barrier free realloc	
+env.rb ENVClass.new	picoruby-env/src/mruby/env.c mrb_env_s_new	arena_restore arena_save barrier realloc register	arena_restore arena_save barrier free realloc register	
+env.rb Object#__fpga_env_free	picoruby-env/src/mruby/env.c mrb_env_free	free register	free register	
 error.rb Exception#backtrace	src/backtrace.c mrb_exc_backtrace	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 error.rb Exception#cause	src/error.c exc_cause	free	free	
 error.rb Exception#exception	src/error.c exc_exception	barrier free realloc	arena_restore arena_save barrier free realloc	
@@ -320,11 +339,11 @@ float.rb Object#__fpga_str_len_to_dbl	src/string.c mrb_str_len_to_dbl	free		free
 float.rb String#to_f	src/string.c mrb_str_to_f	free		free
 gc.rb Object#__fpga_calloc	src/gc.c mrb_calloc		arena_restore arena_save barrier free realloc	
 gc.rb Object#__fpga_field_write_barrier_value	include/mruby.h mrb_field_write_barrier_value		barrier	
-gc.rb Object#__fpga_full_gc	src/gc.c mrb_full_gc	barrier free	arena_restore arena_save free	barrier
+gc.rb Object#__fpga_full_gc	src/gc.c mrb_full_gc	barrier free	arena_restore arena_save free register	barrier
 gc.rb Object#__fpga_gc_arena_keep	src/gc.c gc_arena_keep (D91)	realloc	realloc	
-gc.rb Object#__fpga_gc_credit	src/gc.c incremental_gc_run	barrier free	arena_restore arena_save free	barrier
+gc.rb Object#__fpga_gc_credit	src/gc.c incremental_gc_run	barrier free	arena_restore arena_save free register	barrier
 gc.rb Object#__fpga_gc_debt	include/mruby/gc.h mrb_gc		arena_restore arena_save	
-gc.rb Object#__fpga_gc_drive	src/gc.c gc_drive	barrier free	free	barrier
+gc.rb Object#__fpga_gc_drive	src/gc.c gc_drive	barrier free	free register	barrier
 gc.rb Object#__fpga_gc_free_giv	src/variable.c mrb_gc_free_giv	free	free	
 gc.rb Object#__fpga_gc_free_iv	src/variable.c mrb_gc_free_iv	free	free	
 gc.rb Object#__fpga_gc_free_mt	src/class.c mrb_gc_free_mt	free	free	
@@ -333,31 +352,31 @@ gc.rb Object#__fpga_gc_protect_value	src/gc.c mrb_gc_protect	realloc	realloc
 gc.rb Object#__fpga_gc_register	src/gc.c mrb_gc_register	arena_restore arena_save free protect	arena_restore arena_save free protect	
 gc.rb Object#__fpga_giv_store	src/variable.c giv_store	free	free	
 gc.rb Object#__fpga_giv_tbl	src/variable.c giv_tbl	free	free	
-gc.rb Object#__fpga_incremental_gc	src/gc.c mrb_incremental_gc	barrier free	arena_restore arena_save free	barrier
-gc.rb Object#__fpga_incremental_gc_finish	src/gc.c incremental_gc_finish	barrier free	free	barrier
-gc.rb Object#__fpga_incremental_gc_phase	src/gc.c incremental_gc	barrier free	free	barrier
-gc.rb Object#__fpga_incremental_gc_run	src/gc.c incremental_gc_run	barrier free	arena_restore arena_save free	barrier
-gc.rb Object#__fpga_incremental_gc_step	src/gc.c incremental_gc_step	barrier free	arena_restore arena_save free	barrier
-gc.rb Object#__fpga_incremental_sweep_phase	src/gc.c incremental_sweep_phase	barrier free	free	barrier
+gc.rb Object#__fpga_incremental_gc	src/gc.c mrb_incremental_gc	barrier free	arena_restore arena_save free register	barrier
+gc.rb Object#__fpga_incremental_gc_finish	src/gc.c incremental_gc_finish	barrier free	free register	barrier
+gc.rb Object#__fpga_incremental_gc_phase	src/gc.c incremental_gc	barrier free	free register	barrier
+gc.rb Object#__fpga_incremental_gc_run	src/gc.c incremental_gc_run	barrier free	arena_restore arena_save free register	barrier
+gc.rb Object#__fpga_incremental_gc_step	src/gc.c incremental_gc_step	barrier free	arena_restore arena_save free register	barrier
+gc.rb Object#__fpga_incremental_sweep_phase	src/gc.c incremental_sweep_phase	barrier free	free register	barrier
 gc.rb Object#__fpga_iv_free	src/variable.c iv_free (D06)	free	free	
 gc.rb Object#__fpga_iv_tbl_copy	src/variable.c iv_copy		free	
 gc.rb Object#__fpga_kh_put	include/mruby/khash.h kh_put		free	
 gc.rb Object#__fpga_kh_rebuild	include/mruby/khash.h KHASH_DEFINE		free	
 gc.rb Object#__fpga_kh_resize	include/mruby/khash.h kh_resize		free	
 gc.rb Object#__fpga_malloc	src/gc.c mrb_malloc	realloc	realloc	
-gc.rb Object#__fpga_obj_alloc_core	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save free realloc	barrier
-gc.rb Object#__fpga_obj_free	src/gc.c obj_free	barrier free	free	barrier
+gc.rb Object#__fpga_obj_alloc_core	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save free realloc register	barrier
+gc.rb Object#__fpga_obj_free	src/gc.c obj_free	barrier free	free register	barrier
 gc.rb Object#__fpga_raise_nomemory	src/error.c mrb_raise_nomemory (D139)		arena_restore arena_save barrier free realloc	
 gc.rb Object#__fpga_realloc	src/gc.c mrb_realloc		arena_restore arena_save barrier free	
-gc.rb Object#__fpga_realloc_simple	src/gc.c mrb_realloc_simple	barrier free	free	barrier
-gc.rb Object#__fpga_run_incremental	src/gc.c run_incremental	barrier free	free	barrier
-gcmod.rb GC.generational_mode=	src/gc.c gc_generational_mode_set	barrier free	arena_restore arena_save barrier free realloc	
+gc.rb Object#__fpga_realloc_simple	src/gc.c mrb_realloc_simple	barrier free	free register	barrier
+gc.rb Object#__fpga_run_incremental	src/gc.c run_incremental	barrier free	free register	barrier
+gcmod.rb GC.generational_mode=	src/gc.c gc_generational_mode_set	barrier free	arena_restore arena_save barrier free realloc register	
 gcmod.rb GC.interval_ratio=	src/gc.c gc_interval_ratio_set		arena_restore arena_save barrier free realloc	
 gcmod.rb GC.malloc_threshold=	src/gc.c gc_malloc_threshold_set		arena_restore arena_save barrier free realloc	
 gcmod.rb GC.stat	src/gc.c gc_stat	barrier realloc	arena_restore arena_save barrier free realloc	
 gcmod.rb GC.step_limit=	src/gc.c gc_step_limit_set		arena_restore arena_save barrier free realloc	
 gcmod.rb GC.step_ratio=	src/gc.c gc_step_ratio_set		arena_restore arena_save barrier free realloc	
-gcmod.rb Object#__fpga_change_gen_gc_mode	src/gc.c change_gen_gc_mode	barrier free	arena_restore arena_save barrier free realloc	
+gcmod.rb Object#__fpga_change_gen_gc_mode	src/gc.c change_gen_gc_mode	barrier free	arena_restore arena_save barrier free realloc register	
 gpio.rb GPIO#_init	picoruby-gpio/src/mruby/gpio.c mrb__init	free realloc	arena_restore arena_save barrier free realloc	
 gpio.rb GPIO#high?	picoruby-gpio/src/mruby/gpio.c mrb_high_p	free	free	
 gpio.rb GPIO#low?	picoruby-gpio/src/mruby/gpio.c mrb_low_p	free	free	
@@ -480,6 +499,10 @@ kernel.rb Kernel#__method_recursive?	src/kernel.c mrb_obj_method_recursive_p		ar
 kernel.rb Kernel#block_given?	src/kernel.c mrb_f_block_given_p_m		arena_restore arena_save barrier free realloc	
 kernel.rb Kernel#clone	src/class.c mrb_obj_clone	barrier free realloc	arena_restore arena_save barrier free realloc	
 kernel.rb Kernel#instance_of?	src/kernel.c obj_is_instance_of		arena_restore arena_save barrier free realloc	
+kernel.rb Kernel#instance_variable_defined?	mrbgems/mruby-metaprog/src/metaprog.c mrb_obj_ivar_defined	free	arena_restore arena_save barrier free realloc	
+kernel.rb Kernel#instance_variable_get	mrbgems/mruby-metaprog/src/metaprog.c mrb_obj_ivar_get	free	arena_restore arena_save barrier free realloc	
+kernel.rb Kernel#instance_variable_set	mrbgems/mruby-metaprog/src/metaprog.c mrb_obj_ivar_set	barrier free realloc	arena_restore arena_save barrier free realloc	
+kernel.rb Kernel#instance_variables	src/variable.c mrb_obj_instance_variables (D06)	free	arena_restore arena_save barrier free realloc	
 kernel.rb Kernel#print	src/kernel.c mrb_print_m	barrier free realloc		barrier free realloc
 kernel.rb Kernel#remove_instance_variable	src/kernel.c mrb_obj_remove_instance_variable	free realloc	arena_restore arena_save barrier free realloc	
 kernel.rb Kernel.block_given?	src/kernel.c mrb_f_block_given_p_m		arena_restore arena_save barrier free realloc	
@@ -487,7 +510,9 @@ kernel.rb Kernel.iterator?	src/kernel.c mrb_f_block_given_p_m		arena_restore are
 kernel.rb Kernel.raise	src/kernel.c mrb_f_raise	barrier free realloc	arena_restore arena_save barrier free realloc	
 kernel.rb Object#__fpga_block_given	src/kernel.c mrb_f_block_given_p_m		arena_restore arena_save barrier free realloc	
 kernel.rb Object#__fpga_copy_class	src/class.c copy_class	barrier free realloc	arena_restore arena_save barrier free realloc	
+kernel.rb Object#__fpga_iv_defined	src/variable.c mrb_iv_defined	free	free	
 kernel.rb Object#__fpga_iv_name_sym_check	src/variable.c mrb_iv_name_sym_check		arena_restore arena_save barrier free realloc	
+kernel.rb Object#__fpga_iv_names	src/variable.c iv_i (D06)	barrier free realloc	arena_restore arena_save barrier free realloc	
 kernel.rb Object#__fpga_mt_copy	src/class.c mt_copy (D05)	realloc	free	realloc
 kernel.rb Object#__fpga_obj_clone	src/class.c mrb_obj_clone	barrier free realloc	arena_restore arena_save barrier free realloc	
 kernel.rb Object#__fpga_singleton_class_clone	src/class.c mrb_singleton_class_clone	barrier free realloc	arena_restore arena_save barrier free realloc	
@@ -574,11 +599,57 @@ object.rb Module#include?	src/class.c mrb_mod_include_p	barrier free realloc	are
 object.rb Module#inspect	src/class.c mrb_mod_to_s	barrier free realloc	arena_restore arena_save barrier free realloc	
 object.rb Object#__fpga_any_to_s	src/object.c mrb_any_to_s	barrier free realloc	arena_restore arena_save barrier free realloc	
 object.rb Object#__fpga_check_frozen	src/error.c mrb_check_frozen		arena_restore arena_save barrier free realloc	
+object.rb Object#__fpga_check_type_data	src/object.c mrb_check_type	barrier free realloc	arena_restore arena_save barrier free realloc	
+object.rb Object#__fpga_data_check_type	src/etc.c mrb_data_check_type	barrier free realloc	arena_restore arena_save barrier free realloc	
+object.rb Object#__fpga_data_dfree	none (D108)		free register	
+object.rb Object#__fpga_data_get_ptr	src/etc.c mrb_data_get_ptr	barrier free realloc	arena_restore arena_save barrier free realloc	
 object.rb Object#__fpga_init_copy	src/class.c init_copy	barrier free realloc	arena_restore arena_save barrier free realloc	
 object.rb Object#__fpga_init_main	src/class.c mrb_init_class	barrier free realloc	arena_restore arena_save barrier free realloc	
 object.rb Object#__fpga_inspect_ivs	src/kernel.c inspect_i (D06)	barrier free realloc	arena_restore arena_save barrier free realloc	
 object.rb Object#__fpga_iv_copy	src/variable.c mrb_iv_copy (D06)	barrier free realloc	arena_restore arena_save barrier free realloc	
 object.rb Object#__fpga_ptr_to_str	src/string.c mrb_ptr_to_str		arena_restore arena_save barrier free realloc	
+pack.rb Array#pack	mrbgems/mruby-pack/src/pack.c mrb_pack_pack	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+pack.rb Object#__fpga_pack_BER	mrbgems/mruby-pack/src/pack.c pack_BER	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_base64	mrbgems/mruby-pack/src/pack.c pack_base64	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_base64_group	mrbgems/mruby-pack/src/pack.c pack_base64	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_bstr	mrbgems/mruby-pack/src/pack.c pack_bstr	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_char	mrbgems/mruby-pack/src/pack.c pack_char	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_check_unpack_len	mrbgems/mruby-pack/src/pack.c CHECK_UNPACK_LEN		arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_check_x	mrbgems/mruby-pack/src/pack.c check_x		arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_double	mrbgems/mruby-pack/src/pack.c pack_double	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_float	mrbgems/mruby-pack/src/pack.c pack_float	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_hex	mrbgems/mruby-pack/src/pack.c pack_hex	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_hexadecimal	mrbgems/mruby-pack/src/pack.c unpack_hex	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_long	mrbgems/mruby-pack/src/pack.c pack_long	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_nul	mrbgems/mruby-pack/src/pack.c pack_nul	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_prepare_tmpl	mrbgems/mruby-pack/src/pack.c prepare_tmpl		arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_qenc	mrbgems/mruby-pack/src/pack.c pack_qenc	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_qenc_hex	mrbgems/mruby-pack/src/pack.c pack_qenc	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_quad	mrbgems/mruby-pack/src/pack.c pack_quad	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_read_tmpl	mrbgems/mruby-pack/src/pack.c read_tmpl		arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_short	mrbgems/mruby-pack/src/pack.c pack_short	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_str	mrbgems/mruby-pack/src/pack.c pack_str	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_str_len_ensure	mrbgems/mruby-pack/src/pack.c str_len_ensure	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack	mrbgems/mruby-pack/src/pack.c pack_unpack	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_BER	mrbgems/mruby-pack/src/pack.c unpack_BER	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_base64	mrbgems/mruby-pack/src/pack.c unpack_base64	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_bstr	mrbgems/mruby-pack/src/pack.c unpack_bstr	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_char	mrbgems/mruby-pack/src/pack.c unpack_char	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_double	mrbgems/mruby-pack/src/pack.c unpack_double	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_float	mrbgems/mruby-pack/src/pack.c unpack_float	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_hex	mrbgems/mruby-pack/src/pack.c unpack_hex	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_long	mrbgems/mruby-pack/src/pack.c unpack_long	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_qenc	mrbgems/mruby-pack/src/pack.c unpack_qenc	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_quad	mrbgems/mruby-pack/src/pack.c unpack_quad	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_short	mrbgems/mruby-pack/src/pack.c unpack_short	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_str	mrbgems/mruby-pack/src/pack.c unpack_str	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_utf8	mrbgems/mruby-pack/src/pack.c unpack_utf8	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_unpack_uu	mrbgems/mruby-pack/src/pack.c unpack_uu	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_utf8	mrbgems/mruby-pack/src/pack.c pack_utf8	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_uu	mrbgems/mruby-pack/src/pack.c pack_uu	free realloc	arena_restore arena_save barrier free realloc	
+pack.rb Object#__fpga_pack_uu_value	mrbgems/mruby-pack/src/pack.c unpack_uu	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb String#unpack	mrbgems/mruby-pack/src/pack.c mrb_pack_unpack	barrier free realloc	arena_restore arena_save barrier free realloc	
+pack.rb String#unpack1	mrbgems/mruby-pack/src/pack.c mrb_pack_unpack1	barrier free realloc	arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_check_target_class	src/vm.c check_target_class		arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_closure_new	src/proc.c mrb_closure_new	barrier	barrier	
 proc.rb Object#__fpga_closure_setup	src/proc.c closure_setup	barrier	barrier	
@@ -606,7 +677,12 @@ range.rb Range#initialize	src/range.c range_initialize	arena_restore arena_save 
 range.rb Range#initialize_copy	src/range.c range_initialize_copy	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 range.rb Range#inspect	src/range.c range_inspect	barrier free realloc	arena_restore arena_save barrier free realloc	
 range.rb Range#to_s	src/range.c range_to_s	barrier free realloc	arena_restore arena_save barrier free realloc	
+require.rb Kernel#extern	picoruby-require/src/mruby/require.c mrb_extern		arena_restore arena_save barrier free realloc	
+require.rb Object#__fpga_init_require	picoruby-require/src/mruby/require.c mrb_picoruby_require_gem_init	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+string.rb Integer#chr	mrbgems/mruby-string-ext/src/string.c int_chr		arena_restore arena_save barrier free realloc	
 string.rb Object#__fpga_case_out_room	src/string.c case_out_room	realloc	arena_restore arena_save barrier free realloc	
+string.rb Object#__fpga_int_chr_binary	mrbgems/mruby-string-ext/src/string.c int_chr_binary		arena_restore arena_save barrier free realloc	
+string.rb Object#__fpga_int_chr_utf8	mrbgems/mruby-string-ext/src/string.c int_chr_utf8		arena_restore arena_save barrier free realloc	
 string.rb Object#__fpga_str_aref	src/string.c mrb_str_aref	free	arena_restore arena_save barrier free realloc	
 string.rb Object#__fpga_str_aset	src/string.c mrb_str_aset	free realloc	arena_restore arena_save barrier free realloc	
 string.rb Object#__fpga_str_byterindex_m	src/string.c mrb_str_byterindex_m		arena_restore arena_save barrier free realloc	
@@ -633,7 +709,11 @@ string.rb Object#__fpga_str_replace_partial	src/string.c str_replace_partial	fre
 string.rb Object#__fpga_str_resize	src/string.c mrb_str_resize	free realloc	arena_restore arena_save barrier free realloc	
 string.rb Object#__fpga_str_resize_capa	src/string.c resize_capa	realloc	realloc	
 string.rb Object#__fpga_str_reverse_bang	src/string.c mrb_str_reverse_bang	free	arena_restore arena_save barrier free realloc	
+string.rb Object#__fpga_str_tr	mrbgems/mruby-string-ext/src/string.c str_tr	barrier free realloc	arena_restore arena_save barrier free realloc	
 string.rb Object#__fpga_str_upcase_bang	src/string.c mrb_str_upcase_bang	free realloc	arena_restore arena_save barrier free realloc	
+string.rb Object#__fpga_tr_commit	mrbgems/mruby-string-ext/src/string.c tr_commit	free realloc	arena_restore arena_save barrier free realloc	
+string.rb Object#__fpga_tr_parse_pattern	mrbgems/mruby-string-ext/src/string.c tr_parse_pattern	barrier free realloc	arena_restore arena_save barrier free realloc	
+string.rb Object#__fpga_tr_validate	mrbgems/mruby-string-ext/src/string.c tr_validate		arena_restore arena_save barrier free realloc	
 string.rb String#*	src/string.c mrb_str_times		arena_restore arena_save barrier free realloc	
 string.rb String#+	src/string.c mrb_str_plus_m		arena_restore arena_save barrier free realloc	
 string.rb String#<<	mrbgems/mruby-string-ext/src/string.c str_concat_m	free realloc	arena_restore arena_save barrier free realloc	
@@ -654,20 +734,29 @@ string.rb String#chop!	src/string.c mrb_str_chop_bang	free	arena_restore arena_s
 string.rb String#concat	mrbgems/mruby-string-ext/src/string.c str_concat_m	free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#downcase	src/string.c mrb_str_downcase	free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#downcase!	src/string.c mrb_str_downcase_bang	free realloc	arena_restore arena_save barrier free realloc	
+string.rb String#end_with?	mrbgems/mruby-string-ext/src/string.c str_end_with	arena_restore arena_save	arena_restore arena_save barrier free realloc	
 string.rb String#getbyte	src/string.c mrb_str_getbyte		arena_restore arena_save barrier free realloc	
 string.rb String#include?	src/string.c mrb_str_include		arena_restore arena_save barrier free realloc	
 string.rb String#index	src/string.c mrb_str_index_m		arena_restore arena_save barrier free realloc	
 string.rb String#initialize	src/string.c mrb_str_init	free	arena_restore arena_save barrier free realloc	
 string.rb String#inspect	src/string.c mrb_str_inspect	free realloc	arena_restore arena_save barrier free realloc	
+string.rb String#lstrip!	mrbgems/mruby-string-ext/src/string.c str_lstrip_bang	free	arena_restore arena_save barrier free realloc	
 string.rb String#replace	src/string.c mrb_str_replace	free	arena_restore arena_save barrier free realloc	
 string.rb String#reverse	src/string.c mrb_str_reverse	free	arena_restore arena_save barrier free realloc	
 string.rb String#reverse!	src/string.c mrb_str_reverse_bang	free	arena_restore arena_save barrier free realloc	
 string.rb String#rindex	src/string.c mrb_str_rindex_m		arena_restore arena_save barrier free realloc	
+string.rb String#rstrip!	mrbgems/mruby-string-ext/src/string.c str_rstrip_bang	free	arena_restore arena_save barrier free realloc	
 string.rb String#setbyte	src/string.c mrb_str_setbyte	free	arena_restore arena_save barrier free realloc	
 string.rb String#split	src/string.c mrb_str_split_m	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
+string.rb String#start_with?	mrbgems/mruby-string-ext/src/string.c str_start_with	arena_restore arena_save	arena_restore arena_save barrier free realloc	
+string.rb String#strip!	mrbgems/mruby-string-ext/src/string.c str_strip_bang	free	arena_restore arena_save barrier free realloc	
 string.rb String#to_i	src/string.c mrb_str_to_i		arena_restore arena_save barrier free realloc	
 string.rb String#to_s	src/string.c mrb_str_to_s	free		free
 string.rb String#to_sym	src/string.c mrb_str_intern	free realloc		free realloc
+string.rb String#tr	mrbgems/mruby-string-ext/src/string.c str_tr_m	barrier free realloc	arena_restore arena_save barrier free realloc	
+string.rb String#tr!	mrbgems/mruby-string-ext/src/string.c str_tr_bang	barrier free realloc	arena_restore arena_save barrier free realloc	
+string.rb String#tr_s	mrbgems/mruby-string-ext/src/string.c str_tr_s	barrier free realloc	arena_restore arena_save barrier free realloc	
+string.rb String#tr_s!	mrbgems/mruby-string-ext/src/string.c str_tr_s_bang	barrier free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#upcase	src/string.c mrb_str_upcase	free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#upcase!	src/string.c mrb_str_upcase_bang	free realloc	arena_restore arena_save barrier free realloc	
 string.rb Symbol#inspect	src/symbol.c sym_inspect	free realloc	arena_restore arena_save barrier free realloc	

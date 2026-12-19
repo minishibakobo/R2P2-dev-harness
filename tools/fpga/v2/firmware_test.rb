@@ -92,4 +92,11 @@ class FpgaV2FirmwareTest < Minitest::Test
     refute_empty sends
     sends.each { |s| assert_includes FpgaV2::Image::PRIMS, s, "__fpga_trap_lookup sends #{s}" } # 回路の primitive だけ (firmware の helper も __fpga_ で始まる)
   end
+
+  # require の gem の表 (D106): firmware の __fpga_prebuilt_gems は build の gem (Build.prebuilt_gems) と同じ並び
+  def test_prebuilt_gems_match_the_build
+    src = File.read(File.join(FpgaV2::Build::FIRMWARE_DIR, "require.rb"), encoding: "UTF-8")
+    list = src[/def __fpga_prebuilt_gems\n\s*(\[.*?\])\n\s*end/m, 1] or flunk "no __fpga_prebuilt_gems"
+    assert_equal FpgaV2::Build.prebuilt_gems, list.scan(/"([^"]+)"/).flatten
+  end
 end

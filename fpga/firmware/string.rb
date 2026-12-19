@@ -158,6 +158,47 @@ class String
     self
   end
 
+  # C: mrbgems/mruby-string-ext/src/string.c str_start_with
+  def start_with?(*argv)
+    s = __fpga_addr(self)
+    i = 0
+    while i < __fpga_alen(argv)
+      ai = __fpga_gc_arena_save
+      sub = __fpga_aref(argv, i)
+      __fpga_ensure_string_type(sub)
+      __fpga_gc_arena_restore(ai)
+      len_l = __fpga_ld32(s + 8) # L:S_LEN
+      len_r = __fpga_ld32(__fpga_addr(sub) + 8) # L:S_LEN
+      if len_l >= len_r
+        return true if __fpga_memcmp(__fpga_ld32(s + 16), __fpga_ld32(__fpga_addr(sub) + 16), len_r) == 0 # L:S_PTR
+      end
+      i += 1
+    end
+    false
+  end
+
+  # 文字にならない suffix は何も終えない (String#index で見つからないのと同じ)
+  # C: mrbgems/mruby-string-ext/src/string.c str_end_with
+  def end_with?(*argv)
+    s = __fpga_addr(self)
+    i = 0
+    while i < __fpga_alen(argv)
+      ai = __fpga_gc_arena_save
+      sub = __fpga_aref(argv, i)
+      __fpga_ensure_string_type(sub)
+      __fpga_gc_arena_restore(ai)
+      if __fpga_str_valid_encoding_p(sub)
+        len_l = __fpga_ld32(s + 8) # L:S_LEN
+        len_r = __fpga_ld32(__fpga_addr(sub) + 8) # L:S_LEN
+        if len_l >= len_r
+          return true if __fpga_memcmp(__fpga_ld32(s + 16) + (len_l - len_r), __fpga_ld32(__fpga_addr(sub) + 16), len_r) == 0 # L:S_PTR
+        end
+      end
+      i += 1
+    end
+    false
+  end
+
   # C: src/string.c mrb_str_inspect
   def inspect
     __fpga_str_escape(self)
@@ -1030,9 +1071,13 @@ class Object
   # C: src/string.c resize_capa
   def __fpga_str_resize_capa(s, capacity)
     buf = __fpga_realloc(__fpga_ld32(s + 16), capacity + 1) # L:S_PTR
+    # C の heap の道は realloc だけで NUL を書かない (容量に直に書いた中身が残る、base64 の encode など)。
+    # 縮めて長さが容量を超える時だけ長さを詰める (C は mrb_str_resize がすぐ後に長さと NUL を書く)
     len = __fpga_ld32(s + 8) # L:S_LEN
-    len = capacity if len > capacity
-    __fpga_st8(buf + len, 0)
+    if len > capacity
+      len = capacity
+      __fpga_st8(buf + len, 0)
+    end
     __fpga_st32(s + 8, len) # L:S_LEN
     __fpga_st32(s + 16, buf) # L:S_PTR
     __fpga_st32(s + 12, capacity) # L:S_CAPA
@@ -1083,6 +1128,11 @@ class Object
   # C: include/mruby.h ISUPPER
   def __fpga_isupper(c)
     c >= 65 && c <= 90
+  end
+
+  # C: include/mruby.h ISALPHA
+  def __fpga_isalpha(c)
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
   end
 
   # C: include/mruby.h ISLOWER
@@ -1824,5 +1874,343 @@ class Object
   # C: include/mruby/array.h RARRAY_PTR
   def __fpga_aref(a, i)
     __fpga_ldv(__fpga_ld32(__fpga_addr(a) + 16) + i * 16) # L:A_PTR L:VALUE
+  end
+end
+
+class String
+  # C: mrbgems/mruby-string-ext/src/string.c str_tr_m
+  def tr(p1, p2)
+    __fpga_ensure_string_type(p1) # mrb_get_args の SS
+    __fpga_ensure_string_type(p2)
+    dup = __fpga_str_dup(self)
+    __fpga_str_tr(dup, p1, p2, false)
+    dup
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_tr_bang
+  def tr!(p1, p2)
+    __fpga_ensure_string_type(p1) # mrb_get_args の SS
+    __fpga_ensure_string_type(p2)
+    return self if __fpga_str_tr(self, p1, p2, false)
+    nil
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_tr_s
+  def tr_s(p1, p2)
+    __fpga_ensure_string_type(p1) # mrb_get_args の SS
+    __fpga_ensure_string_type(p2)
+    dup = __fpga_str_dup(self)
+    __fpga_str_tr(dup, p1, p2, true)
+    dup
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_tr_s_bang
+  def tr_s!(p1, p2)
+    __fpga_ensure_string_type(p1) # mrb_get_args の SS
+    __fpga_ensure_string_type(p2)
+    return self if __fpga_str_tr(self, p1, p2, true)
+    nil
+  end
+end
+
+class Object
+  # --- tr の型 (mruby-string-ext の struct tr_pattern を [ranges, bitmap の番地, reverse] の並びに、D84)。
+  # firmware の String に BINARY の印は無いので、いつも UTF-8 の符号位置で数える (D111)
+  # C: mrbgems/mruby-string-ext/src/string.c tr_validate
+  def __fpga_tr_validate(str)
+    __fpga_raise(ArgumentError, "invalid UTF-8 byte sequence") unless __fpga_str_valid_encoding_p(str)
+  end
+
+  # [符号位置, 次の番地]
+  # C: mrbgems/mruby-string-ext/src/string.c tr_next
+  def __fpga_tr_next(p, e)
+    d = __fpga_utf8_decode(p, e)
+    [__fpga_aref(d, 0), p + __fpga_aref(d, 1)]
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c tr_pattern_next
+  def __fpga_tr_pattern_next(p, e)
+    r = __fpga_tr_next(p, e)
+    r = __fpga_tr_next(__fpga_aref(r, 1), e) if __fpga_aref(r, 0) == 92 && __fpga_aref(r, 1) < e # '\\'
+    r
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c tr_parse_pattern
+  def __fpga_tr_parse_pattern(str, reverse)
+    __fpga_tr_validate(str)
+    bitmap = __fpga_temp_alloc(32)
+    __fpga_fill(bitmap, 0, 32) # memset
+    ranges = []
+    s = __fpga_addr(str)
+    p = __fpga_ld32(s + 16) # L:S_PTR
+    e = p + __fpga_ld32(s + 8) # L:S_LEN
+    rev = reverse && e - p > 1 && __fpga_ld8(p) == 94 # '^'
+    p += 1 if rev
+    total = 0
+    while p < e
+      r = __fpga_tr_pattern_next(p, e)
+      first = __fpga_aref(r, 0)
+      last = first
+      p = __fpga_aref(r, 1)
+      if e - p > 1 && __fpga_ld8(p) == 45 # '-'
+        p += 1
+        # 範囲の端の \ は escape でなく字そのもの
+        r = __fpga_tr_next(p, e)
+        last = __fpga_aref(r, 0)
+        p = __fpga_aref(r, 1)
+        __fpga_raise(ArgumentError, "invalid character range") if first > last
+      end
+      n = last - first + 1
+      __fpga_raise(ArgumentError, "tr pattern too long") if total > 9223372036854775807 - n # MRB_INT_MAX
+      total += n
+      __fpga_raise(ArgumentError, "tr pattern too long (max 65535)") if __fpga_alen(ranges) >= 65535 * 2 # TR_RANGE_MAX
+      ch = first
+      while ch <= last && ch < 256
+        b = bitmap + __fpga_shr(ch, 3)
+        __fpga_st8(b, __fpga_or(__fpga_ld8(b), __fpga_shl(1, __fpga_and(ch, 7))))
+        ch += 1
+      end
+      ranges.__fpga_push1(first)
+      ranges.__fpga_push1(last)
+    end
+    [ranges, bitmap, rev]
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c tr_find_character
+  def __fpga_tr_find_character(pat, ch)
+    r = __fpga_aref(pat, 0)
+    len = __fpga_alen(r)
+    found = -1
+    offset = 0
+    i = 0
+    while i < len
+      first = __fpga_aref(r, i)
+      last = __fpga_aref(r, i + 1)
+      found = offset + (ch - first) if first <= ch && ch <= last
+      offset += last - first + 1
+      i += 2
+    end
+    return found if __fpga_aref(pat, 2) == false
+    found < 0 ? 9223372036854775807 : -1 # MRB_INT_MAX
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c tr_get_character
+  def __fpga_tr_get_character(pat, index)
+    r = __fpga_aref(pat, 0)
+    len = __fpga_alen(r)
+    last = -1
+    i = 0
+    while i < len
+      first = __fpga_aref(r, i)
+      rlast = __fpga_aref(r, i + 1)
+      n = rlast - first + 1
+      return first + index if index < n
+      index -= n
+      last = rlast
+      i += 2
+    end
+    last
+  end
+
+  # 受け手と型を全部読んでから書く (引数が受け手そのものでもよく、置き換えはバイトが増えてもよい)
+  # C: mrbgems/mruby-string-ext/src/string.c tr_commit
+  def __fpga_tr_commit(str, result)
+    len = __fpga_ld32(__fpga_addr(result) + 8) # L:S_LEN
+    __fpga_str_resize(str, len)
+    __fpga_copy(__fpga_ld32(__fpga_addr(str) + 16), __fpga_ld32(__fpga_addr(result) + 16), len) # L:S_PTR memcpy
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_tr
+  def __fpga_str_tr(str, p1, p2, squeeze)
+    __fpga_check_frozen(__fpga_addr(str))
+    __fpga_tr_validate(str)
+    pat = __fpga_tr_parse_pattern(p1, true)
+    rep = __fpga_tr_parse_pattern(p2, false)
+    result = __fpga_str_new(0, 0)
+    changed = false
+    last = -1
+    buf = __fpga_temp_alloc(4) # char buf[4]
+    s = __fpga_addr(str)
+    p = __fpga_ld32(s + 16) # L:S_PTR
+    e = p + __fpga_ld32(s + 8) # L:S_LEN
+    while p < e
+      start = p
+      r = __fpga_tr_next(p, e)
+      ch = __fpga_aref(r, 0)
+      p = __fpga_aref(r, 1)
+      index = __fpga_tr_find_character(pat, ch)
+      if index < 0
+        __fpga_str_cat(result, start, p - start)
+        last = -1
+        next
+      end
+      changed = true
+      ch = __fpga_tr_get_character(rep, index)
+      next if ch < 0 || (squeeze && ch == last)
+      last = ch
+      __fpga_str_cat(result, buf, __fpga_utf8_to_buf(buf, ch))
+    end
+    __fpga_tr_commit(str, result) if changed
+    changed
+  end
+end
+
+class Integer
+  # 引数の無い時と ASCII-8BIT / BINARY は 1 バイト、UTF-8 は符号位置の文字
+  # C: mrbgems/mruby-string-ext/src/string.c int_chr
+  def chr(*args)
+    __fpga_check_argc(args, 0, 1) # mrb_get_args の |S?
+    enc_given = __fpga_alen(args) > 0
+    enc = enc_given ? __fpga_ensure_string_type(__fpga_aref(args, 0)) : nil
+    if enc_given == false || __fpga_str_casecmp_p(enc, "ASCII-8BIT") || __fpga_str_casecmp_p(enc, "BINARY")
+      return __fpga_int_chr_binary(self)
+    elsif __fpga_str_casecmp_p(enc, "UTF-8")
+      return __fpga_int_chr_utf8(self)
+    end
+    __fpga_raisef(ArgumentError, "unknown encoding name - %v", [enc])
+  end
+end
+
+class Object
+  # 0x80 以上は BINARY の文字列 (firmware に BINARY の印は無い、D111)
+  # C: mrbgems/mruby-string-ext/src/string.c int_chr_binary
+  def __fpga_int_chr_binary(num)
+    cp = __fpga_as_int(num)
+    __fpga_raisef(RangeError, "%v out of char range", [num]) if cp < 0 || 255 < cp
+    c = __fpga_temp_alloc(1)
+    __fpga_st8(c, cp)
+    __fpga_str_new(c, 1)
+  end
+
+  # Unicode の外は長さ 0、surrogate は Integer#chr が断る
+  # C: mrbgems/mruby-string-ext/src/string.c int_chr_utf8
+  def __fpga_int_chr_utf8(num)
+    cp = num
+    utf8 = __fpga_temp_alloc(4)
+    len = __fpga_utf8_to_buf(utf8, cp)
+    __fpga_raisef(RangeError, "%v out of char range", [num]) if len == 0 || (55296 <= cp && cp <= 57343) # 0xD800 0xDFFF
+    __fpga_str_new(utf8, len)
+  end
+
+  # MRB_STR_CASECMP_P (str と C の文字列の lit)
+  # C: src/string.c mrb_strcasecmp_p
+  def __fpga_str_casecmp_p(str, lit)
+    s1 = __fpga_ld32(__fpga_addr(str) + 16) # L:S_PTR
+    len1 = __fpga_ld32(__fpga_addr(str) + 8) # L:S_LEN
+    s2 = __fpga_ld32(__fpga_addr(lit) + 16) # L:S_PTR
+    return false unless len1 == __fpga_ld32(__fpga_addr(lit) + 8) # L:S_LEN
+    e1 = s1 + len1
+    while s1 < e1
+      a = __fpga_ld8(s1)
+      b = __fpga_ld8(s2)
+      return false unless a == b || __fpga_toupper(a) == __fpga_toupper(b)
+      s1 += 1
+      s2 += 1
+    end
+    true
+  end
+end
+
+class String
+  # C: mrbgems/mruby-string-ext/src/string.c str_lstrip
+  def lstrip
+    s = __fpga_addr(self)
+    ptr = __fpga_ld32(s + 16) # L:S_PTR
+    len = __fpga_ld32(s + 8) # L:S_LEN
+    start = 0
+    start += 1 while start < len && __fpga_is_whitespace(__fpga_ld8(ptr + start))
+    return "" if start >= len # mrb_str_new_lit
+    __fpga_str_byte_subseq(self, start, len - start)
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_rstrip
+  def rstrip
+    s = __fpga_addr(self)
+    ptr = __fpga_ld32(s + 16) # L:S_PTR
+    len = __fpga_ld32(s + 8) # L:S_LEN
+    e = len
+    e -= 1 while e > 0 && __fpga_is_whitespace(__fpga_ld8(ptr + e - 1))
+    return "" if e <= 0 # mrb_str_new_lit
+    __fpga_str_byte_subseq(self, 0, e)
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_strip
+  def strip
+    s = __fpga_addr(self)
+    ptr = __fpga_ld32(s + 16) # L:S_PTR
+    len = __fpga_ld32(s + 8) # L:S_LEN
+    start = 0
+    e = len
+    start += 1 while start < len && __fpga_is_whitespace(__fpga_ld8(ptr + start))
+    e -= 1 while e > start && __fpga_is_whitespace(__fpga_ld8(ptr + e - 1))
+    return "" if start >= e # mrb_str_new_lit
+    __fpga_str_byte_subseq(self, start, e - start)
+  end
+
+  # 空白は ASCII なので、切る所は文字の終わり (firmware の String は buffer を共有しない、mrb_str_modify_keep_cr は frozen だけ)
+  # C: mrbgems/mruby-string-ext/src/string.c str_lstrip_bang
+  def lstrip!
+    s = __fpga_addr(self)
+    len = __fpga_ld32(s + 8) # L:S_LEN
+    start = 0
+    __fpga_check_frozen(s)
+    __fpga_str_modify(s) # mrb_str_modify_keep_cr
+    ptr = __fpga_ld32(s + 16) # L:S_PTR
+    start += 1 while start < len && __fpga_is_whitespace(__fpga_ld8(ptr + start))
+    return nil if start == 0
+    if start < len
+      __fpga_copy(ptr, ptr + start, len - start) # memmove
+      __fpga_st32(s + 8, len - start) # L:S_LEN RSTR_SET_LEN
+      __fpga_st8(ptr + len - start, 0)
+    else
+      __fpga_st32(s + 8, 0) # L:S_LEN RSTR_SET_LEN
+      __fpga_st8(ptr, 0)
+    end
+    self
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_rstrip_bang
+  def rstrip!
+    s = __fpga_addr(self)
+    len = __fpga_ld32(s + 8) # L:S_LEN
+    e = len
+    __fpga_check_frozen(s)
+    __fpga_str_modify(s) # mrb_str_modify_keep_cr
+    ptr = __fpga_ld32(s + 16) # L:S_PTR
+    e -= 1 while e > 0 && __fpga_is_whitespace(__fpga_ld8(ptr + e - 1))
+    return nil if e == len
+    __fpga_st32(s + 8, e) # L:S_LEN RSTR_SET_LEN
+    __fpga_st8(ptr + e, 0)
+    self
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_strip_bang
+  def strip!
+    s = __fpga_addr(self)
+    len = __fpga_ld32(s + 8) # L:S_LEN
+    start = 0
+    e = len
+    changed = false
+    __fpga_check_frozen(s)
+    __fpga_str_modify(s) # mrb_str_modify_keep_cr
+    ptr = __fpga_ld32(s + 16) # L:S_PTR
+    start += 1 while start < len && __fpga_is_whitespace(__fpga_ld8(ptr + start))
+    e -= 1 while e > start && __fpga_is_whitespace(__fpga_ld8(ptr + e - 1))
+    if start > 0
+      changed = true
+      __fpga_copy(ptr, ptr + start, e - start) if start < e # memmove
+    end
+    changed = true unless e == len
+    return nil unless changed
+    __fpga_st32(s + 8, e - start) # L:S_LEN RSTR_SET_LEN
+    __fpga_st8(ptr + e - start, 0)
+    self
+  end
+end
+
+class Object
+  # C: mrbgems/mruby-string-ext/src/string.c is_whitespace
+  def __fpga_is_whitespace(c)
+    c == 32 || c == 9 || c == 10 || c == 13 || c == 12 || c == 11 || c == 0
   end
 end
