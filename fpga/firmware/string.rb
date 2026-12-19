@@ -35,6 +35,11 @@ class String
     __fpga_copy(buf + la, __fpga_ld32(b + 16), lb)
     __fpga_st32(__fpga_addr(t) + 8, la + lb) # L:S_LEN
     __fpga_st8(buf + la + lb, 0)
+    # どちらも BINARY か、ASCII の外のバイトを持つ BINARY が片方にあれば BINARY (mrb_str_plus)
+    if (__fpga_str_binary_p(self) && __fpga_str_binary_p(other)) || (__fpga_str_binary_p(self) && __fpga_str_ascii_p(self) == false) ||
+       (__fpga_str_binary_p(other) && __fpga_str_ascii_p(other) == false)
+      __fpga_str_encoding_set(t, true)
+    end
     t
   end
 
@@ -158,6 +163,26 @@ class String
     self
   end
 
+  # 最初の文字の符号位置 (1 文字 1 バイトの文字列は最初のバイト)
+  # C: mrbgems/mruby-string-ext/src/string.c str_ord
+  def ord
+    p = __fpga_ld32(__fpga_addr(self) + 16) # L:S_PTR
+    e = p + __fpga_ld32(__fpga_addr(self) + 8) # L:S_LEN
+    __fpga_raise(ArgumentError, "empty string") if p == e
+    return __fpga_ld8(p) if __fpga_str_single_byte_p(self) # RSTR_SINGLE_BYTE_P
+    d = __fpga_utf8_decode(p, e) # utf8code
+    __fpga_raise(ArgumentError, "invalid UTF-8 byte sequence") if __fpga_aref(d, 1) == 1 && __fpga_ld8(p) >= 128 # 0x80
+    __fpga_aref(d, 0)
+  end
+
+  # BINARY の写し
+  # C: mrbgems/mruby-string-ext/src/string.c str_b
+  def b
+    str = __fpga_str_dup(self)
+    __fpga_str_encoding_set(str, true)
+    str
+  end
+
   # C: mrbgems/mruby-string-ext/src/string.c str_start_with
   def start_with?(*argv)
     s = __fpga_addr(self)
@@ -265,6 +290,7 @@ class String
     end
     __fpga_st8(p + len, 0)
     __fpga_st32(__fpga_addr(str2) + 8, len) # L:S_LEN
+    __fpga_str_enc_copy(str2, self) # RSTR_ENC_CR_COPY
     str2
   end
 
@@ -524,6 +550,8 @@ class String
     mlen = __fpga_ld32(__fpga_addr(pat) + 8) # L:S_LEN
     sptr = __fpga_ld32(__fpga_addr(self) + 16) # L:S_PTR
     result = __fpga_str_new(p, 0)
+    self_taken = false
+    match_taken = false
     i = 0
     while i < plen
       if (__fpga_ld8(p + i) == 92) == false || i + 1 == plen # '\\'
@@ -537,17 +565,27 @@ class String
         __fpga_str_cat(result, p + i, 1) # "\\"
       elsif c == 96 # '`'
         __fpga_str_cat(result, sptr, found)
+        self_taken = true
       elsif c == 38 || c == 48 # '&' '0'
         __fpga_str_cat(result, match, mlen)
+        match_taken = true
       elsif c == 39 # '\''
         offset = found + mlen
-        __fpga_str_cat(result, sptr + offset, slen - offset) if slen > offset
+        if slen > offset
+          __fpga_str_cat(result, sptr + offset, slen - offset)
+          self_taken = true
+        end
       elsif c >= 49 && c <= 57 # '1'..'9' 部分の一致は無い (Regexp が無い)
         nil
       else
         __fpga_str_cat(result, p + i - 1, 2)
       end
       i += 1
+    end
+    if (__fpga_str_binary_p(replace) && __fpga_str_ascii_p(replace) == false) ||
+       (match_taken && __fpga_str_binary_p(pat) && __fpga_str_ascii_p(pat) == false) ||
+       (self_taken && __fpga_str_binary_p(self) && __fpga_str_ascii_p(self) == false)
+      __fpga_str_encoding_set(result, true)
     end
     result
   end
@@ -799,25 +837,60 @@ class Object
     [len, true]
   end
 
-  # 文字列が UTF-8 として正しいか (MRB_STR_CODERANGE の印は持たず、毎回歩く。答えは同じ)
+  # BINARY の文字列 (バイトで読む) か
+  # C: include/mruby/string.h RSTR_BINARY_P
+  def __fpga_str_binary_p(s)
+    __fpga_and(__fpga_ld32(__fpga_addr(s) + 4), 8388608) > 0 # L:H_FLAGS L:STR_BINARY
+  end
+
+  # encoding の印を BINARY (true) か既定の UTF-8 (false) にする
+  # C: include/mruby/internal.h RSTR_ENCODING_SET
+  def __fpga_str_encoding_set(s, binary)
+    a = __fpga_addr(s)
+    f = __fpga_and(__fpga_ld32(a + 4), 4286578687) # L:H_FLAGS 0xFFFFFFFF から L:STR_BINARY (8388608) を除く
+    f = __fpga_or(f, 8388608) if binary # L:STR_BINARY
+    __fpga_st32(a + 4, f) # L:H_FLAGS
+  end
+
+  # 写しは元と同じ encoding で読む (coderange の印は持たない、D111。RSTR_ENC_CR_COPY と RSTR_ENC_CR_COPY_FOR_SUBSTR もこれ)
+  # C: include/mruby/internal.h RSTR_ENC_COPY
+  def __fpga_str_enc_copy(dst, src)
+    __fpga_str_encoding_set(dst, __fpga_str_binary_p(src))
+  end
+
+  # 全部 ASCII か (C は答えを MRB_STR_CODERANGE_7BIT に残す。firmware は残さず毎回歩く、D111)
+  # C: src/string.c str_ascii_p
+  def __fpga_str_ascii_p(s)
+    p = __fpga_ld32(__fpga_addr(s) + 16) # L:S_PTR
+    e = p + __fpga_ld32(__fpga_addr(s) + 8) # L:S_LEN
+    __fpga_search_nonascii(p, e) == e
+  end
+
+  # 足したバイトが BINARY で ASCII の外のものなら、足された側も BINARY (mrb_str_cat_str、str_mark_spliced_binary の形)
+  # C: src/string.c str_mark_spliced_binary
+  def __fpga_str_mark_spliced_binary(str, rep)
+    __fpga_str_encoding_set(str, true) if __fpga_str_binary_p(str) == false && __fpga_str_binary_p(rep) && __fpga_str_ascii_p(rep) == false
+  end
+
+  # 文字列が UTF-8 として正しいか (BINARY は常に正しい。MRB_STR_CODERANGE の印は持たず、毎回歩く。答えは同じ、D111)
   # C: src/string.c mrb_str_valid_encoding_p
   def __fpga_str_valid_encoding_p(s)
+    return true if __fpga_str_binary_p(s)
     p = __fpga_ld32(__fpga_addr(s) + 16) # L:S_PTR
     __fpga_aref(__fpga_utf8_strlen_check(p, p + __fpga_ld32(__fpga_addr(s) + 8)), 1) # L:S_LEN
   end
 
-  # 1 文字 1 バイト (全部 ASCII) か
+  # 1 文字 1 バイト (BINARY か全部 ASCII、RSTR_SINGLE_BYTE_P) か
   # C: src/string.c mrb_str_single_byte_p
   def __fpga_str_single_byte_p(s)
-    p = __fpga_ld32(__fpga_addr(s) + 16) # L:S_PTR
-    e = p + __fpga_ld32(__fpga_addr(s) + 8) # L:S_LEN
-    __fpga_search_nonascii(p, e) == e
+    __fpga_str_binary_p(s) || __fpga_str_ascii_p(s)
   end
 
   # C: src/string.c mrb_str_char_len
   def __fpga_str_char_len(s)
     p = __fpga_ld32(__fpga_addr(s) + 16) # L:S_PTR
     e = p + __fpga_ld32(__fpga_addr(s) + 8) # L:S_LEN
+    return e - p if __fpga_str_binary_p(s) # RSTR_SINGLE_BYTE_P
     np = __fpga_search_nonascii(p, e)
     return e - p if np == e
     n = np - p
@@ -835,6 +908,7 @@ class Object
   # 文字の位置 idx (off のバイトから) → バイトの数
   # C: src/string.c mrb_str_char_to_byte
   def __fpga_str_char_to_byte(s, off, idx)
+    return idx if __fpga_str_binary_p(s) # RSTR_SINGLE_BYTE_P (全部 ASCII の時は印が無いので歩く、D111)
     o = __fpga_ld32(__fpga_addr(s) + 16) # L:S_PTR
     e = o + __fpga_ld32(__fpga_addr(s) + 8) # L:S_LEN
     p0 = o + off
@@ -859,6 +933,7 @@ class Object
     o = __fpga_ld32(__fpga_addr(s) + 16) # L:S_PTR
     len = __fpga_ld32(__fpga_addr(s) + 8) # L:S_LEN
     return -1 if bi < 0 || len < bi
+    return bi if __fpga_str_binary_p(s) # RSTR_SINGLE_BYTE_P
     e = o + len
     p = o
     pivot = o + bi
@@ -920,7 +995,9 @@ class Object
   # バイトの部分を新しい String に (mruby は長ければ共有するが、見える意味は同じ)
   # C: src/string.c mrb_str_byte_subseq
   def __fpga_str_byte_subseq(s, beg, len)
-    __fpga_str_new(__fpga_ld32(__fpga_addr(s) + 16) + beg, len) # L:S_PTR
+    t = __fpga_str_new(__fpga_ld32(__fpga_addr(s) + 16) + beg, len) # L:S_PTR
+    __fpga_str_enc_copy(t, s) # RSTR_ENC_CR_COPY_FOR_SUBSTR
+    t
   end
 
   # C: src/string.c str_subseq
@@ -1026,6 +1103,7 @@ class Object
     newlen = replen + len - (en - pos)
     if pos == en && en == len && __fpga_tag(rep) > 0 # L:TAG_NIL 終わりの空の範囲を替えるのは足すこと
       __fpga_str_cat(src, __fpga_ld32(__fpga_addr(rep) + 16), replen) # L:S_PTR
+      __fpga_str_mark_spliced_binary(src, rep)
       return src
     end
     __fpga_str_modify(str)
@@ -1036,6 +1114,7 @@ class Object
     __fpga_st32(str + 8, newlen) # L:S_LEN
     __fpga_st8(strp + newlen, 0)
     __fpga_str_resize_capa(str, newlen) if len - newlen >= 256 # shrink_threshold
+    __fpga_str_mark_spliced_binary(src, rep) if __fpga_tag(rep) > 0 # L:TAG_NIL
     src
   end
 
@@ -1105,7 +1184,9 @@ class Object
 
   # C: src/string.c mrb_str_dup
   def __fpga_str_dup(str)
-    __fpga_str_new(__fpga_ld32(__fpga_addr(str) + 16), __fpga_ld32(__fpga_addr(str) + 8)) # L:S_PTR L:S_LEN
+    dup = __fpga_str_new(__fpga_ld32(__fpga_addr(str) + 16), __fpga_ld32(__fpga_addr(str) + 8)) # L:S_PTR L:S_LEN
+    __fpga_str_enc_copy(dup, str) # mrb_str_replace_str の RSTR_ENC_CR_COPY
+    dup
   end
 
   # 中身を s2 の中身にする (mruby は短ければ埋め込み、長ければ共有するが、見える意味は同じ)
@@ -1122,6 +1203,7 @@ class Object
     __fpga_st32(a + 16, buf) # L:S_PTR
     __fpga_st32(a + 8, len) # L:S_LEN
     __fpga_st32(a + 12, len) # L:S_CAPA
+    __fpga_str_enc_copy(str1, str2) # RSTR_ENC_CR_COPY
     str1
   end
 
@@ -1258,7 +1340,7 @@ class Object
   # 1 変えた、0 変えない、-1 全部 ASCII (呼んだ側の ASCII の loop に任せる)
   # C: src/string.c mrb_str_case_convert_unicode
   def __fpga_str_case_convert_unicode(str, mode)
-    return -1 if __fpga_str_single_byte_p(str) # str_ascii_p
+    return -1 if __fpga_str_binary_p(str) || __fpga_str_ascii_p(str)
     __fpga_check_frozen(__fpga_addr(str))
     __fpga_str_case_convert_utf8(str, mode) ? 1 : 0
   end
@@ -1668,6 +1750,10 @@ class Object
 
   # C: mrbgems/mruby-string-ext/src/string.c str_concat
   def __fpga_str_concat(s, obj)
+    binary = __fpga_str_binary_p(s) # str_concat_m
+    if binary && (__fpga_tag(obj) == 3 || __fpga_tag(obj) == 5) # L:TAG_INT L:TAG_FLOAT
+      return __fpga_str_cat_str(s, __fpga_int_chr_binary(obj))
+    end
     if __fpga_tag(obj) == 3 || __fpga_tag(obj) == 5 # L:TAG_INT L:TAG_FLOAT int_chr_utf8
       cp = __fpga_as_int(obj)
       buf = __fpga_temp_alloc(4) # char buf[4] (D84)
@@ -1675,7 +1761,9 @@ class Object
       __fpga_raisef(RangeError, "%v out of char range", [obj]) if len == 0 || (55296 <= cp && cp <= 57343) # 0xD800..0xDFFF
       return __fpga_str_cat(s, buf, len)
     end
-    __fpga_str_cat_str(s, __fpga_ensure_string_type(obj))
+    __fpga_ensure_string_type(obj)
+    return __fpga_str_cat(s, __fpga_ld32(__fpga_addr(obj) + 16), __fpga_ld32(__fpga_addr(obj) + 8)) if binary # L:S_PTR L:S_LEN
+    __fpga_str_cat_str(s, obj)
   end
 
   # 符号位置を UTF-8 に (バイトの数、範囲の外は 0)
@@ -1713,8 +1801,9 @@ class Object
     pend = p + __fpga_ld32(__fpga_addr(str) + 8) # L:S_LEN
     hex = __fpga_ld32(__fpga_addr("0123456789ABCDEF") + 16) # L:S_PTR escape_hexmap
     buf = __fpga_temp_alloc(4) # char buf[4] (D84)
+    inspect = __fpga_str_single_byte_p(str) == false # RSTR_SINGLE_BYTE_P なら 1 バイトずつ
     while p < pend
-      clen = __fpga_utf8len(p, pend)
+      clen = inspect ? __fpga_utf8len(p, pend) : 1
       if clen > 1
         __fpga_str_cat(result, p, clen)
         p += clen
@@ -1855,7 +1944,10 @@ class Object
 
   # C: src/string.c mrb_str_cat_str
   def __fpga_str_cat_str(s, t)
+    binary = __fpga_str_binary_p(s) == false && __fpga_str_binary_p(t) && __fpga_str_ascii_p(t) == false
     __fpga_str_cat(s, __fpga_ld32(__fpga_addr(t) + 16), __fpga_ld32(__fpga_addr(t) + 8)) # L:S_PTR L:S_LEN
+    __fpga_str_encoding_set(s, true) if binary
+    s
   end
 
   # シンボル表の名前から新しい String
@@ -1915,7 +2007,7 @@ end
 
 class Object
   # --- tr の型 (mruby-string-ext の struct tr_pattern を [ranges, bitmap の番地, reverse] の並びに、D84)。
-  # firmware の String に BINARY の印は無いので、いつも UTF-8 の符号位置で数える (D111)
+  # BINARY の文字列はバイト、ほかは UTF-8 の符号位置で数える
   # C: mrbgems/mruby-string-ext/src/string.c tr_validate
   def __fpga_tr_validate(str)
     __fpga_raise(ArgumentError, "invalid UTF-8 byte sequence") unless __fpga_str_valid_encoding_p(str)
@@ -1923,15 +2015,16 @@ class Object
 
   # [符号位置, 次の番地]
   # C: mrbgems/mruby-string-ext/src/string.c tr_next
-  def __fpga_tr_next(p, e)
+  def __fpga_tr_next(p, e, binary)
+    return [__fpga_ld8(p), p + 1] if binary
     d = __fpga_utf8_decode(p, e)
     [__fpga_aref(d, 0), p + __fpga_aref(d, 1)]
   end
 
   # C: mrbgems/mruby-string-ext/src/string.c tr_pattern_next
-  def __fpga_tr_pattern_next(p, e)
-    r = __fpga_tr_next(p, e)
-    r = __fpga_tr_next(__fpga_aref(r, 1), e) if __fpga_aref(r, 0) == 92 && __fpga_aref(r, 1) < e # '\\'
+  def __fpga_tr_pattern_next(p, e, binary)
+    r = __fpga_tr_next(p, e, binary)
+    r = __fpga_tr_next(__fpga_aref(r, 1), e, binary) if __fpga_aref(r, 0) == 92 && __fpga_aref(r, 1) < e # '\\'
     r
   end
 
@@ -1944,18 +2037,19 @@ class Object
     s = __fpga_addr(str)
     p = __fpga_ld32(s + 16) # L:S_PTR
     e = p + __fpga_ld32(s + 8) # L:S_LEN
+    binary = __fpga_str_binary_p(str)
     rev = reverse && e - p > 1 && __fpga_ld8(p) == 94 # '^'
     p += 1 if rev
     total = 0
     while p < e
-      r = __fpga_tr_pattern_next(p, e)
+      r = __fpga_tr_pattern_next(p, e, binary)
       first = __fpga_aref(r, 0)
       last = first
       p = __fpga_aref(r, 1)
       if e - p > 1 && __fpga_ld8(p) == 45 # '-'
         p += 1
         # 範囲の端の \ は escape でなく字そのもの
-        r = __fpga_tr_next(p, e)
+        r = __fpga_tr_next(p, e, binary)
         last = __fpga_aref(r, 0)
         p = __fpga_aref(r, 1)
         __fpga_raise(ArgumentError, "invalid character range") if first > last
@@ -2018,6 +2112,7 @@ class Object
     len = __fpga_ld32(__fpga_addr(result) + 8) # L:S_LEN
     __fpga_str_resize(str, len)
     __fpga_copy(__fpga_ld32(__fpga_addr(str) + 16), __fpga_ld32(__fpga_addr(result) + 16), len) # L:S_PTR memcpy
+    __fpga_str_enc_copy(str, result)
   end
 
   # C: mrbgems/mruby-string-ext/src/string.c str_tr
@@ -2027,6 +2122,7 @@ class Object
     pat = __fpga_tr_parse_pattern(p1, true)
     rep = __fpga_tr_parse_pattern(p2, false)
     result = __fpga_str_new(0, 0)
+    __fpga_str_enc_copy(result, str)
     changed = false
     last = -1
     buf = __fpga_temp_alloc(4) # char buf[4]
@@ -2035,7 +2131,7 @@ class Object
     e = p + __fpga_ld32(s + 8) # L:S_LEN
     while p < e
       start = p
-      r = __fpga_tr_next(p, e)
+      r = __fpga_tr_next(p, e, __fpga_str_binary_p(str))
       ch = __fpga_aref(r, 0)
       p = __fpga_aref(r, 1)
       index = __fpga_tr_find_character(pat, ch)
@@ -2048,7 +2144,13 @@ class Object
       ch = __fpga_tr_get_character(rep, index)
       next if ch < 0 || (squeeze && ch == last)
       last = ch
-      __fpga_str_cat(result, buf, __fpga_utf8_to_buf(buf, ch))
+      if __fpga_str_binary_p(p2)
+        __fpga_st8(buf, ch)
+        __fpga_str_cat(result, buf, 1)
+        __fpga_str_encoding_set(result, true) if ch >= 128 # 0x80
+      else
+        __fpga_str_cat(result, buf, __fpga_utf8_to_buf(buf, ch))
+      end
     end
     __fpga_tr_commit(str, result) if changed
     changed
@@ -2072,14 +2174,16 @@ class Integer
 end
 
 class Object
-  # 0x80 以上は BINARY の文字列 (firmware に BINARY の印は無い、D111)
+  # 0x80 以上は BINARY の文字列 (0x80 より下の 7BIT の印は持たない、D111)
   # C: mrbgems/mruby-string-ext/src/string.c int_chr_binary
   def __fpga_int_chr_binary(num)
     cp = __fpga_as_int(num)
     __fpga_raisef(RangeError, "%v out of char range", [num]) if cp < 0 || 255 < cp
     c = __fpga_temp_alloc(1)
     __fpga_st8(c, cp)
-    __fpga_str_new(c, 1)
+    str = __fpga_str_new(c, 1)
+    __fpga_str_encoding_set(str, true) if cp >= 128 # 0x80
+    str
   end
 
   # Unicode の外は長さ 0、surrogate は Integer#chr が断る

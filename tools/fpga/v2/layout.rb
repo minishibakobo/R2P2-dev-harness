@@ -116,6 +116,10 @@ module FpgaV2
     S_LEN  = 8
     S_CAPA = 12
     S_PTR  = 16
+    # 文字列の encoding の印 (string.h の MRB_STR_ENCODING_SHIFT は 11、BINARY は 1)。flags の bit 11 は見出しの語の bit 23。
+    # coderange の印 (flags の bit 9〜10) は持たない (D111)
+    # C: include/mruby/string.h MRB_STR_ENCODING_BINARY
+    STR_BINARY = 1 << 23
     # RArray: 長さ、容量、中身 (VALUE の並び) の番地
     # C: include/mruby/array.h RArray (D04)
     A_LEN  = 8
