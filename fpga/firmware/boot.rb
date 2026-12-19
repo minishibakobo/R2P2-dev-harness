@@ -15,26 +15,56 @@ class Object
     __fpga_init_version # mrb_init_core の mrb_init_version (mrblib の前)
     __fpga_gc_arena_restore(0)
     __fpga_init_task # mruby-task の mrb_mruby_task_gem_init (gem の C の init)
+    __fpga_init_require # picoruby-require の mrb_picoruby_require_gem_init (gem の C の init、host の build の gem の順)
+    __fpga_init_encoding # mruby-encoding の mrb_mruby_encoding_gem_init (gem の C の init)
     __fpga_init_gpio # picoruby-gpio の mrb_picoruby_gpio_gem_init (gem の C の init)
     __fpga_gc_arena_restore(0)
     lib = __fpga_image(1092) # L:IMG_mrblib mrb_open の mrb_init_mrblib (init.c、gem の前)
     if lib > 0
-      __fpga_run(__fpga_proc_new(__fpga_load(lib), __fpga_image(5), 0), self) # L:IMG_object_class load.c の mrb_proc_new (target は Object)
+      ir = __fpga_load(lib)
+      if ir == 0
+        __fpga_irep_error # load_irep
+      else
+        __fpga_run(__fpga_proc_new(ir, __fpga_image(5), 0), self) # L:IMG_object_class load.c の mrb_proc_new (target は Object)
+      end
       __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD
     end
     __fpga_gc_arena_restore(0)
     __fpga_builtin_op_init # mrb_open_core の bootstrapping の後
+    __fpga_st32(1111 * 4, __fpga_image(1113)) if __fpga_image(1113) > 0 # L:IMG_gc_stress L:IMG_gc_stress_programs L:WORD stress を起動の後から (D87)
+    # picoruby-bin-picoruby の main: 最後の 1 本の前は -r の library で、root の context で順に走らせる (mrb_lib_run の mrb_top_run)。
+    # 最後の 1 本は main の task にし (mrc_create_task)、scheduler を回す (mrb_task_run)。終わったら task の結果の例外を出す
     progs = __fpga_image(1089) # L:IMG_programs
     n = __fpga_image(1090) # L:IMG_nprograms
     i = 0
-    while i < n
+    while i < n - 1
       ir = __fpga_load(__fpga_ld32(progs + i * 8))
-      t = __fpga_task_create # main task (picoruby-bin-picoruby の mrc_create_task、D103)
-      ai = __fpga_execute_task(t)
-      __fpga_run(__fpga_proc_new(ir, __fpga_image(5), 0), self) # L:IMG_object_class load.c の mrb_proc_new
-      __fpga_task_stopped(t, ai)
-      __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD 捕まらなかった例外 (mrb_load_exec)
+      if ir == 0
+        __fpga_irep_error # load_irep
+      else
+        __fpga_run(__fpga_proc_new(ir, __fpga_image(5), 0), self) # L:IMG_object_class load.c の mrb_proc_new
+      end
+      __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD 捕まらなかった例外 (mrb_lib_run の picorb_print_error)
       i += 1
+    end
+    task = nil
+    if n > 0
+      ir = __fpga_load(__fpga_ld32(progs + (n - 1) * 8))
+      if ir == 0
+        __fpga_irep_error # load_irep
+        __fpga_print_error
+      else
+        task = __fpga_create_task(__fpga_proc_new(ir, __fpga_image(5), 0), "main", nil, self) # L:IMG_object_class mrc_create_task
+      end
+    end
+    __fpga_task_run
+    __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD program_end
+    unless __fpga_tag(task) == 0 # L:TAG_NIL
+      result = __fpga_task_value(task)
+      if __fpga_tag(result) == 7 && __fpga_tt(__fpga_addr(result)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
+        __fpga_st32(3 * 4, __fpga_addr(result)) # L:IMG_exc L:WORD vm->exc = mrb_obj_ptr(result)
+        __fpga_print_error # program_end
+      end
     end
     __fpga_halt
   end
@@ -43,18 +73,18 @@ class Object
   # platform.h の決まりのとおり "unknown-none"。MRUBY_REVISION は revision.h の無い build の "HEAD"
   # C: src/version.c mrb_init_version
   def __fpga_init_version
-    obj = __fpga_ld32(__fpga_image(5) + 60) # L:IMG_object_class L:C_IV
-    mruby_version = "4.0.0"
-    __fpga_tbl_set(obj, __fpga_addr(:RUBY_VERSION), "4.0")
-    __fpga_tbl_set(obj, __fpga_addr(:RUBY_ENGINE), "mruby")
-    __fpga_tbl_set(obj, __fpga_addr(:RUBY_ENGINE_VERSION), mruby_version)
-    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_VERSION), mruby_version)
-    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_PLATFORM), __fpga_obj_freeze("unknown-none")) # mrb_str_new_lit_frozen
-    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_RELEASE_NO), 40000)
-    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_RELEASE_DATE), "2026-04-20")
-    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_REVISION), __fpga_obj_freeze("HEAD")) # mrb_str_new_lit_frozen
-    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_DESCRIPTION), "mruby 4.0.0 (2026-04-20)")
-    __fpga_tbl_set(obj, __fpga_addr(:MRUBY_COPYRIGHT), "mruby - Copyright (c) 2010-2026 mruby developers")
+    obj = __fpga_image(5) # L:IMG_object_class
+    mruby_version = "4.1.0"
+    __fpga_obj_iv_set(obj, __fpga_addr(:RUBY_VERSION), "4.1")
+    __fpga_obj_iv_set(obj, __fpga_addr(:RUBY_ENGINE), "mruby")
+    __fpga_obj_iv_set(obj, __fpga_addr(:RUBY_ENGINE_VERSION), mruby_version)
+    __fpga_obj_iv_set(obj, __fpga_addr(:MRUBY_VERSION), mruby_version)
+    __fpga_obj_iv_set(obj, __fpga_addr(:MRUBY_PLATFORM), __fpga_obj_freeze("unknown-none")) # mrb_str_new_lit_frozen
+    __fpga_obj_iv_set(obj, __fpga_addr(:MRUBY_RELEASE_NO), 40100)
+    __fpga_obj_iv_set(obj, __fpga_addr(:MRUBY_RELEASE_DATE), "2026-12-02")
+    __fpga_obj_iv_set(obj, __fpga_addr(:MRUBY_REVISION), __fpga_obj_freeze("HEAD")) # mrb_str_new_lit_frozen
+    __fpga_obj_iv_set(obj, __fpga_addr(:MRUBY_DESCRIPTION), "mruby 4.1.0 (2026-12-02)")
+    __fpga_obj_iv_set(obj, __fpga_addr(:MRUBY_COPYRIGHT), "mruby - Copyright (c) 2010-2026 mruby developers")
   end
 
   # --- .mrb の読み込み (load.c の read_irep_record_1)。blob は RITE0400 の先頭の番地。一番外の irep の番地を返す
@@ -63,13 +93,27 @@ class Object
     cur = __fpga_temp_alloc(8) # C の局所変数 bin を指す番地の代わり (D84)
     __fpga_st32(cur, blob + 32) # 見出し 20 + IREP の section の見出し 12
     irep = __fpga_read_irep(cur)
+    return 0 if irep == 0 # mrb_proc_read_irep の NULL
     __fpga_load_sections(blob, irep)
     irep
+  end
+
+  # 読めなかった .mrb の load_irep の答え
+  # C: src/load.c irep_error
+  def __fpga_irep_error
+    __fpga_exc_set(__fpga_exc_new_str(ScriptError, "irep load error"))
   end
 
   # C: include/mruby/dump.h bin_to_uint16
   def __fpga_u16(p)
     __fpga_ld8(p) * 256 + __fpga_ld8(p + 1)
+  end
+
+  # (int16_t)PEEK_S: 2 バイトの big endian を符号付きで
+  # C: include/mruby/opcode.h PEEK_S
+  def __fpga_s16(p)
+    v = __fpga_u16(p)
+    v >= 32768 ? v - 65536 : v
   end
 
   # C: include/mruby/dump.h bin_to_uint32
@@ -84,6 +128,7 @@ class Object
     rec = __fpga_ld32(cur)
     nlocals = __fpga_u16(rec + 4)
     nregs = __fpga_u16(rec + 6)
+    return 0 if nlocals > nregs # frame の register は nregs で、local はその中: 無い frame の record は読まない (FALSE)
     rlen = __fpga_u16(rec + 8)
     clen = __fpga_u16(rec + 10)
     ilen = __fpga_u32(rec + 12)
@@ -154,7 +199,9 @@ class Object
     __fpga_gc_arena_restore(ai) # read_irep_record
     k = 0
     while k < rlen
-      __fpga_st32(reps + k * 4, __fpga_read_irep(cur))
+      child = __fpga_read_irep(cur)
+      return 0 if child == 0
+      __fpga_st32(reps + k * 4, child)
       __fpga_gc_arena_restore(ai)
       k += 1
     end

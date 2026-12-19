@@ -114,6 +114,7 @@ module FpgaOracle
   end
 
   TIMEOUT = 10
+  TMO = File.expand_path("../pico2w/tmo.rb", __dir__)
   Result = Struct.new(:path, :status, :out, :err, :seconds, keyword_init: true)
 
   def default_picoruby = FpgaConverter.default_picoruby
@@ -135,13 +136,15 @@ module FpgaOracle
     copy = File.join(dir, FpgaGap.rel(path).tr("/", "_"))
     File.write(copy, s)
     t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    out, err, st = Open3.capture3("timeout", "-s", "KILL", timeout.to_s, "stdbuf", "-o0", "-e0", picoruby, copy, stdin_data: "")
+    out, err, st = Open3.capture3(RbConfig.ruby, TMO, timeout.to_s, "stdbuf", "-o0", "-e0", picoruby, copy, stdin_data: "")
     sec = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
-    status = if st.termsig == 9 || st.exitstatus == 137 then :timeout
+    status = if st.exitstatus == 124 then :timeout
              elsif st.success? then :exit
              else :error
              end
-    Result.new(path: path, status: status, out: out.force_encoding("UTF-8").scrub, err: err.force_encoding("UTF-8").scrub, seconds: sec.round(2))
+    err = err.force_encoding("UTF-8").scrub
+    err += "(exit #{st.exitstatus.inspect}, signal #{st.termsig.inspect})\n" if status == :error # 止まり方 (CI で stderr が空の時の手がかり)
+    Result.new(path: path, status: status, out: out.force_encoding("UTF-8").scrub, err: err, seconds: sec.round(2))
   end
 
   # host の出力と FPGA の出力 (コンソールのバイト列) を比べる。どちらかが途中で切られた (host の :timeout、FPGA の命令数の上限)

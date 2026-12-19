@@ -64,10 +64,15 @@ module FpgaV2
     end
 
     # --- presym: MRB_SYM(x) などの名前 (build の id.h と table.h から)
+    # table.h の presym_names は "名前\0" を並べた 1 つの文字列。番号 n の名前は [n - 1]
+    def presym_names
+      @presym_names ||= File.read(File.join(PRESYM_DIR, "table.h"))[/presym_names\[\] =(.*?);/m, 1]
+                            .scan(/^\s*"((?:[^"\\]|\\.)*)\\0"/).map { |(s)| s.gsub(/\\(.)/, '\1') }
+    end
+
     def presym
       @presym ||= begin
-        names = File.read(File.join(PRESYM_DIR, "table.h"))[/presym_name_table\[\] = \{(.*?)\};/m, 1]
-                    .scan(/^\s*"((?:[^"\\]|\\.)*)",/).map { |(s)| s.gsub(/\\(.)/, '\1') }
+        names = presym_names
         File.read(File.join(PRESYM_DIR, "id.h")).scan(/^\s*(MRB_(?:OP|C|G|I|CV|IV|GV)?SYM(?:_[QEB])?)__(\w+) = (\d+),/).to_h do |k, n, i|
           ["#{k}(#{n})", names[i.to_i - 1]]
         end
@@ -445,7 +450,7 @@ module FpgaV2
     end
 
     # --- 1. host の reflection
-    def reflect(picoruby: Build.mrbc.sub(/mrbc\z/, "picoruby"))
+    def reflect(picoruby: FpgaConverter.default_picoruby)
       out, st = Open3.capture2e(picoruby, REFLECT)
       raise "reflect.rb failed on host:\n#{out}" unless st.success?
 
@@ -513,10 +518,25 @@ module FpgaV2
       def add_test_dependency(*, **) = nil
       def method_missing(name, *) = name.end_with?("?") ? false : Sink.new
       def respond_to_missing?(*) = true
+      # rake の中の外への作用 (shell、git、表示) は走らせない。dir は空の文字列 (Sink) なので、走らせると / の下を書きにいく
+      def `(*) = ""
+      def system(*) = false
+      def sh(*) = nil
+      def puts(*) = nil
     end
 
     module GemRake
       MRUBY_ROOT = VENDOR
+
+      # mrbgem.rake の FileUtils (mkdir_p、ln_sf、rm_rf) は何もしない。評価が機械の状態 (権限、既にある file) に依らないように
+      module FileUtils
+        def self.method_missing(*) = nil
+        def self.respond_to_missing?(*) = true
+      end
+      def self.`(*) = ""
+      def self.system(*) = false
+      def self.sh(*) = nil
+      def self.puts(*) = nil
 
       # MRUBY_CONFIG などの build の定数は知らない物として扱う (問いは偽)
       def self.const_missing(_) = Sink.new

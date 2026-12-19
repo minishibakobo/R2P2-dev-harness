@@ -34,6 +34,7 @@ class Array
     __fpga_ary_expand_capa(a, len + 1) if len >= __fpga_ld32(a + 12) # L:A_CAPA
     __fpga_stv(__fpga_ld32(a + 16) + len * 16, v) # L:A_PTR L:VALUE
     __fpga_st32(a + 8, len + 1) # L:A_LEN
+    __fpga_field_write_barrier_value(a, v)
   end
 
   # C: src/array.c mrb_ary_empty_p
@@ -130,7 +131,12 @@ class Array
       return self
     end
     size = __fpga_as_int(ss)
-    __fpga_check_frozen(__fpga_addr(self)) # ary_modify_check
+    a = __fpga_addr(self)
+    __fpga_check_frozen(a) # ary_modify_check
+    __fpga_raise(ArgumentError, "negative array size") if size < 0
+    # ary_modify (共有の配列は無い、D63)
+    __fpga_ary_expand_capa(a, size) if __fpga_ld32(a + 12) < size # L:A_CAPA
+    __fpga_st32(a + 8, 0) # L:A_LEN ARY_SET_LEN
     ai = __fpga_gc_arena_save
     i = 0
     while i < size
@@ -463,6 +469,12 @@ class Array
     len > 0 ? 1 : -1
   end
 
+  # Array#to_ary (array.c の MRB_MT_ENTRY は mrb_obj_itself)
+  # C: src/object.c mrb_obj_itself
+  def to_ary
+    self
+  end
+
   # C: src/array.c mrb_ary_delete
   def delete(obj, &blk)
     ret = obj
@@ -490,6 +502,9 @@ class Array
       return nil if __fpga_tag(blk) == 0 # L:TAG_NIL
       return yield(obj) # mrb_yield
     end
+    # the last == can have shrunk the array below what was kept
+    __fpga_raise(RuntimeError, "array modified during delete") if j > __fpga_alen(self)
+    __fpga_check_frozen(__fpga_addr(self)) # ary_modify
     __fpga_st32(__fpga_addr(self) + 8, j) # L:A_LEN
     ret
   end
@@ -617,6 +632,7 @@ class Array
   def slice!(*args)
     __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
     a = __fpga_addr(self)
+    __fpga_write_barrier(a) # mrb_ary_modify
     __fpga_check_frozen(a) # mrb_ary_modify
     if __fpga_alen(args) == 1
       index = __fpga_aref(args, 0)
@@ -682,6 +698,7 @@ class Array
     count = __fpga_alen(args) > 0 ? __fpga_as_int(__fpga_aref(args, 0)) : 1 # mrb_get_args の |i
     a = __fpga_addr(self)
     len = __fpga_ld32(a + 8) # L:A_LEN
+    __fpga_write_barrier(a) # mrb_ary_modify
     __fpga_check_frozen(a) # mrb_ary_modify
     p = __fpga_ld32(a + 16) # L:A_PTR
     return self if len == 0 || count == 0
@@ -823,6 +840,7 @@ class Array
       return self
     end
     length = __fpga_ld32(a + 8) - start if en > __fpga_ld32(a + 8) # L:A_LEN L:A_LEN
+    __fpga_write_barrier(a) # mrb_ary_modify
     __fpga_check_frozen(a) # mrb_ary_modify
     ptr = __fpga_ld32(a + 16) + start * 16 # L:A_PTR L:VALUE
     i = 0
@@ -856,6 +874,7 @@ class Array
   def flatten!(*args)
     __fpga_check_argc(args, 0, 1) # MRB_ARGS_OPT(1)
     level = __fpga_alen(args) > 0 ? __fpga_as_int(__fpga_aref(args, 0)) : -1 # mrb_get_args の |i
+    __fpga_write_barrier(__fpga_addr(self)) # mrb_ary_modify
     __fpga_check_frozen(__fpga_addr(self)) # mrb_ary_modify
     r = __fpga_flatten_internal(self, level)
     return nil if __fpga_aref(r, 1) == false
@@ -902,6 +921,7 @@ class Array
       idx += len + 1
       __fpga_raisef(IndexError, "index %i outside of array bounds", [idx - (len + 1)]) if idx < 0
     end
+    __fpga_write_barrier(a) # mrb_ary_modify
     __fpga_check_frozen(a) # mrb_ary_modify
     __fpga_ary_resize(self, (idx > len ? idx : len) + argc)
     if idx < len
@@ -1136,16 +1156,32 @@ class Object
   # C: src/array.c ary_expand_capa
   def __fpga_ary_expand_capa(a, len)
     capa = __fpga_ld32(a + 12) # L:A_CAPA
+    __fpga_ary_check_too_big(len, 0)
     capa = 4 if capa < 4 # L:ARY_DEFAULT_LEN
-    capa *= 2 while capa < len
+    while capa < len
+      if capa <= 268435455 / 2 # ARY_MAX_SIZE
+        capa *= 2
+      else
+        capa = len
+      end
+    end
+    __fpga_raise(ArgumentError, "array size too big") if capa > 268435455 # ARY_MAX_SIZE ary_too_big
+    capa = 131072 if capa > 131072 # MRB_ARY_LENGTH_MAX: a push into spare capacity checks nothing, so the capacity itself must not pass the limit
     buf = __fpga_realloc(__fpga_ld32(a + 16), capa * 16) # L:A_PTR L:VALUE
     __fpga_st32(a + 16, buf) # L:A_PTR
     __fpga_st32(a + 12, capa) # L:A_CAPA
   end
 
+  # ARY_MAX_SIZE は 32bit の SIZE_MAX / sizeof(mrb_value) (268,435,455)、MRB_ARY_LENGTH_MAX は C の既定の 131,072
+  # C: src/array.c ary_check_too_big
+  def __fpga_ary_check_too_big(a, b)
+    __fpga_raise(ArgumentError, "array size too big") if a > 268435455 - b || a < 0 # ARY_MAX_SIZE ary_too_big
+    __fpga_raise(ArgumentError, "array size too big") if a > 131072 - b || a < 0 # MRB_ARY_LENGTH_MAX
+  end
+
   # C: src/array.c ary_new_capa
   def __fpga_ary_new_capa(capa)
-    __fpga_raise(ArgumentError, "array size too big") if capa > 134217727 # ARY_MAX_SIZE (32bit: SIZE_MAX / sizeof(mrb_value) の 2 の冪)
+    __fpga_ary_check_too_big(capa, 0)
     a = __fpga_slot(__fpga_addr(__fpga_core(8)), 17) # L:CORE_ARRAY L:TT_ARRAY
     if capa > 0 # MRB_ARY_EMBED は無い (D04)
       __fpga_st32(a + 16, __fpga_malloc(capa * 16)) # L:A_PTR L:VALUE
@@ -1215,13 +1251,11 @@ class Object
     __fpga_raisef(IndexError, "negative length (%i)", [len]) if len < 0
     if head < 0
       head += alen
-      __fpga_raisef(IndexError, "index %i is out of array", [head - alen]) if head < 0
+      __fpga_raisef(IndexError, "index %i is out of array", [head]) if head < 0 # out_of_range
     end
+    # only the elements up to the end can be replaced
+    len = head < alen ? alen - head : 0 if len > alen - head
     tail = head + len
-    if alen < len || alen < tail
-      len = alen - head
-      tail = head + len
-    end
     argv = if __fpga_tag(rpl) == 7 && __fpga_tt(__fpga_addr(rpl)) == 17 # L:TAG_OBJ L:TT_ARRAY
              __fpga_ary_subseq(rpl, 0, __fpga_alen(rpl)) # 自分を入れる時のため写す (ary_dup)
            elsif __fpga_tag(rpl) == 6 # L:TAG_UNDEF
@@ -1232,6 +1266,7 @@ class Object
     argc = __fpga_alen(argv)
     a = __fpga_addr(ary)
     if head >= alen
+      __fpga_raisef(IndexError, "index %i is out of array", [head]) if head > 268435455 - argc # ARY_MAX_SIZE out_of_range
       len = head + argc
       __fpga_ary_expand_capa(a, len) if len > __fpga_ld32(a + 12) # L:A_CAPA
       k = alen
@@ -1242,6 +1277,7 @@ class Object
       __fpga_copy(__fpga_ld32(a + 16) + head * 16, __fpga_ld32(__fpga_addr(argv) + 16), argc * 16) if argc > 0 # L:A_PTR L:VALUE
       __fpga_st32(a + 8, len) # L:A_LEN
     else
+      __fpga_raisef(IndexError, "index %i is out of array", [alen + argc - len]) if alen - len > 268435455 - argc # ARY_MAX_SIZE out_of_range
       newlen = alen + argc - len
       __fpga_ary_expand_capa(a, newlen) if newlen > __fpga_ld32(a + 12) # L:A_CAPA
       ptr = __fpga_ld32(a + 16) # L:A_PTR
@@ -1251,6 +1287,7 @@ class Object
       end
       __fpga_copy(ptr + head * 16, __fpga_ld32(__fpga_addr(argv) + 16), argc * 16) if argc > 0 # L:A_PTR L:VALUE
     end
+    __fpga_write_barrier(a)
     ary
   end
 
@@ -1423,6 +1460,7 @@ class Object
             result.__fpga_push1(p)
           else
             __fpga_stv(__fpga_ld32(__fpga_addr(result) + 16) + write_pos * 16, p) # L:A_PTR L:VALUE
+            __fpga_write_barrier(__fpga_addr(result)) # mrb_ary_modify
           end
           write_pos += 1
         end
@@ -1442,6 +1480,7 @@ class Object
     a = __fpga_addr(ary)
     __fpga_check_frozen(a) # len <= 1 は mrb_check_frozen、ほかは mrb_ary_modify
     return nil if len <= 1
+    __fpga_write_barrier(a) # mrb_ary_modify
     write_pos = 0 # ary_uniq_bang_body (D42)
     ai = __fpga_gc_arena_save
     read_pos = 0
@@ -1503,6 +1542,7 @@ class Object
   def __fpga_ary_compact_bang(ary)
     a = __fpga_addr(ary)
     len = __fpga_ld32(a + 8) # L:A_LEN
+    __fpga_write_barrier(a) # mrb_ary_modify
     __fpga_check_frozen(a) # mrb_ary_modify
     ptr = __fpga_ld32(a + 16) # L:A_PTR
     i = 0

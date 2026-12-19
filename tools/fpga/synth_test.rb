@@ -46,6 +46,28 @@ class FpgaSynthTest < Minitest::Test
     assert_empty r.over(FpgaSynth::DEVICE)
   end
 
+  # Gowin: 同期読みの 1024 x 36 は BSRAM に、ALU は加算に。関所の正の板
+  def test_gowin_counts_bsram_and_alu
+    r = FpgaSynth.run(files: [@sv], top: "sync_ram", device: :gw5a)
+    assert_operator r.bsram, :>=, 1
+    assert_equal 0, r.ssram
+    a = FpgaSynth.run(files: [@sv], top: "add32", device: :gw5a)
+    assert_equal 96, a.ffs
+    assert_operator a.alus, :>=, 32
+    assert_empty a.over(lut: 200, ff: 100, depth: FpgaSynth::DEPTH_100MHZ)
+  end
+
+  # 定数と素通しの LUT1 (yosys 0.33 の synth_gowin が MUX2_LUT5 の入力に置く) は数えない。反転は数える
+  def test_gowin_drops_constant_and_buffer_lut1
+    lut = ->(init) { { "type" => "LUT1", "parameters" => { "INIT" => init } } }
+    json = { "modules" => { "t" => { "cells" => { "a" => lut.("00"), "b" => lut.("11"), "c" => lut.("10"), "d" => lut.("01"),
+                                                     "e" => { "type" => "LUT4", "parameters" => {} }, "f" => { "type" => "ALU", "parameters" => {} },
+                                                     "g" => { "type" => "SDPX9", "parameters" => {} }, "h" => { "type" => "RAM16SDP4", "parameters" => {} },
+                                                     "i" => { "type" => "DFFCE", "parameters" => {} } } } } }
+    r = FpgaSynth.count_gowin(json, top: "t")
+    assert_equal [2, 1, 3, 1, 1, 1], [r.luts, r.alus, r.lut, r.bsram, r.ssram, r.ffs]
+  end
+
   # 組み合わせ読みの大きな記憶は関所で落ちる
   def test_async_memory_fails_the_gate
     r = FpgaSynth.run(files: [@sv], top: "async_ram")

@@ -6,6 +6,8 @@ PicoRuby を USB 周辺機器にするライブラリ (`gems/`) と example (`ex
 両者が共有するコードは `tools/common/`。
 FPGA (mruby ネイティブ CPU、issue #4) の HDL・テストベンチ・コーパスは `fpga/`、Ruby の道具は `tools/fpga/`、タスクは `rake fpga:*` (docs/spec.md §10)。
 実機 (PERIDOT-Air) で動いたとは、焼いて LED を目視するまで書かない。
+ModRetro Chromatic (Gowin GW5A-25) へ載せる作業は `rake chromatic:*` と `tools/chromatic/` (skill `r2p2-chromatic`)。上流 (GPL-3.0) は `vendor/` に取って commit しない。書くのは SRAM だけで、外部 flash と ESP32 の書き換えは人の承認を得てから一度ずつ。
+Mac でブラウザが要る作業 (Gowin の配布物、ライセンスの申請、上流のページ) は Claude in Chrome で Claude が進め、人はログインと送信の承認だけ (skill `r2p2-chromatic` の 5.)。
 
 - 設計と決定事項は [docs/spec.md](docs/spec.md) が single source of truth。実機の罠は Pico 2 W が §6、ESP32 が §9 にまとめてある
 - 残っている作業は GitHub issues (`gh issue list`)
@@ -28,7 +30,11 @@ FPGA (mruby ネイティブ CPU、issue #4) の HDL・テストベンチ・コ�
   `flash` / `reboot` の直後は `tools/pico2w/boot_state.rb` が起動状態 (shell / app / hung) を判定し、app が上がっていれば止めない。
   Ctrl-C で止めた app の `teardown` は走らないので、押しっぱなしのボタンや鳴りっぱなしの note が host に残り得る
 - **shell の生存は `tools/pico2w/shell_ok.rb` (ESP32 は `tools/esp32/shell_ok.rb`) で見る。** `$>` プロンプトが返るかで判定し、bytes が返っただけでは生きていない
-- **ESP32 (M5Stack Chain DualKey) も `rake esp32:*` を Bash から回す。** build / flash は `../R2P2-ESP32` の checkout (`R2P2_ESP32_REPO` で上書き) の rake に委ねる。
+- **Mac はクリーンに保つ。ESP-IDF・arm-none-eabi・gem をホストに入れない。** build / QEMU / upstream のテストは Apple Container の中で回す (`rake "container:rake[<task>]"`、`CMD=... rake container:exec`)。
+  回し方は skill `r2p2-container` (`.claude/skills/r2p2-container/SKILL.md`)、仕組みは README の「Apple Container で回す」。brew / mise / gem install をホストで提案しない
+- **R2P2-ESP32 は harness 配下の `vendor/R2P2-ESP32` に置く (`rake esp32:setup`)。** 同列の相対パスは使わない。
+  picoruby の tree は harness の外で用意する (clone でも worktree でも、Claude Code・cmux・`git worktree` のどれで作ってもよい)。container には `ESP32_PICORUBY=<path>` で渡す
+- **ESP32 (M5Stack Chain DualKey) も `rake esp32:*` を Bash から回す。** build / flash は `vendor/R2P2-ESP32` の checkout (`R2P2_ESP32_REPO` で上書き) の rake に委ねる。
   ESP32 の罠は [docs/spec.md](docs/spec.md) §9 にあり、次の3つは特に踏みやすい:
   - **ポートを開くだけではリセットされない (reset は RTS パルス)。** ポートは `/dev/cu.usbmodem*` の glob でなく `ioreg` の製品名で選ぶ (`tools/esp32/` の各 script がそうしている)
   - **`$>` の2文字は起動時の ESP-IDF boot log に偶然出る。** プロンプト判定は banner の後に受信した bytes だけを見る

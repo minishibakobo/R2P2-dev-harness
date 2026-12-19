@@ -25,25 +25,58 @@
 #include "freertos/task.h"
 #include "esp_timer.h"
 
+#ifdef PICORUBY_QEMU_EVQ_OLD_PORT
+/* port at 7529064b: void, with the advertising-report coalescing flag */
 extern void picoruby_nimble_enqueue_event(const uint8_t *pkt, uint16_t len, bool coalesce_adv);
+static int
+rig_enqueue(const uint8_t *pkt, uint16_t len)
+{
+  picoruby_nimble_enqueue_event(pkt, len, false);
+  return 0;
+}
+#elif defined(PICORUBY_QEMU_EVQ_VOID_PORT)
+/* port on the PR-head fixes: void, two arguments */
+extern void picoruby_nimble_enqueue_event(const uint8_t *pkt, uint16_t len);
+static int
+rig_enqueue(const uint8_t *pkt, uint16_t len)
+{
+  picoruby_nimble_enqueue_event(pkt, len);
+  return 0;
+}
+#else
+extern int picoruby_nimble_enqueue_event(const uint8_t *pkt, uint16_t len);
+static int
+rig_enqueue(const uint8_t *pkt, uint16_t len)
+{
+  return picoruby_nimble_enqueue_event(pkt, len);
+}
+#endif
+extern void rig_stub_install_npl(void);
+/* absent from the ports that predate the advertising callout */
+extern void picoruby_ble_peripheral_rearm_init(void) __attribute__((weak));
+#ifdef PICORUBY_QEMU_EVQ_VOID_PORT
+/* that port keeps the connection a write came from with the write */
+extern int picoruby_nimble_enqueue_write(uint16_t conn, uint16_t ruby_handle, const uint8_t *data, uint16_t len);
+#define rig_enqueue_write(h, d, l) picoruby_nimble_enqueue_write(0, (h), (d), (l))
+#else
 extern int picoruby_nimble_enqueue_write(uint16_t ruby_handle, const uint8_t *data, uint16_t len);
+#define rig_enqueue_write(h, d, l) picoruby_nimble_enqueue_write((h), (d), (l))
+#endif
+/* absent from the ports that do not keep a row per write handle */
+extern int picoruby_nimble_set_write_handles(const uint16_t *handles, size_t count) __attribute__((weak));
+
+#define RIG_TASK_STACK 4096
 
 #ifdef PICORUBY_QEMU_EVQ_FLOOD
 #define FLOOD_HANDLE 0x43
 #define FLOOD_PAYLOAD_LEN 128
 #define FLOOD_COUNT 500
+#define FLOOD_PROBE_EVERY 10
+#define WLAT_HANDLE 0x44
 #ifndef FLOOD_SPACING_MS
 #define FLOOD_SPACING_MS 2
 #endif
 #endif
-
-volatile int rig_fault_write = 0;
-
-void
-rig_log_fault_write(void)
-{
-  printf("[rig] FAULT write\n");
-}
 
 static TaskHandle_t rig_vm_task = NULL;
 static volatile bool rig_power_on = false;
@@ -53,13 +86,6 @@ static void
 rig_record_vm_task(void)
 {
   rig_vm_task = xTaskGetCurrentTaskHandle();
-}
-
-/* Called from the patched BLE_hci_power_control(1). */
-void
-rig_notify_power_on(void)
-{
-  rig_power_on = true;
 }
 
 /* Patched into BLE_push_event / BLE_heartbeat (both VMs). */
@@ -96,13 +122,21 @@ rig_build_adv(uint8_t *p, int seq, uint32_t tin_ms)
   return total;
 }
 
-static void
+static int
 rig_inject(int seq)
 {
   static uint8_t adv[32];
   uint32_t tin_ms = (uint32_t)(esp_timer_get_time() / 1000);
   uint16_t len = rig_build_adv(adv, seq, tin_ms);
-  picoruby_nimble_enqueue_event(adv, len, false);
+  return rig_enqueue(adv, len);
+}
+
+/* Called from the patched BLE_hci_power_control, on the VM thread, before the
+ * port does anything for the call. */
+void
+rig_power_control_entry(uint8_t power_mode)
+{
+  if (power_mode == 1) rig_power_on = true;
 }
 
 static void
@@ -117,14 +151,13 @@ rig_task(void *arg)
    * that arrive earlier are dropped by packet_callback by design. */
   vTaskDelay(pdMS_TO_TICKS(2000));
   static const uint8_t state_working[] = { 0x60, 0x01, 0x02 };
-  picoruby_nimble_enqueue_event(state_working, sizeof(state_working), false);
+  rig_enqueue(state_working, sizeof(state_working));
 
-  rig_fault_write = 1;
   printf("[rig] write enq A\n");
-  picoruby_nimble_enqueue_write(0x42, (const uint8_t *)"A", 1);
+  rig_enqueue_write(0x42, (const uint8_t *)"A", 1);
   vTaskDelay(pdMS_TO_TICKS(500));
   printf("[rig] write enq B\n");
-  picoruby_nimble_enqueue_write(0x42, (const uint8_t *)"B", 1);
+  rig_enqueue_write(0x42, (const uint8_t *)"B", 1);
   vTaskDelay(pdMS_TO_TICKS(500));
 
   for (int seq = 1; seq <= 20; seq++) {
@@ -140,7 +173,7 @@ rig_task(void *arg)
   for (int i = 0; i < 20; i++) {
     char tin[12];
     int n = snprintf(tin, sizeof(tin), "%lu", (unsigned long)(esp_timer_get_time() / 1000));
-    picoruby_nimble_enqueue_write(0x44, (const uint8_t *)tin, (uint16_t)n);
+    rig_enqueue_write(0x44, (const uint8_t *)tin, (uint16_t)n);
     vTaskDelay(pdMS_TO_TICKS(100));
   }
   printf("[rig] wlat done n=20\n");
@@ -149,11 +182,22 @@ rig_task(void *arg)
   static uint8_t flood_payload[FLOOD_PAYLOAD_LEN];
   memset(flood_payload, 0x5a, sizeof(flood_payload));
   int rejected = 0;
+  int probes = 0;
+  uint32_t begin_ms = (uint32_t)(esp_timer_get_time() / 1000);
   for (int i = 0; i < FLOOD_COUNT; i++) {
-    if (picoruby_nimble_enqueue_write(FLOOD_HANDLE, flood_payload, sizeof(flood_payload)) != 0) rejected++;
+    if (rig_enqueue_write(FLOOD_HANDLE, flood_payload, sizeof(flood_payload)) != 0) rejected++;
+    if (i % FLOOD_PROBE_EVERY == FLOOD_PROBE_EVERY / 2) {
+      /* a write to a second handle while the first is saturated: it must not wait for the flood */
+      char tin[12];
+      int n = snprintf(tin, sizeof(tin), "%lu", (unsigned long)(esp_timer_get_time() / 1000));
+      if (rig_enqueue_write(WLAT_HANDLE, (const uint8_t *)tin, (uint16_t)n) == 0) probes++;
+    }
     vTaskDelay(pdMS_TO_TICKS(FLOOD_SPACING_MS));
   }
-  printf("[rig] flood done n=%d rejected=%d\n", FLOOD_COUNT, rejected);
+  uint32_t end_ms = (uint32_t)(esp_timer_get_time() / 1000);
+  vTaskDelay(pdMS_TO_TICKS(1000)); /* let Ruby finish its own lines before ours */
+  printf("[rig] flood done n=%d rejected=%d begin=%lu end=%lu probes=%d\n", FLOOD_COUNT, rejected,
+         (unsigned long)begin_ms, (unsigned long)end_ms, probes);
 #endif
 
   vTaskDelete(NULL);
@@ -165,7 +209,14 @@ rig_start(void)
 {
   static bool started = false;
   rig_record_vm_task();
+  rig_stub_install_npl();
+  if (picoruby_ble_peripheral_rearm_init != NULL) picoruby_ble_peripheral_rearm_init();
+  if (picoruby_nimble_set_write_handles != NULL) {
+    /* the injector queues writes to these handles; they get rows the way the port builds its own */
+    static const uint16_t rig_handles[] = { 0x42, 0x43, 0x44 };
+    picoruby_nimble_set_write_handles(rig_handles, sizeof(rig_handles) / sizeof(rig_handles[0]));
+  }
   if (started) return;
   started = true;
-  xTaskCreate(rig_task, "evq_rig", 4096, NULL, 5, NULL);
+  xTaskCreate(rig_task, "evq_rig", RIG_TASK_STACK, NULL, 5, NULL);
 }

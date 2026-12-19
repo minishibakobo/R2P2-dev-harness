@@ -5,6 +5,11 @@
 #   ならず flip-flop と mux になる (ASYNC_OK_BITS より大きければ関所で落とす)
 # - 論理: synth_intel -family cycloneiv の cycloneiv_lcell_comb (LUT) と dffeas (FF)。LE はおおよそ max(LUT, FF)。
 #   yosys は乗算を DSP に割り当てないので、乗算の module は blackbox にし、呼ぶ側が DSP の数を足す (MULT_DSP)
+# - Gowin (ModRetro Chromatic の GW5A-25、関所の正。2026-12-17 に user が決めた): yosys の synth_gowin (0.33 は GW5A の family を
+#   持たず汎用の Gowin で写す) の LUT1〜4 と ALU、FF (DFF*)、BSRAM (SP / SDP / DP / pROM の各形)、SSRAM (RAM16*)。
+#   LUT1 のうち定数 (INIT 00 / 11) と素通し (INIT 10) は数えない: yosys 0.33 が幅の広い mux (MUX2_LUT5) の入力に置く残骸で、
+#   rite_core では 2,313 個あった。GowinSynthesis の実合成の報告が取れたらそちらを正にする (rake chromatic:report)
+# - Cyclone IV (PERIDOT-Air): R3 で凍結した板。rake fpga:rite:build (Quartus) の前だけ数える
 # - 段数: 汎用の synth -lut 4 (FF は yosys の $_DFF_ で、ltp -noff が区切る) の最長の組み合わせの段数。
 #   synth_intel の dffeas は ltp -noff が FF と見なさず、FF を通り抜けて数える (非同期リセットと enable 付きの FF で輪になる) ので使わない。
 #   32bit の加算は 7 段 (実測)。100 MHz の目安は「32bit の加算 1 本 + LUT 6 段」(DEPTH_100MHZ)。Quartus のタイミング解析が取れたらそちらを正にする
@@ -16,6 +21,10 @@ module FpgaSynth
   ROOT = File.expand_path("../..", __dir__)
   # PERIDOT-Air (EP4CE6E22C8N)
   DEVICE = { le: 6272, m9k: 30, mult: 15 }.freeze
+  # ModRetro Chromatic (GW5A-25): LUT4 23,040、FF 23,040、BSRAM 56 (18 Kbit)、DSP 28 (Gowin の GW5A の表)
+  DEVICE_GW5A = { lut: 23_040, ff: 23_040, bsram: 56, dsp: 28 }.freeze
+  GOWIN_BSRAM = %w[SP SPX9 SDP SDPX9 SDPB SDPX9B DP DPX9 DPB DPX9B pROM pROMX9].freeze
+  GOWIN_DROP_LUT1 = %w[00 11 10].freeze # 定数と素通し
   M9K_BITS = 9216
   # M9K の構成 (深さ, 幅)。単純な2ポート (1 読み + 1 書き) のもの
   M9K_SHAPES = [[8192, 1], [4096, 2], [2048, 4], [1024, 9], [512, 18], [256, 36]].freeze
@@ -54,13 +63,34 @@ module FpgaSynth
     end
   end
 
+# Gowin の数。lut は LUT1〜4 (定数と素通しの LUT1 を除く) と ALU の和
+GowinResult = Struct.new(:top, :luts, :alus, :ffs, :bsram, :ssram, :depth, :blackboxes, keyword_init: true) do
+  def lut = luts + alus
+
+  def over(budget)
+    out = []
+    out << "LUT #{lut} > #{budget[:lut]}" if budget[:lut] && lut > budget[:lut]
+    out << "FF #{ffs} > #{budget[:ff]}" if budget[:ff] && ffs > budget[:ff]
+    out << "BSRAM #{bsram} > #{budget[:bsram]}" if budget[:bsram] && bsram > budget[:bsram]
+    out << "SSRAM #{ssram} > #{budget[:ssram]}" if budget[:ssram] && ssram > budget[:ssram]
+    out << "depth #{depth} > #{budget[:depth]}" if budget[:depth] && depth > budget[:depth]
+    out
+  end
+end
+
   # rake fpga:synth で数える部品と予算。v2 の部品は段ごとにここへ足す (計画の「予算」の表)
-  TARGETS = {
-    "counter8" => { files: %w[fpga/rtl/counter8.sv], top: "counter8", budget: { le: 64, m9k: 0, depth: DEPTH_100MHZ } },
-    # mruby のバイトコードを直接実行する回路 (反復 R3、ROM は blackbox)。予算は計画の予算の表のコアの割り当て (LE 4,000 前後、
-    # SDRAM の制御とデバイスに残り)。M9K は表とレジスタと枠 (計画の表のレジスタ、コールスタック、メソッドの cache の分)
-    "rite_core" => { files: %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_core.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv], top: "rite_core", blackbox: %w[rite_rom], budget: { le: 4000, m9k: 15, depth: DEPTH_100MHZ } }
-  }.freeze
+# 予算は板ごと: gw5a (正) と cycloneiv (PERIDOT-Air、R3 で凍結)
+TARGETS = {
+  "counter8" => { files: %w[fpga/rtl/counter8.sv], top: "counter8",
+                  budget: { gw5a: { lut: 64, ff: 16, bsram: 0, depth: DEPTH_100MHZ }, cycloneiv: { le: 64, m9k: 0, depth: DEPTH_100MHZ } } },
+  # mruby のバイトコードを直接実行する回路 (ROM は blackbox)。gw5a の仮の予算: GW5A-25 の LUT 23,040 のうち rite_core に 8,000、
+  # BSRAM 56 のうち 24、DSP 28 のうち 4 (64bit の乗算)。残りは BSP (LCD・音・USB・PSRAM・system_monitor) とデバイスと余白。
+  # C0 で公式 v18.14 の実合成の数が取れたら「23,040 × 0.9 − BSP」で決め直す (docs/superpowers/plans/2026-12-16-chromatic-rite.md)。
+  # cycloneiv は PERIDOT-Air のコアの割り当て (LE 4,000、SDRAM の制御とデバイスに残り)
+  "rite_core" => { files: %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_core.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv], top: "rite_core", blackbox: %w[rite_rom],
+                   budget: { gw5a: { lut: 8000, ff: 6000, bsram: 24, depth: DEPTH_100MHZ }, cycloneiv: { le: 4000, m9k: 15, depth: DEPTH_100MHZ } } }
+}.freeze
+DEVICES = %i[gw5a cycloneiv].freeze
 
   class Error < StandardError; end
 
@@ -77,15 +107,17 @@ module FpgaSynth
   end
 
   # files の SystemVerilog を合成して数える。params は top の parameter、blackbox は中身を数えない module の名前
-  def run(files:, top:, params: {}, blackbox: [], timeout: 1200)
+  def run(files:, top:, params: {}, blackbox: [], device: :cycloneiv, timeout: 1200)
     raise Error, "sv2v and yosys are required (rake fpga:setup)" unless available?
     Dir.mktmpdir("fpga-synth") do |dir|
       v = File.join(dir, "top.v")
-      out, st = Open3.capture2e(sv2v, *files)
+      out, st = Open3.capture2e(sv2v, "-DSYNTHESIS", *files)   # 合成の道具は SYNTHESIS を定義する (rite_ram のシミュレーションだけの x を入れない)
       raise Error, "sv2v failed:\n#{out}" unless st.success?
       File.write(v, out)
       read = "read_verilog -sv #{v}; " + blackbox.map { |b| "blackbox #{b}; " }.join +
              params.map { |k, val| "chparam -set #{k} #{val} #{top}; " }.join + "hierarchy -top #{top}; "
+      return run_gowin(dir, read, top, blackbox, timeout) if device == :gw5a
+
       mem_json = File.join(dir, "mem.json")
       yosys!(dir, "#{read}proc; flatten; opt; memory -nomap; opt; write_json #{mem_json}", timeout)
       memories = parse_memories(JSON.parse(File.read(mem_json)))
@@ -98,6 +130,24 @@ module FpgaSynth
                  depth: File.read(ltp)[/length=(\d+)/, 1].to_i, memories: memories, blackboxes: blackbox)
     end
   end
+
+def run_gowin(dir, read, top, blackbox, timeout)
+  net = File.join(dir, "gowin.json")
+  ltp = File.join(dir, "ltp.txt")
+  yosys!(dir, "#{read}synth_gowin -top #{top}; write_json #{net}", timeout)
+  yosys!(dir, "#{read}synth -top #{top} -lut 4; tee -o #{ltp} ltp -noff", timeout)
+  count_gowin(JSON.parse(File.read(net)), top: top, blackbox: blackbox, depth: File.read(ltp)[/length=(\d+)/, 1].to_i)
+end
+
+# synth_gowin の netlist (write_json) を数える
+def count_gowin(json, top:, blackbox: [], depth: 0)
+  cells = json["modules"].fetch(top)["cells"].values
+  type = ->(t) { cells.count { |c| c["type"] == t } }
+  lut1 = cells.select { |c| c["type"] == "LUT1" }.reject { |c| GOWIN_DROP_LUT1.include?(c["parameters"]["INIT"].to_s) }.size
+  GowinResult.new(top: top, luts: lut1 + %w[LUT2 LUT3 LUT4].sum { |t| type.(t) }, alus: type.("ALU"),
+                  ffs: cells.count { |c| c["type"].start_with?("DFF") }, bsram: GOWIN_BSRAM.sum { |t| type.(t) },
+                  ssram: cells.count { |c| c["type"].start_with?("RAM16") }, depth: depth, blackboxes: blackbox)
+end
 
   def yosys!(dir, script, timeout)
     log = File.join(dir, "yosys.log")
@@ -120,7 +170,17 @@ module FpgaSynth
   def bin(v) = v.is_a?(Integer) ? v : v.to_i(2)
 
   # 人が読む形
-  def report(r, budget = nil)
+def report(r, budget = nil)
+  if r.is_a?(GowinResult)
+    lines = [format("%-16s gw5a LUT %d (LUT %d + ALU %d) of %d  FF %d  BSRAM %d of %d  SSRAM %d  depth %d%s", r.top, r.lut, r.luts, r.alus,
+                    DEVICE_GW5A[:lut], r.ffs, r.bsram, DEVICE_GW5A[:bsram], r.ssram, r.depth,
+                    r.blackboxes.empty? ? "" : "  (blackbox: #{r.blackboxes.join(', ')})")]
+    if budget
+      over = r.over(budget)
+      lines << (over.empty? ? "  within budget #{budget}" : "  OVER BUDGET: #{over.join('; ')}")
+    end
+    return lines.join("\n")
+  end
     lines = [format("%-16s LE %d (LUT %d, FF %d)  M9K %d  depth %d%s", r.top, r.le, r.lcells, r.ffs, r.m9k, r.depth,
                     r.blackboxes.empty? ? "" : "  (blackbox: #{r.blackboxes.join(', ')})")]
     r.memories.each do |m|

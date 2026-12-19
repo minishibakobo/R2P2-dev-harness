@@ -1,11 +1,26 @@
 require "minitest/autorun"
 require_relative "converter"
+require_relative "corpus"
+
+# vendor/picoruby と build/picoruby-fpga は rake setup / rake fpga:picoruby で作る。CI の fpga job は作らずに回すので、
+# それらを読む test はここで skip する (docs/spec.md §10: fpga:test は vendor/picoruby 無しで回る)
+class Minitest::Test
+  VENDOR_PICORUBY_DIR = File.expand_path("../../vendor/picoruby", __dir__)
+
+  def skip_without_vendor!
+    skip "vendor/picoruby が無い (rake setup)" unless File.directory?(VENDOR_PICORUBY_DIR)
+  end
+
+  def skip_without_mrbc!
+    skip "mrbc が無い (rake fpga:picoruby)" unless File.executable?(FpgaCorpus.default_mrbc)
+  end
+end
 
 module FpgaTestHelper
   ROOT     = File.expand_path("../..", __dir__)
   CORPUS   = File.join(ROOT, "fpga", "corpus")
   VENDOR   = File.join(ROOT, "vendor", "picoruby")
-  MRBC     = ENV["MRBC"] || File.join(VENDOR, "bin", "mrbc")
+  MRBC     = FpgaCorpus.default_mrbc # rake fpga:picoruby (mruby-compiler2)
   PICORUBY = FpgaConverter.default_picoruby # rake fpga:picoruby
   OPS_H    = File.join(VENDOR, "mrbgems", "picoruby-mruby", "lib", "mruby", "include", "mruby", "ops.h")
 

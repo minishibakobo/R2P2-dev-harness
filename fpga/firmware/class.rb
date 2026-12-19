@@ -109,22 +109,54 @@ class Object
   # --- インスタンス変数 (variable.c の mrb_iv_get / mrb_iv_set)
   # C: src/variable.c mrb_iv_get
   def __fpga_iv_get(obj, sym)
-    return nil unless __fpga_iv_p(obj)
+    unless __fpga_iv_p(obj)
+      if __fpga_image(1110) > 0 && __fpga_giv_obj_p(obj) # L:IMG_giv
+        t = __fpga_giv_tbl(obj, false)
+        row = __fpga_tbl_find(t, sym)
+        return __fpga_ldv(row + 4) if row > 0
+      end
+      return nil
+    end
     row = __fpga_tbl_find(__fpga_ld32(__fpga_addr(obj) + 60), sym) # L:IV
     row == 0 ? nil : __fpga_ldv(row + 4)
   end
 
   # C: src/variable.c mrb_iv_set
   def __fpga_iv_set(obj, sym, v)
-    __fpga_raise(ArgumentError, "cannot set instance variable") unless __fpga_iv_p(obj)
-    __fpga_check_frozen(__fpga_addr(obj)) # mrb_obj_iv_set
-    __fpga_tbl_set(__fpga_iv_tbl(__fpga_addr(obj)), sym, v)
+    unless __fpga_iv_p(obj)
+      __fpga_raise(ArgumentError, "cannot set instance variable") unless __fpga_giv_obj_p(obj)
+      __fpga_check_frozen(__fpga_addr(obj))
+      __fpga_tbl_set(__fpga_giv_tbl(obj, true), sym, v)
+      __fpga_field_write_barrier_value(__fpga_addr(obj), v)
+      return v
+    end
+    __fpga_obj_iv_set(__fpga_addr(obj), sym, v)
+  end
+
+  # C: src/variable.c mrb_obj_iv_set
+  def __fpga_obj_iv_set(o, sym, v)
+    __fpga_check_frozen(o)
+    __fpga_tbl_set(__fpga_iv_tbl(o), sym, v) # mrb_obj_iv_set_force
+    __fpga_field_write_barrier_value(o, v)
+    v
   end
 
   # 行を消す (開番地法の表なので、消した行を除いて行の並びを作り直す)。消した値か undef
   # C: src/variable.c mrb_iv_remove (D06)
   def __fpga_iv_remove(obj, sym)
-    return __fpga_undef unless __fpga_iv_p(obj)
+    unless __fpga_iv_p(obj)
+      if __fpga_image(1110) > 0 && __fpga_giv_obj_p(obj) # L:IMG_giv
+        __fpga_check_frozen(__fpga_addr(obj))
+        t = __fpga_giv_tbl(obj, false)
+        row = __fpga_tbl_find(t, sym)
+        if row > 0
+          val = __fpga_ldv(row + 4)
+          __fpga_tbl_delete(t, sym)
+          return val
+        end
+      end
+      return __fpga_undef
+    end
     o = __fpga_addr(obj)
     __fpga_check_frozen(o)
     t = __fpga_ld32(o + 60) # L:IV
@@ -179,26 +211,188 @@ class Object
     __fpga_tbl_find(__fpga_ld32(c + 60), sym) # L:C_IV
   end
 
-  # base から親へ (skip は base 自身を飛ばす)。見つからなければ 0 (行の番地)
-  # C: src/variable.c mrb_vm_const_get
-  def __fpga_const_walk(base, sym, skip)
+  # 待っている autoload の入れ物 (variable.c の struct autoload を、class が 0 の CDATA の枠の iv の表に置く、D118)。
+  # 定数の値そのものとして置かれ、Ruby には出ない。入れ物なら枠の番地、そうでなければ 0
+  # C: src/variable.c autoload_check
+  def __fpga_autoload_check(v)
+    return 0 unless __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 13 && __fpga_ld32(__fpga_addr(v) + 0) == 0 # L:TAG_OBJ L:TT_CDATA L:H_CLASS
+    __fpga_addr(v)
+  end
+
+  # autoload の file を読んでいる間か (struct autoload の loading)
+  # C: src/variable.c autoload_check
+  def __fpga_autoload_loading_p(m)
+    __fpga_tag(__fpga_ldv(__fpga_tbl_find(__fpga_ld32(m + 60), __fpga_addr(:__autoload_loading__)) + 4)) == 2 # L:IV L:TAG_TRUE
+  end
+
+  # struct autoload の path (表の文字列)
+  # C: src/variable.c autoload_check
+  def __fpga_autoload_path_of(m)
+    __fpga_ldv(__fpga_tbl_find(__fpga_ld32(m + 60), __fpga_addr(:__autoload_path__)) + 4) # L:IV
+  end
+
+  # `c::sym` の autoload の file を top self の require で読む。読み終えたら (定義されても、されなくても) autoload は終わり。
+  # 読んでいて raise したものは残す
+  # C: src/variable.c autoload_load
+  def __fpga_autoload_load(c, sym, m)
+    __fpga_gc_protect_value(__fpga_obj(c))
+    ai = __fpga_gc_arena_save
+    path = __fpga_autoload_path_of(m)
+    top = __fpga_obj(__fpga_image(4)) # L:IMG_top_self
+    if __fpga_search(__fpga_addr(__fpga_class_of(top)), __fpga_addr(:require)) == 0 # mrb_obj_respond_to
+      __fpga_raisef(NotImplementedError, "autoload of %C::%n needs Kernel#require to load \"%s\"", [__fpga_obj(c), __fpga_mkval(4, sym), path])
+    end
+    __fpga_gc_protect_value(__fpga_obj(m))
+    path = __fpga_str_dup(path)
+    __fpga_tbl_set(__fpga_ld32(m + 60), __fpga_addr(:__autoload_loading__), true) # L:IV
+    error = nil
+    begin # mrb_protect_error(autoload_require)
+      __fpga_sendv(top, :require, [path], nil, true)
+    rescue Exception => exc
+      error = exc
+    end
+    __fpga_tbl_set(__fpga_ld32(m + 60), __fpga_addr(:__autoload_loading__), false) # L:IV
+    unless error.nil?
+      __fpga_gc_arena_restore(ai)
+      __fpga_exc_raise(error)
+    end
+    t = __fpga_ld32(c + 60) # L:C_IV 表から直接 (c は iclass でも凍っていてもよい)
+    row = t == 0 ? 0 : __fpga_tbl_find(t, sym)
+    if row > 0
+      v = __fpga_ldv(row + 4)
+      __fpga_tbl_delete(t, sym) if __fpga_tag(v) == 7 && __fpga_addr(v) == m # L:TAG_OBJ iv_del
+    end
+    __fpga_gc_arena_restore(ai)
+  end
+
+  # c の表だけから sym を引く。load なら待っている autoload を読んでからもう一度引き、そうでなければあるものとして見つける
+  # (defined? と const_defined? 用)。file を読んでいる最中のものと、読んでも名前を autoload し直しただけのものは無い。
+  # 定数の表の行の番地か 0
+  # C: src/variable.c const_lookup
+  def __fpga_const_lookup(c, sym, load)
+    row = __fpga_const_row(c, sym)
+    return 0 if row == 0
+    m = __fpga_autoload_check(__fpga_ldv(row + 4))
+    if m > 0
+      return 0 if __fpga_autoload_loading_p(m)
+      if load
+        __fpga_autoload_load(c, sym, m)
+        row = __fpga_const_row(c, sym)
+        return 0 if row == 0
+        return 0 if __fpga_autoload_check(__fpga_ldv(row + 4)) > 0
+      end
+    end
+    row
+  end
+
+  # c にこれから sym を引く時に path を require させる。もうある定数はそのまま、待っている autoload は置き換える
+  # C: src/variable.c mrb_autoload_define
+  def __fpga_autoload_define(c, sym, path)
+    row = __fpga_const_row(c, sym)
+    return if row > 0 && __fpga_autoload_check(__fpga_ldv(row + 4)) == 0
+    m = __fpga_slot(0, 13) # L:TT_CDATA mrb_data_object_alloc(mrb, NULL, NULL, &autoload_type)
+    t = __fpga_iv_tbl(m)
+    __fpga_tbl_set(t, __fpga_addr(:__autoload_path__), __fpga_obj_freeze(__fpga_str_dup(path)))
+    __fpga_tbl_set(t, __fpga_addr(:__autoload_loading__), false)
+    __fpga_obj_iv_set(c, sym, __fpga_obj(m))
+    __fpga_sendv(__fpga_obj(c), :const_added, [__fpga_mkval(4, sym)], nil, true) # L:TAG_SYM mrb_funcall_argv
+  end
+
+  # c か (inherit なら) 祖先に待っている autoload の path。先に定数が定義されたか、file を読んでいる最中なら nil
+  # C: src/variable.c mrb_autoload_path
+  def __fpga_autoload_path(c, sym, inherit)
+    while c > 0
+      if __fpga_and(__fpga_ld32(c + 4), 2147483648) == 0 # L:H_FLAGS L:CLASS_IS_PREPENDED
+        row = __fpga_const_row(c, sym)
+        if row > 0
+          m = __fpga_autoload_check(__fpga_ldv(row + 4))
+          return nil if m == 0 || __fpga_autoload_loading_p(m)
+          return __fpga_str_dup(__fpga_autoload_path_of(m))
+        end
+        return nil unless inherit
+      end
+      c = __fpga_ld32(c + 8) # L:C_SUPER
+    end
+    nil
+  end
+
+  # base から親へ (skip は base 自身を飛ばす)。load なら待っている autoload を読む。見つけたクラス (ownerp) か 0
+  # C: src/variable.c const_get_nohook
+  def __fpga_const_get_nohook(base, sym, skip, load)
     obj = __fpga_addr(__fpga_core(13)) # L:CORE_OBJECT
     c = skip ? __fpga_ld32(base + 8) : base # L:C_SUPER
     while c > 0
-      row = __fpga_and(__fpga_ld32(c + 4), 2147483648) > 0 ? 0 : __fpga_const_row(c, sym) # L:H_FLAGS L:CLASS_IS_PREPENDED
-      return row if row > 0
+      return c if __fpga_and(__fpga_ld32(c + 4), 2147483648) == 0 && __fpga_const_lookup(c, sym, load) > 0 # L:H_FLAGS L:CLASS_IS_PREPENDED
       c = __fpga_ld32(c + 8)
       return 0 if c == obj && skip == false
     end
     if skip && __fpga_tt(base) == 10 # L:TT_MODULE: module なら Object からもう一度
       c = obj
       while c > 0
-        row = __fpga_const_row(c, sym)
-        return row if row > 0
+        return c if __fpga_const_lookup(c, sym, load) > 0
         c = __fpga_ld32(c + 8)
       end
     end
     0
+  end
+
+  # Mod::NAME の hook の無い読み: 値か、無い (と private の) 時は undef
+  # C: src/variable.c mrb_const_get_noraise
+  def __fpga_const_get_noraise(mod, sym, load)
+    owner = __fpga_const_get_nohook(mod, sym, false, load)
+    return __fpga_undef if owner == 0
+    return __fpga_undef if __fpga_and(__fpga_const_flags(owner, sym), 1) > 0 # L:CONST_PRIVATE
+    __fpga_ldv(__fpga_const_row(owner, sym) + 4)
+  end
+
+  # C: src/variable.c const_owner
+  def __fpga_const_owner(c)
+    __fpga_tt(c) == 15 ? __fpga_ld32(c + 0) : c # L:TT_ICLASS L:H_CLASS
+  end
+
+  # c の定数 sym の印 (MRB_CONST_PRIVATE、MRB_CONST_DEPRECATED)
+  # C: src/variable.c mrb_const_flags
+  def __fpga_const_flags(c, sym)
+    c = __fpga_const_owner(c)
+    return 0 if __fpga_and(__fpga_ld32(c + 4), 2097152) == 0 # L:H_FLAGS L:CLASS_CONST_FLAGS
+    row = __fpga_const_row(c, __fpga_addr(:__const_flags__)) # iv_get
+    return 0 if row == 0
+    h = __fpga_ldv(row + 4)
+    return 0 unless __fpga_tag(h) == 7 && __fpga_tt(__fpga_addr(h)) == 12 # L:TAG_OBJ L:TT_HASH mrb_hash_p
+    v = __fpga_hash_fetch(h, __fpga_mkval(4, sym), 0) # L:TAG_SYM
+    __fpga_tag(v) == 3 ? v : 0 # L:TAG_INT mrb_integer_p
+  end
+
+  # c の定数 sym の印 flag を on なら付け、そうでなければ消す。定数の cache は無い (D113)
+  # C: src/variable.c mrb_const_flags_set
+  def __fpga_const_flags_set(c, sym, flag, on)
+    fl = __fpga_const_flags(c, sym)
+    return if on ? __fpga_and(fl, flag) == flag : __fpga_and(fl, flag) == 0
+    row = __fpga_const_row(c, __fpga_addr(:__const_flags__)) # iv_get
+    h = row == 0 ? nil : __fpga_ldv(row + 4)
+    unless __fpga_tag(h) == 7 && __fpga_tt(__fpga_addr(h)) == 12 # L:TAG_OBJ L:TT_HASH mrb_hash_p
+      h = __fpga_hash_new
+      __fpga_obj_iv_set(c, __fpga_addr(:__const_flags__), h)
+    end
+    fl = on ? __fpga_or(fl, flag) : __fpga_and(fl, -1 - flag)
+    if fl == 0
+      __fpga_hash_delete_key(h, __fpga_mkval(4, sym)) # L:TAG_SYM
+    else
+      __fpga_hash_set(h, __fpga_mkval(4, sym), fl) # L:TAG_SYM
+    end
+    __fpga_st32(c + 4, __fpga_or(__fpga_ld32(c + 4), 2097152)) # L:H_FLAGS L:CLASS_CONST_FLAGS
+  end
+
+  # 写したクラスは印の Hash も写しを持つ
+  # C: src/variable.c mrb_const_flags_copy
+  def __fpga_const_flags_copy(dst, src)
+    return if __fpga_and(__fpga_ld32(src + 4), 2097152) == 0 # L:H_FLAGS L:CLASS_CONST_FLAGS
+    row = __fpga_const_row(src, __fpga_addr(:__const_flags__)) # iv_get
+    return if row == 0
+    h = __fpga_ldv(row + 4)
+    return unless __fpga_tag(h) == 7 && __fpga_tt(__fpga_addr(h)) == 12 # L:TAG_OBJ L:TT_HASH mrb_hash_p
+    __fpga_obj_iv_set(dst, __fpga_addr(:__const_flags__), __fpga_hash_dup(h))
+    __fpga_st32(dst + 4, __fpga_or(__fpga_ld32(dst + 4), 2097152)) # L:H_FLAGS L:CLASS_CONST_FLAGS
   end
 
   # const_defined_0: klass から (recurse なら親へ) 定数の表を見る。exclude でない module は Object も
@@ -208,7 +402,7 @@ class Object
     mod_retry = false
     while true
       while tmp > 0
-        return true if __fpga_const_row(tmp, id) > 0
+        return true if __fpga_const_lookup(tmp, id, false) > 0 # const_lookup (autoload は読まない)
         break if recurse == false && (klass == __fpga_image(5)) == false # L:IMG_object_class
         tmp = __fpga_ld32(tmp + 8) # L:C_SUPER
       end
@@ -250,16 +444,16 @@ class Object
   # C: src/class.c mrb_const_missing
   def __fpga_const_missing(c, sym)
     unless __fpga_real(c) == __fpga_image(5) # L:IMG_object_class
-      __fpga_name_error(sym, "uninitialized constant %v::%n", [__fpga_obj(c), __fpga_mkval(4, sym)]) # L:TAG_SYM
+      __fpga_name_error_recv(sym, __fpga_obj(c), "uninitialized constant %v::%n", [__fpga_obj(c), __fpga_mkval(4, sym)]) # L:TAG_SYM
     end
-    __fpga_name_error(sym, "uninitialized constant %n", [__fpga_mkval(4, sym)]) # L:TAG_SYM
+    __fpga_name_error_recv(sym, __fpga_obj(c), "uninitialized constant %n", [__fpga_mkval(4, sym)]) # L:TAG_SYM
   end
 
   # OP_GETCONST: R[a] = 定数 Syms[b]。今のクラス → 字句の外側 (upper の Proc の target_class、一番外は除く) → 祖先 → module なら Object
   # C: src/vm.c OP_GETCONST
   def __fpga_op_GETCONST(a, b, c)
     sym = __fpga_irep_sym(__fpga_irep, b)
-    row = __fpga_vm_const_get_noraise(__fpga_ci, sym) # mrb_vm_const_get
+    row = __fpga_vm_const_get_noraise(__fpga_ci, sym, true) # mrb_vm_const_get
     if row == 0
       c = __fpga_vm_const_base(__fpga_ci)
       c = __fpga_const_sclass_base(c) if __fpga_tt(c) == 11 # L:TT_SCLASS
@@ -271,24 +465,25 @@ class Object
   # ci の字句の scope で定数を引く (cref、upper の鎖の字句の scope、cref の祖先)。定数の表の行か 0 (hook は呼ばない)。
   # base は hook を送る先 (特異クラスなら付いているクラス)
   # C: src/variable.c mrb_vm_const_get_noraise
-  def __fpga_vm_const_get_noraise(ci, sym)
+  def __fpga_vm_const_get_noraise(ci, sym, load)
     c = __fpga_vm_const_base(ci)
-    row = __fpga_const_row(c, sym)
+    row = __fpga_const_lookup(c, sym, load)
     return row if row > 0
     pr = __fpga_ld32(__fpga_ld32(ci + 8) + 12) # L:CI_PROC L:P_UPPER
     while pr > 0 && __fpga_ld32(pr + 12) > 0 # L:P_UPPER
       if __fpga_lexical_scope_p(pr)
-        row = __fpga_const_row(__fpga_proc_class(pr), sym)
+        row = __fpga_const_lookup(__fpga_proc_class(pr), sym, load)
         return row if row > 0
       end
       pr = __fpga_ld32(pr + 12) # L:P_UPPER
     end
     if __fpga_tt(c) == 11 # L:TT_SCLASS
-      row = __fpga_const_walk(c, sym, true)
-      return row if row > 0
+      o = __fpga_const_get_nohook(c, sym, true, load)
+      return __fpga_const_row(o, sym) if o > 0
       c = __fpga_const_sclass_base(c)
     end
-    __fpga_const_walk(c, sym, true) # const_get_nohook
+    o = __fpga_const_get_nohook(c, sym, true, load)
+    o == 0 ? 0 : __fpga_const_row(o, sym)
   end
 
   # 引く所の cref (無ければ Object)
@@ -334,9 +529,9 @@ class Object
 
   # C: src/variable.c mrb_const_get
   def __fpga_const_get(mod, sym)
-    row = __fpga_const_walk(__fpga_addr(mod), sym, false) # const_get_nohook
-    return __fpga_const_hook(__fpga_addr(mod), sym) if row == 0
-    __fpga_ldv(row + 4)
+    o = __fpga_const_get_nohook(__fpga_addr(mod), sym, false, true)
+    return __fpga_const_hook(__fpga_addr(mod), sym) if o == 0
+    __fpga_ldv(__fpga_const_row(o, sym) + 4)
   end
 
   # 表から sym の行を消す (開番地法なので、残りを入れ直す)
@@ -374,11 +569,30 @@ class Object
   # OP_GETMCNST: R[a] = R[a]::Syms[b]
   # C: src/vm.c OP_GETMCNST
   def __fpga_op_GETMCNST(a, b, c)
-    base = __fpga_addr(__fpga_reg(a))
-    sym = __fpga_irep_sym(__fpga_irep, b)
-    row = __fpga_const_walk(base, sym, false)
-    return __fpga_setreg(a, __fpga_const_missing(base, sym)) if row == 0
-    __fpga_setreg(a, __fpga_ldv(row + 4))
+    __fpga_setreg(a, __fpga_vm_const_get_path(__fpga_reg(a), __fpga_irep_sym(__fpga_irep, b)))
+  end
+
+  # mod::sym (定数の path の読み): private の定数は無いのと同じで const_missing を呼ぶ。既定の const_missing は private と言う
+  # C: src/variable.c mrb_vm_const_get_path
+  def __fpga_vm_const_get_path(mod, sym)
+    __fpga_mod_const_check(mod)
+    base = __fpga_addr(mod)
+    owner = __fpga_const_get_nohook(base, sym, false, true)
+    return __fpga_const_hook(base, sym) if owner == 0
+    v = __fpga_ldv(__fpga_const_row(owner, sym) + 4)
+    if __fpga_and(__fpga_const_flags(owner, sym), 1) > 0 # L:CONST_PRIVATE
+      if __fpga_func_basic_p(mod, __fpga_addr(:const_missing), Module) # mrb_mod_const_missing
+        __fpga_name_error(sym, "private constant %C::%n referenced", [__fpga_obj(__fpga_const_owner(owner)), __fpga_mkval(4, sym)]) # L:TAG_SYM
+      end
+      return __fpga_const_hook(base, sym)
+    end
+    v
+  end
+
+  # C: src/variable.c mod_const_check
+  def __fpga_mod_const_check(mod)
+    t = __fpga_tag(mod) == 7 ? __fpga_tt(__fpga_addr(mod)) : 0 # L:TAG_OBJ
+    __fpga_raise(TypeError, "constant look-up for non class/module") unless t == 9 || t == 10 || t == 11 # L:TT_CLASS L:TT_MODULE L:TT_SCLASS
   end
 
   # OP_SETMCNST: R[a+1]::Syms[b] = R[a]
@@ -393,8 +607,7 @@ class Object
   # C: src/variable.c mrb_const_set
   def __fpga_const_set(mod, sym, v)
     __fpga_name_class(v, sym, mod) # mrb_type(v) が CLASS か MODULE
-    __fpga_check_frozen(mod) # mrb_obj_iv_set
-    __fpga_tbl_set(__fpga_iv_tbl(mod), sym, v)
+    __fpga_obj_iv_set(mod, sym, v)
     __fpga_sendv(__fpga_obj(mod), :const_added, [__fpga_mkval(4, sym)], nil, true) # L:TAG_SYM mrb_funcall_argv
   end
 
@@ -407,6 +620,7 @@ class Object
     return unless __fpga_ld32(c + 24) == 0 # L:C_NAME __classname__ がある
     __fpga_st32(c + 24, sym) # L:C_NAME
     __fpga_st32(c + 28, outer == __fpga_image(5) ? 0 : outer) # L:C_OUTER L:IMG_object_class
+    __fpga_field_write_barrier(c, outer) # mrb_obj_iv_set (__outer__)
   end
 
   # C: src/vm.c OP_OCLASS
@@ -465,6 +679,7 @@ class Object
     end
     __fpga_st32(meta + 28, c) # L:C_OUTER (付いているクラス)
     __fpga_st32(c + 8, sup)
+    __fpga_field_write_barrier(c, sup) # boot_defclass
     __fpga_st32(c + 12, __fpga_mt_new)
     __fpga_st32(c + 60, __fpga_tbl_new(8))
     __fpga_st32(c + 24, name) # L:C_NAME
@@ -507,8 +722,8 @@ class Object
     end
     __fpga_check_if_class_or_module(base)
     outer = __fpga_addr(base)
-    row = __fpga_const_row(outer, id)
-    if row > 0 # mrb_obj_iv_defined: 再オープン
+    row = __fpga_const_lookup(outer, id, true) # mrb_const_lookup_at (待っている autoload は先に読む)
+    if row > 0 # 再オープン
       v = __fpga_ldv(row + 4)
       __fpga_raisef(TypeError, "%!v is not a class", [v]) unless __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 9 # L:TAG_OBJ L:TT_CLASS
       if __fpga_tag(sup) == 7 && (__fpga_real(__fpga_ld32(__fpga_addr(v) + 8)) == __fpga_addr(sup)) == false # L:TAG_OBJ L:C_SUPER
@@ -519,6 +734,7 @@ class Object
     s = sup.nil? ? __fpga_addr(__fpga_core(13)) : __fpga_addr(sup)
     cls = __fpga_obj(__fpga_class_new(s, id, outer))
     __fpga_tbl_set(__fpga_iv_tbl(outer), id, cls)
+    __fpga_field_write_barrier_value(outer, cls) # mrb_obj_iv_set
     __fpga_sendv(__fpga_obj(s), :inherited, [cls], nil, true) # class.c の mrb_class_inherited (mrb_funcall_argv、可視性を見ない)
     __fpga_setreg(a, cls)
   end
@@ -534,7 +750,7 @@ class Object
     end
     __fpga_check_if_class_or_module(base) # mrb_vm_define_module
     outer = __fpga_addr(base)
-    row = __fpga_const_row(outer, id)
+    row = __fpga_const_lookup(outer, id, true) # mrb_const_lookup_at (待っている autoload は先に読む)
     if row > 0
       old = __fpga_ldv(row + 4)
       __fpga_raisef(TypeError, "%!v is not a module", [old]) unless __fpga_tag(old) == 7 && __fpga_tt(__fpga_addr(old)) == 10 # L:TAG_OBJ L:TT_MODULE mrb_module_p
@@ -542,6 +758,7 @@ class Object
     end
     m = __fpga_obj(__fpga_module_new(id, outer))
     __fpga_tbl_set(__fpga_iv_tbl(outer), id, m)
+    __fpga_field_write_barrier_value(outer, m) # mrb_obj_iv_set
     __fpga_setreg(a, m)
   end
 
@@ -551,7 +768,17 @@ class Object
     cls = __fpga_reg(a)
     pr = __fpga_proc_new(__fpga_ld32(__fpga_ld32(__fpga_irep + 28) + b * 4), __fpga_addr(cls), 18432) # L:I_REPS (OP_EXEC: MRB_PROC_SCOPE | MRB_PROC_CREF)
     __fpga_st32(pr + 12, __fpga_proc) # L:P_UPPER
+    __fpga_field_write_barrier(pr, __fpga_proc)
+    __fpga_field_write_barrier(pr, __fpga_addr(cls)) # MRB_PROC_SET_TARGET_CLASS
     __fpga_setreg(a, __fpga_invoke(cls, pr, nil, nil, nil))
+  end
+
+  # nil、false、true はそのクラス、Integer・Symbol・Float は 0 (NULL)、ほかは特異クラス
+  # C: src/class.c mrb_singleton_class_ptr
+  def __fpga_singleton_class_ptr(v)
+    t = __fpga_tag(v)
+    return __fpga_singleton(v) if t < 3 || t == 7 # L:TAG_INT L:TAG_OBJ nil、false、true とオブジェクト
+    0
   end
 
   # 特異クラス (class.c の mrb_singleton_class): オブジェクトとその class の間に SCLASS を挟む
@@ -573,6 +800,7 @@ class Object
     __fpga_st32(sc + 4, __fpga_or(__fpga_ld32(sc + 4), __fpga_and(__fpga_ld32(o + 4), 2048))) # L:H_FLAGS L:H_FROZEN prepare_singleton_class の sc->frozen = o->frozen
     __fpga_st32(sc + 4, __fpga_or(__fpga_ld32(sc + 4), 536870912 + __fpga_and(__fpga_ld32(k + 4), 268435456))) # L:H_FLAGS L:CLASS_IS_INHERITED L:CLASS_EQ_DEFINED
     __fpga_st32(o + 0, sc)
+    __fpga_field_write_barrier(o, sc)
     __fpga_mcache_clear
     sc
   end
@@ -718,6 +946,7 @@ class Object
     __fpga_check_frozen(named) # mt_writable
     __fpga_st32(c + 12, __fpga_mt_new) if __fpga_ld32(c + 12) == 0 # L:C_MT mt_writable の mt_new
     __fpga_mt_set(__fpga_ld32(c + 12), sym, val) # L:C_MT
+    __fpga_field_write_barrier(c, __fpga_and(val, -4)) if val > 0 # (struct RBasic*)p。RED の Proc は barrier が見ない
     __fpga_mcache_clear_id(sym) # mc_clear_by_id
     __fpga_builtin_op_update(sym)
     __fpga_eq_defined_mark(named) if sym == __fpga_addr(:==) && __fpga_image(1096) > 0 # L:IMG_bop_builtin mrb->bootstrapping でない
@@ -788,14 +1017,33 @@ class Object
     -1
   end
 
-  # OP_ALIAS: target_class で Syms[a] を Syms[b] の別名に (class.c の mrb_alias_method)
+  # OP_ALIAS: target_class で Syms[a] を Syms[b] の別名にし、method_added を呼ぶ
   # C: src/vm.c OP_ALIAS
   def __fpga_op_ALIAS(a, b, c)
     ir = __fpga_irep
     target = __fpga_check_target_class
-    e = __fpga_search(target, __fpga_irep_sym(ir, b))
-    __fpga_method_search_error(target, __fpga_irep_sym(ir, b)) if e == 0 # mrb_alias_method の mrb_method_search
-    __fpga_method_raw(target, __fpga_irep_sym(ir, a), e)
+    __fpga_alias_method(target, __fpga_irep_sym(ir, a), __fpga_irep_sym(ir, b))
+    __fpga_method_added(target, __fpga_irep_sym(ir, a))
+  end
+
+  # c の a を b の別名に。b が Ruby の Proc (C の関数でも別名でもない) なら、元の名前 b、元の Proc (upper)、
+  # 見つかったクラス (super の続く所、target_class) を持つ別名の Proc (MRB_PROC_ALIAS) で包む。可視性は b のもの
+  # C: src/class.c mrb_alias_method
+  def __fpga_alias_method(c, a, b)
+    return if a == b
+    owner = __fpga_search_class(c, b) # mrb_method_search_vm の &owner
+    m = owner == 0 ? 0 : __fpga_search(owner, b)
+    __fpga_name_error(b, "undefined method '%n' for class %C", [__fpga_mkval(4, b), __fpga_obj(c)]) if m == 0 # L:TAG_SYM
+    p = __fpga_and(m, -4) # L:VIS_MASK (~3)
+    if __fpga_bt_cfunc_p(p) == false && __fpga_and(__fpga_ld32(p + 24), 8192) == 0 # L:P_FLAGS L:PROC_ALIAS
+      pnew = __fpga_slot(__fpga_image(8), 16) # L:IMG_proc_class L:TT_PROC MRB_OBJ_ALLOC(mrb, MRB_TT_PROC, mrb->proc_class)
+      __fpga_st32(pnew + 8, b) # L:P_BODY body.mid
+      __fpga_st32(pnew + 12, p) # L:P_UPPER
+      __fpga_st32(pnew + 20, owner) # L:P_TCLASS e.target_class
+      __fpga_st32(pnew + 24, __fpga_or(__fpga_ld32(pnew + 24), 8192)) # L:P_FLAGS L:PROC_ALIAS
+      m = pnew + __fpga_and(m, 3) # L:VIS_MASK MRB_METHOD_SET_VISIBILITY
+    end
+    __fpga_method_raw(c, a, m)
   end
 
   # OP_UNDEF: target_class の Syms[a] を undef (値 0、mruby の MRB_MT_REMOVED)
@@ -804,7 +1052,20 @@ class Object
     target = __fpga_check_target_class
     sym = __fpga_irep_sym(__fpga_irep, a)
     __fpga_name_error(sym, "undefined method '%n' for class '%C'", [__fpga_mkval(4, sym), __fpga_obj(target)]) if __fpga_search(target, sym) == 0 # L:TAG_SYM mrb_undef_method_id
-    __fpga_method_raw(target, sym, 0)
+    __fpga_undef_method(target, sym)
+  end
+
+  # 値 0 (MRB_MT_REMOVED) を置き、method_undefined (特異クラスは付いている物の singleton_method_undefined) を呼ぶ
+  # C: src/class.c undef_method
+  def __fpga_undef_method(c, a)
+    __fpga_method_raw(c, a, 0)
+    if __fpga_tt(c) == 11 # L:TT_SCLASS
+      recv = __fpga_obj(__fpga_ld32(c + 28)) # L:C_OUTER __attached__
+      __fpga_sendv(recv, :singleton_method_undefined, [__fpga_mkval(4, a)], nil, true) unless __fpga_func_basic_p(recv, __fpga_addr(:singleton_method_undefined), BasicObject) # L:TAG_SYM mrb_do_nothing
+    else
+      recv = __fpga_obj(c)
+      __fpga_sendv(recv, :method_undefined, [__fpga_mkval(4, a)], nil, true) unless __fpga_func_basic_p(recv, __fpga_addr(:method_undefined), Module) # L:TAG_SYM mrb_do_nothing
+    end
   end
 
   # OP_SUPER (BB): R[a] = super(R[a+1] ... R[a+n])、b = n | キーワード << 4、ブロックは R[a+n+1]。今のメソッドの見つかったクラス (Proc の target_class) の親から
@@ -849,7 +1110,7 @@ class Object
     if e == 0 # vm.c の prepare_missing (super): method_missing が BasicObject のもの (mrb_obj_missing) なら NoMethodError
       args = __fpga_ary_subseq(args, 0, __fpga_alen(args)) # mrb_args_pack_positional
       if __fpga_func_basic_p(recv, __fpga_addr(:method_missing), BasicObject)
-        __fpga_no_method_error(__fpga_addr(mid), args, "no superclass method '%n' for %T", [mid, recv])
+        __fpga_no_method_error_recv(__fpga_addr(mid), recv, args, "no superclass method '%n' for %T", [mid, recv])
       end
       found = __fpga_search_class(__fpga_addr(__fpga_class_of(recv)), __fpga_addr(:method_missing)) # ci->u.target_class = mrb_class(recv)
       e = __fpga_search(found, __fpga_addr(:method_missing))
@@ -866,18 +1127,41 @@ class BasicObject
   def singleton_method_added(m)
   end
 
+  # C: src/class.c mrb_do_nothing
+  def singleton_method_undefined(m)
+  end
+
+  # C: src/class.c mrb_do_nothing
+  def singleton_method_removed(m)
+  end
+
   # 引数は取らない (MRB_ARGS_NONE。new に引数を渡して initialize を定義していなければ ArgumentError)
   # C: src/class.c mrb_do_nothing
   def initialize
   end
 
   # C: src/class.c mrb_f_send
-  def __send__(name, *args, &blk)
-    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, true) # L:TAG_SYM send_method の mrb_obj_to_sym
+  def __send__(name, *args, **kw, &blk)
+    __fpga_send_missing_check(self, __fpga_obj_to_sym(name))
+    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, true, __fpga_h_size(__fpga_addr(kw)) > 0 ? kw : nil) # L:TAG_SYM send_method の mrb_obj_to_sym
   end
 end
 
 module Kernel
+  # 名前のメソッドが無く、method_missing が send / __send__ / public_send そのものなら、名前を引き直し続けるので SystemStackError
+  # C: src/vm.c send_method
+  def __fpga_send_missing_check(recv, sym)
+    cls = __fpga_addr(__fpga_class_of(recv))
+    return unless __fpga_search(cls, sym) == 0
+    m = __fpga_and(__fpga_search(cls, __fpga_addr(:method_missing)), -4) # L:VIS_MASK (~3)
+    return if m == 0 # funcall
+    if m == __fpga_and(__fpga_search(__fpga_addr(BasicObject), __fpga_addr(:__send__)), -4) ||
+       m == __fpga_and(__fpga_search(__fpga_addr(Kernel), __fpga_addr(:send)), -4) ||
+       m == __fpga_and(__fpga_search(__fpga_addr(Kernel), __fpga_addr(:public_send)), -4)
+      __fpga_op_stack_err
+    end
+  end
+
   # nil? (kernel.c の mrb_false、NilClass は mrb_true)
   # C: src/kernel.c mrb_false
   def nil?
@@ -890,13 +1174,15 @@ module Kernel
   end
 
   # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_f_send
-  def send(name, *args, &blk)
-    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, true) # L:TAG_SYM send_method の mrb_obj_to_sym
+  def send(name, *args, **kw, &blk)
+    __fpga_send_missing_check(self, __fpga_obj_to_sym(name))
+    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, true, __fpga_h_size(__fpga_addr(kw)) > 0 ? kw : nil) # L:TAG_SYM send_method の mrb_obj_to_sym
   end
 
   # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_f_public_send
-  def public_send(name, *args, &blk)
-    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, false) # L:TAG_SYM send_method の mrb_obj_to_sym
+  def public_send(name, *args, **kw, &blk)
+    __fpga_send_missing_check(self, __fpga_obj_to_sym(name))
+    __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, false, __fpga_h_size(__fpga_addr(kw)) > 0 ? kw : nil) # L:TAG_SYM send_method の mrb_obj_to_sym
   end
 
   # C: src/kernel.c obj_respond_to
@@ -922,7 +1208,11 @@ module Kernel
     while k >= 0
       m = __fpga_aref(mods, k)
       __fpga_check_type_module(m)
-      __fpga_include_module(cc, __fpga_addr(m))
+      if __fpga_func_basic_p(m, __fpga_addr(:extend_object), Module) # mrb_mod_extend_object
+        __fpga_include_module(cc, __fpga_addr(m))
+      else
+        m.extend_object(self)
+      end
       m.extended(self) unless __fpga_func_basic_p(m, __fpga_addr(:extended), Module) # mrb_do_nothing
       k -= 1
     end
@@ -944,7 +1234,11 @@ class Module
     while k >= 0
       m = __fpga_aref(mods, k)
       __fpga_check_type_module(m)
-      __fpga_include_module(__fpga_addr(self), __fpga_addr(m))
+      if __fpga_func_basic_p(m, __fpga_addr(:append_features), Module) # mrb_mod_append_features
+        __fpga_include_module(__fpga_addr(self), __fpga_addr(m))
+      else
+        m.append_features(self)
+      end
       m.included(self) unless __fpga_func_basic_p(m, __fpga_addr(:included), Module) # mrb_do_nothing
       k -= 1
     end
@@ -957,11 +1251,39 @@ class Module
     while k >= 0
       m = __fpga_aref(mods, k)
       __fpga_check_type_module(m)
-      __fpga_prepend_module(__fpga_addr(self), __fpga_addr(m))
+      if __fpga_func_basic_p(m, __fpga_addr(:prepend_features), Module) # mrb_mod_prepend_features
+        __fpga_prepend_module(__fpga_addr(self), __fpga_addr(m))
+      else
+        m.prepend_features(self)
+      end
       m.prepended(self) unless __fpga_func_basic_p(m, __fpga_addr(:prepended), Module) # mrb_do_nothing
       k -= 1
     end
     self
+  end
+
+  # include の本体 (module が自分の include に加わるために上書きする)
+  # C: src/class.c mrb_mod_append_features
+  def append_features(base)
+    __fpga_check_feature_base(base)
+    __fpga_include_module(__fpga_addr(base), __fpga_addr(self))
+    self
+  end
+
+  # prepend の本体
+  # C: src/class.c mrb_mod_prepend_features
+  def prepend_features(base)
+    __fpga_check_feature_base(base)
+    __fpga_prepend_module(__fpga_addr(base), __fpga_addr(self))
+    self
+  end
+
+  # extend の本体: obj の特異クラスに include する
+  # C: src/class.c mrb_mod_extend_object
+  def extend_object(obj)
+    cc = __fpga_singleton(obj)
+    __fpga_include_module(cc, __fpga_addr(self))
+    obj
   end
 
   # clone (特異クラスも写す) して凍っていない物に
@@ -978,6 +1300,28 @@ class Module
 
   # C: src/class.c mrb_do_nothing
   def method_added(m)
+  end
+
+  # C: src/class.c mrb_do_nothing
+  def method_undefined(m)
+  end
+
+  # C: src/class.c mrb_do_nothing
+  def method_removed(m)
+  end
+
+  # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_mod_remove_method
+  def remove_method(*argv)
+    c = __fpga_addr(self)
+    __fpga_check_frozen(c)
+    ai = __fpga_gc_arena_save
+    i = 0
+    while i < __fpga_alen(argv)
+      __fpga_remove_method(c, __fpga_obj_to_sym(__fpga_aref(argv, i)))
+      __fpga_gc_arena_restore(ai)
+      i += 1
+    end
+    self
   end
 
   # C: src/class.c mrb_do_nothing
@@ -1001,21 +1345,11 @@ class Object
     __fpga_raisef(TypeError, "%!v is not a class/module", [obj]) unless t == 9 || t == 10 || t == 11 # L:TT_CLASS L:TT_MODULE L:TT_SCLASS class_ptr_p
   end
 
-  # mrb_check_type(x, MRB_TT_SYMBOL)。シンボルの番号を返す
-  # C: src/object.c mrb_check_type
-  def __fpga_check_type_symbol(x)
-    return __fpga_addr(x) if __fpga_tag(x) == 4 # L:TAG_SYM
-    t = __fpga_tag(x)
-    if t == 0 # L:TAG_NIL
-      ename = "nil"
-    elsif t == 3 # L:TAG_INT
-      ename = "Integer"
-    elsif t < 7 # L:TAG_OBJ mrb_immediate_p
-      ename = __fpga_obj_as_string(x)
-    else
-      ename = __fpga_mod_to_s(__fpga_obj_class(x)) # mrb_obj_classname
-    end
-    __fpga_raisef(TypeError, "wrong argument type %S (expected Symbol)", [ename])
+  # append_features / prepend_features の base は class か module
+  # C: src/class.c check_feature_base
+  def __fpga_check_feature_base(base)
+    t = __fpga_tag(base) == 7 ? __fpga_tt(__fpga_addr(base)) : 0 # L:TAG_OBJ
+    __fpga_raisef(TypeError, "wrong argument type %C (expected Module)", [__fpga_obj_class(base)]) unless t == 9 || t == 10 # L:TT_CLASS L:TT_MODULE mrb_class_p mrb_module_p
   end
 
   # mrb_check_type(x, MRB_TT_MODULE)
@@ -1094,6 +1428,7 @@ class Object
         ic = __fpga_include_class_new(m, __fpga_ld32(ins_pos + 8)) # L:C_SUPER
         __fpga_st32(m + 4, __fpga_or(__fpga_ld32(m + 4), 536870912)) # L:H_FLAGS L:CLASS_IS_INHERITED
         __fpga_st32(ins_pos + 8, ic) # L:C_SUPER
+        __fpga_field_write_barrier(ins_pos, ic)
         ins_pos = ic
       end
       m = __fpga_ld32(m + 8) # L:C_SUPER
@@ -1123,6 +1458,7 @@ class Object
       __fpga_st32(c + 12, 0) # L:C_MT
       __fpga_st32(origin + 16, __fpga_ld32(c + 16)) # L:C_ROM (D05 の ROM の表も origin へ)
       __fpga_st32(c + 16, 0) # L:C_ROM
+      __fpga_field_write_barrier(c, origin)
       __fpga_st32(c + 4, __fpga_or(__fpga_ld32(c + 4), 2147483648)) # L:H_FLAGS L:CLASS_IS_PREPENDED
     end
     __fpga_raise(ArgumentError, "cyclic prepend detected") if __fpga_include_module_at(c, c, m, 0) < 0
@@ -1136,20 +1472,23 @@ class Module
   # 引数が無い時は、このメソッドを呼んだフレーム (ec->ci - 1) の scope に書く (find_visibility_scope、vis_scope_persist)
   # C: src/class.c mrb_mod_public
   def public(*names)
+    result = __fpga_visibility_result(names) # mrb_mod_visibility
     __fpga_alen(names) == 0 ? __fpga_set_scope_vis(__fpga_ld32(__fpga_image(0) + 12) - 64, 0) : __fpga_mod_visibility(names, 0) # L:VIS_PUBLIC
-    self
+    result
   end
 
   # C: src/class.c mrb_mod_private
   def private(*names)
+    result = __fpga_visibility_result(names) # mrb_mod_visibility
     __fpga_alen(names) == 0 ? __fpga_set_scope_vis(__fpga_ld32(__fpga_image(0) + 12) - 64, 1) : __fpga_mod_visibility(names, 1) # L:VIS_PRIVATE
-    self
+    result
   end
 
   # C: src/class.c mrb_mod_protected
   def protected(*names)
+    result = __fpga_visibility_result(names) # mrb_mod_visibility
     __fpga_alen(names) == 0 ? __fpga_set_scope_vis(__fpga_ld32(__fpga_image(0) + 12) - 64, 2) : __fpga_mod_visibility(names, 2) # L:VIS_PROTECTED
-    self
+    result
   end
 
   # 引数が無ければ、後の def を private のインスタンスメソッドと public の特異メソッドにする (MRB_CI_SET_MODFUNC)
@@ -1158,12 +1497,12 @@ class Module
     __fpga_check_type_module(self)
     if __fpga_alen(names) == 0
       __fpga_set_scope_vis(__fpga_ld32(__fpga_image(0) + 12) - 64, 3) # L:IMG_c L:CTX_CI L:CI_SIZE 呼んだ側 (ec->ci - 1) を private と MODFUNC に
-      return self
+      return nil
     end
     ai = __fpga_gc_arena_save
     k = 0
     while k < __fpga_alen(names)
-      mid = __fpga_check_type_symbol(__fpga_aref(names, k))
+      mid = __fpga_obj_to_sym(__fpga_aref(names, k)) # a Symbol or a String
       e = __fpga_search(__fpga_addr(self), mid)
       __fpga_method_search_error(__fpga_addr(self), mid) if e == 0 # mrb_method_search
       __fpga_method_raw(__fpga_singleton(self), mid, __fpga_and(e, -4)) # VIS_PUBLIC (0)
@@ -1171,11 +1510,36 @@ class Module
       __fpga_gc_arena_restore(ai)
       k += 1
     end
+    __fpga_visibility_result(names)
+  end
+
+  # public / private / protected の答え: 名前が無ければ nil、1 つならその名前、ほかは名前の配列
+  # C: src/class.c visibility_result
+  def __fpga_visibility_result(names)
+    return nil if __fpga_alen(names) == 0
+    return __fpga_aref(names, 0) if __fpga_alen(names) == 1
+    __fpga_ary_subseq(names, 0, __fpga_alen(names)) # mrb_ary_new_from_values
+  end
+
+  # C: src/class.c mrb_mod_public_class_method
+  def public_class_method(*names)
+    __fpga_mod_class_method_visibility(names, 0) # L:VIS_PUBLIC
+  end
+
+  # C: src/class.c mrb_mod_private_class_method
+  def private_class_method(*names)
+    __fpga_mod_class_method_visibility(names, 1) # L:VIS_PRIVATE
+  end
+
+  # 特異クラスのメソッドの可視性を変える
+  # C: src/class.c mod_class_method_visibility
+  def __fpga_mod_class_method_visibility(names, vis)
+    __fpga_obj(__fpga_singleton(self)).__fpga_mod_visibility(names, vis) if __fpga_alen(names) > 0
     self
   end
 
   # 名前ごとに、探したメソッドを可視性を変えて自分 (prepend されていれば origin) の表に写す。1 つの配列は名前の並び
-  # C: src/class.c mrb_mod_visibility
+  # C: src/class.c mod_set_visibility
   def __fpga_mod_visibility(names, vis)
     c = __fpga_addr(self)
     __fpga_check_frozen(c) # mt_writable
@@ -1184,10 +1548,11 @@ class Module
     names = __fpga_aref(names, 0) if __fpga_alen(names) == 1 && __fpga_tag(__fpga_aref(names, 0)) == 7 && __fpga_tt(__fpga_addr(__fpga_aref(names, 0))) == 17 # L:TAG_OBJ L:TT_ARRAY
     k = 0
     while k < __fpga_alen(names)
-      mid = __fpga_check_type_symbol(__fpga_aref(names, k))
+      mid = __fpga_obj_to_sym(__fpga_aref(names, k)) # a Symbol or a String
       e = __fpga_search(c, mid)
       __fpga_method_search_error(c, mid) if e == 0 # mrb_method_search
       __fpga_mt_set(__fpga_ld32(t + 12), mid, __fpga_and(e, -4) + vis) # L:C_MT mt_put
+      __fpga_field_write_barrier(t, __fpga_and(e, -4)) # mod_set_visibility
       __fpga_builtin_op_update(mid)
       k += 1
     end
@@ -1251,15 +1616,6 @@ class Module
   end
 end
 
-class Module
-  # C: src/class.c mrb_mod_const_defined
-  def const_defined?(name, inherit = true)
-    id = __fpga_obj_to_sym(name)
-    __fpga_check_const_name_sym(id)
-    __fpga_const_defined(__fpga_addr(self), id, true, inherit ? true : false) # mrb_const_defined / mrb_const_defined_at
-  end
-end
-
 class Class
   # new (class.c の mrb_instance_new): allocate して initialize を送る (private でも呼べる)
   # C: src/class.c new_iseq
@@ -1300,5 +1656,59 @@ class Class
   # Class#inherited (private、何もしない)
   # C: src/class.c mrb_do_nothing
   def inherited(klass)
+  end
+end
+
+class Object
+  # c0 の表から mid を消す。ROM の表 (mruby の h->next の鎖) にもあれば、実行時の表に値 0 (墓標、ROM を引かせない) を置く。
+  # 無ければ NameError。method_removed (特異クラスは付いている物の singleton_method_removed) を呼ぶ
+  # C: src/class.c mrb_remove_method
+  def __fpga_remove_method(c0, mid)
+    c = __fpga_class_origin(c0) # MRB_CLASS_ORIGIN
+    found = false
+    h = __fpga_ld32(c + 12) # L:C_MT
+    found = __fpga_mt_del(h, mid) if h > 0
+    if __fpga_mt_get(__fpga_ld32(c + 16), mid) >= 0 # L:C_ROM mt_chain_has(h->next, mid)
+      found = true
+      if h == 0
+        h = __fpga_mt_new
+        __fpga_st32(c + 12, h) # L:C_MT
+      end
+      __fpga_mt_set(h, mid, 0) # tombstone.func = NULL
+    end
+    __fpga_name_error(mid, "method '%n' not defined in %C", [__fpga_mkval(4, mid), __fpga_obj(c)]) unless found # L:TAG_SYM
+    __fpga_mcache_clear_id(mid) # mc_clear_by_id
+    __fpga_builtin_op_update(mid)
+    if __fpga_tt(c0) == 11 # L:TT_SCLASS
+      recv = __fpga_obj(__fpga_ld32(c0 + 28)) # L:C_OUTER __attached__
+      __fpga_sendv(recv, :singleton_method_removed, [__fpga_mkval(4, mid)], nil, true) unless __fpga_func_basic_p(recv, __fpga_addr(:singleton_method_removed), BasicObject) # L:TAG_SYM mrb_do_nothing
+    else
+      recv = __fpga_obj(c0)
+      __fpga_sendv(recv, :method_removed, [__fpga_mkval(4, mid)], nil, true) unless __fpga_func_basic_p(recv, __fpga_addr(:method_removed), Module) # L:TAG_SYM mrb_do_nothing
+    end
+  end
+
+  # 表から sym の行を消す (開番地法なので、残りを入れ直す)。あれば true
+  # C: src/class.c mt_del (D05)
+  def __fpga_mt_del(t, sym)
+    return false if __fpga_mt_get(t, sym) < 0
+    capa = __fpga_ld32(t + 4) # L:MT_CAPA
+    old = __fpga_ld32(t + 8) # L:MT_ROWS
+    rows = __fpga_malloc(capa * 8)
+    k = 0
+    while k < capa
+      __fpga_st32(rows + k * 8, 4294967295) # L:MT_EMPTY
+      k += 1
+    end
+    __fpga_st32(t + 8, rows) # L:MT_ROWS
+    __fpga_st32(t + 0, 0) # L:MT_COUNT
+    k = 0
+    while k < capa
+      e = __fpga_ld32(old + k * 8)
+      __fpga_mt_set(t, e, __fpga_ld32(old + k * 8 + 4)) if e < 4294967295 && (e == sym) == false
+      k += 1
+    end
+    __fpga_free(old)
+    true
   end
 end

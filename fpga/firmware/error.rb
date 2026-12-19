@@ -14,8 +14,63 @@ class Object
       if idx > 0 && __fpga_addr(v) == __fpga_ld32(__fpga_image(1072) + (idx - 1) * 4) # L:IMG_gc_arena L:WORD
         __fpga_st32(1074 * 4, idx - 1) # L:IMG_gc_arena_idx L:WORD
       end
-      __fpga_keep_backtrace(v) unless __fpga_addr(v) == __fpga_image(1080) || __fpga_and(__fpga_ld32(__fpga_addr(v) + 4), 2048) > 0 # L:IMG_nomem_err L:H_FLAGS L:H_FROZEN
+      unless __fpga_addr(v) == __fpga_image(1080) || __fpga_and(__fpga_ld32(__fpga_addr(v) + 4), 2048) > 0 # L:IMG_nomem_err L:H_FLAGS L:H_FROZEN
+        __fpga_keep_backtrace(v)
+        __fpga_exc_set_implicit_cause(v) if __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
+      end
     end
+  end
+
+  # exc が cause を持てるか: frozen でなく、nomem_err と stack_err でない (arena_err は MRB_GC_FIXED_ARENA の時だけで、この build には無い)
+  # C: src/error.c exc_holds_cause_p
+  def __fpga_exc_holds_cause_p(exc)
+    a = __fpga_addr(exc)
+    return false if __fpga_and(__fpga_ld32(a + 4), 2048) > 0 # L:H_FLAGS L:H_FROZEN
+    return false if a == __fpga_image(1080) || a == __fpga_image(1081) # L:IMG_nomem_err L:IMG_stack_err
+    true
+  end
+
+  # exc が cause か、cause の後ろの cause のどれか
+  # C: src/error.c exc_cause_chain_p
+  def __fpga_exc_cause_chain_p(cause, exc)
+    while __fpga_tag(cause) == 7 && __fpga_tt(__fpga_addr(cause)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
+      return true if __fpga_addr(cause) == __fpga_addr(exc)
+      cause = __fpga_iv_get(cause, __fpga_addr(:cause))
+    end
+    false
+  end
+
+  # rescue / ensure の中で上げた例外は、$! が指す例外を cause に取る。cause: を渡された例外 (EXC_CAUSE_GIVEN)、持っている cause、輪になる cause は取らない
+  # C: src/error.c exc_set_implicit_cause
+  def __fpga_exc_set_implicit_cause(exc)
+    return if __fpga_and(__fpga_ld32(__fpga_addr(exc) + 4), 536870912) > 0 # L:H_FLAGS L:EXC_CAUSE_GIVEN
+    return unless __fpga_exc_holds_cause_p(exc)
+    cause = $!
+    return unless __fpga_tag(cause) == 7 && __fpga_tt(__fpga_addr(cause)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
+    return unless __fpga_tag(__fpga_iv_get(exc, __fpga_addr(:cause))) == 0 # L:TAG_NIL
+    return if __fpga_exc_cause_chain_p(cause, exc)
+    __fpga_iv_set(exc, __fpga_addr(:cause), cause)
+  end
+
+  # exc を上げる。cause は undef (渡されない: cause は $! に任せる)、例外 (それが cause)、nil (今回は $! から取らない)
+  # C: src/error.c mrb_exc_raise_with_cause
+  def __fpga_exc_raise_with_cause(exc, cause)
+    if __fpga_tag(exc) == 7 && __fpga_tt(__fpga_addr(exc)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
+      a = __fpga_addr(exc)
+      if __fpga_tag(cause) == 6 # L:TAG_UNDEF
+        __fpga_st32(a + 4, __fpga_and(__fpga_ld32(a + 4), 4294967295 - 536870912)) # L:H_FLAGS L:EXC_CAUSE_GIVEN
+      else
+        unless __fpga_tag(cause) == 0 # L:TAG_NIL
+          __fpga_raise(TypeError, "exception object expected") unless __fpga_tag(cause) == 7 && __fpga_tt(__fpga_addr(cause)) == 14 # L:TAG_OBJ L:TT_EXCEPTION
+          unless __fpga_addr(cause) == a
+            __fpga_raise(ArgumentError, "circular causes") if __fpga_exc_cause_chain_p(cause, exc)
+            __fpga_iv_set(exc, __fpga_addr(:cause), cause) if __fpga_exc_holds_cause_p(exc)
+          end
+        end
+        __fpga_st32(a + 4, __fpga_or(__fpga_ld32(a + 4), 536870912)) # L:H_FLAGS L:EXC_CAUSE_GIVEN
+      end
+    end
+    __fpga_exc_raise(exc)
   end
 
   # C: src/error.c mrb_exc_new_str
@@ -29,6 +84,7 @@ class Object
   def __fpga_exc_mesg_set(e, mesg)
     mesg = __fpga_obj_as_string(mesg) unless __fpga_tag(mesg) == 7 && __fpga_tt(__fpga_addr(mesg)) == 18 # L:TAG_OBJ L:TT_STRING
     __fpga_st32(__fpga_addr(e) + 8, __fpga_addr(mesg)) # L:EX_MESG
+    __fpga_field_write_barrier_value(__fpga_addr(e), mesg)
   end
 
   # C: src/error.c mrb_exc_mesg_get
@@ -87,16 +143,37 @@ class Object
     __fpga_exc_raise(exc)
   end
 
+  # NoMethodError that also records recv, the object the method was called for, for NameError#receiver
+  # C: src/error.c mrb_no_method_error_recv
+  def __fpga_no_method_error_recv(sym, recv, margs, fmt, args)
+    exc = __fpga_exc_new_str(NoMethodError, __fpga_format(fmt, args))
+    __fpga_iv_set(exc, :@name, __fpga_mkval(4, sym)) # L:TAG_SYM
+    __fpga_iv_set(exc, :@args, margs)
+    __fpga_iv_set(exc, :@receiver, recv)
+    __fpga_exc_raise(exc)
+  end
+
+  # NameError that also records recv, the object the name was looked up on, for NameError#receiver
+  # C: src/error.c mrb_name_error_recv
+  def __fpga_name_error_recv(sym, recv, fmt, args)
+    exc = __fpga_exc_new_str(NameError, __fpga_format(fmt, args))
+    __fpga_iv_set(exc, :@name, __fpga_mkval(4, sym)) # L:TAG_SYM
+    __fpga_iv_set(exc, :@receiver, recv)
+    __fpga_exc_raise(exc)
+  end
+
   # C: src/class.c mrb_method_search
   def __fpga_method_search_error(c, mid)
     __fpga_name_error(mid, "undefined method '%n' for class %C", [__fpga_mkval(4, mid), __fpga_obj(c)]) # L:TAG_SYM
   end
 
-  # vm.c の argnum_error (ENTER の引数の数の違い): 期待は 1 つの数。firmware の def (像の中の Proc) は C の関数の写しなので、
+  # vm.c の argnum_error (ENTER の引数の数の違い): min、min+ (rest)、min..max (省略できる引数)。firmware の def (像の中の Proc) は C の関数の写しなので、
   # mruby が C の関数の前にする check_argument_count の mrb_argnum_error の形 (min..max、min+)
   # C: src/vm.c argnum_error
   def __fpga_op_argc(given, min, max)
     return __fpga_raise_argnum(given, min, max) if __fpga_proc < __fpga_image(1085) # L:IMG_heap_start
+    return __fpga_raisef(ArgumentError, "wrong number of arguments (given %i, expected %i+)", [given, min]) if max < 0
+    return __fpga_raisef(ArgumentError, "wrong number of arguments (given %i, expected %i..%i)", [given, min, max]) if max > min
     __fpga_raisef(ArgumentError, "wrong number of arguments (given %i, expected %i)", [given, min])
   end
 
@@ -122,7 +199,7 @@ class Object
       args.__fpga_push1(__fpga_reg(a + k))
       k += 1
     end
-    __fpga_no_method_error(__fpga_addr(mid), args, "%s method '%n' called for %T", [priv ? "private" : "protected", mid, __fpga_reg(a)])
+    __fpga_no_method_error_recv(__fpga_addr(mid), __fpga_reg(a), args, "%s method '%n' called for %T", [priv ? "private" : "protected", mid, __fpga_reg(a)])
   end
 
   # SENDB のブロックの枠を Proc にする (回路が、nil でも Proc でもない時に罠にする)
@@ -205,7 +282,9 @@ class Object
       else
         obj = __fpga_aref(args, n)
         n += 1
+        named = false # L_cat_class: クラスは to_s を呼ばず mrb_mod_to_s (クラスの道) で綴る
         if ch == 67 || ch == 116 || ch == 84 # 'C' 't' 'T'
+          named = true
           obj = __fpga_obj_class(obj) if ch == 84
           obj = __fpga_class_of(obj) if ch == 116 # mrb_class
         elsif ch == 89 # 'Y'
@@ -213,9 +292,10 @@ class Object
             inspect = true
           else
             obj = __fpga_obj_class(obj)
+            named = true
           end
         end
-        __fpga_str_cat_str(result, inspect ? __fpga_inspect(obj) : __fpga_obj_as_string(obj))
+        __fpga_str_cat_str(result, named ? __fpga_mod_to_s(obj) : (inspect ? __fpga_inspect(obj) : __fpga_obj_as_string(obj)))
       end
       __fpga_gc_arena_restore(ai) # L_cat_plain
       b = k
@@ -231,13 +311,18 @@ class Object
     __fpga_obj_as_string(v)
   end
 
+  # 組み込みの値 (Integer など) は mrb_obj_as_string_nomethod の C の関数ではなく、その to_s を呼んで写す (D117)。
+  # to_s が String を返さなければ mrb_any_to_s (mrb_type_convert の String の時の落ち先)。クラスも object で、to_s を呼ぶ
+  # (object.c の mrb_type_convert と convert_type の String の道を含む)
   # C: src/string.c mrb_obj_as_string
   def __fpga_obj_as_string(v)
     return v if __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 18 # L:TAG_OBJ L:TT_STRING
-    return __fpga_mod_to_s(v) if __fpga_tag(v) == 7 && __fpga_class_p(__fpga_addr(v)) # L:TAG_OBJ
-    s = v.to_s # mrb_type_convert
-    __fpga_raise(TypeError, "can't convert to String") unless __fpga_tag(s) == 7 && __fpga_tt(__fpga_addr(s)) == 18 # L:TAG_OBJ L:TT_STRING
-    s
+    unless __fpga_search(__fpga_addr(__fpga_class_of(v)), __fpga_addr(:to_s)) > 0 # convert_type の mrb_respond_to
+      __fpga_raisef(TypeError, "can't convert %Y into String", [v])
+    end
+    s = __fpga_sendv(v, :to_s, [], nil, true) # mrb_funcall_argv
+    return s if __fpga_tag(s) == 7 && __fpga_tt(__fpga_addr(s)) == 18 # L:TAG_OBJ L:TT_STRING
+    __fpga_any_to_s(v)
   end
 
   # 名前の道 (class.c の mrb_class_path)。名前は C_NAME と C_OUTER から作る (mruby は __classname__ の iv に持つ、D04)。無名は nil
@@ -314,8 +399,10 @@ class Object
   end
 
   # L_RAISE: 今の ci から、catch handler (rescue か ensure) のある ci を探して飛ぶ。無ければ cipop。
-  # __fpga_run のフレーム (vm.c の CINFO_SKIP に当たる) を出る時は、exc を残してそこから nil を返す
-  # C: src/vm.c L_RAISE
+  # __fpga_run のフレーム (vm.c の CINFO_SKIP に当たる) を出る時は、exc を残してそこから nil を返す。
+  # task の context の cibase まで捕まらなければ、context を終わらせて (fiber_terminate の status) exc を値として返す
+  # (TASK_RETURN_EXCEPTION_AS_VALUE、execute_task_vm が task の結果にする)。fiber_terminate の stack と ci の解放は無い (D141)
+  # C: src/vm.c L_RAISE (D141)
   def __fpga_throw
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI
     base = __fpga_cibase
@@ -323,7 +410,12 @@ class Object
       ch = __fpga_ci_catch(ci, 3) # MRB_CATCH_FILTER_ALL
       return __fpga_unwind(ci, __fpga_catch_target(ci, ch)) if ch > 0
       return __fpga_unwind_ret(ci, nil) if __fpga_ld8(ci + 3) == 5 # L:CI_CONT L:CONT_RUN
-      __fpga_halt if ci == base # 起動のフレームまで捕まらない (mrb_print_error は S5)
+      if ci == base
+        __fpga_halt if __fpga_image(0) == __fpga_image(1) # L:IMG_c L:IMG_root_c 起動のフレームまで捕まらない
+        __fpga_halt if __fpga_image(1118) == 0 # L:IMG_task_exception_as_result TASK_RETURN_EXCEPTION_AS_VALUE でない task の context (firmware には無い)
+        __fpga_st32(__fpga_image(0) + 28, 5) # L:IMG_c L:CTX_STATUS L:TASK_STOPPED fiber_terminate
+        return __fpga_unwind_ret(ci, __fpga_obj(__fpga_ld32(3 * 4))) # L:IMG_exc L:WORD
+      end
       ci -= 64 # L:CI_SIZE cipop
     end
   end
@@ -479,7 +571,9 @@ class Object
       env = __fpga_ld32(dst + 16) # L:P_ENV
       dst = __fpga_ld32(dst + 12) # L:P_UPPER
     end
-    if __fpga_and(__fpga_ld32(dst + 24), 1024) == 0 || __fpga_ld32(__fpga_ld32(dst + 16) + 12) == __fpga_image(0) # L:P_FLAGS L:PROC_ENVSET L:P_ENV L:E_CXT L:IMG_c
+    # A lambda or a block installed by define_method is where the return lands, and the frame it runs in is the one that holds env
+    if __fpga_and(__fpga_ld32(dst + 24), 1024) == 0 || __fpga_and(__fpga_ld32(dst + 24), 2048 + 256) > 0 || # L:P_FLAGS L:PROC_ENVSET L:PROC_SCOPE L:PROC_STRICT
+       __fpga_ld32(__fpga_ld32(dst + 16) + 12) == __fpga_image(0) # L:P_ENV L:E_CXT L:IMG_c
       k = ci
       base = __fpga_cibase
       while k >= base
@@ -576,6 +670,11 @@ class Exception
     __fpga_format("#<%v: %v>", [cname, mesg])
   end
 
+  # C: src/error.c exc_cause
+  def cause
+    __fpga_iv_get(self, __fpga_addr(:cause))
+  end
+
   # C: src/backtrace.c mrb_exc_backtrace
   def backtrace
     bt = __fpga_ld32(__fpga_addr(self) + 12) # L:EX_BACKTRACE
@@ -583,6 +682,7 @@ class Exception
     return __fpga_obj(bt) if __fpga_tt(bt) == 17 # L:TT_ARRAY
     ary = __fpga_unpack_backtrace(bt)
     __fpga_st32(__fpga_addr(self) + 12, __fpga_addr(ary)) # L:EX_BACKTRACE store_backtrace
+    __fpga_field_write_barrier(__fpga_addr(self), __fpga_addr(ary))
     ary
   end
 
@@ -597,38 +697,60 @@ class Exception
     end
     __fpga_raise(TypeError, "backtrace must be Array of String") unless ok
     __fpga_st32(__fpga_addr(self) + 12, __fpga_addr(bt)) # L:EX_BACKTRACE
+    __fpga_field_write_barrier_value(__fpga_addr(self), bt)
     bt
   end
 end
 
 module Kernel
-  # raise (kernel.c の mrb_f_raise): 引数無しは $! を上げ直す (無ければ RuntimeError "")、文字列 1 つは RuntimeError
+  # raise (kernel.c の mrb_f_raise): 引数無しは $! を上げ直す (無ければ RuntimeError "")、文字列 1 つは RuntimeError、
+  # 3 つ目は backtrace、cause: は cause。cause: 以外のキーワードは Hash の引数 (C の kw.rest)
   # C: src/kernel.c mrb_f_raise
-  def raise(*args)
+  def raise(*args, cause: __fpga_undef, **opts)
+    __fpga_check_argc(args, 0, 3) # MRB_ARGS_OPT(3)
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI mrb->c->ci
     __fpga_st32(ci + 4, 0) # L:CI_MID mrb->c->ci->mid = 0
-    __fpga_check_argc(args, 0, 2) # MRB_ARGS_OPT(2)
-    __fpga_f_raise(args)
+    __fpga_f_raise(args, cause, opts)
   end
 end
 
 class Object
   # Kernel#raise と Kernel.raise の本体 (C は同じ関数)
   # C: src/kernel.c mrb_f_raise
-  def __fpga_f_raise(args)
+  def __fpga_f_raise(args, cause, opts)
     argc = __fpga_alen(args)
+    exc = argc > 0 ? __fpga_aref(args, 0) : nil
+    mesg = argc > 1 ? __fpga_aref(args, 1) : nil
+    bt = argc > 2 ? __fpga_aref(args, 2) : nil
+    if __fpga_hash_p(opts) && __fpga_h_size(__fpga_addr(opts)) > 0
+      if argc == 0
+        exc = opts
+      elsif argc == 1
+        mesg = opts
+      elsif argc == 2
+        bt = opts
+      else
+        __fpga_raise_argnum(argc + 1, 0, 3)
+      end
+      argc += 1
+    end
     if argc == 0
+      __fpga_raise(ArgumentError, "only cause is given with no arguments") unless __fpga_tag(cause) == 6 # L:TAG_UNDEF
       exc = $!
-      __fpga_exc_raise(exc) unless __fpga_tag(exc) == 0
+      __fpga_exc_raise(exc) unless __fpga_tag(exc) == 0 # L:TAG_NIL
       __fpga_raise(RuntimeError, "")
     end
-    exc = __fpga_aref(args, 0)
-    mesg = argc >= 2 ? __fpga_aref(args, 1) : nil
-    if argc == 1 && __fpga_tag(exc) == 7 && __fpga_tt(__fpga_addr(exc)) == 18 # L:TAG_OBJ L:TT_STRING
-      mesg = exc
-      exc = RuntimeError
+    if argc == 1
+      if __fpga_tag(exc) == 7 && __fpga_tt(__fpga_addr(exc)) == 18 # L:TAG_OBJ L:TT_STRING
+        mesg = exc
+        exc = RuntimeError
+      else
+        mesg = nil
+      end
     end
-    __fpga_exc_raise(__fpga_make_exception(exc, mesg))
+    exc = __fpga_make_exception(exc, mesg)
+    exc.set_backtrace(bt) if argc > 2 && __fpga_tag(bt) > 0 # L:TAG_NIL
+    __fpga_exc_raise_with_cause(exc, cause)
   end
 end
 

@@ -1,6 +1,6 @@
 # firmware の estalloc (fpga/firmware/estalloc.rb、mruby ソースコード) を CRuby で走らせる道具 (計画 S6 §6)。
 # 同じ file を名前空間の中で読み (`class Object` は名前空間の中の新しいクラスになり、CRuby の Object を変えない)、
-# 回路の primitive (__fpga_ld8 / st8 / ld32 / st32 / and / or / xor / shl / shr / copy / image) を binary の String の記憶の上で持つ。
+# 回路の primitive (__fpga_ld8 / st8 / ld32 / st32 / and / or / xor / shl / shr / copy / fill / image) を binary の String の記憶の上で持つ。
 # 使う所: 像の pool を並べる (image.rb、計画 S6-2)、C の .so と比べる (estalloc_test.rb)
 require_relative "layout"
 
@@ -22,6 +22,7 @@ module FpgaV2
       def __fpga_shl(a, b) = s64(a << b)
       def __fpga_shr(a, b) = a >> b
       def __fpga_copy(dst, src, n) = (@mem[dst, n] = @mem.byteslice(src, n); nil)
+      def __fpga_fill(dst, byte, n) = (@mem[dst, n] = byte.chr.b * n if n.positive?; nil)
       def __fpga_image(k) = __fpga_ld32(k * Layout::WORD)
     end
 

@@ -23,11 +23,11 @@ module FpgaV2
     # R2 (計画 S6 §3.4): 命令を終えた時に arena を ai へ戻す命令。ops.tsv (vm.c から生成) の restore の時点が case で、
     # CASE の本文に restore の行があるもの。goto の先が別の命令の本文の restore なら数える (BLOCK / METHOD は L_MAKE_LAMBDA)。
     # RETURN 系と、戻りや送りや例外へ飛ぶ所は ret と巻き戻しの中で戻す。ADD の restore は文字列の枝 (mrb_str_plus) だけで、
-    # ref は String#+ を送り R3 で戻すので数えない。{名前 => true}
+    # ref は String#+ を送り R3 で戻すので数えない。CALL の restore は vm_call_proc が C の関数から戻る枝 (VM_RETURN_C、RETURN と同じ ret の中) だけ。{名前 => true}
     RESTORE_OPS = File.readlines(File.expand_path("../../../fpga/v2/inventory/ops.tsv", __dir__), chomp: true, encoding: "UTF-8")
                       .reject { |l| l.start_with?("#") }.map { |l| l.split("\t", -1) }
                       .select { |r| r[7].to_s.split.include?("case") && r[3].split.any? { |x| !x.include?("@") || (x.start_with?("L_") && !x.match?(/\AL_(OP_\w+_BODY|OP_RETURN|RETURN|CHECKPOINT|SENDB|RAISE)/)) } }
-                      .map(&:first).reject { |n| n.start_with?("RET", "EXT") || n == "BREAK" || n == "ADD" }.to_h { |n| [n, true] }.freeze
+                      .map(&:first).reject { |n| n.start_with?("RET", "EXT") || n == "BREAK" || n == "ADD" || n == "CALL" }.to_h { |n| [n, true] }.freeze
 
     # 回路が自分で実行する命令 (ほかは罠)
     HW_OPS = %w[
@@ -125,7 +125,8 @@ module FpgaV2
     # 板のモデル (mmio、board.rb)。番地が MMIO_BASE 以上の __fpga_ld32 / __fpga_st32 はここへ
     def board = @board ||= Board.new
 
-    def initialize(image, max_steps: 10_000_000)
+    # gc_check: GC の検査 (gc_check.rb) を付ける。stress の像 (D87) はいつも付く
+    def initialize(image, max_steps: 100_000_000, gc_check: false)
       @m = Ref.buffer(image)
       @max = max_steps
       @steps = 0
@@ -134,7 +135,8 @@ module FpgaV2
       @cache = {}
       @dcache = {}
       h = ->(k) { r32(IMG.fetch(k) * WORD) }
-      # 回路のレジスタに当たるもの (mrb_state と mrb_context から起動の時に読む定数の番地)
+      # 回路のレジスタに当たるもの (mrb_state と mrb_context から起動の時に読む定数の番地)。context のレジスタ (@ctx と、その stbase と stend)
+      # は起動の root の context から始め、__fpga_vm_exec で mrb_state.c を読み直し、抜ける時に c->prev へ戻る (vm_exec、vm_exec_leave)
       @heap_start = h.(:heap_start)
       @ctx = h.(:c)
       @stbase = r32(@ctx + CTX_STBASE)
@@ -146,6 +148,11 @@ module FpgaV2
       @object = h.(:object_class)
       @f = nil
       @ai = 0 # 今の活性化の ai (mrb_vm_exec の C の局所変数、記憶の正本は SKIP のフレームの CI_AI、D82)
+      return if h.(:gc_stress_programs).zero? && !gc_check
+
+      # stress の像 (D87) は検査も (gc_check.rb: 各 GC の後の到達、gray stack の tt、解放後の使用。計画 S6 §3.6 / §9.4)
+      singleton_class.prepend(GcCheck)
+      gc_check_init
     end
 
     # ref の CRuby 側に持つもの (計画 S2b: 回路のレジスタ・cache・定数の番地だけ。機械の状態は記憶の中)。ref_test が確かめる。
@@ -366,10 +373,11 @@ module FpgaV2
       when "LOADSELF" then setreg(a, reg(0))
       when "LOADTRUE" then setreg(a, TRUE_)
       when "LOADFALSE" then setreg(a, FALSE_)
-      when "JMP" then jump(@pc_next + s16(a))
-      when "JMPIF" then jump(@pc_next + s16(b)) if truthy?(reg(a))
-      when "JMPNOT" then jump(@pc_next + s16(b)) unless truthy?(reg(a))
-      when "JMPNIL" then jump(@pc_next + s16(b)) if reg(a)[0] == TAG_NIL
+      # 飛ぶ jump は切り替えの所 (vm.c の OP_JMP ほかの RETURN_IF_TASK_STOPPED)
+      when "JMP" then (jump(@pc_next + s16(a)); task_check unless @f.fw)
+      when "JMPIF" then (jump(@pc_next + s16(b)); task_check unless @f.fw) if truthy?(reg(a))
+      when "JMPNOT" then (jump(@pc_next + s16(b)); task_check unless @f.fw) unless truthy?(reg(a))
+      when "JMPNIL" then (jump(@pc_next + s16(b)); task_check unless @f.fw) if reg(a)[0] == TAG_NIL
       when "SEND" then send_op(a, irep_sym(@f.irep, b), c, false, fcall: false)
       when "SENDB" then send_op(a, irep_sym(@f.irep, b), c, true, fcall: false)
       when "SSEND" then (move(a, 0); send_op(a, irep_sym(@f.irep, b), c, false, fcall: true))
@@ -567,7 +575,20 @@ module FpgaV2
         return call_entry(e[0], a, n, sym, ret_pc, dst, fcall, e[1])
       end
       @stats[:mcache_miss] += 1
+      # firmware の helper (__fpga_、C の関数の直接の呼び出し、D14) を self に呼ぶ所は、self が Object の子でなくても (BasicObject の子)
+      # Object の表から引く。C の関数は self のクラスに依らない
+      cls = @object if fcall == true && fpga_sym?(sym) && !below_object?(cls)
       trap_call("__fpga_trap_lookup", [obj(cls), [TAG_SYM, sym]], resume: [:send, a, n, sym, ret_pc, dst, fcall], above: a + wlen(n) + 2)
+    end
+
+    # クラス c の親の鎖に Object があるか
+    def below_object?(c)
+      until c.zero?
+        return true if c == @object
+
+        c = r32(c + C_SUPER)
+      end
+      false
     end
 
     # メソッド表の値 (Proc の番地 | 可視性) を呼ぶ。private は fcall でなければ見つからないのと同じ (mruby の vm.c: NoMethodError)
@@ -612,10 +633,20 @@ module FpgaV2
     end
 
     def call_proc(pr, a, n, mid, ret_pc, dst = nil, found = nil, via: :send)
+      if (r32(pr + P_FLAGS) & PROC_ALIAS) != 0 # vm.c の MRB_PROC_RESOLVE_ALIAS: 元の名前と、元の Proc の見つかったクラスで呼ぶ
+        mid = r32(pr + P_BODY)
+        found = alias_owner(pr, found || r32(pr + P_TCLASS))
+        pr = r32(pr + P_UPPER)
+      end
       case r32(pr + P_FLAGS) & 3
       when PROC_PRIM
         raise Error, "primitive procs with dst" if dst
         prim_call(r32(pr + P_BODY), a, n & CALL_ARGS)
+        # C の関数の戻り (vm.c の OP_SEND の cfunc epilogue の RETURN_IF_TASK_STOPPED)。続きは次の命令から
+        if !@f.fw && task_stopped?
+          @f.pc = @pc_next
+          vm_exec_leave(NIL)
+        end
       when PROC_IVGET, PROC_IVSET # attr_reader / attr_writer (class.c の attr の C の closure): 罠で iv を読み書きする
         @pc_next = ret_pc
         want = (r32(pr + P_FLAGS) & 3) == PROC_IVGET ? 0 : 1 # reader は MRB_PROC_NOARG、writer は mrb_get_arg1
@@ -627,7 +658,29 @@ module FpgaV2
         push_frame(pr, a, n, kind: :call, mid: mid, ret_pc: ret_pc, dst: dst, tclass: found, via: via)
         b = rv(@stbase + (@f.bp + wlen(n) + 1) * VALUE)
         w32(@f.addr + CI_BLK, b[1]) if b[0] == TAG_OBJ && (r32(b[1] + H_FLAGS) & 0xFF) == TT[:PROC]
+        task_check unless @f.fw # method の入口 (vm.c の OP_SEND の irep の道の RETURN_IF_TASK_STOPPED)
       end
+    end
+
+    # vm.c の ci_set_alias_owner: 別名の Proc の target_class (元のメソッドの見つかったクラス、prepend の後は origin)。
+    # module (か その iclass) なら、呼ぶフレームの target_class k (別名の見つかったクラス) の祖先の中のその module の iclass
+    def alias_owner(alias_pr, k)
+      owner = r32(alias_pr + P_TCLASS)
+      return k if owner.zero?
+      if (r32(owner + H_FLAGS) & CLASS_IS_PREPENDED) != 0 # MRB_CLASS_ORIGIN
+        owner = r32(owner + C_SUPER)
+        owner = r32(owner + C_SUPER) while (r32(owner + H_FLAGS) & CLASS_IS_ORIGIN).zero?
+      end
+      t = r32(owner + H_FLAGS) & 0xFF
+      if t == TT[:MODULE] || t == TT[:ICLASS]
+        mod = t == TT[:MODULE] ? owner : r32(owner + H_CLASS)
+        c = k
+        c = r32(c + C_SUPER) while !c.zero? && !((r32(c + H_FLAGS) & 0xFF) == TT[:ICLASS] && r32(c + H_CLASS) == mod)
+        if !c.zero? then owner = c
+        elsif t == TT[:MODULE] then return k
+        end
+      end
+      owner
     end
 
     # フレームを積む。呼んだ側は ret_pc から続ける。dst は結果を置く呼んだ側のレジスタ (nil は呼ばれた側の R0 = 呼んだ側の R[a])
@@ -743,7 +796,8 @@ module FpgaV2
     # vm.c の mrb_gc_arena_restore(mrb, ai)
     def arena_restore(ai = @ai) = w32(ARENA_IDX_AT, ai)
 
-    # 活性化の ai: ci から下で一番近い CINFO_SKIP のフレームの CI_AI (無ければ起動の 0)
+    # 活性化の ai: ci から下で一番近い CINFO_SKIP のフレームの CI_AI。無ければ context の cibase の CI_AI
+    # (task の context は __fpga_vm_exec の時の ai、root の起動のフレームは 0)
     def activation_ai(ci)
       base = r32(@ctx + CTX_CIBASE)
       while ci >= base
@@ -751,7 +805,8 @@ module FpgaV2
 
         ci -= CI_SIZE
       end
-      0
+      saved = r32(base + CI_AI)
+      saved.zero? ? 0 : (saved & ~CI_AI_PROTECT) - 1
     end
 
     # gc.c の mrb_gc_protect: 即値と RED の物は積まない。arena はいつも 1 つ空いている (D91) ので確保は要らない
@@ -805,17 +860,62 @@ module FpgaV2
     end
 
     # --- 確保の速い道 (gc.c の mrb_obj_alloc_core の freelist から外す所、計画 S6 §5.1)。記憶の中の mrb_gc を読み書きする
-    GC_AT = %i[gc_debt gc_debt_lo gc_free_heaps gc_live gc_arena gc_arena_capa gc_arena_idx gc_current_white_part].to_h { |k| [k, IMG.fetch(k) * WORD] }.freeze
+    GC_AT = %i[gc_debt gc_debt_lo gc_free_heaps gc_live gc_arena gc_arena_capa gc_arena_idx gc_current_white_part gc_state gc_gray_stack gc_gray_stack_top
+               gc_gray_overflow].to_h { |k| [k, IMG.fetch(k) * WORD] }.freeze
+
+    # --- write barrier の回路 (gc.c の mrb_write_barrier / mrb_field_write_barrier の写し。回路が物へ書く命令: SETUPVAR と、容量の中の
+    # ARYPUSH / ARYCAT。計画 S6 §5.1。firmware の写しは gc.rb の __fpga_write_barrier / __fpga_field_write_barrier)
+    def gc_color(o) = (r32(o + H_FLAGS) >> H_COLOR_SHIFT) & GC_COLOR_MASK
+
+    def gc_paint(o, color)
+      w32(o + H_FLAGS, (r32(o + H_FLAGS) & ~(GC_COLOR_MASK << H_COLOR_SHIFT)) | (color << H_COLOR_SHIFT))
+    end
+
+    # gray stack に積む (add_gray_list の後ろ半分。溢れたら gray_overflow)
+    def gray_push(o)
+      top = r32(GC_AT[:gc_gray_stack_top])
+      if top < MRB_GRAY_STACK_SIZE
+        w32(GC_AT[:gc_gray_stack] + top * WORD, o)
+        w32(GC_AT[:gc_gray_stack_top], top + 1)
+      else
+        w32(GC_AT[:gc_gray_overflow], 1)
+      end
+    end
+
+    # C: src/gc.c mrb_write_barrier
+    def write_barrier(o)
+      return unless gc_color(o) == GC_BLACK
+
+      gc_paint(o, GC_GRAY)
+      gray_push(o)
+    end
+
+    # C: src/gc.c mrb_field_write_barrier (include/mruby.h mrb_field_write_barrier_value)
+    def field_write_barrier_value(o, v)
+      return unless v[0] == TAG_OBJ && gc_color(o) == GC_BLACK
+
+      c = gc_color(v[1])
+      return unless c.anybits?(GC_WHITES) && c != GC_RED
+
+      if r32(GC_AT[:gc_state]) == MRB_GC_STATE_MARK
+        gc_paint(v[1], GC_GRAY) # add_gray_list
+        gray_push(v[1])
+      else
+        gc_paint(o, r32(GC_AT[:gc_current_white_part]))
+      end
+    end
 
     def gc_debt = s64((r32(GC_AT[:gc_debt]) << 32) | r32(GC_AT[:gc_debt_lo]))
 
     # 枠を 1 つ、罠に落ちずに作れるか (負債が正にならない、free_heaps が空でない、arena に積んでも 1 つ空く D91)
     def obj_alloc_fast?
-      gc_debt + 1 <= 0 && !r32(GC_AT[:gc_free_heaps]).zero? && r32(GC_AT[:gc_arena_idx]) + 2 <= r32(GC_AT[:gc_arena_capa])
+      stress = r32(IMG.fetch(:gc_stress) * WORD)
+      (stress.zero? || r32(IMG.fetch(:gc_stress_count) * WORD) + 1 < stress) && gc_debt + 1 <= 0 && !r32(GC_AT[:gc_free_heaps]).zero? && r32(GC_AT[:gc_arena_idx]) + 2 <= r32(GC_AT[:gc_arena_capa])
     end
 
     # 枠を 1 つ (obj_alloc_fast? を確かめてから)。回路は負債を数え、freelist から外し、live を数え、arena に積み、0 で埋めて見出しを書く
     def obj_alloc(tt, cls)
+      w32(IMG.fetch(:gc_stress_count) * WORD, r32(IMG.fetch(:gc_stress_count) * WORD) + 1) unless r32(IMG.fetch(:gc_stress) * WORD).zero?
       d = gc_debt + 1
       w32(GC_AT[:gc_debt], d >> 32)
       w32(GC_AT[:gc_debt_lo], d)
@@ -834,8 +934,14 @@ module FpgaV2
       p
     end
 
+    # GC の collecting の間は物を作らない (C は作れるが、firmware に RData の dfree が無いので作る道が無い。ref だけの検査、乖離表 D137)
+    def no_alloc_while_collecting!
+      raise Error, "object allocation while the GC is collecting (plan S6 section 3.5: firmware has no RData dfree)" unless r32(IMG.fetch(:gc_collecting) * WORD).zero?
+    end
+
     # 空の配列 (ary_new_capa(0): 枠だけ、中身の番地 0、容量 0)。速い道の条件を確かめてから
     def new_array_fast
+      no_alloc_while_collecting!
       @stats[:array_alloc] += 1
       obj(obj_alloc(TT[:ARRAY], r32(@core + CORE_ARRAY * WORD)))
     end
@@ -879,7 +985,7 @@ module FpgaV2
     def ret(v)
       done = @f
       cipop(done.addr)
-      raise Halt if done.addr == r32(@ctx + CTX_CIBASE)
+      return ret_base(v) if done.addr == r32(@ctx + CTX_CIBASE)
       saved = r32(done.addr + CI_AI)
       skip = r8(done.addr + CI_CCI) == CINFO_SKIP
       w32(@ctx + CTX_CI, done.addr - CI_SIZE)
@@ -899,6 +1005,18 @@ module FpgaV2
       elsif done.kind != :trap && !@f.fw # R3 (C の関数の後、shrink は D94) と、Ruby から Ruby への戻り (L_RETURN の restore)
         arena_restore
       end
+      # C の関数の戻り (vm.c の OP_SEND の cfunc epilogue の RETURN_IF_TASK_STOPPED): firmware の def と attr の罠から Ruby のフレームへ
+      task_check if done.fw && !@f.fw && (done.kind == :call || done.resume[0] == :value)
+    end
+
+    # context の cibase のフレームが戻った。root は起動の終わり。task は vm.c の L_RETURN の ci == cibase (toplevel の戻り):
+    # TASK_STOP、arena を mrb_vm_exec の ai に戻し、__fpga_vm_exec を呼んだ firmware のフレームへ値を返す
+    def ret_base(v)
+      raise Halt if @ctx == r32(ROOT_C_AT)
+
+      w32(@ctx + CTX_STATUS, TASK_STOPPED)
+      arena_restore(activation_ai(@f.addr))
+      vm_exec_leave(v)
     end
 
     # 罠から戻った: resume のとおり続ける (呼んだ側の pc は push_frame で ret_pc にしてある)
@@ -931,10 +1049,133 @@ module FpgaV2
       dispatch(a, sym_id("method_missing"), n + 1, ret_pc, dst: dst, fcall: true)
     end
 
+    # OP_STOP: __fpga_run のフレームは nil を返す。task の cibase は mrb->exc か regs[irep->nlocals] を返して task を終える (TASK_STOP、ret_base)
     def stop
-      return trap_call("__fpga_op_stop", [NIL]) if @f.kind == :run && (catch? || env_to_close?(@f.addr))
-      return ret(NIL) if @f.kind == :run
-      raise Halt
+      task = @f.addr == r32(@ctx + CTX_CIBASE) && @ctx != r32(ROOT_C_AT)
+      return raise(Halt) unless @f.kind == :run || task
+
+      exc = r32(EXC_AT)
+      v = !task ? NIL : (exc.zero? ? reg(r16(@f.irep + I_NLOCALS)) : obj(exc))
+      return trap_call("__fpga_op_stop", [v]) if catch? || env_to_close?(@f.addr)
+
+      ret(v)
+    end
+
+    # --- task の context の切り替え (vm.c の mrb_vm_exec と RETURN_IF_TASK_STOPPED、計画 S7-6)
+    IMG_C_AT = IMG.fetch(:c) * WORD
+    ROOT_C_AT = IMG.fetch(:root_c) * WORD
+    EXC_AT = IMG.fetch(:exc) * WORD
+    SWITCHING_AT = IMG.fetch(:task_switching) * WORD
+    ITERATING_AT = IMG.fetch(:gc_iterating) * WORD
+    TASK_RAISE_AT = IMG.fetch(:task_raise) * WORD
+
+    # __fpga_vm_exec(proc, pc): mrb_vm_exec。firmware (execute_task) が mrb->c に置いた context を回路の context のレジスタに読み、
+    # その ci を proc と pc から走らせる。ai はその時の arena_idx で、cibase の CI_AI に置く (D82)。呼んだ firmware のフレームは
+    # SEND の所で待ち (pc を進めない)、vm_exec_leave が結果を SEND の R[a] に置いて次へ進める (C の関数の呼び出しの戻りと同じ)
+    def vm_exec(pr, pc)
+      c = r32(IMG_C_AT)
+      raise Error, "__fpga_vm_exec on the context it already runs" if c == @ctx
+
+      @ctx = c
+      @stbase = r32(c + CTX_STBASE)
+      @stend = r32(c + CTX_STEND)
+      w32(EXC_AT, 0) # mrb->exc = NULL
+      ci = r32(c + CTX_CI)
+      w32(ci + CI_PROC, pr)
+      w32(ci + CI_PC, pc)
+      @f = Ci.new(self, ci)
+      @ai = arena_idx
+      w32(r32(c + CTX_CIBASE) + CI_AI, @ai + 1)
+      @jumped = true
+      @stats[:vm_exec] += 1
+      # Task#raise を受けた task は止まった所から上げる (mrb->task.raise を mrb->exc にして L_RAISE)。上げるのは firmware の mrb_exc_raise の罠
+      raise_exc = r32(TASK_RAISE_AT)
+      unless raise_exc.zero?
+        w32(TASK_RAISE_AT, 0)
+        @pc_next = @f.pc
+        return trap_call("__fpga_exc_raise", [obj(raise_exc)])
+      end
+      task_check unless @f.fw # INIT_DISPATCH の RETURN_IF_TASK_STOPPED
+    end
+
+    # mrb_vm_exec から C の呼んだ側へ戻る: 回路の context を c->prev (execute_task が置いた scheduler の context) に戻し、
+    # __fpga_vm_exec の SEND の R[a] に v を置いて次の命令へ。mrb->c は呼んだ firmware が戻す
+    def vm_exec_leave(v)
+      prev = r32(@ctx + CTX_PREV)
+      raise Error, "leaving mrb_vm_exec of a context with no prev" if prev.zero?
+
+      @ctx = prev
+      @stbase = r32(prev + CTX_STBASE)
+      @stend = r32(prev + CTX_STEND)
+      @f = Ci.new(self, r32(prev + CTX_CI))
+      i = fetch[3]
+      setreg(i.a, v)
+      @f.pc = i.next_pc
+      @jumped = true
+      @ai = activation_ai(@f.addr)
+    end
+
+    # RETURN_IF_TASK_STOPPED の条件: task の context で、(switching かつ例外が飛んでおらず ObjectSpace を回しておらず C の関数の中でない)
+    # か、context が STOPPED
+    def task_stopped?
+      return false if @ctx == r32(ROOT_C_AT)
+      return true if r32(@ctx + CTX_STATUS) == TASK_STOPPED
+
+      !r32(SWITCHING_AT).zero? && r32(EXC_AT).zero? && r32(ITERATING_AT).zero? && !across_c_boundary?
+    end
+
+    # 切り替えの所 (ci->pc が次に走る命令を指す所): 条件が立てば __fpga_vm_exec を呼んだ firmware のフレームへ nil で戻る
+    def task_check
+      return unless task_stopped?
+      return stopped_inner_return if across_c_boundary?
+
+      @stats[:task_switch] += 1
+      vm_exec_leave(NIL)
+    end
+
+    # STOPPED の task が C の関数の中 (入れ子の mrb_vm_exec) にいる: 内側の mrb_vm_exec が nil で C の関数へ戻る。
+    # 一番近い C の関数の写し (firmware のフレーム) か cci > 0 のフレームの活性化の頭のフレームから nil を返し、その上のフレームは捨てる。
+    # C は ci を戻さずに返る (task は終わるので使わない)。C の関数は続き、Ruby のフレームへ戻る所で外側の mrb_vm_exec が戻る (D141)
+    def stopped_inner_return
+      base = r32(@ctx + CTX_CIBASE)
+      ci = @f.addr
+      head = nil
+      while ci > base
+        trap = TRAP_CONTS.include?(r8(ci + CI_CONT))
+        by_trap = TRAP_CONTS.include?(r8(ci - CI_SIZE + CI_CONT))
+        fw = r32(r32(ci + CI_PROC) + P_BODY) < @heap_start
+        if !trap && fw
+          head = ci + CI_SIZE
+          break
+        end
+        if !trap && r8(ci + CI_CCI) > 0 && !by_trap
+          head = ci
+          break
+        end
+        ci -= CI_SIZE
+      end
+      raise Error, "no C function activation to return from" unless head && head <= @f.addr
+
+      @stats[:task_switch] += 1
+      return trap_call("__fpga_unwind_close", [int(head), NIL, TRUE_]) if envs_to_close?(head, true)
+
+      unwind_ret(head, NIL)
+    end
+
+    # vm.c の mrb_task_across_c_boundary: cibase より上に cci > 0 のフレームか firmware のフレーム (C の関数の写し) がある。
+    # 命令の罠のフレーム (D11 の続きの種類が CONT_ADVANCE ほか) は vm.c の中の道なので数えない (D105)
+    TRAP_CONTS = [CONT_ADVANCE, CONT_SEND, CONT_VALUE, CONT_KWSEND, CONT_BLKSEND].freeze
+    def across_c_boundary?
+      base = r32(@ctx + CTX_CIBASE)
+      ci = @f.addr
+      while ci > base
+        trap = TRAP_CONTS.include?(r8(ci + CI_CONT))
+        by_trap = TRAP_CONTS.include?(r8(ci - CI_SIZE + CI_CONT)) # 罠が呼んだフレームの cci (CINFO_SKIP) も
+        return true if !trap && ((r8(ci + CI_CCI) > 0 && !by_trap) || r32(r32(ci + CI_PROC) + P_BODY) < @heap_start)
+
+        ci -= CI_SIZE
+      end
+      false
     end
 
     # --- 回路が持たない命令: __fpga_op_<名前>(a, b, c)
@@ -981,6 +1222,7 @@ module FpgaV2
           when "__fpga_shl" then int(s64(args[0][1] << args[1][1]))
           when "__fpga_shr" then int(args[0][1] >> args[1][1])
           when "__fpga_copy" then (put_bytes(args[0][1], bytes_at(args[1][1], args[2][1])); NIL) # 記憶の写し (dst, src, n)
+          when "__fpga_fill" then (@m.clear(args[1][1], args[0][1], args[2][1]) if args[2][1].positive?; NIL) # 記憶を 1 バイトで埋める (memset、D17。dst, byte, n)
           when "__fpga_core" then obj(r32(@core + args[0][1] * WORD)) # 組み込みのクラスの表
           when "__fpga_rem" then int(args[0][1].remainder(args[1][1])) # 0 に向けて切った剰余 (C の %、除算器の余り)。0 で割るのは呼ぶ側が調べる
           when "__fpga_halt" then raise Halt
@@ -991,7 +1233,10 @@ module FpgaV2
             return trap_call("__fpga_unwind_close", [args[0], args[1], TRUE_], above: a + n + 2) if envs_to_close?(args[0][1], true)
             return unwind_ret(args[0][1], args[1])
           when "__fpga_run" then return run_irep(args[0][1], args[1], a) # (proc, self): Proc は firmware が作る (load.c の mrb_load_exec)
+          when "__fpga_vm_exec" then return vm_exec(args[0][1], args[1][1]) # (proc, pc): 今の mrb->c の ci から (vm.c の mrb_vm_exec)
           when "__fpga_obj_alloc" # (tt, cls): 枠を 1 つ。速い道に乗らなければ primitive ごと firmware の mrb_obj_alloc_core へ
+            no_alloc_while_collecting!
+
             unless obj_alloc_fast?
               @stats[:obj_alloc_trap] += 1
               return trap_call("__fpga_obj_alloc_core", [args[0], args[1]], resume: [:value, a], above: a + n + 2)
@@ -1115,7 +1360,10 @@ module FpgaV2
     # OP_SETUPVAR: uvenv(c)[b] = R[a]
     def setupvar(a, b, c)
       e = uvenv(c)
-      wv(r32(e + E_STACK) + b * VALUE, reg(a)) if e && b < env_len(e)
+      return unless e && b < env_len(e)
+
+      wv(r32(e + E_STACK) + b * VALUE, reg(a))
+      write_barrier(e) # vm.c OP_SETUPVAR
     end
 
     # OP_BLKPUSH (vm.c の vm_op_blkpush): 外の枠のブロックを R[a] へ。無ければ LocalJumpError (罠)
@@ -1161,6 +1409,7 @@ module FpgaV2
       (nargs...nregs).each { |k| setreg(k, NIL) }
       setreg(0, rv(r32(env + E_STACK))) if envset
       jump(0)
+      task_check unless @f.fw # block の入口 (vm.c の OP_CALL と OP_BLKCALL の RETURN_IF_TASK_STOPPED)
     end
 
     # vm.c の cipop の mrb_env_unshare: 戻るフレームの env がスタックを指していれば、中身を写して閉じる
@@ -1187,6 +1436,7 @@ module FpgaV2
       return trap_op(i) if r32(x[1] + A_LEN) + r32(v[1] + A_LEN) > r32(x[1] + A_CAPA) # ary_expand_capa (確保)
 
       ary_append(x[1], ary_values(v[1]))
+      write_barrier(x[1]) # array.c ary_concat
     end
 
     def arypush(i, a, b)
@@ -1194,7 +1444,9 @@ module FpgaV2
       return trap_op(i) unless array?(x)
       return trap_op(i) if r32(x[1] + A_LEN) + b > r32(x[1] + A_CAPA) # ary_expand_capa (確保)
 
-      ary_append(x[1], (1..b).map { |k| reg(a + k) })
+      vals = (1..b).map { |k| reg(a + k) }
+      ary_append(x[1], vals)
+      vals.each { |v| field_write_barrier_value(x[1], v) } # array.c mrb_ary_push
     end
 
     # 配列の後ろに足す (array.c の mrb_ary_push / mrb_ary_concat の容量の中の所。容量を越えるのは罠)
@@ -1215,3 +1467,5 @@ module FpgaV2
     end
   end
 end
+
+require_relative "gc_check"

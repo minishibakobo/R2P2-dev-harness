@@ -1,4 +1,4 @@
-require "minitest/autorun"
+require_relative "../test_helper"
 require "fiddle"
 require_relative "build"
 
@@ -13,6 +13,8 @@ class FpgaV2SoftFloatTest < Minitest::Test
   ROUND = Fiddle::Function.new(LIBM["round"], [D], D)
   TRUNC = Fiddle::Function.new(LIBM["trunc"], [D], D)
   FMOD = Fiddle::Function.new(LIBM["fmod"], [D, D], D)
+  # float の引数に渡すと Fiddle が C の (float) で cast し、ldexpf(x, 0) はその値を返す (CRuby の pack("e") は FLT_MAX を越えると無限大にする)
+  LDEXPF = Fiddle::Function.new(LIBM["ldexpf"], [Fiddle::TYPE_FLOAT, Fiddle::TYPE_INT], Fiddle::TYPE_FLOAT)
 
   def self.bits(f) = [f].pack("d").unpack1("q")
   def self.flo(b) = [b].pack("q").unpack1("d")
@@ -39,6 +41,7 @@ class FpgaV2SoftFloatTest < Minitest::Test
 
   # pairs の各組に firmware の helper を当てた結果 (Integer の並び)
   def run_fw(helper, xs, ys = nil)
+    skip_without_mrbc!
     src = +"xs = [#{xs.join(', ')}]\n"
     src << "ys = [#{ys.join(', ')}]\n" if ys
     src << "i = 0\nwhile i < xs.size\n"
@@ -120,6 +123,39 @@ class FpgaV2SoftFloatTest < Minitest::Test
       bits((x.to_r**y.to_i).to_f) # 正確な値を丸める
     end
     check("__fpga_f64_pow", got, want, xs.zip(ys))
+  end
+
+  # (float)d: C の (float) の cast (Fiddle の float の引数) とビットで同じ。NaN は NaN であることだけ
+  def test_f64_to_f32
+    rng = Random.new(14)
+    xs = operands(rng, 400) + [3.4028235e38, 3.4028236e38, 3.40282357e38, 1.17549435e-38, 1.17549428e-38, 1.4e-45, 0.7e-45, 0.71e-45,
+                               2.1e-45, 16777217.0, 16777219.0, 1.0 + 2.0**-24, 1.0 + 3 * 2.0**-24].map { |f| bits(f) }
+    got = run_fw("__fpga_f64_to_f32", xs)
+    xs.zip(got).each do |x, g|
+      want = [LDEXPF.call(flo(x), 0)].pack("e").unpack1("L<")
+      if flo(x).nan?
+        assert_equal 0x7F800000, g & 0x7F800000, "(float)NaN: got #{g}"
+        refute_equal 0, g & 0x7FFFFF, "(float)NaN: got #{g}"
+      else
+        assert_equal want, g, "(float)#{flo(x)}: want #{want}, got #{g}"
+      end
+    end
+  end
+
+  # (double)f: CRuby の unpack1("e") と同じ (正確。NaN は NaN であることだけ)
+  def test_f32_to_f64
+    rng = Random.new(15)
+    xs = [0, 0x80000000, 1, 0x807FFFFF, 0x7F7FFFFF, 0x00800000, 0x7F800000, 0xFF800000, 0x7FC00000, 0x7F800001, 0x3F800000] +
+         Array.new(300) { rng.rand(0...(2**32)) }
+    got = run_fw("__fpga_f32_to_f64", xs)
+    xs.zip(got).each do |x, g|
+      want = [x].pack("L<").unpack1("e")
+      if want.nan?
+        assert flo(g).nan?, "(double)#{x}: want NaN, got #{flo(g)}"
+      else
+        assert_equal bits(want), g, "(double)#{x}: want #{want}, got #{flo(g)}"
+      end
+    end
   end
 
   # 比べる: -1、0、1、NaN なら 2

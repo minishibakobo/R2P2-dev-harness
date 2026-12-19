@@ -59,40 +59,69 @@ class Object
   end
 
   # iv の表を行の順に辿る (mruby は symbol の番号の順に並べた表。順は D06 / D07)
+  # 値の inspect は Ruby を走らせ、その中で iv が増減して表の行が移る (GHSA-j6fq-xj4w-877x)。
+  # C は key を先に写し、表が変わっていれば key ごとに今の表から引き直す。ここは表が開番地法なので、いつも今の表から key で引く
   # C: src/kernel.c inspect_i (D06)
   def __fpga_inspect_ivs(ci, obj)
     t = __fpga_ld32(__fpga_addr(obj) + 60) # L:IV
     return nil if t == 0 || __fpga_ld32(t + 0) == 0 # L:MT_COUNT
-    str = "#<" # C は "-<" で始めて最初の iv で '#' に書き換える
-    __fpga_str_cat_str(str, __fpga_mod_to_s(__fpga_obj_class(obj)))
-    __fpga_str_cat_str(str, ":")
-    __fpga_str_cat_str(str, __fpga_ptr_to_str(__fpga_addr(obj)))
-    if __fpga_recursive_method_p(ci, __fpga_addr(:inspect), obj, nil) # MRB_RECURSIVE_UNARY_P
-      __fpga_st8(__fpga_ld32(__fpga_addr(str) + 16), 45) # L:S_PTR '-' のまま
-      __fpga_str_cat_str(str, " ...>")
-      return str
-    end
     capa = __fpga_ld32(t + 4) # L:MT_CAPA
     rows = __fpga_ld32(t + 8) # L:MT_ROWS
-    first = true
+    keys = []
     k = 0
     while k < capa
       sym = __fpga_ld32(rows + k * 20) # L:IV_ENTRY
-      if sym < 4294967295 # L:MT_EMPTY
-        __fpga_str_cat_str(str, first ? " " : ", ")
-        first = false
-        __fpga_str_cat_str(str, __fpga_sym_str(sym))
-        __fpga_str_cat_str(str, "=")
-        __fpga_str_cat_str(str, __fpga_inspect(__fpga_ldv(rows + k * 20 + 4))) # L:IV_ENTRY
-      end
+      keys.__fpga_push1(sym) if sym < 4294967295 # L:MT_EMPTY
       k += 1
     end
+    str = nil
+    first = true
+    n = __fpga_alen(keys)
+    k = 0
+    while k < n
+      sym = __fpga_aref(keys, k)
+      k += 1
+      row = __fpga_tbl_find(__fpga_ld32(__fpga_addr(obj) + 60), sym) # L:IV 今の表から
+      next if row == 0
+      v = __fpga_ldv(row + 4)
+      v = __fpga_ldv(row + 4)
+      next unless __fpga_iv_name_sym_p(sym) # 名前が '@' で書けない iv は載せない
+      if str.nil?
+        str = "#<" # C は "-<" で始めて最初の iv で '#' に書き換える
+        __fpga_str_cat_str(str, __fpga_mod_to_s(__fpga_obj_class(obj)))
+        __fpga_str_cat_str(str, ":")
+        __fpga_str_cat_str(str, __fpga_ptr_to_str(__fpga_addr(obj)))
+        if __fpga_recursive_method_p(ci, __fpga_addr(:inspect), obj, nil) # MRB_RECURSIVE_UNARY_P
+          __fpga_str_cat_str(str, " ...")
+          break
+        end
+      end
+      __fpga_str_cat_str(str, first ? " " : ", ")
+      first = false
+      __fpga_str_cat_str(str, __fpga_sym_str(sym))
+      __fpga_str_cat_str(str, "=")
+      __fpga_str_cat_str(str, __fpga_inspect(v))
+    end
+    return nil if str.nil?
     __fpga_str_cat_str(str, ">")
+    str
   end
 
   # iv の表を写す (dest の表を新しく作る)
   # C: src/variable.c mrb_iv_copy (D06)
   def __fpga_iv_copy(dest, obj)
+    unless __fpga_iv_p(obj)
+      # 枠の無い型は、dest が自分の entry を捨て、src の entry の写しを持つ
+      if __fpga_image(1110) > 0 && __fpga_giv_obj_p(obj) # L:IMG_giv
+        __fpga_gc_free_giv(__fpga_addr(dest)) if __fpga_gc_giv_p(__fpga_addr(dest))
+        t = __fpga_giv_tbl(obj, false)
+        if t > 0 && __fpga_ld32(t + 0) > 0 # L:MT_COUNT
+          __fpga_giv_store(__fpga_addr(dest), t)
+          __fpga_write_barrier(__fpga_addr(dest))
+        end
+      end
+      return
+    end
     t = __fpga_ld32(__fpga_addr(obj) + 60) # L:IV
     __fpga_st32(__fpga_addr(dest) + 60, 0) # L:IV
     return if t == 0
@@ -104,6 +133,7 @@ class Object
       __fpga_tbl_set(__fpga_iv_tbl(__fpga_addr(dest)), sym, __fpga_ldv(rows + k * 20 + 4)) if sym < 4294967295 # L:MT_EMPTY
       k += 1
     end
+    __fpga_write_barrier(__fpga_addr(dest))
   end
 
   # dup の中身: iv を持つ型は iv を写し、initialize_copy が Kernel のもの (mrb_obj_init_copy) でなければ送る
@@ -117,10 +147,20 @@ class Object
     if t == 9 || t == 10 # L:TT_CLASS L:TT_MODULE
       __fpga_copy_class(dest, obj)
       __fpga_iv_copy(dest, obj) # 名前 (__classname__) は C_NAME の欄なので写さない (D04)
+      __fpga_const_flags_copy(__fpga_addr(dest), __fpga_addr(obj))
       __fpga_st32(__fpga_addr(dest) + 24, 0) # L:C_NAME
       __fpga_st32(__fpga_addr(dest) + 28, 0) # L:C_OUTER
     end
     __fpga_iv_copy(dest, obj) if t == 8 || t == 11 || t == 12 || t == 13 || t == 14 # L:TT_OBJECT L:TT_SCLASS L:TT_HASH L:TT_CDATA L:TT_EXCEPTION
+    if t == 14 # L:TT_EXCEPTION the message and the backtrace live outside the instance variables
+      d = __fpga_addr(dest)
+      s = __fpga_addr(obj)
+      __fpga_st32(d + 8, __fpga_ld32(s + 8)) # L:EX_MESG
+      __fpga_st32(d + 12, __fpga_ld32(s + 12)) # L:EX_BACKTRACE
+      __fpga_field_write_barrier(d, __fpga_ld32(d + 8)) # L:EX_MESG
+      __fpga_field_write_barrier(d, __fpga_ld32(d + 12)) # L:EX_BACKTRACE
+    end
+    __fpga_iv_copy(dest, obj) unless __fpga_iv_p(obj) # 枠の無い型は側の表の entry を写す (mrb_obj_iv_slot_p)
     return if __fpga_func_basic_p(dest, __fpga_addr(:initialize_copy), Kernel)
     __fpga_sendv(dest, :initialize_copy, [obj], nil, true) # mrb_funcall_argv (private の initialize_copy も呼ぶ)
   end
@@ -264,12 +304,18 @@ module Kernel
     __fpga_any_to_s(self)
   end
 
+  # Kernel#dup (kernel.c の MRB_MT_ENTRY は mrb_obj_dup そのもの)
   # C: src/class.c mrb_obj_dup
   def dup
-    return self unless __fpga_tag(self) == 7 # L:TAG_OBJ mrb_immediate_p
-    __fpga_raise(TypeError, "can't dup singleton class") if __fpga_tt(__fpga_addr(self)) == 11 # L:TT_SCLASS
-    d = __fpga_obj(__fpga_slot(__fpga_addr(__fpga_obj_class(self)), __fpga_tt(__fpga_addr(self))))
-    __fpga_init_copy(d, self)
+    __fpga_obj_dup(self)
+  end
+
+  # C: src/class.c mrb_obj_dup
+  def __fpga_obj_dup(obj)
+    return obj unless __fpga_tag(obj) == 7 # L:TAG_OBJ mrb_immediate_p
+    __fpga_raise(TypeError, "can't dup singleton class") if __fpga_tt(__fpga_addr(obj)) == 11 # L:TT_SCLASS
+    d = __fpga_obj(__fpga_slot(__fpga_addr(__fpga_obj_class(obj)), __fpga_tt(__fpga_addr(obj))))
+    __fpga_init_copy(d, obj)
     d
   end
 
@@ -328,6 +374,17 @@ module Kernel
     __fpga_tag(self) == 7 ? __fpga_frozen_p(__fpga_addr(self)) : true # L:TAG_OBJ mrb_immediate_p
   end
 
+  # mrblib の Ruby のメソッド (gsub! など) が先頭で呼ぶ。MRB_MT_PRIVATE の印は付けない。error.c の mrb_check_frozen_value を含む
+  # C: src/kernel.c obj_check_frozen
+  def __check_frozen
+    if __fpga_tag(self) == 7 # L:TAG_OBJ mrb_immediate_p
+      __fpga_check_frozen(__fpga_addr(self))
+    else
+      __fpga_raisef(FrozenError, "can't modify frozen %T", [self]) # frozen_error
+    end
+    nil
+  end
+
   # C: src/kernel.c mrb_obj_init_copy
   def initialize_copy(orig)
     return self if __fpga_tag(orig) == __fpga_tag(self) && __fpga_int(orig) == __fpga_int(self) # mrb_obj_equal
@@ -351,9 +408,10 @@ class NilClass
     []
   end
 
-  # C: src/object.c nil_to_s
+  # frozen の空文字列 (mrb_str_new_frozen)。MRB_STR_CODERANGE の印は持たない (string.rb の utf8 の検査は毎回歩く)
+  # C: src/object.c mrb_nil_to_s
   def to_s
-    ""
+    __fpga_obj_freeze("")
   end
 
   # C: src/object.c false_and
@@ -398,12 +456,12 @@ class TrueClass
     obj2 ? false : true
   end
 
-  # C: src/object.c true_to_s
+  # C: src/object.c mrb_true_to_s
   def to_s
-    "true"
+    __fpga_obj_freeze("true") # mrb_str_new_lit_frozen
   end
 
-  alias inspect to_s # object.c は to_s と inspect に同じ関数 true_to_s を置く
+  alias inspect to_s # object.c は to_s と inspect に同じ関数 mrb_true_to_s を置く
 
   # C: src/object.c true_or
   def |(obj2)
@@ -422,12 +480,12 @@ class FalseClass
     obj2 ? true : false
   end
 
-  # C: src/object.c false_to_s
+  # C: src/object.c mrb_false_to_s
   def to_s
-    "false"
+    __fpga_obj_freeze("false") # mrb_str_new_lit_frozen
   end
 
-  alias inspect to_s # object.c は to_s と inspect に同じ関数 false_to_s を置く
+  alias inspect to_s # object.c は to_s と inspect に同じ関数 mrb_false_to_s を置く
 
   # C: src/object.c false_or
   def |(obj2)
@@ -457,5 +515,77 @@ class Module
       c = __fpga_ld32(c + 8) # L:C_SUPER
     end
     false
+  end
+end
+
+class Object
+  # --- データのオブジェクト (src/etc.c)。type は mrb_data_type の番号 (C は構造体の番地、D108)
+  # C: src/etc.c mrb_data_object_alloc
+  def __fpga_data_object_alloc(klass, ptr, type)
+    data = __fpga_slot(klass, 13) # L:TT_CDATA MRB_OBJ_ALLOC(mrb, MRB_TT_CDATA, klass)
+    __fpga_st32(data + 12, ptr) # L:D_DATA
+    __fpga_st32(data + 8, type) # L:D_TYPE
+    data
+  end
+
+  # C: src/etc.c mrb_data_check_type
+  def __fpga_data_check_type(obj, type)
+    __fpga_check_type_data(obj) unless __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 13 # L:TAG_OBJ L:TT_CDATA mrb_data_p
+    t2 = __fpga_ld32(__fpga_addr(obj) + 8) # L:D_TYPE
+    return if t2 == type
+    if t2 > 0
+      __fpga_raisef(TypeError, "wrong argument type %s (expected %s)", [__fpga_data_struct_name(t2), __fpga_data_struct_name(type)])
+    else
+      __fpga_raisef(TypeError, "uninitialized %t (expected %s)", [obj, __fpga_data_struct_name(type)])
+    end
+  end
+
+  # Task の物でない、data が別の型の時は 0 (NULL)
+  # C: src/etc.c mrb_data_check_get_ptr
+  def __fpga_data_check_get_ptr(obj, type)
+    return 0 unless __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 13 # L:TAG_OBJ L:TT_CDATA mrb_data_p
+    return 0 unless __fpga_ld32(__fpga_addr(obj) + 8) == type # L:D_TYPE
+    __fpga_ld32(__fpga_addr(obj) + 12) # L:D_DATA DATA_PTR
+  end
+
+  # C: src/etc.c mrb_data_get_ptr
+  def __fpga_data_get_ptr(obj, type)
+    __fpga_data_check_type(obj, type)
+    __fpga_ld32(__fpga_addr(obj) + 12) # L:D_DATA DATA_PTR
+  end
+
+  # mrb_check_type(x, MRB_TT_CDATA)
+  # C: src/object.c mrb_check_type
+  def __fpga_check_type_data(x)
+    t = __fpga_tag(x)
+    if t == 0 # L:TAG_NIL
+      ename = "nil"
+    elsif t == 3 # L:TAG_INT
+      ename = "Integer"
+    elsif t == 4 # L:TAG_SYM
+      ename = "Symbol"
+    elsif t < 7 # L:TAG_OBJ mrb_immediate_p
+      ename = __fpga_obj_as_string(x)
+    else
+      ename = __fpga_mod_to_s(__fpga_obj_class(x)) # mrb_obj_classname
+    end
+    __fpga_raisef(TypeError, "wrong argument type %S (expected C data)", [ename])
+  end
+
+  # mrb_data_type の struct_name を番号で (D108)
+  # C: none (D108)
+  def __fpga_data_struct_name(type)
+    return "ENV" if type == 1 # L:DATA_TYPE_ENV mrb_env_type
+    return "Task" if type == 2 # L:DATA_TYPE_TASK mrb_task_type
+    return "Task::Queue" if type == 3 # L:DATA_TYPE_TASK_QUEUE mrb_task_queue_type
+    ""
+  end
+
+  # mrb_data_type の dfree を番号で (D108)
+  # C: none (D108)
+  def __fpga_data_dfree(type, ptr)
+    __fpga_env_free(ptr) if type == 1 # L:DATA_TYPE_ENV mrb_env_free
+    __fpga_task_free(ptr) if type == 2 # L:DATA_TYPE_TASK mrb_task_free
+    __fpga_free(ptr) if type == 3 # L:DATA_TYPE_TASK_QUEUE mrb_task_queue_free
   end
 end

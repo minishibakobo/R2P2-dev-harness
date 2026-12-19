@@ -167,7 +167,7 @@ upstream の build_config を `load` して、そこへ `conf.gem gemdir:` を�
 | `rake test` | 上の2つ。**board 無しで確かめられるのはここまで** | 実装済み |
 | `rake clean` | build 生成物を捨てる (vendor は残す) | 実装済み |
 | `rake <target>:setup` | そのターゲットにだけ要る重い submodule を取る | rp2040 実装済み |
-| `rake <target>:build` | firmware / 実行ファイルを作る | rp2040 実装済み。ビルドは通る。compiler の submodule は固定 (§6) |
+| `rake <target>:build` | firmware / 実行ファイルを作る | rp2040 実装済み。ビルドは通る。compiler の heap 消費は §6 |
 | `rake <target>:stamp` | 前回の build が今の入力に対してまだ有効か | rp2040 実装済み |
 | `rake <target>:flash` | 実機へ焼く (§6) | rp2040 実装済み。**Pico 2 W 実機で BOOTSEL 押下なしに通した**。BOOTSEL は patch 無し firmware の時だけ人間 |
 | `rake <target>:upload[src,dst]` | `.rb` を mrbc で `.mrb` にして board へ転送する (`HARNESS_SEND_RB=1` でソースのまま。§9) | rp2040 実装済み。Pico 2 W 実機で `.rb` → `.mrb` → 実行まで通した。esp32 も実装済み |
@@ -180,11 +180,11 @@ Mac は USB 機器になる側ではなく、**相手役と開発機**として�
 
 環境変数は `PICORUBY_REPO` / `PICORUBY_REF` (取得元と ref) と `SKIP_BUILD`
 (`test:host` で再 build を飛ばす)。**ただし `SKIP_BUILD` は無条件の skip ではない。**
-`vendor/picoruby/build/host/` は upstream 自身の rake タスク (`vendor/picoruby` の中で
+`vendor/picoruby/build/picoruby-test/` は upstream 自身の rake タスク (`vendor/picoruby` の中で
 直接叩く `rake test:gems:picoruby[...]` など) とも共有される場所で、そちらは自分専用の
 build_config で作り直すことがある。`test:host` は毎回、今の
 `vendor/picoruby` の SHA・`build_config/host-test.rb`・ハーネスの gem の内容から
-stamp を計算し、`build/host/` の中身と食い違っていれば `SKIP_BUILD` が立っていても
+stamp を計算し、`build/picoruby-test/` の中身と食い違っていれば `SKIP_BUILD` が立っていても
 作り直す (`rakelib/test.rake` の `ensure_host_vm_current!`)。rp2040 firmware 側の
 stamp (下記) と同じ考え方。
 
@@ -223,7 +223,7 @@ upstream の `picoruby-usb-cdc-midi/test/midi_output_test.rb` が
 
 runner は本 repo が持つ (§3 の代償)。といっても upstream の `Picotest::Runner` を
 そのまま require して使えるので、持つのは「`build_config/host-test.rb` で host VM を
-建てて、gem ごとに Runner を回す」処理と、`build/host/` が今の入力に対して
+建てて、gem ごとに Runner を回す」処理と、`build/picoruby-test/` が今の入力に対して
 まだ有効かを見る stamp guard (上記 §4)。`collect_gems` の代わりは要らない。
 
 **`gems/*/mrbgem.rake` は ASCII だけにする。** `rakelib/test.rake` の
@@ -237,10 +237,10 @@ gem の `mrbgem.rake` に日本語コメントが混ざっているだけで `ra
 `mrbgem.rake` は既存の慣習通り英語のみに保つ (`mrblib/` 側の日本語コメントは対象外)。
 
 **`vendor/picoruby` の中で upstream 自身の rake タスクを直接叩くと、
-`build/host/` を取り合う。** `rake test:host` は `build_config/host-test.rb`
-(このharnessの gem 入り) で `vendor/picoruby/build/host/` を建てる。upstream 自身の
+`build/picoruby-test/` を取り合う。** `rake test:host` は `build_config/host-test.rb`
+(このharnessの gem 入り) で `vendor/picoruby/build/picoruby-test/` を建てる。upstream 自身の
 `rake test:gems:picoruby[<gem>]` のような、`vendor/picoruby` の中で直接動かすタスクは
-**自分専用の一時 build_config で同じ `build/host/` を `rake clean` してから作り直す**
+**自分専用の一時 build_config で同じ `build/picoruby-test/` を `rake clean` してから作り直す**
 ことがあり、このharnessの gem を含まない別物の VM に静かに差し替わる
 (`picoruby-dfu` の依存を検証したときに実際に踏んだ。詳細:
 docs/research/picoruby-ble-dfu-survey.md)。**§4 の stamp guard がこれを自動で
@@ -334,27 +334,15 @@ wedge した board (CDC は列挙されるが無音) には命令が届かない
 flash は BOOTSEL 押下なしで約40秒、焼き直し後に `$>` プロンプトが返る。
 Claude Code の Bash tool から、sandbox を外さずに picotool と serial に触れた。
 
-### compiler の submodule を固定する
+### compiler の heap 消費
 
-picoruby `4fe6e254` ("upgrade submodules") 以降の `mrbgems/mruby-compiler` は Prism の arena allocator を持ち、
-compiler context ごとに 64KB を `mrb_malloc` する (`MRC_PRISM_ARENA_BLOCK`、固定値)。
-起動時の context は VM の全期間生きる。heap 396KB の Pico 2 W では
+起動時の compiler context は VM の全期間生きる。heap 396KB の Pico 2 W では、compiler の確保が大きいと
 `Loading /etc/init.d/r2p2...` で毎 boot 止まり、CDC は列挙されたまま open が返らなくなる。
-同じ board・同じ FS で、次の3つだけを1つ前の pin に戻すと shell まで約1秒で上がる:
 
-| submodule | 固定する pin | upstream master の pin |
-|---|---|---|
-| `mrbgems/picoruby-mruby/lib/mruby` | `b05a7bfd` | `fbcb3dce` |
-| `mrbgems/mruby-compiler` | `db0aea5c` | `6d88acf1` |
-| `mrbgems/mruby-bin-mrbc` | `fa77fbde` | `6210c2c0` |
-
-`Rakefile` の `SUBMODULE_PINS` に持ち、`rake setup` / `refresh` が submodule を取るたびに checkout し直す。
-pin は firmware の stamp に入り、stamp が変わると `build/host` (`bin/mrbc` が居る) も作り直す。
-3つは同期して動くので混ぜない。
-
-外す条件: mruby `5a7aa02a1` が `MRC_PRISM_ARENA_BLOCK` を `#ifndef` で上書き可能にした
-(`picoruby/mruby-compiler2` では `beb0107` から)。picoruby の `mrbgems/mruby-compiler` の pin がそれを含んだら、
-固定を外し、`build_config/rp2040-pico2_w.rb` で `MRC_PRISM_ARENA_BLOCK=4096` を define する。
+compiler (`mrbgems/mruby-compiler`) の submodule は upstream picoruby の pin をそのまま使う。
+その Prism は arena の block を `PM_ARENA_INITIAL_SIZE` から始め、8 block ごとに倍にする (`lib/prism/src/arena.c`)。
+upstream の `build_config/r2p2-picoruby-pico2_w.rb` が `PM_ARENA_INITIAL_SIZE=2048` を define し、harness はそれを load する。
+起動時に上の症状が出たら、`build_config/rp2040-pico2_w.rb` で upstream の define を置き換えて小さくする。
 
 ### 取り込むときに落とさない知見
 
@@ -404,8 +392,8 @@ pin は firmware の stamp に入り、stamp が変わると `build/host` (`bin/
   Ctrl-C せずそのまま動かし続ける — 20 秒の盲目待ちも自動 Ctrl-C も過去の挙動。
   判定できなかった (unknown) 場合だけ、以前どおり最大20秒待ってから Ctrl-C で確かめる。
   止めた app は USB の挿し直しか reboot でまた起動する
-- **firmware の CMake は `<picoruby>/bin/mrbc` で mrblib を compile する。** それを置くのはホスト VM の build なので、
-  空の vendor では `rp2040:build` が先に建てる
+- **firmware の CMake は `build/r2p2-picoruby-pico2_w/bin/mrbc` で mrblib を compile する。** upstream の r2p2 build が
+  `build/mrbc/` の mrbc を建て、そこへ symlink を張る
 - **マスストレージはマウントされない。** ファイル転送は PicoModem のみ
 - `stackchan-picoruby` の `Deploy::Picomodem.upload` をそのまま呼んではいけない。
   RP2350 は DTR/RTS でリセットされないので起動バナー待ちでタイムアウトする
@@ -437,8 +425,10 @@ pin は firmware の stamp に入り、stamp が変わると `build/host` (`bin/
 
 対象: M5Stack Chain DualKey（ESP32-S3、PSRAM無し）。`bash0C7/R2P2-ESP32` branch
 `r2p2-esp32-btstack-integration`、VM は `mruby`。build/flash はそちらの rake
-タスクへ委ねる（`rake esp32:build` / `flash`、ENV `R2P2_ESP32_REPO` で checkout
-先を上書き可能）。
+タスクへ委ねる（`rake esp32:build` / `flash`）。checkout は `rake esp32:setup` が
+harness 配下の `vendor/R2P2-ESP32` に作る（ENV `R2P2_ESP32_REPO` で上書き可能）。
+以前は harness と同列の `../R2P2-ESP32` を既定にしていたが、相対パスが harness の
+clone 先に依存してややこしいので配下に移した（2026-10-17）。
 
 - **shellのCtrl-B/コマンド入力が一切届かなかった根本原因は、ESP-IDFのconsole
   routing設定だった。** Chain DualKeyにはUART0の物理配線が無く、唯一の露出
@@ -514,9 +504,94 @@ pin は firmware の stamp に入り、stamp が変わると `build/host` (`bin/
   contextで枯渇し`NoMemoryError` → abort → reboot loop。`R2P2-ESP32`側は
   `MRC_PRISM_ARENA_BLOCK=2048`を`components/picoruby-esp32/build_config/xtensa-esp-picoruby.rb`
   に追加済み（local commit `e5f5c090`、issue #1・#12参照）
-- **書き込みはesptoolのみ。** ESP-IDFのフルインストールはこのrepoの責務にしない。
-  `rake esp32:build`が内部で`idf.py`を呼ぶのは`R2P2-ESP32`側の環境の話であり、
-  このharness自体はESP-IDFを直接扱わない
+- **ESP-IDFはMacに入れない。build と QEMU は harness が持つ Apple Container の中で回す。
+  焼くときだけホストから焼く。**（2026-10-17 に書き換え）
+  以前の文言は「ESP-IDFのフルインストールはこのrepoの責務にしない。`idf.py`は
+  `R2P2-ESP32`側の環境の話」だった（issue #12、2026-09-15）。issue の問いは「ESP-IDF を
+  Mac に入れるか、esptool で焼くだけにするか」で、動機は Mac に入れないことだったが、
+  `esp32:build` / `qemu_check` / `evq_*` はホストの`idf.py`を前提にしており、実際には
+  Mac に IDF v5.4.2 が入っていた（下の QEMU の項）。責務の名目を`R2P2-ESP32`へ移した
+  だけで、動機は満たしていなかった。今は `espressif/idf:v5.5.4` から作る常駐コンテナ
+  （`rake container:up`、追加パッケージは`container/provision.sh`）が IDF を持ち、
+  `rake "container:rake[esp32:evq_green]"`のように container の中で回す。焼き込みは`R2P2-ESP32`の`rake flash`が esptool を
+  PATH に見つけなければ espflash を repo 内`.tools/`に落として使うので、ホスト全体は
+  汚れない。container からは serial が見えないので、実機を触るタスクはホストのまま
+- **派生 image は作らず、base image から常駐コンテナを 1 つ作って provision する。**
+  Apple Container は image を圧縮 blob と展開済み snapshot の両方で持つ。`espressif/idf:v5.5.4`
+  の arm64 は blob 4.4 GB、snapshot 9 GB（実測）。派生 image を build すると snapshot が
+  もう 1 つ増え、builder（buildkit）の中にも同じだけ展開されるので、空き 29 GB の Mac には
+  入らなかった。常駐コンテナ`r2p2-dev-harness`の書き込みは base の snapshot からの差分で済み、
+  足りないパッケージは`container/provision.sh`で一度だけ入れる。中身は全部 mount 側にあるので、
+  作り直しで失うのは provision だけ
+- **`container image pull`は使わない。** この Mac では`container build`の base 解決も
+  `container image pull`も、3 GB の layer の途中で速度 0 のまま 10 分以上止まり、再試行は
+  最初からやり直しだった（2 回）。`rake container:image`は blob ごとに curl で途中から再開
+  できる取得（`tools/container/fetch_oci.sh`）をして digest を確かめ、OCI の tar にまとめて load する
+- **disk の空きは入れる前に見る。** image は入れると約 14 GB、load の間は OCI の tar がさらに
+  4.4 GB 要る。`container:image`は空きが`CONTAINER_MIN_FREE_GB`（既定 20）未満なら止まる。
+  `container system df`の reclaimable は当てにならない。停止済みのコンテナ 67 個を消しても
+  空いたのは約 1 GB だった（APFS の clone でブロックを共有しているため）
+- **picoruby の tree は harness の外で用意し、`ESP32_PICORUBY`で渡す。**（2026-10-18）worktree の
+  作成・最新化・削除は Claude Code や cmux、`git worktree`で足りるので harness は持たない
+  （一度`picoruby:worktree`を足したが外した）。harness が tree について知ることは 3 つだけ。
+  R2P2-ESP32 の submodule の位置（`components/picoruby-esp32/picoruby`）に重ねること
+  （R2P2-ESP32 の submodule は init しない）、worktree なら git の共通 dir（元の clone の`.git`）も
+  要ること、submodule が init 済みでないと build が分かりにくく落ちること。`container:up`は
+  `ESP32_PICORUBY`が picoruby の checkout の最上位で、submodule が init 済み（`--recursive`で見る。
+  Pico 2 W 向けの pico-sdk 配下も含むので、新しい worktree では init にネットワークと時間がかかる）で
+  あることを確かめてから作る。パスは git の返す最上位（realpath、実際の大文字小文字）にそろえる。
+  symlink の名前のまま張ると、付け替えても argv が変わらず古い tree を使い回すため。tree は消える
+  ものなので、使い回すコンテナは mount 元が host に残っているかを毎回見て、消えていれば止まる。
+  空の`ESP32_PICORUBY`は付けていないのと同じに扱う（harness root を tree と取り違えないため）
+- **mount はホストと同じ絶対パスに張る。** worktree の`.git`は元の clone の
+  `.git/worktrees/<name>`を絶対パスで指すので、`git rev-parse --git-common-dir`が返す dir を
+  同じパスで張る。tree は slot に重ねるほか、`DIR=<tree>`で upstream のテストを回せるよう自身の
+  パスにも張る。slot に重ねた tree の中の submodule は gitdir が相対パスなので、container の中の
+  その位置からは git で見えない（`git status`が`not a git repository`で落ちる）。build は git を
+  見ないので通る。tree の状態は tree 自身のパスかホストで見る
+- **container から見えるのは mount したものだけ。** harness root、R2P2-ESP32、picoruby の tree と
+  その git dir。scratchpad など他の場所に置いた script は見えないので、harness の`tmp/`
+  に置く。ホストの環境変数は`tools/container/run_args.rb`の許可リスト（`EVQ_*`、`QEMU_*`など）
+  に載ったものだけが渡る
+- **base image には`LANG`が無い。** Ruby が QEMU の log（化けた byte を含む）を US-ASCII で
+  読み、`evq_verdict.rb`が`invalid byte sequence in US-ASCII`で落ちた。container には
+  `LANG=C.UTF-8`を渡す
+- **base image の Ruby は 3.2。** upstream picoruby の`test:gems:steep`は`bundle install`で
+  落ちる（typeprof 0.32.0 が Ruby 3.3 以上を要る）。`rake "container:ruby[4.0.1]"`（upstream の
+  CI と同じ版）で`tmp/container/ruby/`に build し、`CONTAINER_RUBY=4.0.1`を付けて exec する。
+  `BUNDLE_FROZEN=true`なら`Gemfile.lock`は書き換わらない
+- **container で作る mrbc は Linux 版（未解決）。** `esp32:upload` / `run`はホストで
+  `R2P2-ESP32/components/picoruby-esp32/picoruby/build/host/bin/mrbc`を使うが、PR の tree を
+  重ねて container で build すると、そこはホストからは空で、tree 側の mrbc は Linux の ELF。
+  実機が戻ったら、ホスト用の mrbc の出どころを決める
+- **R2P2-ESP32 #135 は picoruby PR #427 の今の NimBLE port に追いついていない。evq rig は
+  足りない分を`firmware-patches/qemu-ble-evq/r2p2-esp32-catchup.patch`で一緒に当てる。**
+  rig の`r2p2-esp32.patch`が前提にしていた R2P2-ESP32 の file（femtoruby の build_config は
+  blob`dcaadc15`）は、fork にも upstream にも無かった。rig を作った Mac の R2P2-ESP32 に push
+  されていない変更があった。GitHub の #135（`41bad40`）のままだと次の 4 つで壊れる
+  （2026-10-17、container の中で確認）:
+  - NimBLE の build がリンクで落ちる（`picoruby_nimble_attach_vm`が未定義）。`BLE_SRCS`に
+    PR #427 の`ports/esp32/pump_${PICORB_VM}.c`が無い
+  - mruby/c の firmware に BLE の gem が入らず、rig の app が`require 'ble'`で落ちて Guru
+    Meditation。femtoruby の build_config に`USE_BLE`のときの`picoruby-ble` / `picoruby-ble-uart`が無い
+  - mruby/c で pump の scheduler service が呼ばれない。`MRBC_TASK_SCHEDULER_HOOK`が
+    femtoruby の build_config と CMake の mrubyc の定義の両方に要る
+  - mruby/c の symbol 表が BLE の gem で溢れる。`MAX_SYMBOLS_COUNT=2000`（`USE_BLE`のとき。
+    Pico 2 W と同じ値）
+
+  `apply.sh`は branch にこの 4 つが無ければ rig と一緒に当て（marker に`catchup`の行を残す）、
+  `revert.sh`が外す。branch に同じ変更が入れば当てずに進むので、#135 が追いついても rig 側の
+  片付けは要らない。rig の外で NimBLE を build するとき（`sdkconfigs/bt_nimble`）は、同じ patch を
+  `vendor/R2P2-ESP32`に手で当てる。DualKey 既定の`esp32:build`は NimBLE を使わないので要らない。
+  `apply.sh`が途中で失敗したときは、marker に残した手順を`revert.sh`で戻してから終わる
+- **R2P2-ESP32 の新しい clone は target が決まっていない。** R2P2-ESP32 は`rake setup_esp32s3`
+  （`idf.py set-target esp32s3`）を済ませた checkout を前提にしている。`esp32:setup`の clone の
+  まま build すると idf.py は無印 ESP32 で build し、DualKey 既定の構成で
+  `region 'dram0_0_seg' overflowed by 73736 bytes`のリンクエラーになる（2026-10-18、container の
+  中で）。console の overlay も、無印 ESP32 には USB Serial/JTAG が無いので黙って UART に戻る。
+  `esp32:build`は overlay（`sdkconfig`を消すことがある）の後で、`sdkconfig`が esp32s3 を向いて
+  いるか（`tools/esp32/idf_target.rb`）を見て、向いていなければ`idf.py set-target esp32s3`して
+  から build する。`qemu_check`と evq rig は自前の build dir で set-target するので影響を受けない
 - **QEMU起動確認が`build`に含まれる。** `R2P2-ESP32`の`scripts/qemu_boot_check.sh`
   （デフォルト300秒、`$> `を見つけたら成功、失敗パターンでも即終了）を実機の前段
   として通す。実機無しでbuildの健全性がある程度わかる
@@ -526,7 +601,8 @@ pin は firmware の stamp に入り、stamp が変わると `build/host` (`bin/
   `.github/workflows/qemu.yml`は`esp_idf_version: v5.5.4`を指定しており、
   バージョン差が原因と推定（未確定）。実機検証だけを優先する場合はQEMU確認を
   一旦保留してよいが、CIのQEMU jobを信頼するにはローカルのESP-IDFをCI指定
-  バージョンへ合わせる必要がある
+  バージョンへ合わせる必要がある。container の IDF v5.5.4 では`qemu_boot_check.sh`が
+  mruby・mruby/c の両方で`$> `に届いた（2026-10-17）。版の差という推定と合う
 - **gem構成によっては起動直後にCore 1のpanicでboot loopすることがある。原因は未特定
   （stack不足とは確認できていない）。** sendairk03のDualKey検証（upstream
   `picoruby/R2P2-ESP32` master + IDF v5.4.2 + `sdkconfigs/usb_console`）で、
@@ -542,7 +618,7 @@ pin は firmware の stamp に入り、stamp が変わると `build/host` (`bin/
 - **QEMU確認はboot loopの検出器として使える。** `scripts/qemu_boot_check.sh mruby`
   はローカルIDF v5.4.2では`$> `に届かずtimeoutするが（上記）、panicの有無は
   見分けられる。実機を焼く前に、`QEMU_BOOT_TIMEOUT=60`でgem構成を1変数ずつ変えて
-  切り分けられる。`rake esp32:qemu_check`（IDFのexport済みが前提、
+  切り分けられる。`rake esp32:qemu_check`（container の中で回す、
   `QEMU_BOOT_TIMEOUT`既定60）がログで判定する: `Guru Meditation`/`Rebooting...`
   があればFAIL、なくて`main_task: Returned from app_main()`が出ていればPASS
   （`$> `未到達は既知としてその旨を表示）、それも無ければFAIL。QEMUで実測済み: 通常構成はPASS、
@@ -557,7 +633,7 @@ pin は firmware の stamp に入り、stamp が変わると `build/host` (`bin/
   ソースのまま送る。mrbcが無い/compileが失敗した時は`.rb`に戻さず、理由を出して落ちる。
   使うmrbcは firmware を build した picoruby のもの（VMの版が板と合う必要がある）: ESP32は
   `R2P2-ESP32/components/picoruby-esp32/picoruby/build/host/bin/mrbc`、Pico 2 Wは
-  `vendor/picoruby/bin/mrbc`。`MRBC=`で差し替えられる。DualKeyでの実測はconcurrency-r1-ff
+  `vendor/picoruby/build/r2p2-picoruby-pico2_w/bin/mrbc`。`MRBC=`で差し替えられる。DualKeyでの実測はconcurrency-r1-ff
   session（`.mrb`を直接送る別scriptでの実測）。Pico 2 Wは`rake rp2040:run`で`.rb`→`.mrb`→実行まで実機で通した。
   `rake esp32:run`もDualKey実機で`.rb`→`.mrb`→転送→実行まで通した（出力`hello from mrb 3`）。
   板に戻らない`/home/app.mrb`が残っている場合の復旧は[faq.md](faq.md)
@@ -609,11 +685,11 @@ fpga/corpus/*.rb --mrbc--> .mrb --mrb2rom.rb (PicoRuby)--> ROM (48bit/命令, $r
 | `rake fpga:detect` | JTAGの鎖 (IDCODE) と設定用フラッシュ (JEDEC ID) をopenFPGALoaderで見る。`--detect -f --skip-reset`でbridgeを載せて残す |
 | `rake fpga:flash:backup[path]` | 設定用フラッシュの2 MiBを2回吸い出して一致を確かめ、`path` (既定`tmp/epcq-backup/peridot_air-epcq-<日時>.bin`) に残す |
 | `rake fpga:flash:epcq` | 最後の`fpga:build` / `fpga:rite:build`の`.rbf`を設定用フラッシュに書き、吸い出して全バイトを照合する。micro-Bを挿し直すとそこから起動する |
-| `rake fpga:rite:check[ms]` | mruby のバイトコードを直接実行する回路 (`fpga/rtl/rite_core.sv`、反復 R3: Lチカ (loop 版) と mruby の kernel.rb、picoruby-gpio の gpio.rb) で `fpga/rite/*.rb` を Verilator で走らせ、host の板のモデル入りの picoruby とピンの変化の列を比べる |
-| `rake fpga:rite:hex` | `fpga/rtl/rite_image_pkg.sv` (起動の像の番号) と `fpga/rite/*.hex` (ROM: 起動の像、mrblib の `kernel.rb` と `gpio.rb`、`.rb` を mrbc した `.mrb` を並べたもの) と `*.pins` (host のピンの列、`rite_core_tb` の期待値) を作り直す |
+| `rake fpga:rite:check[ms]` | mruby のバイトコードを直接実行する回路 (`fpga/rtl/rite_core.sv`、反復 R3: Lチカ (loop 版) と mruby の kernel.rb、picoruby-gpio の gpio.rb、C2 で `GPIO#read` と外からの駆動) で `fpga/rite/*.rb` を Verilator で走らせ、host の板のモデル入りの picoruby とピンの変化の列を比べる。`.rb` と同じ所の `<name>.stim` (1 行 `<ms> <pin> <0\|1>`、ms の順) を両方に渡し、その ms からそのピンを外から駆動する (host は `FPGA_BOARD_STIM=<file>`、`rite_core_tb` は `+STIM=<file>`) |
+| `rake fpga:rite:hex` | `fpga/rtl/rite_image_pkg.sv` (起動の像の番号) と `fpga/rite/*.hex` (ROM: 起動の像、mrblib の `kernel.rb` と `gpio.rb`、`.rb` を mrbc した `.mrb` を並べたもの) と `*.pins` (host のピンの列。`.stim` があればそれで駆動した列。`rite_core_tb` の既定の期待値は `blink.pins`) を作り直す |
 | `rake fpga:rite:build[src]` | `rite_core`をPERIDOT-Air向けにQuartusで合成する (USER_LED[0] = pin 28、USER_LED[1] = error)。`.svf`と`.rbf`を作る。SRAMへの書き込みは`rake fpga:flash`、設定用フラッシュへは`rake fpga:flash:epcq`。R3のLチカを実機で確認した (SRAMは2026-10-11、設定用フラッシュからの起動は2026-10-25、下記)。Quartusは`PATH="$PWD/tools/fpga/container:$PATH"`を付けて呼ぶ |
 
-**並べて回す (`FPGA_JOBS`)。** `test:fpga` (ファイルごと)、`fpga:corpus` / `corpus:check` (1 本ごとの mrbc と変換器)、`fpga:tb` ((tb, シミュレーター) ごと)、`fpga:check` / `fpga:gap` / `fpga:emu:check` (1 本ごと)、`fpga:fuzz` (1 本ごと。program は親が seed の rng の順に作るので、seed ごとの program の列と要約は1本ずつ回した時と同じ) は CPU の数だけ並べて回す (`tools/fpga/parallel.rb`)。本数は `FPGA_JOBS` (既定は CPU の数、1 ならその場で順に)。出力は1本ずつ回した時と同じ順にまとめて出す。シミュレーションの実行ファイル (mrb_run_tb、board_emu) は並べる前に親が build する。1つの rake の中で並べるので、同じ worktree で rake の check / gap / fuzz を2つ同時に走らせない (build の dir を取り合う) は変わらない
+**並べて回す (`FPGA_JOBS`)。** `test:fpga` (ファイルごと)、`fpga:corpus` / `corpus:check` (1 本ごとの mrbc と変換器)、`fpga:tb` ((tb, シミュレーター) ごと)、`fpga:check` / `fpga:gap` / `fpga:emu:check` (1 本ごと)、`fpga:fuzz` (1 本ごと。program は親が seed の rng の順に作るので、seed ごとの program の列と要約は1本ずつ回した時と同じ) は CPU の数だけ並べて回す (`tools/fpga/parallel.rb`)。本数は `FPGA_JOBS` (既定は CPU の数、1 ならその場で順に)。出力は1本ずつ回した時と同じ順にまとめて出す。シミュレーションの実行ファイル (mrb_run_tb、board_emu) は並べる前に親が build する。1つの rake の中で並べるので、同じ worktree で rake の check / gap / fuzz を2つ同時に走らせない (build の dir を取り合う) は変わらない。**長い物から始める (2026-12-17):** 各タスクは 1 本ごとの所要時間を `build/fpga/timings.json` に残し、次の回は長い順に投入する (記録の無い物は先頭)。一番長い 1 本 (accept の string、Icarus の peridot_air_top_tb) が最後に始まって尾を引くのを防ぐ。前回の accept の時間で見積もると 4 並列で 933 秒 → 706 秒。**並べる本数は機械ごとに決める:** `FPGA_JOBS` が無ければ min(CPU の数、Linux の cgroup の CPU の割り当て、使える記憶 / 300 MB) (accept の 1 file の実測は 61 MB)。container (開発用、Gowin、Lean、Quartus) の CPU の既定もホストの CPU の数。`rake fpga:doctor` が本数と YJIT の有無を出す。**YJIT:** Ruby が YJIT 付きなら、rake の中と `test:fpga` の子の ruby で有効にする。accept の kernel の参照は 32.7 秒 → 13.3 秒 (約 2.5 倍、結果は同じ、2026-12-17)。YJIT 付きの Ruby は rustc がある所で build する (Mac は `ruby --yjit -e 1` で確かめる。cloud の container は cache.ruby-lang.org に届かないので github の ruby/ruby の tag から `./configure --enable-yjit` で build する)
 
 `fpga:test` は `vendor/picoruby` 無しで回る (コーパスの `.mrb` と ROM を commit してあるため)。`rake test` には含まれない。
 picoruby (host VM) が要るのは変換器を走らせる `fpga:rom` / `fpga:run` / `fpga:build` / `fpga:corpus`。この VM は
@@ -1317,6 +1393,31 @@ L <step>                    命令数の上限 (fpga:check は 20000)
   - `compile_script`は`.svf`に加えて`.rbf`も作る (`quartus_cpf`)
 - **yosys は使えなかった。** Ubuntu 24.04 の yosys 0.33 は `import pkg::*` を読めず、LE の見積もりに使えない
 
+### ModRetro Chromatic (Codex Edition、2026-12-16〜)
+
+**実機で確かめたのは、公式の像の合成と SRAM の往復 (反復 C0) と、rite_core の Lチカ を SRAM に載せたもの (反復 C1) まで。** 計画は [plans/2026-12-16-chromatic-rite.md](superpowers/plans/2026-12-16-chromatic-rite.md)、回し方は skill `r2p2-chromatic`。
+
+- **石と道具:** FPGA は Gowin GW5A-25 (`GW5A-EV25UG256CC1/I0`、idcode `0x1281b`)。本体の USB-C の先のハブに JTAG ブリッジ GWU2X (`33aa:0120`) と FPGA のソフト USB (UVC・UAC・CDC、`374e`) がつながる。書き込みは `openFPGALoader --cable gwu2x --write-sram`
+- **上流 (GPL-3.0) は commit しない。** `rake chromatic:setup` が `vendor/` に sha で取る: chromatic_fpga v18.14 (a01aa37、Gameboy_MiSTer 44f43d5)、chromatic_mcu v4.6 (63ed3b6、app の版 0.13.8)、mruby-porting-kit eb31334 (MIT)
+- **openFPGALoader:** upstream v1.2.0 は既定で gwu2x を持ち、`--list-fpga` に GW5A-25 がある (Linux で build して確かめた)。Ubuntu 24.04 の apt の 0.12.0 は持たない。Mac の Homebrew の v1.2.0 も `--list-cables` に `gwu2x 0x33aa:0120` を持つ
+- **Mac での列挙 (2026-12-19):** 本体の USB-C を Mac に直結すると、`USB2.0 Hub` の下に `GWU2X` と `Chromatic - Player 01` が並ぶ。CDC のポートは 1 つ (`/dev/cu.usbmodem0123456783`)。`rake chromatic:detect` は idcode `0x1281b` (GW5A-25) を返した。ESP32 は `ESP32-U4WDH` (revision v3.1、flash 内蔵 4 MB)。出荷時の ESP32 の app は `mcu_fw` 0.13.5 (factory `0x10000`、1 MB)。Chromatic Firmware Updater (ModRetro の support の「Chromatic Firmware Updater」、Mac 版は ModRetro Inc. の Developer ID で署名・公証済み) で v4.6 に上げると 0.13.8 になる (vendor の chromatic_mcu v4.6 と同じ)。RTS を離すと ESP-IDF v5.3 の bootloader から factory app に入り、console の `mcu>` まで上がる
+- **カートリッジが無いと画面は白いまま (2026-12-19 に目視):** カートリッジを検出していないとメモリ系は reset のまま (top.v 453〜458 行)、メニューボタンも通らない (top.v 783 行)。メニュー (ESP32 が重ねる OSD、chromatic_mcu の `fpga_rx.c` 336 行) を見る手順はカートリッジを挿して行う
+- **付属のカートリッジ (Codex Edition) は自作の ROM を書くための物で、ゲームは入っていない (2026-12-19 に目視):** 電源を入れると `System Initializing` の後に `System Ready` と `Press 'A' for your instructions` が出て、A で ROM を書いて遊ぶ説明に進む。公式 (flash) と 18.13 の SRAM 版で同じ。ゲームが動くかの目視は、この A で画面が進むかで見る
+- **Gowin:** 正は Linux x86_64 版 1.9.12.04 (`Gowin_V1.9.12.04_linux.tar.gz`)。chromatic_fpga の README が確かめた 1.9.12.03 は配布のページから消え、`eda.gowinsemi.cn` でも 404 (2026-12-19)。配布はログインが要る。Mac は Apple container (amd64 + Rosetta、image `r2p2-gowin`、volume `gowin`)、Linux arm64 は docker / podman + binfmt。包み `tools/chromatic/container/gw_sh` を PATH に足す。ライセンスは `GOWIN_LICENSE` / `GOWIN_LICENSE_SERVER`、MAC の固定は `GOWIN_MAC` (Apple container は `--network default,mac=<MAC>`、docker / podman は `--mac-address`。Apple container は amd64 + Rosetta の container の `eth0` に指定の MAC が出るのを確かめた、2026-12-19)。`gowin-run` が書く `IDE/bin/gwlicense.ini` (`[license]` と `lic="<path>"`) で通る。ライセンスは Local (node-lock) を MAC `02-52-32-50-00-01` で取った (`tmp/gowin-license/`、commit しない)。MAC に紐づき、`GOWIN_MAC` を外すと `License verification failed  License hostid not match.` で止まる。image には Gowin の `IDE/bin` の実行 file が要る `libasound2`、`libxcomposite1`、`libxdamage1`、`libxrandr2`、`libxtst6` を入れる (`ldd` で全部を洗い出した)。Gowin 同梱の古い `libfreetype.so.6` は Ubuntu 22.04 の `libfontconfig` と合わない (`undefined symbol: FT_Done_MM_Var`) ので、`gowin-run` が Ubuntu の `libfreetype.so.6` を `LD_PRELOAD` する
+- **合成 (`rake chromatic:build:official`):** 公式の木を `build/chromatic/official/esp32t` に写し、`tools/chromatic/invariants.rb` で不変条件 (JTAG を GPIO にしない、SSPI / MSPI / BACKGROUND_PROGRAMMING、`CHG_EN_FPGA` と `ESP32_EN` の論理、版) を見てから `gw_sh build.tcl`。像は `tmp/chromatic-recovery/` に sha256 付きで残す。上流の `build_options.tcl` が渡す `-gen_text_timing_rpt` を gw_sh 1.9.12.04 は知らない (上流の option で知らないのはこれだけ)。上流の値は false なので、写した木からその対応の 1 行だけを除く (true なら止める)。報告は `impl/pnr/evt1_x2.rpt.txt` (資源。DSP は小数 `11.5/28`、PLL は時計の表の `PLLA`) と `evt1_x2_tr_content.html` (Fmax。`<td>` が 1 行ずつ)
+- **公式 v18.14 の実合成 (Gowin 1.9.12.04、2026-12-19):** Logic 16,234 / 23,040 (14,375 LUT、1,750 ALU、109 ROM16)、Register 8,525 / 23,595、CLS 10,131 / 11,520、BSRAM 44 / 56、DSP 11.5 / 28、I/O Port 125 / 191、PLLA 2 / 6。Fmax は 8 つの時計の全部が制約を満たす (sclk 123.073 / 40、usbintsclk 220.814 / 125、xclk2 366.250 / 134.219、pclk 43.340 / 33.555、gclk 129.245 / 8.389、xclk 110.410 / 67.110、hclk 22.921 / 16.777、PHY_CLKOUT 77.075 / 60 MHz)
+- **配線の確かめ (2026-12-16、Linux の docker):** 偽の Gowin の tarball で `chromatic:image` → `install.sh` → 包みの `gw_sh` → `build:official` が通った (ライセンスの ini、報告の読み取り、復旧像)。`--mac-address` で container の MAC が固定される。Lean の包み (`tools/fpga/lean/lake`) は、この cloud では container の中から外へ出られず (Docker Hub の 429 と proxy) 未確認
+- **ブラウザの作業 (Mac):** Gowin の配布物、ライセンスの申請、MR Updater の配布物、上流のページは Claude in Chrome で Claude が進める。人はログインと送信の承認と `.lic` の保存だけ
+- **SRAM の往復の見分け:** 公式と同じ版を SRAM に載せても区別できないので、`rake chromatic:build:marked` (版 18.13) を載せて `rake chromatic:fwversion` の `fpga` を読む。Gowin 1.9.12.04 で合成した 18.13 を SRAM に載せると `fpga` が 18.13 になり、付属のカートリッジが動いた (2026-12-19)
+- **版は ESP32 の console で読める (`rake chromatic:fwversion`):** chromatic_mcu の console (`mcu>`、UART0 を GPIO35 / 36 に付け替え) の `fwversion` が `{ "mcu": "v0.13.8", "fpga": "18.14", "chromatic": "v4.6" }` を返す (`fw.c`)。`fpga` は FPGA から ESP32 に届いた版。ESP32 は FPGA からの UART が 100 ms 途切れると light sleep に入り (`pwrmgr.c`、起動から約 2 秒後に始まる)、console の受け口では起きないので、RTS で起こして `mcu>` が出たらすぐ送る。カートリッジを挿した状態で 3 回とも読めた (2026-12-19)。カートリッジが無い時に `fpga` が届くかは未確認
+- **電源 (top.v 126〜131 行):** スイッチ off でも USB がつながっていると FPGA に給電が続く (充電のため)。SRAM を消すにはスイッチ off と USB の抜き差し。USB を挿したままスイッチを off → on しても、起動の画面はやり直されるが `fpga` は 18.13 のまま。USB も抜いて入れ直すと flash の公式 (18.14) に戻る (2026-12-19)
+- **CDC を開くと ESP32 が reset する (top.v 701〜702 行):** `ESP32_EN_INT <= ~UART_RTS`、`ESP32_IO0_INT <= (DTRRTS == 2'b00)`。DualKey の「開くだけでは reset しない」と逆
+- **ESP32 の backup (`rake chromatic:backup`):** `flash_id` で容量を見てから `read_flash` を 2 回、一致を確かめる。読む速さは 115200 baud。460800 baud では 4 MB の途中 (先頭と 1 MB あたり) で `Invalid head of packet (0xBD)` が出て 2 回とも落ち、115200 baud は 4 MB を読み切った (原因が CDC と UART の橋か、暗号化 IP の分周器かは未確定)。device lock と `tmo.rb` で囲む。機体固有なので commit しない
+- **LED:** `FPGA_LED_R/G/B` は active low (電源投入で 1 = 消灯、白は全 0)。LED は本体の底面にある
+- **rite_core の Lチカ (`rake chromatic:build:rite[fpga/rite/blink.rb]`、版 18.12、2026-12-20):** `u_emu_system_top` を `fpga/boards/chromatic/chromatic_rite_emu.sv` に差し替え、rite_core は pClk (33.554432 MHz) で R3 の blink の ROM を走らせる。SRAM に載せると `fwversion` の `fpga` が 18.12 になり、底面の緑の LED が 500 ms 点いて 500 ms 消える (user の目視と、Mac の内蔵カメラの 250 ms ごとの連続撮影で一致)。画面と backlight は消える。スイッチ off と USB 抜きで 18.14 に戻る。合成の数は計画の記録
+- **rite_core のボタン (反復 C2、`rake chromatic:build:rite` の既定、版 18.12。合成と testbench まで、板ではまだ):** top.v が `button_debouncer` (gClk、公式のまま) で揃えて MCU のボタンと OR した `BTN_*` (押すと 1) を、wrapper が pClk の 2 段の flop で受け、rite_core の pin 0〜8 (A、B、SEL、START、UP、DOWN、LEFT、RIGHT、MENU) を外から駆動する (`ext_drive` / `ext_level`)。入力のピンの水準は、駆動されていればその値、いなければ 1 (rite_core に pull_down は無い)。板では pin 0〜8 がいつも駆動されているので、Chromatic に載せる `.rb` の `.stim` は ms 0 で pin 0〜8 を 0 (離した状態) にする。ROM は `fpga/rite/button.rb` (A の水準を 20 ms ごとに緑の pin 28 に写す)。reset が解けてから `GPIO.new(28, GPIO::OUT)` までの ms 0 の間は pin 28 が入力で 1 なので、緑が一瞬点く。blink を焼くのは `rake chromatic:build:rite[fpga/rite/blink.rb]`
+- **暗号化 IP:** `pragma protect` の file は 6 本 (USB の softphy と device controller、fifo_video、color_space_convertor、`fifo1k`、BSP の UART の `fixed_point_divider`)。bitstream は配布しない。BSP には VHDL もあり、Verilator / Icarus で BSP 全体は回らない
+
 ### ボードエミュレーター
 
 実機が届くまでの代役。`fpga/sim/board_emu_tb.sv` が実機の top (`peridot_air_top.sv`) をそのまま置き、
@@ -1352,7 +1453,8 @@ CPU は1命令 2 cycle なので、`CE_DIV=1` なら 125MHz で 6250 万命令/�
 ### 版と波形
 
 確認した組み合わせ: Ubuntu 24.04 の apt (Verilator 5.020 / Icarus 12.0)。
-Homebrew は Verilator 5.052 / Icarus 13.0 / Surfer 0.7.0 (MacではVerilator 5.052で`rake fpga:rite:check`と`fpga:sim[rite_core_tb]`がgreen。Surferは未確認)。
+Homebrew は Verilator 5.054 / Icarus 13.0 / Surfer 0.7.0 (Macで`rake fpga:tb`の5本がVerilatorとIcarusの両方でgreen、`rake fpga:rite:check`もgreen。Surferは未確認)。
+Icarus 13 は enum への三項演算子の代入に明示の cast (`state_t'(...)`) を、宣言より前の wire の参照を拒む。Verilator 5.054 の `-Wall` は宣言の初期値への手続きの代入 (PROCASSINIT) と、reset の同期回路の `rst_sync` (SYNCASYNCNET) で止まる。
 `--binary` は Verilator 5.002 以降。
 
 **波形を見る。** `rake fpga:sim[counter8_tb]` の後に `surfer build/fpga/counter8_tb.fst`

@@ -175,6 +175,9 @@ namespace :fpga do
     puts `verilator --version`.strip if fpga_tool?("verilator")
     puts `iverilog -V 2>&1`.lines.first.to_s.strip if fpga_tool?("iverilog")
     puts FPGA_SURFER_LINUX_HINT if fpga_os == :linux && !fpga_tool?("surfer")
+    # 並べる本数と YJIT (参照インタプリタの速さ)。本数は CPU の数・cgroup の割り当て・記憶から決まる (FPGA_JOBS で上書き)
+    puts format("%-10s %d (cpus %d, memory %s MB)", "jobs", FpgaParallel.jobs, FpgaParallel.cpus, FpgaParallel.mem_mb || "?")
+    puts format("%-10s %s", "yjit", defined?(RubyVM::YJIT) ? "on (#{RUBY_VERSION})" : "missing (optional, #{RUBY_VERSION} was built without YJIT; build Ruby with rustc present)")
     require_fpga_tools!
   end
 
@@ -249,7 +252,7 @@ namespace :fpga do
     tbs = fpga_testbenches
     raise "no testbenches in fpga/tb/" if tbs.empty?
     # (tb, シミュレーター) ごとに並べる。build の dir は tb ごと・シミュレーターごとに別。出力は組ごとにまとめて出す
-    runs = FpgaParallel.map(tbs.product(%w[verilator icarus])) do |tb, sim|
+    runs = FpgaParallel.map(tbs.product(%w[verilator icarus]), timing: "tb") do |tb, sim|
       ok, out = fpga_capture do
         puts "\n=== #{tb} (#{sim}) ==="
         begin
@@ -286,6 +289,7 @@ require_relative "../tools/fpga/emu"
 require_relative "../tools/fpga/fuzz"
 require_relative "../tools/fpga/gap"
 require_relative "../tools/fpga/parallel"
+FpgaParallel.enable_yjit # 参照インタプリタ (CRuby) を YJIT で (Ruby が YJIT 付きの時だけ)
 require_relative "../tools/fpga/synth"
 require_relative "../tools/fpga/oracle"
 require "open3"
@@ -304,7 +308,7 @@ end
 # .rb (mrbc で compile してから) か .mrb を、PicoRuby の変換器で build/fpga/rom/<name>.hex と .lst にする。
 # 返り値は hex の path。
 def fpga_rom(src)
-  Rake::Task["fpga:picoruby"].invoke # 変換器を走らせる VM
+  Rake::Task["fpga:picoruby"].invoke # mrbc (compiler2) と変換器を走らせる VM
   name = File.basename(src, ".*")
   FileUtils.mkdir_p FPGA_ROM_DIR
   mrb = case File.extname(src)
@@ -510,7 +514,7 @@ namespace :fpga do
       require_fpga_tools!
       fpga_emu_exe(1000, FpgaEmu::DEFAULT_MHZ) # 並べる前に親で build する
       hexes = Dir[File.join(FpgaCorpus::DIR, "*.hex")].sort
-      runs = FpgaParallel.map(hexes) { |hex| fpga_capture { fpga_emulate(hex, ms: 600, ce_div: 1000, verbose: false) } }
+      runs = FpgaParallel.map(hexes, timing: "emu") { |hex| fpga_capture { fpga_emulate(hex, ms: 600, ce_div: 1000, verbose: false) } }
       runs.each { |_, out| print out }
       failed = hexes.zip(runs).reject { |_, (ok, _)| ok }.map(&:first)
       raise "board emulation differs from the reference: #{failed.map { |h| File.basename(h) }.join(', ')}" unless failed.empty?
@@ -523,7 +527,7 @@ namespace :fpga do
     hexes = Dir[File.join(FpgaCorpus::DIR, "*.hex")].sort
     raise "no fpga/corpus/*.hex. Run `rake fpga:corpus`" if hexes.empty?
     fpga_runner # 並べる前に親で1回だけ build する
-    rows = FpgaParallel.map(hexes) do |hex|
+    rows = FpgaParallel.map(hexes, timing: "check") do |hex|
       name = File.basename(hex, ".hex")
       stim = fpga_stim_path(hex)
       ref = fpga_ref_trace(hex, stim: stim, max: FPGA_DEFAULT_STEPS)
@@ -600,7 +604,7 @@ namespace :fpga do
     dir = File.join(FPGA_BUILD_DIR, "oracle")
     FileUtils.rm_rf dir
     FileUtils.mkdir_p dir
-    results = FpgaParallel.threads(FpgaGap.targets) { |path| FpgaOracle.run(path, dir: dir) }
+    results = FpgaParallel.threads(FpgaGap.targets, timing: "oracle") { |path| FpgaOracle.run(path, dir: dir) }
     File.write(File.join(dir, "oracle.json"), JSON.pretty_generate(results.map(&:to_h).map { |h| h.merge(path: FpgaGap.rel(h[:path])) }))
     results.group_by(&:status).sort_by { |k, _| k.to_s }.each { |st, rs| puts format("%-13s %d", st, rs.size) }
     puts "outputs: #{fpga_rel(dir)}"
@@ -610,13 +614,13 @@ namespace :fpga do
   task :gap, [:verbose] => "fpga:picoruby" do |_t, args|
     require_fpga_tools!
     mrbc = FpgaCorpus.default_mrbc
-    raise "#{mrbc} is not built. Run `rake setup` and `rake test:host`" unless File.executable?(mrbc)
+    raise "#{mrbc} is not built. Run `rake fpga:picoruby`" unless File.executable?(mrbc)
     dir = File.join(FPGA_BUILD_DIR, "gap")
     FileUtils.rm_rf dir
     FileUtils.mkdir_p dir
     fpga_runner # 並べる前に親で1回だけ build する
     # 1 本ごとに変換し、変換できたものは参照とコアで走らせて突き合わせ、コアのコンソールの出力を host の PicoRuby (oracle) と比べる
-    results = FpgaParallel.map(FpgaGap.targets) do |path|
+    results = FpgaParallel.map(FpgaGap.targets, timing: "gap") do |path|
       r = FpgaGap.check(path, mrbc: mrbc, dir: dir)
       if r[:status] == :converted
         ref = fpga_ref_trace(r[:hex], stim: nil, max: FPGA_DEFAULT_STEPS)
@@ -653,8 +657,8 @@ namespace :fpga do
   desc "Build the host picoruby that runs the converter and the oracle (build_config/fpga-tools.rb, no PICORB_DEBUG) into build/picoruby-fpga"
   task :picoruby do
     # vendor の rake の `all`。build の dir と、bin の symlink を置く dir (INSTALL_DIR) を harness の build/ に向け、
-    # vendor/picoruby/bin (host のテストの VM) には触らない。firmware-patches/ を当てて build する (実機の firmware と同じ直し。
-    # gpio-pin-num-mrb-int.patch が無いと GPIO の gem が MRB_INT64 でスタックを壊す)
+    # vendor/picoruby/bin (host のテストの VM) には触らない。firmware-patches/ を当てて build する (実機の firmware と同じ直し)。
+    # GPIO の pin_num が MRB_INT64 でスタックを壊す不具合は picoruby master で直った (2026-12-16 時点) ので patch は持たない
     dir = FpgaConverter::PICORUBY_DIR
     with_firmware_patches do
       vendor_rake({ "MRUBY_CONFIG" => File.join(HARNESS_ROOT, "build_config", "fpga-tools.rb"), "MRUBY_BUILD_DIR" => dir,
@@ -764,43 +768,82 @@ namespace :fpga do
     end
   end
 
-  desc "Resource gate: synthesize RTL parts with yosys for Cyclone IV and compare LE / M9K / logic depth with the budget (e.g. rake fpga:synth[counter8])"
-  task :synth, [:name] do |_, args|
-    names = args[:name] ? [args[:name]] : FpgaSynth::TARGETS.keys
-    over = []
-    names.each do |name|
-      t = FpgaSynth::TARGETS.fetch(name) { raise "unknown synth target #{name} (#{FpgaSynth::TARGETS.keys.join(', ')})" }
-      r = FpgaSynth.run(files: t[:files].map { |f| File.join(HARNESS_ROOT, f) }, top: t[:top], params: t[:params] || {},
-                        blackbox: t[:blackbox] || [])
-      puts FpgaSynth.report(r, t[:budget])
-      over << name unless r.over(t[:budget]).empty?
-    end
-    raise "over budget: #{over.join(', ')}" unless over.empty?
+  desc "Resource gate: count RTL parts with yosys for a board (gw5a = ModRetro Chromatic, the default; cycloneiv = PERIDOT-Air) and compare with the budget (e.g. rake fpga:synth[rite_core] or rake fpga:synth[rite_core,cycloneiv])"
+  task :synth, [:name, :device] do |_, args|
+    raise "fpga:synth: device must be one of #{FpgaSynth::DEVICES.join(', ')}" if args[:device] && !FpgaSynth::DEVICES.include?(args[:device].to_sym)
+    fpga_synth_gate(args[:name] ? [args[:name]] : FpgaSynth::TARGETS.keys, (args[:device] || :gw5a).to_sym)
   end
+end
+
+def fpga_synth_gate(names, device)
+  over = []
+  names.each do |name|
+    t = FpgaSynth::TARGETS.fetch(name) { raise "unknown synth target #{name} (#{FpgaSynth::TARGETS.keys.join(', ')})" }
+    budget = t[:budget].fetch(device)
+    r = FpgaSynth.run(files: t[:files].map { |f| File.join(HARNESS_ROOT, f) }, top: t[:top], params: t[:params] || {},
+                      blackbox: t[:blackbox] || [], device: device)
+    puts FpgaSynth.report(r, budget)
+    over << name unless r.over(budget).empty?
+  end
+  raise "over budget (#{device}): #{over.join(', ')}" unless over.empty?
 end
 
 # v2 のコア (docs/superpowers/plans/2026-09-27-fpga-v2.md)。参照 v2 と firmware を host の PicoRuby と比べる
 namespace :fpga do
   namespace :v2 do
-    desc "Run fpga/v2/programs/*.rb on the v2 reference + firmware and compare the output with host PicoRuby"
-    task check: "fpga:picoruby" do
+    # fpga/v2/programs を host と比べる。gc_stress: stress の N (D87、起動の後から)。heap: "small" で小さいヒープ (計画 S6 §9.3)。
+    # stress か小さいヒープの時は GC の検査 (gc_check.rb) が付き、GC の数を出す
+    def v2_programs(gc_stress: 0, heap_size: nil, gc_stress_incremental: false)
       require_relative "../tools/fpga/v2/build"
       progs = Dir[File.join(FPGA_DIR, "v2", "programs", "*.rb")].sort
-      results = FpgaParallel.map(progs) do |path|
+      max = gc_stress.zero? ? 100_000_000 : 4_000_000_000 # 起動は約 1,200 万命令 (板の gem の mrblib、S7-4)
+      results = FpgaParallel.map(progs, timing: "v2programs") do |path|
         host, = Open3.capture2(FpgaConverter.default_picoruby, path)
-        out, ref = FpgaV2::Build.run_source(File.read(path))
-        [File.basename(path, ".rb"), host.b == out, ref.steps, ref.stats[:trap]]
+        out, ref = begin
+          FpgaV2::Build.run_source(File.read(path), max_steps: max, gc_stress: gc_stress, heap_size: heap_size,
+                                                         gc_stress_incremental: gc_stress_incremental)
+        rescue FpgaV2::Ref::Error => e
+          ["[ref stopped: #{e.message}]", nil]
+        end
+        st = ref ? %i[trap gc gc_freed heap_page_free stress_alloc].to_h { |k| [k, ref.stats[k]] } : {}
+        [File.basename(path, ".rb"), host.b == out, ref&.steps.to_i, st]
       end
-      results.each { |name, ok, steps, traps| puts format("%-4s %-16s %8d insns %6d traps", ok ? "ok" : "DIFF", name, steps, traps) }
+      results.each do |name, ok, steps, st|
+        gc = heap_size || !gc_stress.zero? ? format("  gc %d freed %d pages freed %d E %d", st[:gc], st[:gc_freed], st[:heap_page_free], st[:stress_alloc]) : ""
+        puts format("%-4s %-16s %10d insns %6d traps%s", ok ? "ok" : "DIFF", name, steps, st[:trap].to_i, gc)
+      end
       bad = results.reject { |r| r[1] }.map(&:first)
       raise "differ from host: #{bad.join(', ')}" unless bad.empty?
+      low = gc_stress.zero? ? [] : results.reject { |_, _, _, st| FpgaV2::Build.stress_gc_ok?(st, gc_stress) }.map(&:first)
+      raise "stress did not run enough GCs (plan S6 section 9.2): #{low.join(', ')}" unless low.empty?
+      results
+    end
+
+    desc "Run fpga/v2/programs/*.rb on the v2 reference + firmware and compare the output with host PicoRuby (rake fpga:v2:check[small] for the small heap)"
+    task :check, [:heap] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/image"
+      v2_programs(heap_size: args[:heap] == "small" ? FpgaV2::Image::SMALL_HEAP : nil)
+    end
+
+    desc "GC stress (plan S6 section 9.2, D87): boot with a full GC on every allocation, then fpga/v2/programs with stress N from the end of boot, with the GC checks (rake fpga:v2:stress[inc] for one incremental step per allocation)"
+    task :stress, [:n] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/build"
+      n, inc = FpgaV2::Build.stress_arg(args[:n] || 1)
+      t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      out, ref = FpgaV2::Build.run_source("", max_steps: 40_000_000_000, gc_stress: 1, gc_stress_boot: true, gc_stress_incremental: inc)
+      raise "boot under stress printed #{out.inspect}" unless out.empty?
+
+      st = ref.stats
+      puts format("ok   boot (stress #{inc ? 'inc' : 1})  %12d insns  gc %d freed %d E %d  %.0f s", ref.steps, st[:gc], st[:gc_freed], st[:stress_alloc],
+                  Process.clock_gettime(Process::CLOCK_MONOTONIC) - t)
+      v2_programs(gc_stress: n, gc_stress_incremental: inc)
     end
 
     desc "Run fpga/v2/board/*.rb (blink, endless loops) on host PicoRuby and the v2 reference with the board model, and compare the pin changes up to a virtual time (e.g. rake fpga:v2:pins[3000], ms)"
     task :pins, [:until_ms] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/pins"
       until_ms = (args[:until_ms] || FpgaV2::Pins::UNTIL_MS).to_i
-      results = FpgaParallel.map(FpgaV2::Pins.programs) { |path| FpgaV2::Pins.check(path, until_ms: until_ms) }
+      results = FpgaParallel.map(FpgaV2::Pins.programs, timing: "v2pins") { |path| FpgaV2::Pins.check(path, until_ms: until_ms) }
       results.each do |r|
         puts format("%-4s %-16s %4d pin change(s) up to %d ms, %8d insns", r.ok? ? "ok" : "DIFF", r.name, r.ref_pins.size, until_ms, r.steps)
         next if r.ok?
@@ -812,23 +855,27 @@ namespace :fpga do
       raise "differ from host: #{bad.join(', ')}" unless bad.empty?
     end
 
-    desc "Differential fuzzing of v2: random mruby source programs on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:fuzz[100,1])"
-    task :fuzz, [:count, :seed] => "fpga:picoruby" do |_, args|
+    desc "Differential fuzzing of v2: random mruby source programs on host PicoRuby vs the v2 reference + firmware; gc_stress N runs a full GC every N allocations from the end of boot (e.g. rake fpga:v2:fuzz[100,1,1]); heap small for the small heap"
+    task :fuzz, [:count, :seed, :gc_stress, :heap] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/fuzz"
       count = (args[:count] || 100).to_i
       seed = (args[:seed] || 1).to_i
+      stress, inc = FpgaV2::Build.stress_arg(args[:gc_stress] || 0)
+      heap = args[:heap] == "small" ? FpgaV2::Image::SMALL_HEAP : nil
       rng = Random.new(seed)
       srcs = Array.new(count) { FpgaV2::Fuzz.program(rng) } # 親が seed の順に作る (並べても同じ列)
-      results = FpgaParallel.map(srcs) { |src| FpgaV2::Fuzz.check(src, picoruby: FpgaConverter.default_picoruby) }
+      results = FpgaParallel.map(srcs) { |src| FpgaV2::Fuzz.check(src, picoruby: FpgaConverter.default_picoruby, gc_stress: stress, heap_size: heap, gc_stress_incremental: inc) }
       dir = File.join(FPGA_BUILD_DIR, "v2fuzz")
       FileUtils.mkdir_p dir
       bad = results.each_with_index.reject { |r, _| r.ok }
-      bad.each { |r, i| File.write(File.join(dir, "seed#{seed}_#{i}.rb"), r.src) }
+      bad.each { |r, i| File.write(File.join(dir, "seed#{seed}_stress#{inc ? 'inc' : stress}_#{i}.rb"), r.src) }
       stats = Hash.new(0)
       results.each { |r| r.stats.each { |k, v| stats[k] += v } }
-      puts "v2 fuzz: #{count} program(s) (seed #{seed}), #{count - bad.size} same as host, #{bad.size} differ"
+      puts "v2 fuzz: #{count} program(s) (seed #{seed}, gc_stress #{inc ? 'inc' : stress}#{heap ? ', small heap' : ''}), #{count - bad.size} same as host, #{bad.size} differ"
       puts "  reached: " + stats.sort.map { |k, v| "#{k} #{v}" }.join(", ")
       raise "#{bad.size} program(s) differ (kept in #{fpga_rel(dir)})" unless bad.empty?
+      low = stress.zero? ? [] : results.each_index.reject { |i| FpgaV2::Build.stress_gc_ok?(results[i].stats, stress) }
+      raise "stress did not run enough GCs (plan S6 section 9.2) in program(s) #{low.join(', ')}" unless low.empty?
     end
 
     desc "Inventory: host reflection vs C and mrblib sources, written to fpga/v2/inventory.tsv (plan S2)"
@@ -858,15 +905,21 @@ namespace :fpga do
       puts "  wrote #{fpga_rel(inv::OUT)} and #{fpga_rel(inv::UNMATCHED)}"
     end
 
-    desc "Acceptance: mruby test/t per assert on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:accept or rake fpga:v2:accept[string])"
-    task :accept, [:names] => "fpga:picoruby" do |_, args|
+    desc "Acceptance: mruby test/t per assert on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:accept, rake fpga:v2:accept[string], rake fpga:v2:accept[gc+hash,64] for stress N 64, rake fpga:v2:accept[,0,small] for the small heap)"
+    task :accept, [:names, :gc_stress, :heap] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/accept"
       acc = FpgaV2::Accept
       errors = acc.check_scope
       raise "scope.tsv is wrong:\n  #{errors.join("\n  ")}" unless errors.empty?
-      names = args[:names] ? args[:names].split(/[ +]/) : acc.names
-      results = FpgaParallel.map(names) { |n| acc.check(n, picoruby: FpgaConverter.default_picoruby) }
-      dir = File.join(FPGA_BUILD_DIR, "v2accept")
+      names = args[:names].to_s.empty? ? acc.names : args[:names].split(/[ +]/)
+      stress, inc = FpgaV2::Build.stress_arg(args[:gc_stress] || 0)
+      heap = args[:heap] == "small" ? FpgaV2::Image::SMALL_HEAP : nil
+      # 命令の数の上限。像の gem の mrblib (S7-2〜S7-5) で GC の 1 周が長くなり、hash は 4.2 億命令 (S7-5) かかる
+      max = stress.zero? ? 600_000_000 : 40_000_000_000
+      results = FpgaParallel.map(names, timing: "accept") do |n|
+        acc.check(n, picoruby: FpgaConverter.default_picoruby, gc_stress: stress, heap_size: heap, max_steps: max, gc_stress_incremental: inc)
+      end
+      dir = File.join(FPGA_BUILD_DIR, "v2accept" + (stress.zero? ? "" : "_stress#{inc ? 'inc' : stress}") + (heap ? "_small" : ""))
       FileUtils.mkdir_p dir
       rows = results.map do |r|
         File.binwrite(File.join(dir, "#{r.file}.host.txt"), r.host_out)
@@ -883,12 +936,58 @@ namespace :fpga do
       insn = results.sum { |r| r.ref_stats[:insn] }
       puts "v2 accept: #{results.size} file(s), #{in_scope} assert(s) in scope, #{same} same as host " \
            "(ref #{insn} insns in #{format('%.1f', sec)} s, #{sec.positive? ? (insn / sec).round : 0} insns/s). details in #{fpga_rel(dir)}"
-      next if args[:names]
+      unless stress.zero? && heap.nil?
+        results.each { |r| puts format("  %-16s gc %6d  E %8d", r.file, r.ref_stats[:gc].to_i, r.ref_stats[:stress_alloc].to_i) }
+        low = stress.zero? ? [] : results.reject { |r| FpgaV2::Build.stress_gc_ok?(r.ref_stats, stress) }.map(&:file)
+        raise "stress did not run enough GCs (plan S6 section 9.2): #{low.join(', ')}" unless low.empty?
+      end
+      next unless args[:names].to_s.empty? && stress.zero?
+
+      if heap
+        small_min = File.read(acc::SAME_MIN_SMALL).to_i
+        raise "assert(s) same as host on the small heap went down: #{same} < #{small_min} (#{fpga_rel(acc::SAME_MIN_SMALL)})" if same < small_min
+        puts "  same as host on the small heap went up (#{small_min} -> #{same}): raise #{fpga_rel(acc::SAME_MIN_SMALL)}" if same > small_min
+        next
+      end
 
       # 範囲内の assert の数は減らない (scope.tsv で落ちたものを外せないように)
       min = File.read(acc::IN_SCOPE_MIN).to_i
       raise "assert(s) in scope went down: #{in_scope} < #{min} (#{fpga_rel(acc::IN_SCOPE_MIN)})" if in_scope < min
       puts "  in scope went up (#{min} -> #{in_scope}): raise #{fpga_rel(acc::IN_SCOPE_MIN)}" if in_scope > min
+      same_min = File.read(acc::SAME_MIN).to_i
+      raise "assert(s) same as host went down: #{same} < #{same_min} (#{fpga_rel(acc::SAME_MIN)})" if same < same_min
+      puts "  same as host went up (#{same_min} -> #{same}): raise #{fpga_rel(acc::SAME_MIN)}" if same > same_min
+    end
+
+    desc "Acceptance: board gem tests (picotest) per test method on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:gem_accept, rake fpga:v2:gem_accept[picoruby-json])"
+    task :gem_accept, [:names] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/gem_accept"
+      ga = FpgaV2::GemAccept
+      errors = ga.check_scope
+      raise "gem_scope.tsv is wrong:\n  #{errors.join("\n  ")}" unless errors.empty?
+      gems = args[:names].to_s.empty? ? ga::GEMS : args[:names].split(/[ +]/)
+      results = FpgaParallel.map(gems, timing: "gem_accept") { |g| ga.check(g, picoruby: FpgaConverter.default_picoruby) }.flatten
+      dir = File.join(FPGA_BUILD_DIR, "v2gem_accept")
+      FileUtils.mkdir_p dir
+      rows = results.map do |r|
+        File.binwrite(File.join(dir, "#{r.klass}.host.txt"), r.host_out)
+        File.binwrite(File.join(dir, "#{r.klass}.ref.txt"), r.ref_out + (r.ref_error ? "\n[ref stopped: #{r.ref_error}]\n" : ""))
+        [r.gem, r.klass, r.rows.size, r.in_scope.size, r.same, format("%.1f", r.ref_stats[:sec]), r.ref_stats[:insn], r.ref_error.to_s]
+      end
+      head = %w[gem class tests in_scope same sec insn ref_stopped]
+      File.write(File.join(dir, "summary.tsv"), ([head] + rows).map { |x| x.join("\t") }.join("\n") + "\n")
+      rows.each { |x| puts format("%-22s %-22s %3d tests %3d in scope %3d same  %6ss %10d insns  %s", *x[0..6], x[7][0, 60]) }
+      results.each do |r|
+        r.in_scope.reject { |x| x.host == x.ref }.each { |x| puts "  differs: #{x.key}\n    host: #{x.host[0, 200]}\n    ref:  #{x.ref[0, 200]}" }
+      end
+      in_scope = results.sum { |r| r.in_scope.size }
+      same = results.sum(&:same)
+      puts "v2 gem accept: #{results.size} test class(es), #{in_scope} test(s) in scope, #{same} same as host. details in #{fpga_rel(dir)}"
+      next unless args[:names].to_s.empty?
+
+      same_min = File.read(ga::SAME_MIN).to_i
+      raise "test(s) same as host went down: #{same} < #{same_min} (#{fpga_rel(ga::SAME_MIN)})" if same < same_min
+      puts "  same as host went up (#{same_min} -> #{same}): raise #{fpga_rel(ga::SAME_MIN)}" if same > same_min
     end
   end
 end
@@ -900,8 +999,8 @@ namespace :test do
     Rake::Task["fpga:picoruby"].invoke if vendor_ready?
     # テストのファイルごとに ruby を並べて回す (FPGA_JOBS)。出力はファイルの名前の順にまとめて出す
     tests = Dir[File.join(HARNESS_ROOT, "tools", "fpga", "**", "*_test.rb")].sort # v2/ も
-    runs = FpgaParallel.threads(tests) do |test_file|
-      out, st = Open3.capture2e(RbConfig.ruby, test_file)
+    runs = FpgaParallel.threads(tests, timing: "test") do |test_file|
+      out, st = Open3.capture2e(RbConfig.ruby, *FpgaParallel.yjit_opts, test_file)
       [test_file, out, st.success?]
     end
     runs.each { |test_file, out, _| puts "#{RbConfig.ruby} #{test_file}", out }
@@ -963,10 +1062,12 @@ namespace :fpga do
       raise "differ: #{bad.map { |b| File.basename(b) }.join(' ')}" unless bad.empty?
     end
 
-    desc "Synthesize rite_core for PERIDOT-Air with Quartus (USER_LED[0] = pin 28, USER_LED[1] = error). e.g. rake fpga:rite:build[fpga/rite/blink.rb]"
+    desc "Synthesize rite_core for PERIDOT-Air with Quartus after the Cyclone IV budget check (USER_LED[0] = pin 28, USER_LED[1] = error). e.g. rake fpga:rite:build[fpga/rite/blink.rb]"
     task :build, [:src] => "fpga:picoruby" do |_t, args|
       require_relative "../tools/fpga/rite_rtl"
       src = args[:src] || File.join(FpgaRite::DIR, "blink.rb")
+      # PERIDOT-Air は R3 で凍結した板。載せる前だけ、そのコアの割り当て (LE 4,000) を見る
+      fpga_synth_gate(["rite_core"], :cycloneiv) if FpgaSynth.available?
       fpga_quartus_compile(FpgaQuartus.write_rite_project(FPGA_BOARD_BUILD, FpgaRite.rom_hex(src)))
     end
   end

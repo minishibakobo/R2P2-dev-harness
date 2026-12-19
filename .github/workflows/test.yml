@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ruby/setup-ruby@v1
         with:
@@ -42,7 +42,8 @@ jobs:
   fpga:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # fpga:test は 13 分ほどかかり、15 分では runner の遅い日に切れた
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 

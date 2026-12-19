@@ -7,15 +7,15 @@ class FpgaV2ImageTest < Minitest::Test
   L = FpgaV2::Layout
 
   def setup
-    skip "host の mrbc が無い (rake fpga:picoruby)" unless File.executable?(FpgaV2::Build.mrbc)
+    skip "mrbc が無い (rake fpga:picoruby)" unless File.executable?(FpgaV2::Build.mrbc)
   end
 
-  # firmware の __fpga_load が返した irep を、__fpga_run の所で取り出す
+  # firmware の __fpga_load が返した irep を、main の task を走らせる __fpga_vm_exec の所で取り出す
   class Capture < FpgaV2::Ref
     attr_reader :loaded
 
-    def run_irep(pr, _self, _a)
-      @loaded = r32(pr + L::P_BODY) # __fpga_run は firmware が作った Proc を受ける (load.c の mrb_proc_new)
+    def vm_exec(pr, _pc)
+      @loaded = r32(pr + L::P_BODY) # task の ci の proc は firmware が作った Proc (load.c の mrb_proc_new、mrc_create_task)
       raise Halt
     end
   end
@@ -67,6 +67,6 @@ class FpgaV2ImageTest < Minitest::Test
     assert_equal c["Numeric"], img.r32(sup.("Integer") + 0).then { sup.("Integer") }
     assert_equal c["BasicObject"], img.r32(sup.("Object") + L::C_SUPER) # Object → Kernel の iclass → BasicObject
     assert img.mt_get(img.r32(c["Integer"] + L::C_ROM), img.syms.fetch("to_s"))
-    assert img.mt_get(img.r32(c["Kernel"] + L::C_ROM), img.syms.fetch("puts"))
+    assert img.mt_get(img.r32(c["Kernel"] + L::C_ROM), img.syms.fetch("print")) # puts は picoruby-machine の mrblib (kernel.rb)
   end
 end

@@ -104,11 +104,26 @@ module FpgaV2
     # C: src/variable.c iv_tbl (D06)
     IV = 60
     IV_ENTRY = 20
+    # RData (data.h): type (mrb_data_type の番号、D108) と data (C の構造体の番地)。iv の表は IV
+    # C: include/mruby/data.h RData
+    D_TYPE = 8
+    D_DATA = 12
+    # mrb_data_type の番号 (C は構造体の番地。firmware は番号で struct_name と dfree を引く、D108)
+    # C: picoruby-env/src/mruby/env.c mrb_env_type
+    DATA_TYPE_ENV = 1
+    # C: mrbgems/mruby-task/src/task.c mrb_task_type
+    DATA_TYPE_TASK = 2
+    # C: mrbgems/mruby-task/src/task_queue.c mrb_task_queue_type
+    DATA_TYPE_TASK_QUEUE = 3
     # RString: 長さ (バイト)、容量、中身の番地
     # C: include/mruby/string.h RString (D04)
     S_LEN  = 8
     S_CAPA = 12
     S_PTR  = 16
+    # 文字列の encoding の印 (string.h の MRB_STR_ENCODING_SHIFT は 11、BINARY は 1)。flags の bit 11 は見出しの語の bit 23。
+    # coderange の印 (flags の bit 9〜10) は持たない (D111)
+    # C: include/mruby/string.h MRB_STR_ENCODING_BINARY
+    STR_BINARY = 1 << 23
     # RArray: 長さ、容量、中身 (VALUE の並び) の番地
     # C: include/mruby/array.h RArray (D04)
     A_LEN  = 8
@@ -148,6 +163,7 @@ module FpgaV2
     MRB_HASH_DEFAULT = 1024
     MRB_HASH_PROC_DEFAULT = 2048
     MRB_HASH_HT = 4096
+    MRB_HASH_COMPARE_BY_IDENTITY = 8192
     # hash.c の大きさの定数 (IB_INIT_BIT は ib_upper_bound_for(16) <= AR_MAX_SIZE なので 5、EA_MAX_CAPA は IB_MAX_CAPA - 2)
     # C: src/hash.c AR_MAX_SIZE
     AR_MAX_SIZE = 16
@@ -170,13 +186,14 @@ module FpgaV2
     IT_SHIFT2 = 32
     IT_STEP = 36
     IT_SIZE = 40
-    # struct h_check_modified (hash.c): flags、tbl、ht_ea_capa、ht_ea
+    # struct h_check_modified (hash.c): flags、tbl、ht_ea_capa、ht_ea、size
     # C: src/hash.c h_check_modified
     HCM_FLAGS = 0
     HCM_TBL = 4
     HCM_EA_CAPA = 8
     HCM_EA = 12
-    HCM_SIZE = 16
+    HCM_H_SIZE = 16
+    HCM_SIZE = 20
     # C: src/hash.c H_CHECK_MODIFIED_FLAGS_MASK
     H_CHECK_MODIFIED_FLAGS_MASK = 4127
     # 見出しの語の frozen の bit (MRB_OBJECT_HEADER の frozen:1、tt 8bit と gc の色 3bit の上)
@@ -199,12 +216,22 @@ module FpgaV2
     PROC_ORPHAN = 512
     PROC_ENVSET = 1024
     PROC_SCOPE  = 2048
+    # 別名の Proc (class.c の mrb_alias_method): body は元の名前、upper は元の Proc、target_class は見つかったクラス
+    # C: include/mruby/proc.h MRB_PROC_ALIAS
+    PROC_ALIAS  = 8192
     PROC_CREF   = 16_384
     PROC_METHOD_FLAGS = PROC_STRICT | PROC_SCOPE | PROC_CREF # vm.c の vm_define_method と mrb_method_proc_new
 
-    # 命令の番号 (ops.h の OPCODE の並び。mrb_proc_arity が irep の最初の命令を見る)
+    # 命令の番号 (ops.h の OPCODE の並び。mrb_proc_arity が irep の最初の命令を見、irep_keyreq_p がキーワードの命令を読む)
     # C: include/mruby/ops.h OPCODE
+    OP_JMP = 38
+    OP_JMPIF = 39
     OP_ENTER = 57
+    OP_KEY_P = 58
+    OP_KARG = 60
+    OP_EXT1 = 115
+    OP_EXT2 = 116
+    OP_EXT3 = 117
 
     # REnv (proc.h): 見出し + stack (値の並びの番地) + cxt (mrb_context、0 は閉じた env) + mid。
     # 長さ (下 8bit) と blk の位置 (8〜13bit) は見出しの flags (H_FLAGS の 12bit から、MRB_ENV_LEN / MRB_ENV_BIDX)
@@ -223,8 +250,21 @@ module FpgaV2
     CLASS_IS_ORIGIN = 1 << 30
     # C: include/mruby/class.h MRB_FL_CLASS_IS_PREPENDED
     CLASS_IS_PREPENDED = 1 << 31
+    # iv の枠が無い型 (String ほか) の物が、側の表 (mrb->giv) に iv の表を持つ印。見出しの語では flags の bit 19 = 語の bit 31 (internal.h の MRB_FL_HAS_GIV)
+    # C: include/mruby/internal.h MRB_FL_HAS_GIV
+    MRB_FL_HAS_GIV = 1 << 31
     # C: include/mruby/class.h MRB_FL_CLASS_EQ_DEFINED
     CLASS_EQ_DEFINED = 1 << 28
+    # private_constant / deprecate_constant が定数に印を付けた (印は隠れた iv の __const_flags__ の Hash)。flags の bit 9 は語の bit 21
+    # C: include/mruby/class.h MRB_FL_CLASS_CONST_FLAGS
+    CLASS_CONST_FLAGS = 1 << 21
+    # C: include/mruby/internal.h MRB_CONST_PRIVATE
+    CONST_PRIVATE = 1
+    # C: include/mruby/internal.h MRB_CONST_DEPRECATED
+    CONST_DEPRECATED = 2
+    # 例外の flags の印 (error.c、raise が cause: を渡された例外)。flags の bit 17 は語の bit 29
+    # C: src/error.c EXC_CAUSE_GIVEN
+    EXC_CAUSE_GIVEN = 1 << 29
     # bop の bit (mruby.h の MRB_BOP_*): Integer の + - * / == < <= > >= が 0〜8、Float が 9〜17、Symbol#== が 18、nil / true / false の == が 19
     # C: include/mruby.h MRB_BOP_COUNT
     BOP_COUNT = 9
@@ -358,12 +398,35 @@ module FpgaV2
       # mrb_state.bop_redefined (演算子の再定義の印の bit) と bop_builtin (起動の時のメソッド表の値の並び、19 語の番地。0 は起動の途中)
       [:bop_redefined, 1], [:bop_builtin, 1],
       # mrb_state.task (mruby.h の mrb_task_state、mruby-task): queues[4] (dormant、ready、waiting、suspended)、tick、wakeup_tick、switching。
-      # task_running は走っている task (MRB2TASK の代わり、D103)。S7 と同じ名前と並び (S7 が main の branch で足した語)
+      # main_task は Task.current が作る main の task (0 は無し)。scheduler_lock、loop_running、exception_as_result は後ろに足した (番号を付け直さない)
       # C: include/mruby.h mrb_task_state
       [:task_q_dormant, 1], [:task_q_ready, 1], [:task_q_waiting, 1], [:task_q_suspended, 1], [:task_tick, 1],
-      [:task_wakeup_tick, 1], [:task_switching, 1], [:task_running, 1],
+      [:task_wakeup_tick, 1], [:task_switching, 1], [:task_main_task, 1],
       # picoruby-machine の src/heap.c の static (picorb_heap_estalloc、picorb_heap_start、picorb_heap_end)。像だけの欄 (D18、計画 S6-1)
-      [:est_heap, 1], [:est_heap_start, 1], [:est_heap_end, 1]
+      [:est_heap, 1], [:est_heap_start, 1], [:est_heap_end, 1],
+      # mrb_gc の reclaim_hold と giv_proc、mrb_state の giv (iv の枠が無い型の側の表の khash、variable.c)。番号を付け直さないよう後ろに足した (計画 S6-4)
+      # C: include/mruby/gc.h mrb_gc
+      [:gc_reclaim_hold, 1], [:gc_giv_proc, 1],
+      # C: include/mruby.h mrb_state
+      [:giv, 1],
+      # stress (D87): N 回の確保ごとに mrb_full_gc (C の MRB_GC_STRESS は毎回で N = 1 が同じ)。0 は無し。像だけの欄 (D18)。
+      # gc_stress_programs: 起動 (mrblib まで) の後、プログラムの前に firmware が gc_stress へ写す N (計画 S6 §9.2 の「起動の後から」)。
+      # gc_stress_incremental: 1 なら stress は full GC でなく incremental の 1 step (像の step_limit は 16)
+      # C: none (D87)
+      [:gc_stress, 1], [:gc_stress_count, 1], [:gc_stress_programs, 1], [:gc_stress_incremental, 1],
+      # picoruby-env の rp2040 の port の static (TZ の秒の西への差、picoruby-time が読む)。像だけの欄 (D18、計画 S7-2)
+      # C: picoruby-env/ports/rp2040/env.c timezone_offset
+      [:env_timezone_offset, 1],
+      # mrb_state.task の scheduler_lock (同期の実行の数)、loop_running (mrb_task_run の loop の中)、exception_as_result (task の捕まらない例外を値で返す)。
+      # 番号を付け直さないよう後ろに足した (計画 S7-6)
+      # C: include/mruby.h mrb_task_state
+      [:task_scheduler_lock, 1], [:task_loop_running, 1], [:task_exception_as_result, 1],
+      # mrb_state.task の raise (Task#raise の例外を mrb_vm_exec へ渡す、0 は無し)。番号を付け直さないよう後ろに足した (計画 S7-6c)
+      # C: include/mruby.h mrb_task_state
+      [:task_raise, 1],
+      # mruby-task の task_queue.c の static (task_error_class_、wait_retry_、wait_timeout_ の物の番地)。像だけの欄 (D18)
+      # C: mrbgems/mruby-task/src/task_queue.c task_error_class_
+      [:task_queue_error_class, 1], [:task_queue_wait_retry, 1], [:task_queue_wait_timeout, 1]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze
@@ -437,15 +500,36 @@ module FpgaV2
     # ci->kw (mrb_callinfo の kw の bit、CI_N の bit 4)
     CI_KW_BIT = 16
 
-    # mrb_task (mruby-task の task.h) の使う欄だけ (D103)。バイトの位置。wait は wait.wakeup_tick
-    # C: mrbgems/mruby-task/include/task.h mrb_task (D103)
-    TK_NEXT      = 0
-    TK_PRIORITY  = 4
-    TK_STATUS    = 5
-    TK_REASON    = 6
-    TK_TIMESLICE = 7
-    TK_WAKEUP    = 8
-    TK_SIZE      = 16
+    # mrb_task (mruby-task の task.h) を同じ並びで。バイトの位置 (ポインタは 4 バイト、mrb_value は 16 バイトで 8 バイトの境界、D01 D02)。
+    # wait は共用体 (wakeup_tick、join)。c は task の mrb_context (layout の CTX_*) をそのまま中に持つ
+    # C: mrbgems/mruby-task/include/task.h mrb_task
+    TK_NEXT        = 0
+    TK_PRIORITY    = 4
+    TK_STATUS      = 5
+    TK_REASON      = 6
+    TK_TIMESLICE   = 7
+    TK_RAISE_MODE  = 8
+    TK_RAISE_WOKEN = 9
+    TK_NAME        = 16
+    TK_WAKEUP      = 32
+    TK_JOIN        = 32
+    TK_QUEUE_TARGET = 32
+    TK_QUEUE_WAKEUP = 36
+    TK_SELF        = 40
+    TK_RESULT      = 56
+    TK_C           = 72
+    TK_PARKED      = 108
+    TK_RAISE       = 112
+    TK_SIZE        = 120
+    # task の stack (値の数) と ci の並び (数) は固定の大きさで確保し、伸ばさない (D140)
+    # C: none (D140)
+    TASK_STACK_VALUES = 16_384
+    TASK_CI_FRAMES    = 1024
+    # mrb_context の status (mruby.h の enum mrb_fiber_state)。task の context は CREATED で作り、終わると STOPPED (= TERMINATED)
+    # C: include/mruby.h MRB_TASK_CREATED
+    TASK_CREATED = 0
+    # C: include/mruby.h MRB_TASK_STOPPED
+    TASK_STOPPED = 5
     # C: mrbgems/mruby-task/include/task.h MRB_TASK_STATUS_DORMANT
     TASK_STATUS_DORMANT   = 0
     TASK_STATUS_READY     = 2
@@ -455,6 +539,11 @@ module FpgaV2
     # C: mrbgems/mruby-task/include/task.h MRB_TASK_REASON_SLEEP
     TASK_REASON_NONE  = 0
     TASK_REASON_SLEEP = 1
+    TASK_REASON_JOIN  = 4
+    TASK_REASON_QUEUE = 8
+    # Task#raise の来る所 (mrb_task.raise_mode)
+    # C: mrbgems/mruby-task/include/task.h MRB_TASK_RAISE_NEVER
+    TASK_RAISE_NEVER = 2
     # task_create_common の既定の priority (mrb_create_task の prio)
     # C: mrbgems/mruby-task/src/task.c mrb_create_task
     TASK_PRIORITY_DEFAULT = 128

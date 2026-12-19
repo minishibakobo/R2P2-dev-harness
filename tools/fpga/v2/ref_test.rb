@@ -67,4 +67,83 @@ class FpgaV2RefTest < Minitest::Test
     out, = FpgaV2::Build.run_source("def f\n  1\nend\nputs f\ndef f\n  2\nend\nputs f\n")
     assert_equal "1\n2\n", out
   end
+  # 計画 S7-6a: プログラムは main の task の context で走る (picoruby-bin-picoruby の mrc_create_task と mrb_task_run)。sleep は task を
+  # WAITING にし、C の関数の戻りで回路が __fpga_vm_exec を呼んだ scheduler の firmware のフレーム (root の context) へ戻る。起きたら
+  # scheduler がまた __fpga_vm_exec で task の ci から続ける (2 つの context の往復)。終わった task は dormant で、context は STOPPED
+  def test_program_runs_as_a_task_and_round_trips_through_the_scheduler
+    l = FpgaV2::Layout
+    src = "a = [1, \"two\"]\nputs a.inspect\nsleep_ms 8\nputs a.size\nsleep_ms 4\nputs :done\n"
+    host, = Open3.capture2(FpgaConverter.default_picoruby, "-e", src)
+    out, ref = FpgaV2::Build.run_source(src)
+    assert_equal host.b, out
+    assert_equal 3, ref.stats[:vm_exec] # 最初と、2 回の sleep の後
+    assert_equal 2, ref.stats[:task_switch]
+    img = ->(k) { ref.r32(l::IMG.fetch(k) * 4) }
+    assert_equal img.(:root_c), img.(:c) # execute_task が mrb->c を戻した
+    t = img.(:task_q_dormant)
+    refute_equal 0, t
+    assert_equal l::TASK_STATUS_DORMANT, ref.r8(t + l::TK_STATUS)
+    assert_equal l::TASK_STOPPED, ref.r32(t + l::TK_C + l::CTX_STATUS)
+    assert_equal 0, img.(:task_q_ready) + img.(:task_q_waiting)
+    stbase = ref.r32(t + l::TK_C + l::CTX_STBASE)
+    assert_equal l::TASK_STACK_VALUES * l::VALUE, ref.r32(t + l::TK_C + l::CTX_STEND) - stbase # D140
+    assert_operator stbase, :>=, img.(:heap_start) # task の stack はヒープ (root の stack は像の固定の領域)
+  end
+
+  # 捕まらない例外は task の結果になり (vm.c の L_RAISE の cibase、exception_as_result)、scheduler の後に main が出す (picoruby.c の
+  # mrb_task_value)。backtrace は task の context のフレームだけ (host と同じ)
+  def test_uncaught_exception_becomes_the_task_result
+    src = "def f(x)\n  raise ArgumentError, \"bad\" if x == 0\n  f(x - 1)\nend\nputs 1\nsleep_ms 4\nf(2)\nputs 2\n"
+    Dir.mktmpdir do |dir|
+      rb = File.join(dir, "prog.rb")
+      File.write(rb, src)
+      host, = Open3.capture2e(FpgaConverter.default_picoruby, rb)
+      ref = FpgaV2::Ref.new(FpgaV2::Build.image([FpgaV2::Build.compile([rb])]))
+      assert_equal host.b, ref.run
+    end
+  end
+
+  # 切り替えの所 (vm.c の RETURN_IF_TASK_STOPPED): 飛ぶ jump、method の入口、block の入口 (OP_CALL)、C の関数の戻り。
+  # 各所で 1 回ずつ switching を立てると、task は scheduler へ戻り、次の slice で同じ所から続く (出力は変わらない)。
+  # C の関数 (firmware の Array#each) から呼んだ block の中は C の関数の中なので切り替えない (mrb_task_across_c_boundary)
+  def test_switch_points
+    src = "def m(x) = x + 1\ni = 0\ni = m(i) while i < 3\npr = Proc.new { |v| v * 2 }\nputs pr.call(i)\nputs \"abc\".length\n" \
+          "[5].each { |v| puts v }\nputs :end\n"
+    host, = Open3.capture2(FpgaConverter.default_picoruby, "-e", src)
+    hook = Module.new do
+      attr_reader :forced
+      def task_check
+        site = caller_locations(1, 1)[0].label.sub(/\A.*[#.]/, "")
+        @forced ||= {}
+        unless @forced.key?(site) || @ctx == r32(FpgaV2::Layout::IMG[:root_c] * 4)
+          before = @stats[:task_switch]
+          w32(FpgaV2::Layout::IMG[:task_switching] * 4, 1)
+          super
+          @forced[site] = @stats[:task_switch] > before
+          return
+        end
+        super
+      end
+    end
+    ref = FpgaV2::Ref.new(FpgaV2::Build.image([FpgaV2::Build.compile_source(src)]))
+    ref.singleton_class.prepend(hook)
+    assert_equal host.b, ref.run
+    assert_equal({ "exec" => true, "call_proc" => true, "vm_call_proc" => true, "ret" => true }, ref.forced.slice("exec", "call_proc", "vm_call_proc", "ret"))
+    assert_operator ref.stats[:task_switch], :>=, 4
+  end
+
+  # C の関数の中 (firmware のフレームから呼んだ block) では切り替えない: 切り替えの所で switching が立っていても続ける
+  def test_no_switch_across_a_c_function
+    src = "[1, 2].each { |v| x = 0; x += 1 while x < 2; puts v }\n"
+    hook = Module.new do
+      def task_check
+        w32(FpgaV2::Layout::IMG[:task_switching] * 4, 1) if across_c_boundary? && @ctx != r32(FpgaV2::Layout::IMG[:root_c] * 4)
+        super
+      end
+    end
+    ref = FpgaV2::Ref.new(FpgaV2::Build.image([FpgaV2::Build.compile_source(src)]))
+    ref.singleton_class.prepend(hook)
+    assert_equal "1\n2\n", ref.run
+    assert_equal 0, ref.stats[:task_switch]
+  end
 end

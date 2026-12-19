@@ -1,4 +1,4 @@
-require "minitest/autorun"
+require_relative "../test_helper"
 require "fiddle"
 require "tmpdir"
 require "open3"
@@ -71,7 +71,7 @@ class FpgaV2EstallocTest < Minitest::Test
   # firmware の estalloc (est_host で CRuby の上で)。pool は C と使える領域の大きさをそろえる
   class FwEst
     def initialize(usable_size)
-      @base = 64
+      @base = (L::IMG_WORDS * L::WORD + 7) & -8 # 像の見出しの後ろ (見出しの gc_stress は 0 なので、estalloc の DEBUG の埋めは走らない、D87)
       @mem = "\0".b * (@base + usable_size + L::POOL_HEADER_SIZE + 64)
       @h = FpgaV2::EstHost.new(@mem)
       @h.call(:__fpga_est_init, @base, usable_size + L::POOL_HEADER_SIZE)
@@ -174,11 +174,13 @@ class FpgaV2EstallocTest < Minitest::Test
   end
 
   def test_same_as_c_on_a_large_pool
+    skip_without_vendor!
     (1..10).each { |seed| run_seq(seed, 1 << 20, 2000) }
   end
 
   # 小さい pool: 尽きて NULL を返す所まで
   def test_same_as_c_until_exhausted
+    skip_without_vendor!
     nulls = (11..20).sum { |seed| run_seq(seed, 32 * 1024, 2000) }
     assert_operator nulls, :>, 0, "the small pool runs out"
   end
@@ -192,6 +194,8 @@ class FpgaV2EstallocTest < Minitest::Test
 
   # 計画 S6-1: ref の上の firmware も、CRuby の上の同じ firmware (est_host) と同じ番地を返す (C、CRuby、ref の 3 者)
   def test_firmware_on_ref_matches_est_host
+    skip_without_vendor!
+    skip_without_mrbc!
     rng = Random.new(99)
     pool = 24 * 1024 * 1024
     size = 16 * 1024

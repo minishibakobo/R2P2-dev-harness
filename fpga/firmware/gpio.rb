@@ -9,7 +9,7 @@ class GPIO
 
   # C: picoruby-gpio/src/mruby/gpio.c mrb_s_set_function_at
   def self.set_function_at(pin, alt_function)
-    f = __fpga_int32(__fpga_as_int(alt_function)) # mrb_get_args の "oi" (firmware-patches/gpio-pin-num-mrb-int.patch)
+    f = __fpga_int32(__fpga_as_int(alt_function)) # mrb_get_args の "oi" (gpio.c の pin_num、mrb_int で受ける)
     __fpga_gpio_set_function(__fpga_gpio_pin_num(pin), f)
     0
   end
@@ -95,14 +95,14 @@ class Object
   # GPIO の定数 (クラスは起動の像が作る、Image::CORE)
   # C: picoruby-gpio/src/mruby/gpio.c mrb_picoruby_gpio_gem_init
   def __fpga_init_gpio
-    t = __fpga_ld32(__fpga_addr(GPIO) + 60) # L:C_IV
-    __fpga_tbl_set(t, __fpga_addr(:IN), 1)
-    __fpga_tbl_set(t, __fpga_addr(:OUT), 2)
-    __fpga_tbl_set(t, __fpga_addr(:HIGH_Z), 4)
-    __fpga_tbl_set(t, __fpga_addr(:PULL_UP), 8)
-    __fpga_tbl_set(t, __fpga_addr(:PULL_DOWN), 16)
-    __fpga_tbl_set(t, __fpga_addr(:OPEN_DRAIN), 32)
-    __fpga_tbl_set(t, __fpga_addr(:ALT), 64)
+    t = __fpga_addr(GPIO) # mrb_define_const の mrb_obj_iv_set
+    __fpga_obj_iv_set(t, __fpga_addr(:IN), 1)
+    __fpga_obj_iv_set(t, __fpga_addr(:OUT), 2)
+    __fpga_obj_iv_set(t, __fpga_addr(:HIGH_Z), 4)
+    __fpga_obj_iv_set(t, __fpga_addr(:PULL_UP), 8)
+    __fpga_obj_iv_set(t, __fpga_addr(:PULL_DOWN), 16)
+    __fpga_obj_iv_set(t, __fpga_addr(:OPEN_DRAIN), 32)
+    __fpga_obj_iv_set(t, __fpga_addr(:ALT), 64)
   end
 
   # Integer は int に (mrb_integer を int の pin_number に)、String と Symbol は port の GPIO_pin_num_from_char (-1)、ほかは -1

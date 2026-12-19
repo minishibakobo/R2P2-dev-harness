@@ -67,8 +67,10 @@ module FpgaCorpus
     sources.map { |s| File.basename(s, ".rb") }
   end
 
+  # コーパスと ROM の mrbc は host の oracle と同じ compiler (picoruby の mruby-compiler2、rake fpga:picoruby が build する)。
+  # oracle と ROM で compiler を分けると命令の列と意味が変わる (素の raise の $!、test/t の compile。user が決めた 2026-12-16)
   def default_mrbc
-    ENV["MRBC"] || File.join(ROOT, "vendor", "picoruby", "bin", "mrbc")
+    ENV["MRBC"] || File.join(ROOT, "build", "picoruby-fpga", "bin", "mrbc")
   end
 
   class UnknownGem < Error; end
@@ -102,12 +104,28 @@ module FpgaCorpus
     names.uniq.sort
   end
 
+  # -g の debug 情報に file 名がそのまま入る。機械の path (/home/user/...) に依らず、caller や picotest が見る「絶対 path」でもあるように、
+  # どの機械にもある /tmp の決まった場所 (harness root からの相対の path) に写してから compile する
+  STAGE = "/tmp/r2p2-fpga-src".freeze
+
+  def stage(path)
+    dest = File.join(STAGE, path.delete_prefix("#{ROOT}/"))
+    body = File.binread(path)
+    return dest if File.file?(dest) && File.binread(dest) == body
+    FileUtils.mkdir_p File.dirname(dest)
+    tmp = "#{dest}.#{Process.pid}.#{Thread.current.object_id}"
+    File.binwrite(tmp, body)
+    File.rename(tmp, dest) # 並べて写しても途中の file を読ませない
+    dest
+  end
+
   # src -> [mrb bytes, dump lines]。プレリュードと gem を前に付けて1つの irep にする
   def compile(src, mrbc, strict: true)
-    raise Error, "mrbc not found at #{mrbc}. Run `rake setup` and `rake test:host`, or set MRBC=" unless File.executable?(mrbc)
+    raise Error, "mrbc not found at #{mrbc}. Run `rake fpga:picoruby`, or set MRBC=" unless File.executable?(mrbc)
     Dir.mktmpdir do |dir|
       out = File.join(dir, "out.mrb")
-      stdout, stderr, st = Open3.capture3(mrbc, "-g", "-v", "-o", out, *PRELUDE, *gem_files(src, strict: strict), src)
+      files = [*PRELUDE, *gem_files(src, strict: strict), src].map { |p| stage(p) }
+      stdout, stderr, st = Open3.capture3(mrbc, "-g", "-v", "-o", out, *files)
       raise Error, "mrbc failed on #{src}: #{stderr}" unless st.success?
       # 命令の行と、irep の区切り ("irep"。mrbc のアドレスは毎回違うので捨てる)
       dump = stdout.scrub.lines.filter_map { |l| l.start_with?("irep ") ? "irep\n" : (l =~ DUMP_LINE ? l.strip + "\n" : nil) }
@@ -117,7 +135,7 @@ module FpgaCorpus
 
   # name => { "mrb" =>, "dump" =>, "hex" =>, "lst" => }。1 本ごとに mrbc と変換器 (外の process) を回すので thread で並べる
   def build_all(mrbc, picoruby)
-    FpgaParallel.threads(sources) do |src|
+    FpgaParallel.threads(sources, timing: "corpus") do |src|
       name = File.basename(src, ".rb")
       mrb, dump = compile(src, mrbc)
       hex, lst = Dir.mktmpdir do |dir|

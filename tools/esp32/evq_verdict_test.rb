@@ -101,28 +101,17 @@ raise "expect paced fail when rejected > max" if EvqVerdict.judge_flood(flood_ac
 raise "expect hb pass: 452 rejected satisfies min_rejected 1" unless EvqVerdict.judge_flood(flood_acct_log, min_rejected: 1).pass
 raise "expect hb fail: nothing rejected means the bound never engaged" if EvqVerdict.judge_flood(flood_paced_log, min_rejected: 1).pass
 
-oom_only_b_log = <<~LOG
-  [rig] FAULT write
-  [rigapp] write h=0x42 v="B"
-  [rigapp] recv seq=1 tin=1000 t=1004
-  [rig] inject done n=1
-LOG
-raise "expect fail: faulted write A never arrived" if EvqVerdict.judge(oom_only_b_log, max_latency_ms: 50, expect_fault: true).pass
-
-oom_both_log = <<~LOG
-  [rig] FAULT write
+wlat_base_log = <<~LOG
   [rigapp] write h=0x42 v="A"
   [rigapp] write h=0x42 v="B"
   [rigapp] recv seq=1 tin=1000 t=1004
   [rig] inject done n=1
 LOG
-raise "expect pass: A retried after the fault" unless EvqVerdict.judge(oom_both_log, max_latency_ms: 50, expect_fault: true).pass
-
-wlat_log = oom_both_log + "[rigapp] wlat tin=5000 t=5012\n" * 20
-raise "expect pass with 20 wlat lines" unless EvqVerdict.judge(wlat_log, max_latency_ms: 50, expect_fault: true, require_wlat: 20).pass
-wlat_slow = oom_both_log + "[rigapp] wlat tin=5000 t=5012\n" * 19 + "[rigapp] wlat tin=6000 t=6900\n"
-raise "expect fail: slow wlat" if EvqVerdict.judge(wlat_slow, max_latency_ms: 50, expect_fault: true, require_wlat: 20).pass
-raise "expect fail: too few wlat" if EvqVerdict.judge(oom_both_log, max_latency_ms: 50, expect_fault: true, require_wlat: 20).pass
+wlat_log = wlat_base_log + "[rigapp] wlat tin=5000 t=5012\n" * 20
+raise "expect pass with 20 wlat lines" unless EvqVerdict.judge(wlat_log, max_latency_ms: 50, require_wlat: 20).pass
+wlat_slow = wlat_base_log + "[rigapp] wlat tin=5000 t=5012\n" * 19 + "[rigapp] wlat tin=6000 t=6900\n"
+raise "expect fail: slow wlat" if EvqVerdict.judge(wlat_slow, max_latency_ms: 50, require_wlat: 20).pass
+raise "expect fail: too few wlat" if EvqVerdict.judge(wlat_base_log, max_latency_ms: 50, require_wlat: 20).pass
 
 flood_early_last_log = <<~LOG
   [rigapp] flood received=450 bytes=57600
@@ -137,5 +126,33 @@ flood_short_log = <<~LOG
   [rig] flood done n=500 rejected=0
 LOG
 raise "expect fail: 450 + 0 != 500" if EvqVerdict.judge_flood(flood_short_log).pass
+
+def full_line(total)
+  "W (#{22000 + total}) prb_ble_evq: write queue full (depth=16), dropping; total dropped=#{total}\n"
+end
+cont_ok = "[rig] flood done n=500 rejected=0\n[rigapp] flood received=500 bytes=64000\n"
+raise "expect explained pass with nothing rejected" unless EvqVerdict.judge_flood_explained(cont_ok).pass
+raise "expect explained pass: a refused probe logs a line while no flood write was rejected" unless EvqVerdict.judge_flood_explained(full_line(1) + cont_ok).pass
+cont_rej = (1..12).map { |n| full_line(n) }.join + "[rig] flood done n=500 rejected=12\n[rigapp] flood received=488 bytes=62464\n"
+r = EvqVerdict.judge_flood_explained(cont_rej)
+raise "expect explained pass: 12 rejections with lines 1..12, got: #{r.message}" unless r.pass
+raise "expect the last total in the message" unless r.message.include?("last total dropped=12")
+more = (1..15).map { |n| full_line(n) }.join + "[rig] flood done n=500 rejected=12\n[rigapp] flood received=488 bytes=62464\n"
+raise "expect explained pass: lines for refused probes beyond the 12 flood rejections" unless EvqVerdict.judge_flood_explained(more).pass
+no_lines = "[rig] flood done n=500 rejected=12\n[rigapp] flood received=488 bytes=62464\n"
+raise "expect explained fail: rejections without a line" if EvqVerdict.judge_flood_explained(no_lines).pass
+few = (1..5).map { |n| full_line(n) }.join + no_lines
+raise "expect explained fail: 5 lines for 12 rejections" if EvqVerdict.judge_flood_explained(few).pass
+gap = (1..12).map { |n| full_line(n == 8 ? 9 : n) }.join + no_lines
+raise "expect explained fail: the counter skips 8" if EvqVerdict.judge_flood_explained(gap).pass
+dup = (1..12).map { |n| full_line(n == 8 ? 7 : n) }.join + no_lines
+raise "expect explained fail: the counter repeats 7" if EvqVerdict.judge_flood_explained(dup).pass
+raise "expect explained fail: accounting" if EvqVerdict.judge_flood_explained(cont_rej.sub("488", "480")).pass
+raise "expect explained fail: max_rejected" if EvqVerdict.judge_flood_explained(cont_rej, max_rejected: 0).pass
+
+port_line = full_line(1).chomp
+split_log = "[rig] flood done n=500 rejected=1\n[rigapp] flood receivedW (1500) prb_ble_evq: #{port_line.sub(/\AW \(\d+\) prb_ble_evq: /, '')}\n=499 bytes=63872\n"
+raise "expect the fixture to contain the split" unless split_log.include?("receivedW (1500)")
+raise "expect explained pass with a port line inside a Ruby line, got: #{EvqVerdict.judge_flood_explained(split_log).message}" unless EvqVerdict.judge_flood_explained(split_log).pass
 
 puts "evq_verdict_test OK"

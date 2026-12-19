@@ -445,9 +445,6 @@ module mrb_core
   assign ra_brk  = tag_of(ra) == TAG_OBJ && heap[ha(val_of(ra))][31:16] == CLS_BRK;
   assign brk_w1  = heap[ha(val_of(ra)) + HB'(1)];
   assign brk_val = heap[ha(val_of(ra)) + HB'(2)];
-  // String の primitive の範囲 (Icarus は always_comb の中で関数を呼ぶ式があると時刻を進めなくなることがあるので wire に)
-  assign s_idx_ok   = val_of(ra1) < INT_BITS'(arr_len);
-  assign s_slice_ok = 33'(val_of(ra1)) + 33'(val_of(ra2)) <= 33'(arr_len);
   assign ra2_int   = tag_of(ra2) == TAG_INT;
   assign ra_proc   = tag_of(ra) == TAG_OBJ && heap[ha(val_of(ra))][31:16] == CLS_PROC;
   assign rb_ary    = tag_of(rb) == TAG_OBJ && heap[ha(val_of(rb))][31:16] == CLS_ARRAY;
@@ -542,6 +539,9 @@ module mrb_core
   assign arr_p   = ha(val_of(ra));
   assign arr_len = lo16(heap[arr_p + HB'(1)]);
   assign arr_d   = ha(val_of(heap[arr_p + HB'(2)]));
+  // String の primitive の範囲 (Icarus は always_comb の中で関数を呼ぶ式があると時刻を進めなくなることがあるので wire に)
+  assign s_idx_ok   = val_of(ra1) < INT_BITS'(arr_len);
+  assign s_slice_ok = 33'(val_of(ra1)) + 33'(val_of(ra2)) <= 33'(arr_len);
 
   // 添字 (GETIDX / SETIDX / Array#[] / Array#[]=): 負なら後ろから
   logic signed [INT_BITS-1:0] idx_raw, idx_adj;
@@ -636,6 +636,10 @@ module mrb_core
   logic [HB-1:0]       walk_env;
   logic [VAL_BITS-1:0] walk_live;
   assign walk_env  = ha(val_of(heap[ha(val_of(walk_p)) + HB'(2)]));
+  // ノンブロッキング代入の左辺の番地に関数を書かない (Verilator 5.032 の V3Delayed が "Multiple Write refs on LHS of NBA" で落ちる)
+  logic [HB-1:0] ra1_h1, env_h;
+  assign ra1_h1 = ha(val_of(ra1)) + HB'(1);
+  assign env_h  = ha(val_of(env));
   assign walk_live = heap[walk_env + HB'(1)];
   assign walk_proc = tag_of(walk_p) == TAG_OBJ && heap[ha(val_of(walk_p))][31:16] == CLS_PROC;
   // 今の Proc は lambda か
@@ -1671,7 +1675,7 @@ module mrb_core
               lk_hitr   <= 1'b0;
               trap_end  <= 1'b0;
               trap_recv <= mk_int(vt_ms);
-              state     <= t_on ? S_LOOKUP : S_LKDONE;
+              state     <= state_t'(t_on ? S_LOOKUP : S_LKDONE);
             end else begin
               trap_skip <= 1'b0;
               state     <= S_EXEC;
@@ -1683,7 +1687,7 @@ module mrb_core
             if (set_up) regs[iu[RB-1:0]] <= ra;
             if (pop_len) heap[arr_p + HB'(1)] <= mk_int(INT_BITS'({16'd0, arr_len - 16'd1}));
             if (trunc_len) heap[arr_p + HB'(1)] <= mk_int(INT_BITS'({16'd0, ra1[15:0]}));
-            if (set_lam) heap[ha(val_of(ra1)) + HB'(1)] <= mk_int(val_of(heap[ha(val_of(ra1)) + HB'(1)]) | INT_BITS'(32'h0080_0000));
+            if (set_lam) heap[ra1_h1] <= mk_int(val_of(heap[ra1_h1]) | INT_BITS'(32'h0080_0000));
             if (set_const) begin
               consts[b[CB-1:0]] <= ra;
               cvalid[b[CB-1:0]] <= 1'b1;
@@ -1773,7 +1777,7 @@ module mrb_core
               lk_hitr   <= 1'b0;
               trap_end  <= 1'b1;
               trap_recv <= mk_int('0);
-              state     <= t_on ? S_LOOKUP : S_LKDONE;
+              state     <= state_t'(t_on ? S_LOOKUP : S_LKDONE);
             end
             else if (go_lookup) begin
               // メソッド探索の前の準備 (トレースに出さない書き込み)
@@ -1789,7 +1793,7 @@ module mrb_core
               lk_super <= lk_super_n;
               lk_depth <= '0;
               lk_hitr  <= 1'b0;
-              state    <= t_on ? S_LOOKUP : S_LKDONE; // 表が無ければ見つからなかったことにする
+              state    <= state_t'(t_on ? S_LOOKUP : S_LKDONE); // 表が無ければ見つからなかったことにする
             end else if (go_dsend) begin
               // __send: 名前 (R[a+1]) で、引数を1つ減らして引く。先に R[a+1..] を1つ下へずらす (トレースに出さない)
               lk_cls   <= recv_cls;
@@ -1801,7 +1805,7 @@ module mrb_core
               lk_hitr  <= 1'b0;
               m_k      <= (HB+1)'(1);
               m_n      <= 16'(lk_argc) - 16'd1 + 16'(lk_blk);
-              state    <= (16'(lk_argc) - 16'd1 + 16'(lk_blk)) == 16'd0 ? S_LOOKUP : S_SHIFT;
+              state    <= state_t'((16'(lk_argc) - 16'd1 + 16'(lk_blk)) == 16'd0 ? S_LOOKUP : S_SHIFT);
             end else if (do_call) begin
               // ブロックの呼び出し: R0 は Proc を作った時の self
               ret_pc[spi]  <= pc + PC_BITS'(1);
@@ -1847,7 +1851,7 @@ module mrb_core
               clr_ptr <= (RB+1)'(17'(bp) + 17'(a) + 17'd2);
               clr_end <= (RB+1)'(17'(bp) + 17'(b));
               pc      <= npc;
-              state   <= 17'(a) + 17'd2 < 17'(b) ? S_CLEAR : S_FETCH;
+              state   <= state_t'(17'(a) + 17'd2 < 17'(b) ? S_CLEAR : S_FETCH);
             end else if (go_enter) begin
               // 並べ方を覚えて、残りの配列があれば先に作る (確保で GC が走ってよい。まだ何も動かしていない)
               en_m1    <= e_m1;
@@ -2335,7 +2339,7 @@ module mrb_core
               case (mop)
                 MO_BLOCK: begin
                   p_proc <= env_new ? hp[HB-1:0] + HB'(fn) + HB'(2) : hp[HB-1:0];
-                  state  <= env_new ? S_ENV : S_BLOCK;
+                  state  <= state_t'(env_new ? S_ENV : S_BLOCK);
                 end
                 MO_ARRAY: state <= S_AHDR;
                 MO_OBJ:   state <= S_OBJ;
@@ -2468,11 +2472,11 @@ module mrb_core
           // ---- 戻る前に env へ fn 本のレジスタを写し、env を「退避済み」(nil) にする
           S_DETACH: begin
             if (m_k == (HB+1)'(fn)) begin
-              heap[ha(val_of(env)) + HB'(1)] <= V_NIL;
+              heap[env_h + HB'(1)] <= V_NIL;
               env   <= V_NIL;
               state <= dcont;
             end else begin
-              heap[ha(val_of(env)) + HB'(2) + m_k[HB-1:0]] <= regs[bp + m_k[RB-1:0]];
+              heap[env_h + HB'(2) + m_k[HB-1:0]] <= regs[bp + m_k[RB-1:0]];
               m_k <= m_k + 1'b1;
             end
           end
@@ -2515,7 +2519,7 @@ module mrb_core
             heap[p_new[HB-1:0] + HB'(1)] <= mk_int(INT_BITS'(m_n));
             heap[p_new[HB-1:0] + HB'(2)] <= mk(TAG_OBJ, INT_BITS'(p_new) + INT_BITS'(3));
             heap[p_new[HB-1:0] + HB'(3)] <= mk(TAG_HDR, INT_BITS'({CLS_DATA, 16'(m_n)}));
-            state <= m_fromrom ? S_SROM : (m_fromfpu ? S_FSTR : S_AELEM);
+            state <= state_t'(m_fromrom ? S_SROM : (m_fromfpu ? S_FSTR : S_AELEM));
           end
 
           // ---- String を ROM のデータ (1語 4バイト、バイト j は bit 8j から) から写す。1バイト 2 cycle
@@ -2622,7 +2626,7 @@ module mrb_core
               case (m_after)
                 AF_ENTER: begin
                   m_k   <= '0;
-                  state <= en_mkhash ? S_EHASH : S_ENLATCH;
+                  state <= state_t'(en_mkhash ? S_EHASH : S_ENLATCH);
                 end
                 AF_APOST: begin
                   // R[a] に残りの配列を書く (m_we) 前に元の値を覚える。以後は確保しない
@@ -2692,7 +2696,7 @@ module mrb_core
             clr_ptr <= (RB+1)'(17'(bp) + en_len + 17'(en_kd) + 17'd2);
             clr_end <= (RB+1)'(17'(bp) + 17'(en_nregs));
             pc      <= pc + PC_BITS'(1) + PC_BITS'(en_skip);
-            state   <= en_len + 17'(en_kd) + 17'd2 < 17'(en_nregs) ? S_CLEAR : S_FETCH;
+            state   <= state_t'(en_len + 17'(en_kd) + 17'd2 < 17'(en_nregs) ? S_CLEAR : S_FETCH);
           end
 
           // ---- 配列への代入 / push: 容量を超えるなら中身を作り直す (確保で GC が走ってもよい)
@@ -2765,7 +2769,7 @@ module mrb_core
               lk_super <= 1'b0;
               lk_depth <= '0;
               lk_hitr  <= 1'b0;
-              state    <= t_on ? S_LOOKUP : S_LKDONE;
+              state    <= state_t'(t_on ? S_LOOKUP : S_LKDONE);
             end
           end
 
@@ -2773,7 +2777,7 @@ module mrb_core
           //      ほかは ensure だけ)。S_XSTART で表の1語目を出し、S_XSCAN で1語ずつ比べて次の語を出す
           S_XSTART: begin
             hi    <= '0;
-            state <= hcount == 16'd0 ? S_XMISS : S_XSCAN;
+            state <= state_t'(hcount == 16'd0 ? S_XMISS : S_XSCAN);
           end
           S_XSCAN: begin
             if ((x_kind == X_RAISE || rom_data[47] == CATCH_ENSURE) &&
@@ -2842,7 +2846,7 @@ module mrb_core
                 lk_hitr   <= 1'b0;
                 trap_end  <= 1'b1;
                 trap_recv <= mk_int('0);
-                state     <= t_on ? S_LOOKUP : S_LKDONE;
+                state     <= state_t'(t_on ? S_LOOKUP : S_LKDONE);
               end
             end
             else if (sp == '0) state <= S_ERROR; // 一番外まで捕まらなかった例外など

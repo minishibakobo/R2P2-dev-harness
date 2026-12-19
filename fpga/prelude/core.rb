@@ -269,9 +269,9 @@ end
 # mruby の定数 (PicoRuby の host の VM と同じ値。tools/fpga/ref_vm_test.rb が vendor/picoruby の version.h と比べる)。
 # RUBY_PLATFORM はこのコアの名前
 RUBY_ENGINE = "mruby"
-RUBY_VERSION = "4.0"
-MRUBY_VERSION = "4.0.0"
-PICORUBY_VERSION = "4.0.4"
+RUBY_VERSION = "4.1"
+MRUBY_VERSION = "4.1.0"
+PICORUBY_VERSION = "4.0.6"
 RUBY_PLATFORM = "fpga-mrb_core"
 
 # GC はヒープが足りなくなった時にコアが動かす (コピー GC)。start は何もしない (いつ動いても結果は同じ)

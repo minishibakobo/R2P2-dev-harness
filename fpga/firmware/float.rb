@@ -271,6 +271,57 @@ class Object
     f < 0 ? 0 - v : v
   end
 
+  # (float)d: double のビットを float (binary32) のビット (0〜2^32-1) に、最近接の偶数へ丸める。
+  # 大きすぎれば無限大、小さければ非正規化数か 0。NaN は x86 の cvtsd2ss と同じく符号と仮数の上 22bit を残して quiet に
+  # C: none (D50)
+  def __fpga_f64_to_f32(d)
+    sign = d < 0 ? 2147483648 : 0
+    x = __fpga_and(d, 9223372036854775807)
+    return __fpga_or(sign, 2139095040) if x == 9218868437227405312 # 無限大
+    return __fpga_or(__fpga_or(sign, 2143289344), __fpga_and(__fpga_shr(x, 29), 4194303)) if x > 9218868437227405312 # NaN (0x7fc00000)
+    return sign if x == 0
+    be = __fpga_shr(x, 52)
+    m = __fpga_and(x, 4503599627370495)
+    if be == 0
+      e = -1074 # 非正規化数
+    else
+      m += 4503599627370496
+      e = be - 1075
+    end
+    l = e + __fpga_bitlen(m) - 24 # 結果の一番下の桁の重み (2^l)
+    l = -149 if l < -149 # float の非正規化数
+    s = l - e # double の仮数は 53bit までなので s > 0
+    return sign if s > 53 # m < 2^53 は半分 2^(s-1) より小さい
+    sig = __fpga_shr(m, s)
+    rem = __fpga_and(m, __fpga_shl(1, s) - 1)
+    half = __fpga_shl(1, s - 1)
+    if rem > half || (rem == half && __fpga_and(sig, 1) == 1)
+      sig += 1
+      if sig == 16777216 # 2^24
+        sig = 8388608 # 2^23
+        l += 1
+      end
+    end
+    return __fpga_or(sign, sig) if sig < 8388608 # 非正規化数 (指数の欄は 0)
+    biased = l + 150
+    return __fpga_or(sign, 2139095040) if biased >= 255 # 無限大
+    __fpga_or(sign, __fpga_or(__fpga_shl(biased, 23), sig - 8388608))
+  end
+
+  # (double)f: float のビット (0〜2^32-1) を double のビットに (正確に。NaN は x86 の cvtss2sd と同じく仮数を上へ寄せて quiet に)
+  # C: none (D50)
+  def __fpga_f32_to_f64(f)
+    neg = __fpga_and(f, 2147483648) > 0
+    be = __fpga_and(__fpga_shr(f, 23), 255)
+    m = __fpga_and(f, 8388607)
+    if be == 255
+      x = m == 0 ? 9218868437227405312 : __fpga_or(9221120237041090560, __fpga_shl(m, 29)) # 無限大、NaN (0x7ff8...)
+      return neg ? __fpga_or(x, -9223372036854775807 - 1) : x
+    end
+    return __fpga_f64_pack(neg, -149, m) if be == 0 # 0 と非正規化数
+    __fpga_f64_pack(neg, be - 150, m + 8388608)
+  end
+
   # 比べる (C の < == > を double で): -1、0、1、どちらかが NaN なら 2
   # C: none (D50)
   def __fpga_f64_cmp(a, b)
@@ -571,9 +622,9 @@ class Object
     (e * 631305 - 261663) / 2097152 # >> 21
   end
 
-  # pow10_tab[p - POW10_MIN] の hi (lo が偽) か lo。表は __fpga_pow10_tab の irep の pool で、行ごとに 1 つの
+  # pow10_lookup(p) の hi (lo が偽) か lo。表は __fpga_pow10_tab の irep の pool で、行ごとに 1 つの
   # 16 バイトの文字列 (big endian の hi と lo)。mrbc は並べた文字列の literal を行ごとの pool に置く
-  # C: src/fp_uscale.c pow10_tab (D51)
+  # C: src/fp_uscale.c pow10_lookup (D51)
   def __fpga_pow10_ent(p, lo)
     pr = __fpga_and(__fpga_search(__fpga_image(5), __fpga_addr(:__fpga_pow10_tab)), -4) # L:IMG_object_class 可視性の bit を除く
     ir = __fpga_ld32(pr + 8) # L:P_BODY
@@ -581,7 +632,7 @@ class Object
     __fpga_or(__fpga_shl(__fpga_ld32(a), 32), __fpga_ld32(a + 4))
   end
 
-  # c は prescale の {pow10_tab[p - POW10_MIN], s}。p と s で渡す
+  # c は prescale の {pow10_lookup(p), s}。p と s で渡す
   # C: src/fp_uscale.c uscale
   def __fpga_uscale(x, p, s)
     pmhi = __fpga_pow10_ent(p, false)
@@ -907,13 +958,14 @@ class Object
     end
     while __fpga_ld8(p) == 48 # 先頭の 0
       p += 1
+      a = p
       any_digits = true
     end
     while __fpga_isdigit(__fpga_ld8(p)) # 整数の所
       if nd < 19
         d = __fpga_u64_add(__fpga_mul64(d, 10, false), __fpga_ld8(p) - 48)
         nd += 1
-      elsif trunc < 100000
+      elsif trunc < 200000 # 指数の 99999 と 308 を足しても超える数で止める (#6958)
         trunc += 1
       end
       any_digits = true
@@ -924,7 +976,7 @@ class Object
       p += 1
       if nd == 0
         while __fpga_ld8(p) == 48
-          dp += 1
+          dp += 1 if dp < 200000
           p += 1
           any_digits = true
         end
@@ -1020,8 +1072,26 @@ class Object
     t = __fpga_tag(v)
     return __fpga_int(v) if t == 5 # L:TAG_FLOAT
     return __fpga_f64_from_int(v) if t == 3 # L:TAG_INT
-    __fpga_raise(TypeError, "can't convert nil into Float") if t == 0 # L:TAG_NIL
-    __fpga_raisef(TypeError, "%Y cannot be converted to Float", [v])
+    __fpga_int(__fpga_numeric_to_f_val(v))
+  end
+
+  # whether a Numeric answers to_f, its respond_to_missing? having a say
+  # C: src/object.c numeric_to_f_p
+  def __fpga_numeric_to_f_p(val)
+    return true if __fpga_search(__fpga_addr(__fpga_class_of(val)), __fpga_addr(:to_f)) > 0 # mrb_respond_to
+    __fpga_sendv(val, :respond_to_missing?, [:to_f, true], nil, true) ? true : false # mrb_test(mrb_funcall_id)
+  end
+
+  # Another Numeric is converted with its to_f, as in CRuby, which must answer a Float
+  # C: src/object.c numeric_to_f_val
+  def __fpga_numeric_to_f_val(val)
+    __fpga_raise(TypeError, "can't convert nil into Float") if __fpga_tag(val) == 0 # L:TAG_NIL
+    if __fpga_kind_of(val, Numeric) && __fpga_numeric_to_f_p(val)
+      f = __fpga_sendv(val, :to_f, [], nil, true) # mrb_funcall_argv
+      __fpga_raisef(TypeError, "can't convert %T into Float (%T#to_f gives %T)", [val, val, f]) unless __fpga_tag(f) == 5 # L:TAG_FLOAT
+      return f
+    end
+    __fpga_raisef(TypeError, "%Y cannot be converted to Float", [val])
   end
 
   # C: include/mruby/numeric.h FIXABLE_FLOAT
@@ -1206,59 +1276,64 @@ class Object
     __fpga_byte_hash8(f)
   end
 
+  # badcheck の道 (Kernel#Float、mruby-kernel-ext) は写していない。nul_terminated は NOFREE の印を持たないので s[len] == 0 だけを見る。
+  # 数を読む前に写す buf は C の sbuf / heap でなく temp_alloc (D84)
   # C: src/string.c mrb_str_len_to_dbl
   def __fpga_str_len_to_dbl(s, len, badcheck)
-    __fpga_halt if badcheck # badcheck の道 (Kernel#Float、mruby-kernel-ext) は写していない
+    __fpga_halt if badcheck
+    return 0 if s == 0 # if (!p) return 0.0
     p = s
     pend = p + len
-    buf = __fpga_temp_alloc(80) # char buf[DBL_DIG * 4 + 20] (D84)
+    nul_terminated = __fpga_ld8(s + len) == 0 # mrb_str_to_dbl の !RSTR_NOFREE_P && s[len] == '\0'
     prev = 0
-    dot = false
+    strip_us = false
+    parse = 0
     p += 1 while p < pend && __fpga_isspace(__fpga_ld8(p))
     p2 = p
     if pend - p > 2 && __fpga_ld8(p) == 48 && (__fpga_ld8(p + 1) == 120 || __fpga_ld8(p + 1) == 88) # "0x"
-      return 0
+      return 0 # !badcheck
     end
-    nocopy = false
-    while p < pend
-      if __fpga_ld8(p) == 0
-        pend = p
-        p = p2
-        nocopy = true
+    while p < pend # fmask: '+' '-' '.' '0'..'9' 'E' 'e'
+      c = __fpga_ld8(p)
+      unless c == 43 || c == 45 || c == 46 || (c >= 48 && c <= 57) || c == 69 || c == 101
+        if c == 95 # '_'
+          strip_us = true
+        else
+          parse = p2
+        end
         break
       end
-      if badcheck == false && __fpga_ld8(p) == 32
-        pend = p
-        p = p2
-        nocopy = true
-        break
-      end
-      break if __fpga_ld8(p) == 95 # '_'
       p += 1
     end
-    unless nocopy
-      p = p2
-      n = buf
-      while p < pend
-        c = __fpga_ld8(p)
-        p += 1
-        dot = true if c == 46
-        if c == 95 # '_' 数字の間の _ を除く
-          break if n == buf || __fpga_isdigit(prev) == false || p == pend
+    if parse == 0
+      if strip_us == false && nul_terminated
+        parse = p2
+      else
+        copylen = pend - p2
+        buf = __fpga_temp_alloc(copylen + 1) # D84
+        if strip_us == false
+          __fpga_copy(buf, p2, copylen)
+          __fpga_st8(buf + copylen, 0)
         else
-          if n == buf + 79 # buffer overflow
-            break if dot # 小数の残りを切る
-            return 9218868437227405312 # INFINITY
+          p = p2
+          n = buf
+          while p < pend
+            c = __fpga_ld8(p)
+            p += 1
+            if c == 95 # '_' 数字の間の _ を除く
+              break if n == buf || __fpga_isdigit(prev) == false || p == pend
+            else
+              __fpga_st8(n, c)
+              n += 1
+            end
+            prev = c
           end
-          __fpga_st8(n, c)
-          n += 1
+          __fpga_st8(n, 0)
         end
-        prev = c
+        parse = buf
       end
-      __fpga_st8(n, 0)
-      p = buf
     end
-    r = __fpga_read_float(p)
+    r = __fpga_read_float(parse)
     return 0 unless __fpga_aref(r, 0)
     __fpga_aref(r, 2)
   end
@@ -1477,7 +1552,7 @@ class Object
   def __fpga_flo_to_i(num)
     f = __fpga_int(num)
     __fpga_check_num_exact(f)
-    __fpga_raise(RangeError, "integer overflow in to_f") unless __fpga_fixable_float(f) # mrb_int_overflow
+    __fpga_raise(RangeError, "integer overflow in to_i") unless __fpga_fixable_float(f) # mrb_int_overflow
     f = __fpga_f64_floor(f) if __fpga_f64_cmp(f, 0) > 0
     f = __fpga_f64_ceil(f) if __fpga_f64_cmp(f, 0) < 0
     __fpga_f64_to_int(f)
@@ -1493,7 +1568,7 @@ class Float
     [a, __fpga_float_value(__fpga_aref(r, 1))] # mrb_assoc_new
   end
 
-  # C: src/numeric.c flo_to_s
+  # C: src/numeric.c mrb_flo_to_s
   def to_s
     f = __fpga_int(self)
     return f < 0 ? "-Infinity" : "Infinity" if __fpga_f64_inf_p(f)
@@ -1501,7 +1576,7 @@ class Float
     __fpga_float_to_str(self)
   end
 
-  alias inspect to_s # numeric.c は to_s と inspect に同じ関数 flo_to_s を置く
+  alias inspect to_s # numeric.c は to_s と inspect に同じ関数 mrb_flo_to_s を置く
 
   # C: src/numeric.c flo_nan_p
   def nan?
@@ -1538,8 +1613,8 @@ class Object
     __fpga_tbl_set(fl, __fpga_addr(:NAN), __fpga_float_value(9221120237041090560))
   end
 
-  # fp_uscale.c の pow10_tab (10^p を 128bit の {hi, lo}、p は -343〜341)。big endian の 16 バイトずつ
-  # C: src/fp_uscale.c pow10_tab (D51)
+  # fp_uscale.c の pow10_lookup が返す表 (10^p を 128bit の {hi, lo}、p は -343〜341)。big endian の 16 バイトずつ
+  # C: src/fp_uscale.c pow10_lookup (D51)
   def __fpga_pow10_tab
     "\xbf\x29\xdc\xab\xa8\x2f\xde\xaf\x8b\xcd\x11\x78\xc7\x7f\x03\xcc" \
     "\xee\xf4\x53\xd6\x92\x3b\xd6\x5b\xee\xc0\x55\xd6\xf9\x5e\xc4\xc0" \

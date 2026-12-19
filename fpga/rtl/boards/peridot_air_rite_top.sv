@@ -31,7 +31,7 @@ module peridot_air_rite_top #(
   logic [7:0]  error_op;
   logic [15:0] error_pc;
   rite_core #(.ROM_BYTES(ROM_BYTES), .ROM_FILE(ROM_FILE), .MS_CYCLES(MS_CYCLES)) core (
-    .clk(CLOCK_50), .rst_n(rst_sync[1]), .pins, .ms_now, .halted, .error, .error_op, .error_pc
+    .clk(CLOCK_50), .rst_n(rst_sync[1]), .ext_drive(32'd0), .ext_level(32'd0), .pins, .ms_now, .halted, .error, .error_op, .error_pc
   );
 
   assign USER_LED[0] = pins[LED_PIN] ^ LED_ACTIVE_LOW;

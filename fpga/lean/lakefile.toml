@@ -1,0 +1,14 @@
+# mruby の Integer (MRB_INT64、bigint 無し) の意味と、その証明。Mathlib は使わない (core の BitVec だけ)。
+# 回し方は rake fpga:lean:build / fpga:lean:vectors / fpga:lean:check (rakelib/fpga_lean.rake)。
+# 証明は build で検査される。warning (`sorry` を含む) は error にして、証明の穴を build で止める。
+name = "mrbint"
+defaultTargets = ["MrbInt", "vectors"]
+
+[[lean_lib]]
+name = "MrbInt"
+leanOptions = { warningAsError = true }
+
+[[lean_exe]]
+name = "vectors"
+root = "Vectors"
+leanOptions = { warningAsError = true }

@@ -4,7 +4,13 @@ task :setup do
     puts "vendor/picoruby is already there. `rake refresh` to re-fetch."
   else
     FileUtils.mkdir_p VENDOR_DIR
-    sh "git clone --depth 1 --branch #{PICORUBY_REF.shellescape} #{PICORUBY_REPO.shellescape} #{PICORUBY_SRC.shellescape}"
+    # PICORUBY_REF は commit の sha でも branch / tag でもよい (--branch は sha を取れないので fetch で取る)
+    sh "git init #{PICORUBY_SRC.shellescape}"
+    FileUtils.cd(PICORUBY_SRC) do
+      sh "git remote add origin #{PICORUBY_REPO.shellescape}"
+      sh "git fetch --depth 1 origin #{PICORUBY_REF.shellescape}"
+      sh "git checkout --detach FETCH_HEAD"
+    end
   end
   Rake::Task["vendor:submodules"].invoke
   Rake::Task["vendor:overlay"].invoke
@@ -39,10 +45,6 @@ namespace :vendor do
     require_vendor!
     FileUtils.cd(PICORUBY_SRC) do
       sh "git submodule update --init --depth 1 #{HOST_SUBMODULES.map(&:shellescape).join(' ')}"
-      SUBMODULE_PINS.each do |path, sha|
-        sh "git -C #{path.shellescape} fetch --depth 1 origin #{sha}"
-        sh "git -C #{path.shellescape} checkout --detach #{sha}"
-      end
     end
   end
 

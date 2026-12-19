@@ -1,8 +1,13 @@
 # test/t の assert ごとに、core に無く gem にだけある名前の gem (計画 S5 は - の assert で数える。rake fpga:v2:inventory が作る)
 # file<TAB>assert<TAB>gems
+abstractmethoderror	AbstractMethodError	-
+abstractmethoderror	AbstractMethodError is not a StandardError	-
+abstractmethoderror	AbstractMethodError raised from an abstract method	-
+abstractmethoderror	bare rescue does not catch AbstractMethodError	-
 argumenterror	ArgumentError	-
 argumenterror	'wrong number of arguments' from mrb_get_args	-
 argumenterror	Call to MRB_ARGS_NONE method	-
+argumenterror	'wrong number of arguments' names the range a Ruby method takes	-
 array	Array	-
 array	Array included modules	-
 array	Array.[]	-
@@ -11,6 +16,7 @@ array	Array#+	-
 array	Array#*	-
 array	Array#<<	-
 array	Array#[]	-
+array	Array#[] with a Float index that stands for no Integer	-
 array	Array#[] redefined on Array itself reaches the redefinition	mruby-metaprog
 array	Array#[]= redefined on Array itself reaches the redefinition	mruby-metaprog
 array	Array#[]=	-
@@ -18,6 +24,7 @@ array	Array#clear	-
 array	Array#collect!	-
 array	Array#concat	-
 array	Array#delete_at	-
+array	Array#delete_at keeps what it returns while the array shrinks	-
 array	Array#each	-
 array	Array#each_index	-
 array	Array#empty?	-
@@ -25,11 +32,13 @@ array	Array#first	-
 array	Array#index	-
 array	Array#index (block)	-
 array	Array#initialize	-
+array	Array#initialize negative size and shrink	-
 array	Array#initialize_copy	-
 array	Array#join	-
 array	Array#join nested arrays	-
 array	Array#join detects recursion	-
 array	Array#join deeply nested array does not overflow the C stack	-
+array	Array#join keeps a nested array its to_s drops	-
 array	Array#last	-
 array	Array#length	-
 array	Array#map!	-
@@ -46,6 +55,7 @@ array	Array#slice	-
 array	Array#unshift	-
 array	Array#unshift with shared arrays	-
 array	Array#unshift taking shared self	-
+array	Array#to_ary	-
 array	Array#to_s	-
 array	Array#==	-
 array	Array#== takes an element for equal to itself	-
@@ -63,14 +73,39 @@ array	Array#sort of Integers too wide to store inline	-
 array	Array#freeze	-
 array	Array - a frozen receiver of a call that writes nothing	-
 array	Array#delete	-
+array	Array#delete when the last == empties the array	-
 array	Array#hash with self-referencing arrays	-
 array	Array shared from an emptied heap array keeps a buffer	-
 array	Array#== and #eql? with recursive elements	-
+array	Array#[]= with a length or range end at the Integer limit	-
+array	Array grown from an odd capacity stops at the length limit	-
+autoload	Module#autoload	-
+autoload	Module#autoload?	-
+autoload	Module#autoload leaves a defined constant alone	-
+autoload	Module#autoload checks its arguments	-
+autoload	a pending autoload is defined without loading	mruby-errno mruby-metaprog
+autoload	defined? loads the autoloads on the way to the last name	-
+autoload	Module#const_get loads an autoload	-
+autoload	an autoload shadows the same name further out	-
+autoload	an autoload in a superclass	-
+autoload	module and class reopen a pending autoload	-
+autoload	a constant is not there while its file is loading	-
+autoload	an autoload whose file does not define the name	-
+autoload	an autoload in an included module whose file does not define the name	-
+autoload	an autoload in a frozen module whose file does not define the name	-
+autoload	an autoload whose file raises stays	-
+autoload	Module#remove_const of a pending autoload	-
+autoload	Kernel#autoload	-
+autoload	an autoload whose file only autoloads the name anew	-
+autoload	an autoload with no Kernel#require to load it	-
+autoload	an autoload whose file drops the module a constant path walk uses	-
 basicobject	BasicObject	-
 basicobject	BasicObject superclass	-
 basicobject	BasicObject reopened at the top level is the class Object inherits from	-
 basicobject	BasicObject#== defined by a class is asked about the receiver itself	-
 basicobject	BasicObject#== defined on NilClass, TrueClass or FalseClass	-
+basicobject	defined? in an object that is no Object	-
+basicobject	super in a BasicObject method finds no method	-
 bs_block	BS Block 1	-
 bs_block	BS Block 2	-
 bs_block	BS Block 3	-
@@ -194,6 +229,11 @@ codegen	a discarded interpolation leaves the register pointer where it was	mruby
 codegen	adding or subtracting a literal zero still sends the operator	-
 codegen	a rescue modifier in a loop body leaves the registers balanced	-
 codegen	super and yield at fifteen nested blocks	-
+codegen	multiple assignment with more targets than an operand holds	-
+codegen	multiple assignment with more targets than an operand holds, with a rest	-
+codegen	array pattern with more elements than an operand holds	-
+codegen	keyword pairs after a double splat or a flush go into one hash	-
+codegen	nil&.x = v and nil&.x op= v leave nil where the result goes	-
 comparable	Comparable#<	-
 comparable	Comparable#<=	-
 comparable	Comparable#==	-
@@ -206,6 +246,8 @@ ensure	ensure - context - yield and break	-
 ensure	ensure - context - yield and return	-
 ensure	ensure with local ||= preserves return value	-
 ensure	ensure with an op-assign of every kind preserves the return value	picoruby-time
+ensure	begin with an empty ensure keeps its value in a register of its own	-
+ensure	an exception passes through a begin with an empty ensure	-
 enumerable	Enumerable	-
 enumerable	Enumerable#all?	-
 enumerable	Enumerable#any?	-
@@ -276,6 +318,17 @@ exception	$! names the exception a rescue clause is running	-
 exception	$! names the exception a rescue modifier is running	-
 exception	$! names the exception an ensure is unwinding	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
 exception	raise without arguments re-raises the exception being rescued	-
+exception	Exception#cause	-
+exception	Exception#cause is what $! names when it is raised	-
+exception	Exception#cause is kept when the exception is raised again	-
+exception	Exception#cause does not make a cycle	-
+exception	Kernel#raise with cause:	-
+exception	Kernel#raise refuses a bad cause:	-
+exception	Kernel#raise takes other keywords as a Hash argument	-
+exception	Kernel#raise with cause: nil holds on the way up	-
+exception	Exception#cause stays off what every SystemStackError shares	-
+exception	Kernel#raise with cause: leaves a frozen exception as it is	-
+exception	Exception#dup and #clone keep the message and the backtrace	-
 false	FalseClass	-
 false	FalseClass false	-
 false	FalseClass#&	-
@@ -284,8 +337,11 @@ false	FalseClass#to_s	-
 false	FalseClass#|	-
 gc	GC.enable	-
 gc	GC.disable	-
+gc	GC heap region smaller than the alignment padding	-
 gc	GC.interval_ratio=	-
 gc	GC.step_ratio=	-
+gc	GC.step_ratio= takes a ratio whose step budget passes an int	-
+gc	GC.step_ratio= / GC.interval_ratio= reject an out-of-int-range value	-
 gc	GC.step_limit=	-
 gc	GC.step_limit - GC completes with small limit	-
 gc	GC.malloc_threshold=	-
@@ -307,27 +363,47 @@ gc	OP_MATH does not retain a boxed Float in the GC arena	-
 gc	OP_DIV does not retain a boxed Float in the GC arena	-
 gc	OP_ADDI does not retain a boxed Float in the GC arena	-
 gc	OP_LOADL does not retain a boxed Float in the GC arena	-
+gc_task	GC.scheduler_driven toggles and forces generational mode off	mruby-task
+gc_task	GC.scheduler_driven= raises while GC disabled, flags unchanged	mruby-task
+gc_task	GC.generational_mode= refuses to re-enable while scheduler-driven	mruby-task
+gc_task	GC.debt_limit= validates and round-trips	mruby-task
+gc_task	GC.scheduler_driven collects during scheduler idle	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+gc_task	Task.current.name still answers "main" after GC	mruby-fiber mruby-task
 hash	Hash	-
 hash	Hash#[]	-
-hash	Hash#clear	mruby-hash-ext picoruby-picooptparse
+hash	Hash#clear	mruby-hash-ext picoruby-env picoruby-picooptparse
 hash	Hash#dup	-
 hash	Hash#default	-
-hash	Hash#default=	mruby-hash-ext mruby-task picoruby-picooptparse
+hash	Hash#default=	mruby-hash-ext mruby-task picoruby-env picoruby-picooptparse
 hash	Hash#default_proc	-
-hash	Hash#delete	mruby-hash-ext picoruby-picooptparse
-hash	Hash#empty?	mruby-hash-ext picoruby-picooptparse
+hash	Hash#delete	mruby-hash-ext picoruby-env picoruby-picooptparse
+hash	Hash#empty?	mruby-hash-ext picoruby-env picoruby-picooptparse
 hash	Hash#initialize	-
 hash	Hash#merge	-
+hash	Hash#merge with a block and several hashes	-
 hash	Hash#replace	-
+hash	Hash#replace keeps the entries of an old receiver alive	-
 hash	Hash#shift	-
 hash	Hash#rehash	-
+hash	Hash#rehash that raises leaves every key findable	-
 hash	Hash iteration with entries deleted ahead of the cursor	-
+hash	Hash lookup with entries deleted by an eql? callback	-
+hash	Hash lookup with the matched entry vacated by an eql? callback	-
+hash	Hash scans with the matched entry vacated by an eql? callback	-
+hash	Hash scans that read the entry back after a callback	-
+hash	Hash scans that carry a pair into a set the hash no longer holds	-
 hash	Hash#assoc, Hash#rassoc	-
 hash	#== receiver should be specified value	-
 hash	test value omission	-
 hash	Hash#[] and Hash#[]= redefined on Hash itself reach the redefinition	mruby-metaprog
 hash	Hash#[] with a default proc that grows the VM stack	-
 hash	Hash#== and #eql? with recursive values	-
+hash	Hash#compare_by_identity	-
+hash	Hash#compare_by_identity rehashes what the hash holds	-
+hash	Hash#compare_by_identity is kept by dup, clone and replace	-
+hash	Hash#== and #eql? with a hash that compares by identity	-
+hash	Hash#compare_by_identity on a frozen Hash	-
+hash	Hash#select and Hash#reject keep compare_by_identity	-
 indexerror	IndexError	-
 integer	Integer	-
 integer	Integer#+	-
@@ -342,6 +418,7 @@ integer	Integer comparison with a NaN	-
 integer	Integer wider than an mrb_int compared with a NaN	-
 integer	Integer comparison with a Float at the ends of the mrb_int range	-
 integer	Integer comparison of two values too wide to store inline	-
+integer	Integer equality of two equal values too wide to store inline	-
 integer	Integer#~	-
 integer	Integer#&	-
 integer	Integer#|	-
@@ -364,6 +441,8 @@ integer	Integer#times	-
 integer	Integer#to_f	-
 integer	Integer#to_i	-
 integer	Integer#to_s	-
+integer	Integer#to_s with a radix that is not an Integer	-
+integer	Integer#to_s(2) with the smallest Integer	-
 integer	Integer#truncate	-
 integer	Integer rounding to a power of ten wider than an mrb_int	-
 integer	Integer#upto	-
@@ -391,15 +470,27 @@ kernel	Kernel#freeze	-
 kernel	Kernel#frozen?	-
 kernel	Kernel#hash	-
 kernel	Kernel#inspect	-
+kernel	Kernel#inspect of an object that holds itself	-
+kernel	Kernel#inspect leaves out an ivar Ruby cannot name	-
+kernel	Kernel#inspect survives a callback that grows the object mid-walk (GHSA-j6fq-xj4w-877x)	-
+kernel	Kernel#inspect survives a callback that removes an ivar mid-walk (GHSA-j6fq-xj4w-877x)	-
 kernel	Kernel#is_a?	-
 kernel	Kernel#iterator?	-
 kernel	Kernel#kind_of?	-
 kernel	Kernel#lambda	-
 kernel	Kernel#loop	-
 kernel	Kernel#method_missing	-
+kernel	Kernel#__send__ to method_missing	-
+kernel	Kernel#__send__ as method_missing	-
 kernel	Kernel#nil?	-
 kernel	Kernel#object_id	-
 kernel	Kernel#raise	-
+kernel	Kernel#raise with a backtrace	-
+kernel	instance variables on objects of a type without an iv slot	-
+kernel	instance variables on a frozen String are refused	-
+kernel	remove_instance_variable on a String	mruby-enum-ext mruby-enum-lazy
+kernel	instance variables of a String survive GC and leave with it	-
+kernel	a long chain of Strings through instance variables survives GC	-
 kernel	Kernel#remove_instance_variable	-
 kernel	Kernel#respond_to?	-
 kernel	Kernel#respond_to? with an unimplemented method	-
@@ -416,6 +507,7 @@ kernel	Kernel#!~	-
 kernel	Kernel#respond_to_missing?	-
 kernel	stack extend	-
 kernel	Kernel module functions	-
+kernel	an instance variable read on true, false or nil	-
 lang	and	-
 lang	or	-
 literals	Literals Numerical	-
@@ -431,6 +523,7 @@ literals	Literals Array of symbols	-
 literals	Literals Symbol	-
 literals	operator override with negative integer literal	-
 localjumperror	LocalJumpError	-
+localjumperror	return in a block returns from the define_method body or lambda around it	-
 methods	The alias statement	-
 methods	The alias statement (overwrite original)	-
 methods	The alias statement	-
@@ -445,6 +538,8 @@ methods	The undef statement in a method with a receiver	-
 methods	super in a method with a receiver	-
 module	Module	-
 module	Module#alias_method	picoruby-midibase
+module	Module#alias_method super in an alias a subclass holds	-
+module	Module#alias_method super in an alias of a module method	-
 module	Module#ancestors	-
 module	Module#attr NameError	-
 module	Module#attr	-
@@ -457,9 +552,14 @@ module	Module#class_eval	-
 module	Module#const_defined?	-
 module	Module#const_get	-
 module	Module#const_set	-
+module	Module#remove_const takes the constant from a site that has read it	mruby-task
 module	Module#remove_const	-
 module	Module#const_missing	-
+module	Module#const_missing is called for each lexical read	mruby-dir mruby-io picoruby-adc picoruby-gpio picoruby-machine picoruby-uart
 module	Module#include	-
+module	Module#include calls append_features	-
+module	Module#prepend calls prepend_features	-
+module	Kernel#extend calls extend_object	-
 module	Module#include?	-
 module	Module#included	-
 module	Module#initialize	-
@@ -468,6 +568,7 @@ module	Module#method_defined? reports the methods a listing reports	-
 module	Module#method_defined? with inherit false reports only the module's own methods	-
 module	Module#module_eval	-
 module	Module#undef_method	-
+module	Module#private_class_method	mruby-string-ext
 module	Module#dup	-
 module	Module#define_method	-
 module	Module#define_method takes the visibility of the scope it is called in	-
@@ -479,6 +580,7 @@ module	Module#prepend inheritance	-
 module	Module#prepend + Class#ancestors	-
 module	Module#prepend + Module#ancestors	-
 module	cyclic Module#prepend	-
+module	Module#prepend super in alias	-
 module	Module#prepend each class	-
 module	Module#prepend no duplication	-
 module	Module#prepend in superclass	-
@@ -508,9 +610,24 @@ module	Module#module_function - where a def in the body lands	-
 module	constant lookup: a block given a class to run under keeps its own	-
 module	constant definition: a block given a class to run under keeps its own	-
 module	constant and class variable lookup: a method written in a block given a class keeps the block's scope	-
+module	Module#public, #private, #protected accept String names	-
+module	Module#module_function accepts String names	-
+module	Module#const_get with inherit false	-
+module	Module#const_get with a path	-
+module	Module#const_get on a class looks in Object	-
+module	Module#const_get with inherit false reads the module itself	-
+module	Module#const_defined? agrees with const_get on a module	-
+module	Module#const_get and const_defined? with const_missing changing the path	mruby-io picoruby-require
+module	Module#public, #private, #protected and #module_function return their names	-
+module	Module#private_constant	-
+module	Module#public_constant	-
+module	Module#deprecate_constant	-
+module	Module#private_constant on a frozen module	-
+module	Module#to_s of a class nested two levels in a module named later	-
 nameerror	NameError	-
 nameerror	NameError#name	-
 nameerror	NameError#initialize	-
+nameerror	NameError#receiver	-
 nil	NilClass	-
 nil	NilClass	-
 nil	NilClass#&	-
@@ -522,6 +639,7 @@ nil	NilClass#=~	-
 nil	safe navigation	-
 nomethoderror	NoMethodError	-
 nomethoderror	NoMethodError#args	-
+nomethoderror	NoMethodError#receiver	-
 numeric	Numeric	-
 numeric	Numeric#+@	-
 numeric	Numeric#-@	-
@@ -529,6 +647,9 @@ numeric	Numeric#abs	-
 numeric	Numeric#/	-
 numeric	Numeric#**	-
 numeric	Numeric#step	-
+numeric	a Numeric converts to Float with its to_f	-
+numeric	a Numeric whose to_f is answered by method_missing	-
+numeric	mrb_as_float conversions and TypeError messages	-
 object	Object	-
 object	Object superclass	-
 platform	MRUBY_PLATFORM	-
@@ -537,6 +658,7 @@ proc	Proc	-
 proc	Proc.new	-
 proc	Proc#[]	-
 proc	Proc#arity	-
+proc	Proc#arity with keyword parameters	-
 proc	Proc#call	-
 proc	Proc#call proc args pos block	-
 proc	Proc#call proc args pos rest post	-
@@ -548,6 +670,33 @@ proc	#6345: dup of a block from method is treated as orphan	-
 proc	identity check for proc object	-
 proc	block parameter with trailing comma (implicit rest)	-
 proc	return leaves captured local variables alone	-
+queue	Task::Queue.new creates a queue	-
+queue	Task::Queue push and non-blocking pop return item in FIFO order	-
+queue	Task::Queue << alias works	-
+queue	Task::Queue enq/deq aliases work	mruby-task
+queue	Task::Queue shift alias works	-
+queue	Task::Queue size and length	-
+queue	Task::Queue empty?	-
+queue	Task::Queue clear	-
+queue	Task::Queue pop(true) raises Task::Error when empty	-
+queue	Task::Queue close and closed?	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+queue	Task::Queue push raises Task::Error after close	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+queue	Task::Queue pop(true) returns nil when closed and empty	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+queue	Task::Queue pops remaining items after close, then nil	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+queue	Task::Queue double close is no-op	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+queue	Task::Queue num_waiting is 0 with no blocked tasks	mruby-task
+queue	Task::Queue blocking pop wakes on push	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+queue	Task::Queue multiple producers and consumers	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+queue	Task::Queue blocking pop returns nil when queue is closed	mruby-dir mruby-io mruby-task picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+queue	Task::Queue num_waiting reflects blocked task count	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+queue	Task::Queue pop returns nil after timeout	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+queue	Task::Queue pop wakes on push before timeout	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+queue	Task::Queue pop with zero timeout still returns an available item	-
+queue	Task::Queue timeout validates arguments	-
+queue	Task::Queue keeps its storage out of reach of instance variables	mruby-metaprog
+queue	Task::Queue raises before #initialize has run	-
+queue	Task::Queue keeps its sentinel when the constant is removed	mruby-task
+queue	Task::Queue raises Task::Error when the constant is removed	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
 range	Range	-
 range	Range#==	-
 range	Range#===	-
@@ -569,9 +718,15 @@ range	Range#initialize_copy	-
 range	Range#hash	-
 range	Range#dup	-
 range	Range#to_a	-
+range	Range#to_a with a Float end	-
+range	Range#to_a with a Float end wider than the significand	-
+range	Range#to_a with a Float end past the largest mrb_int	-
+range	Range#to_a keeps the Integer objects it makes across minor GCs	-
 range	symbol GC keeps the symbols a Range holds	-
 rangeerror	RangeError	-
+refinement	Refinement	-
 runtimeerror	RuntimeError	-
+shareable_constant	constant writes under shareable_constant_value	-
 standarderror	StandardError	-
 string	String	-
 string	RSTRING_CSTR with a non-terminated static string	-
@@ -583,6 +738,7 @@ string	String#[]	-
 string	String#[] with Range	-
 string	String#[] redefined on String itself reaches the redefinition	mruby-metaprog
 string	String#+ redefined on String itself reaches the redefinition	mruby-metaprog
+string	String#== redefined on String itself reaches the redefinition	mruby-metaprog
 string	String#[]= redefined on String itself reaches the redefinition	mruby-metaprog
 string	String#[]= answers the same through the opcode and through a send	-
 string	String#[]=	-
@@ -609,6 +765,8 @@ string	String#initialize	-
 string	String#initialize_copy	-
 string	String#intern	-
 string	String#length	-
+string	String#length over every lead byte	-
+string	String#length on either side of each bound on the second byte	-
 string	String#replace	-
 string	String#reverse	-
 string	String#reverse!	-
@@ -629,6 +787,9 @@ string	String#upcase	-
 string	String#upcase!	-
 string	String#inspect	-
 string	String interpolation (mrb_str_concat for shared strings)	-
+string	String interpolation calls #to_s	-
+string	String interpolation spells a built-in value itself	-
+string	String interpolation asks a class what it spells	-
 string	String#bytes	-
 string	String#each_byte	-
 string	String#freeze	-
@@ -638,6 +799,7 @@ string	String#setbyte	-
 string	String#byteslice	-
 string	String#bytesplice	-
 string	String#bytesplice on a shared buffer	-
+string	String.allocate is an empty String	-
 symbol	Symbol	-
 symbol	Symbol	-
 symbol	Symbol#===	-
@@ -645,14 +807,16 @@ symbol	Symbol#== redefined on Symbol itself reaches the redefinition	mruby-metap
 symbol	Symbol#to_s	-
 symbol	Symbol#to_sym	-
 symbol	Symbol#to_proc	-
-symbol	Symbol name round-trips across the inline-packing boundary (issue #6940)	picoruby-regexp_light
+symbol	Symbol name round-trips across the inline-packing boundary (issue #6940)	picoruby-regexp
 symbol	Symbol, empty name	-
 symbol	Symbol#to_s and Symbol#name outlive symbol GC	-
 syntax	__FILE__	-
 syntax	__LINE__	-
+syntax	__ENCODING__ in void context	-
 syntax	super	picoruby-midibase
 syntax	super forwards the caller's block from inside a block	-
 syntax	super forwards the keyword arguments at their current values	-
+syntax	super in a block in a define_method body made by another method	-
 syntax	super forwards from a scope that has closed	-
 syntax	yield	-
 syntax	yield with keyword arguments	-
@@ -705,6 +869,7 @@ syntax	numbered parameters as singleton	-
 syntax	argument forwarding	mruby-string-ext
 syntax	endless def	-
 syntax	at-least-once loop	-
+syntax	at-least-once loop whose condition ends it	-
 syntax	pattern matching - basic case/in	-
 syntax	pattern matching - string literal patterns	-
 syntax	pattern matching - array patterns	-
@@ -724,6 +889,7 @@ syntax	pattern matching - NoMatchingPatternError	-
 syntax	pattern matching - complex patterns	-
 syntax	pattern matching - array pattern as the last expression of a frame	-
 syntax	pattern matching - find pattern as the last expression of a frame	-
+syntax	pattern matching - operators the frame sends rather than answers	-
 syntax	defined? on statically-decidable operands	-
 syntax	defined? on operands resolved at run time	-
 syntax	defined? on global/class variables and super	-
@@ -732,14 +898,14 @@ syntax	defined? on a constant path of any depth	-
 syntax	defined? on a constant path at the length limit	-
 syntax	defined? on a constant path rooted at Object	-
 syntax	defined? on a constant path resolves each name as reading it does	-
-syntax	defined? resolves a constant path from an evaluated root	mruby-string-ext
+syntax	defined? resolves a constant path from an evaluated root	mruby-enum-ext mruby-string-ext
 syntax	defined? on a method reached through a receiver	-
 syntax	defined? weighs how a method on a receiver may be called	-
 syntax	defined? asks respond_to? about a call on self	-
 syntax	defined? on self answers nil where respond_to_missing? or respond_to? is undefined	-
-syntax	defined? answers nil where evaluating a receiver raises	mruby-string-ext
-syntax	defined? evaluates each link of a receiver chain once	mruby-string-ext
-syntax	defined? weighs the arguments of a call	mruby-string-ext
+syntax	defined? answers nil where evaluating a receiver raises	mruby-enum-ext mruby-string-ext
+syntax	defined? evaluates each link of a receiver chain once	mruby-enum-ext mruby-string-ext
+syntax	defined? weighs the arguments of a call	mruby-enum-ext mruby-string-ext
 syntax	defined? weighs the arguments of a call however they are passed	-
 syntax	defined? leaves alone the parts of a call it does not weigh	-
 syntax	defined? weighs the elements of an array literal	-
@@ -751,21 +917,105 @@ syntax	defined? names it a local variable	-
 syntax	defined? sees through parentheses around one expression	-
 syntax	defined? sees through a bare begin around one expression	mruby-io picoruby-machine picoruby-uart
 syntax	defined? on a call carrying a block	-
-syntax	brace-less variable interpolation	-
-syntax	local variable operator-assignment with a non-numeric receiver	-
-syntax	pattern matching - the case value survives a failed clause	-
-syntax	pattern matching - the constant of a constant pattern is a test of its own	-
-syntax	pattern matching - what a pin may name	-
-syntax	pattern matching - the clauses of a case share one deconstruct	-
-syntax	pattern matching - a subject with no deconstruction hook does not match	-
-syntax	pattern matching - a deconstruction hook has to answer a Hash	-
-syntax	a private setter is callable on a written self	mruby-task
-syntax	pattern matching - a guard the compiler can answer for itself	-
-syntax	pattern matching - a guard the compiler can answer for itself, on a hook	-
-syntax	a private index accessor is callable in an op-assign on a written self	mruby-task
-syntax	an operator instruction checks visibility on the send it falls back to	-
-syntax	super reaches a private or protected operator	-
+syntax	&nil in formal parameters	mruby-task picoruby-logger
 sysfail	mrb_sys_fail without SystemCallError	mruby-kernel-ext
+task	sleep accepts non-negative values	mruby-task picoruby-machine
+task	sleep accepts non-negative float values	mruby-task picoruby-machine
+task	sleep raises ArgumentError for negative integer	mruby-task picoruby-machine
+task	sleep raises ArgumentError for negative float	mruby-task picoruby-machine
+task	usleep accepts non-negative values	mruby-task
+task	usleep raises ArgumentError for negative value	mruby-task
+task	Task.new creates a task	-
+task	Task.new accepts name	-
+task	Task.new accepts priority	mruby-task
+task	Task.new raises without block	-
+task	Task#status returns symbol	mruby-task picoruby-dfu
+task	new task has READY status	mruby-task picoruby-dfu
+task	Task#inspect returns formatted string	-
+task	Task#inspect shows status	-
+task	Task#suspend doesn't raise	mruby-task picoruby-sandbox
+task	Task#resume doesn't raise	mruby-fiber mruby-task picoruby-midibase-mml picoruby-sandbox
+task	Task#terminate doesn't raise	mruby-task picoruby-sandbox
+task	Task#close removes task and is idempotent	mruby-dir mruby-io mruby-task picoruby-dfu picoruby-logger picoruby-sandbox
+task	Task#close rejects current task	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-sandbox
+task	Task.current in root context	mruby-fiber mruby-task
+task	Task.pass yields control	-
+task	Task.stat returns hash	-
+task	Task.stat includes tick	-
+task	Task.stat includes wakeup_tick	-
+task	Task.stat includes queue counts	-
+task	Task.stat tracks task counts	mruby-task picoruby-machine
+task	Task.new accepts different priorities	mruby-task
+task	Task with string name	-
+task	Task without name returns (noname)	-
+task	Task.get does not call a name's == while walking the queues	mruby-dir mruby-io mruby-task picoruby-dfu picoruby-logger picoruby-sandbox
+task	Task.new with block doesn't execute immediately	-
+task	Task.run inside Task.run is a noop	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#value returns exception object for unhandled task errors	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#terminate on self triggers context switch to next task	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	sleep() no-arg suspends the calling task, not another	mruby-fiber mruby-task picoruby-machine picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	join inside a block called from C fails instead of running on	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	join of a finished task inside a block called from C returns its value	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	join inside a synchronously executed proc fails instead of stalling	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	exception raised from C after blocking past the timeslice is rescuable	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a fiber body that outlives the timeslice runs to its end	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a fiber resumed with a switch pending runs to its end	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a fiber resumed under a C frame with a switch pending runs to its end	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	Fiber.yield and a second resume across pending switches	mruby-enumerator mruby-fiber mruby-proc-ext mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a switch pending inside a fiber is honored once the fiber returns	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	sleep inside a fiber parks the task and lets the others run	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	Task.current inside a fiber resumed outside any task is the main task	mruby-fiber mruby-task picoruby-midibase-mml picoruby-sandbox
+task	Task.current and Task.pass inside a fiber	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task that resumed a fiber runs a new body after reset_context	mruby-enumerator mruby-fiber mruby-proc-ext mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	exception raised from C after blocking is not leaked into Task#value	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	scheduler hook fires at every scheduler entry	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	scheduler hook wakes a queue-blocked task in the same iteration	-
+task	setting a new scheduler hook replaces the previous one	-
+task	scheduler hook cleared with NULL stops firing	-
+task	trace hook records the switches of two tasks joined by join	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	trace hook records a queue wakeup made by another task	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	trace hook reports suspend, resume and terminate as state changes	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	trace hook cleared with NULL stops recording	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	closure escaping a closed task survives GC	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-sandbox
+task	closure escaping a task whose context is reinitialized survives GC	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-sandbox
+task	closure escaping a synchronously executed proc survives GC	-
+task	an exception in a synchronously executed proc comes back as its value	-
+task	sleep inside a synchronously executed proc fails instead of stalling	mruby-task picoruby-machine
+task	a pending task switch does not stall a synchronous execution	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a block run by instance_eval on an immediate does not end the task	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	def in instance_eval on an immediate still raises in a task	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Fiber.current in a task	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a Fiber from Fiber.current outlives its closed task	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a Fiber from Fiber.current outlives a synchronous execution	mruby-fiber mruby-task
+task	a fiber transfers back to Fiber.current of its own task	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a task cannot switch to Fiber.current of another task	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task cannot resume Fiber.current of the root context	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task frees its special variables	mruby-dir mruby-io mruby-task picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task that asked for Fiber.current is still preempted	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.current and Task.pass after Fiber.current in a task	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.current after Fiber.current on the root context	mruby-fiber mruby-task
+task	Task#join and Queue#pop inside a fiber	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task parked in nested fibers comes back through them	mruby-enumerator mruby-fiber mruby-proc-ext mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	an exception raised after a fiber was parked reaches its resumer	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	what a parked fiber holds survives a GC	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a fiber left parked by a closed task is over	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task that terminates itself inside a fiber stops	mruby-dir mruby-fiber mruby-io mruby-task picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a fiber under a C frame or entered by transfer stays unswitchable	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	symbol GC keeps the symbols a task holds	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a slice of reductions ends at the same place every time	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a task spinning inside a fiber gives way when its slice ends	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	a task that asked for Fiber.current gives way when its slice ends	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	a task that only calls methods gives way when its slice ends	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#raise reaches a task where it waits	mruby-fiber mruby-task picoruby-machine picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+task	Task#raise reaches a task that only computes	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#raise unrescued ends the task with the exception	mruby-task picoruby-dfu picoruby-machine picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#raise on the current task and on a finished one	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.__raise_mode on blocking holds a Task#raise until the task waits	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.__raise_mode on blocking lets a Task#raise wake a waiting task	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.__raise_mode never holds a Task#raise past a wait	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#raise on the current task held by its raise mode	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task.__raise_mode on the root context and its range	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+task	Task#raise on a task the exception's #initialize closes	mruby-dir mruby-io mruby-task picoruby-dfu picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
 true	TrueClass	-
 true	TrueClass true	-
 true	TrueClass#&	-

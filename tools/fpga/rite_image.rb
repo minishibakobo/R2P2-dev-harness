@@ -20,7 +20,7 @@ module FpgaRiteImage
     %w[NEW new], %w[INITIALIZE initialize], %w[AT_PIN @pin],
     %w[UINIT _init], %w[SET_DIR_AT set_dir_at], %w[WRITE write], %w[SLEEP_MS sleep_ms],
     %w[MODULE_FUNCTION module_function], %w[ATTR_READER attr_reader],
-    %w[AND &], %w[OR |], %w[RSHIFT >>], %w[EQQ ===], %w[NOT !]
+    %w[AND &], %w[OR |], %w[RSHIFT >>], %w[EQQ ===], %w[NOT !], %w[READ read]
   ].freeze
 
   # [SV の名前, superclass, mtc (メソッドの表を持つクラス、nil は自分), 特異クラス, 外側, 種類, 名前の sym (SV の名前)]
@@ -60,7 +60,8 @@ module FpgaRiteImage
     ["F_OR",           "numeric.c int_or"],
     ["F_RSHIFT",       "numeric.c int_rshift"],
     ["F_EQQ",          "kernel.c mrb_eqq_m"],
-    ["F_NOT",          "class.c mrb_bob_not"]
+    ["F_NOT",          "class.c mrb_bob_not"],
+    ["F_READ",         "picoruby-gpio gpio.c mrb_read"]
   ].freeze
 
   # [クラス, 名前, 関数, private]
@@ -77,6 +78,7 @@ module FpgaRiteImage
     ["INTEGER", "RSHIFT",          "F_RSHIFT",      false],
     ["GPIO",    "UINIT",           "F_UINIT",       false],
     ["GPIO",    "WRITE",           "F_WRITE",       false],
+    ["GPIO",    "READ",            "F_READ",        false],
     ["S_GPIO",  "SET_DIR_AT",      "F_SET_DIR_AT",  false]
   ].freeze
 

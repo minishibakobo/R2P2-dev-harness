@@ -12,9 +12,17 @@ module FpgaV2
     ROOT = Build::ROOT
     MRUBY_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems", "picoruby-mruby", "lib", "mruby")
     TEST_DIR = File.join(MRUBY_DIR, "test", "t")
+    # test/t の外の gem の test (mruby-test が gem ごとに走らせる test/*.rb)。名前 → file。名前は test/t のものと重ならない
+    GEM_TESTS = %w[task queue gc_task].to_h { |n| [n, File.join(MRUBY_DIR, "mrbgems", "mruby-task", "test", "#{n}.rb")] }.freeze
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "scope.tsv")
     IN_SCOPE_MIN = File.join(ACCEPT_DIR, "in_scope_min.txt")
+    # host と同じ結果の assert の数の下限。範囲内の数だけを見ていると、ref が途中で止まって file ごと落ちても気づかない
+    # (2026-12-16 に picoruby master へ上げた時、hash・kernel・string が 0 になっていた)
+    SAME_MIN = File.join(ACCEPT_DIR, "same_min.txt")
+    # 小さいヒープ (Image::SMALL_HEAP) の下限。届かない assert は、生きている物が pool に収まらない NoMemoryError
+    # (352 KB の pool では array・basicobject・hash・module・range・string の 97 件。1〜4 MB の pool では全部が host と同じ、2026-12-19)
+    SAME_MIN_SMALL = File.join(ACCEPT_DIR, "same_min_small.txt")
     DEVIATIONS = File.join(ROOT, "docs", "fpga-v2-deviations.md")
 
     # 範囲外の理由 (乖離表の範囲の行) と、assert の本文に無ければならないもの
@@ -23,7 +31,11 @@ module FpgaV2
       "D31" => /Mrbtest|AryShared|__env_|TestVFormat|TestSysFail|TestNotImplement/,
       "D32" => /`/,
       "D33" => /GC\.stat\b|GC\.(generational_mode|step_limit|interval_ratio|step_ratio)/,
-      "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/
+      "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/,
+      "D35" => /\\`/,
+      "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$/,
+      "D142" => /TaskTest|Fiber/,
+      "D143" => /while true/
     }.freeze
 
     Row = Struct.new(:key, :name, :host, :ref, :scope, keyword_init: true)
@@ -34,11 +46,13 @@ module FpgaV2
 
     module_function
 
-    def names = Dir[File.join(TEST_DIR, "*.rb")].map { |f| File.basename(f, ".rb") }.sort
+    def names = (Dir[File.join(TEST_DIR, "*.rb")].map { |f| File.basename(f, ".rb") } + GEM_TESTS.keys).sort
+
+    def path(name) = GEM_TESTS.fetch(name) { File.join(TEST_DIR, "#{name}.rb") }
 
     def files(name)
       [File.join(ACCEPT_DIR, "shim.rb"), File.join(MRUBY_DIR, "test", "assert.rb"), File.join(ACCEPT_DIR, "tally.rb"),
-       File.join(TEST_DIR, "#{name}.rb"), File.join(ACCEPT_DIR, "report.rb")]
+       path(name), File.join(ACCEPT_DIR, "report.rb")]
     end
 
     # host の出力 (report の Time: の行は時間で変わるので消す)
@@ -49,11 +63,20 @@ module FpgaV2
     end
 
     # 参照 v2 の出力と記録。止まったら ref_error に理由
-    def ref(name, max_steps:)
-      progs = files(name).map { |f| Build.compile([f]) }
+    # ROM の mrbc (mruby 4.1.1) が compile できない file は止まった理由に残し (assert は範囲内のまま、host と違う側に数える)、
+    # 全体は止めない (test/t の shareable_constant.rb と syntax.rb、2026-12-16)
+    # gc_stress: stress の N (D87、起動の後から)。heap_size: estalloc の pool (小さいヒープ、計画 S6 §9.3。nil は普通)
+    def ref(name, max_steps:, gc_stress: 0, heap_size: nil, gc_stress_incremental: false)
+      begin
+        progs = files(name).map { |f| Build.compile([f]) }
+      rescue Image::Error => e
+        return ["", "#{e.class}: #{e.message.lines.first(3).join.strip}", { sec: 0, insn: 0, trap: 0, heap: 0, gc: 0, stress_alloc: 0 }]
+      end
       @firmware ||= Build.firmware
       @mrblib ||= Build.mrblib
-      r = Ref.new(Image.new(firmware: @firmware, mrblib: @mrblib, programs: progs).build, max_steps: max_steps)
+      img = Image.new(firmware: @firmware, mrblib: @mrblib, programs: progs, gc_stress: gc_stress, heap_size: heap_size,
+                      gc_stress_incremental: gc_stress_incremental).build
+      r = Ref.new(img, max_steps: max_steps, gc_check: !heap_size.nil?)
       t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       err = nil
       begin
@@ -63,7 +86,7 @@ module FpgaV2
       end
       sec = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t
       err ||= "halted before report" unless r.console.include?("  Total: ")
-      [r.console.dup, err, { sec: sec, insn: r.steps, trap: r.stats[:trap], heap: r.heap_used }]
+      [r.console.dup, err, { sec: sec, insn: r.steps, trap: r.stats[:trap], heap: r.heap_used, gc: r.stats[:gc], stress_alloc: r.stats[:stress_alloc] }]
     end
 
     # "@@ <結果> <名前の inspect>" の行 → [[キー, 名前, 結果]]。同じ名前は出た順に #2 #3 を付ける
@@ -92,7 +115,7 @@ module FpgaV2
 
     # assert の本文 (assert(...) の行から、同じ字下げの end まで)
     def body(file, name)
-      lines = File.readlines(File.join(TEST_DIR, "#{file}.rb"), encoding: "UTF-8")
+      lines = File.readlines(path(file), encoding: "UTF-8")
       pat = Regexp.escape(name).gsub(/['"]/) { |q| "\\\\?#{q}" } # 本文では 'module\'s' のように \ が付く
       i = lines.index { |l| l =~ /\A(\s*)assert(_[a-z_]+)?\(\s*(['"])#{pat}\3/ } or return nil
       indent = lines[i][/\A\s*/]
@@ -108,7 +131,7 @@ module FpgaV2
         next "#{r[:file]} #{r[:name]}: unknown reason #{r[:code]}" unless re
         next "#{r[:file]} #{r[:name]}: #{r[:code]} is not in the deviations table" unless dev.include?("| #{r[:code]} |")
 
-        text = r[:name] == "*" ? File.read(File.join(TEST_DIR, "#{r[:file]}.rb"), encoding: "UTF-8") : body(r[:file], r[:name])
+        text = r[:name] == "*" ? File.read(path(r[:file]), encoding: "UTF-8") : body(r[:file], r[:name])
         next "#{r[:file]} #{r[:name]}: assert not found" unless text
         next "#{r[:file]} #{r[:name]}: body has no sign of #{r[:code]}" unless text.match?(re)
       end
@@ -119,9 +142,9 @@ module FpgaV2
     end
 
     # 1 file を host と参照 v2 で走らせて比べる
-    def check(name, picoruby:, max_steps: 200_000_000, scope_rows: scope)
+    def check(name, picoruby:, max_steps: 600_000_000, scope_rows: scope, gc_stress: 0, heap_size: nil, gc_stress_incremental: false)
       h = host(name, picoruby: picoruby)
-      r_out, err, st = ref(name, max_steps: max_steps)
+      r_out, err, st = ref(name, max_steps: max_steps, gc_stress: gc_stress, heap_size: heap_size, gc_stress_incremental: gc_stress_incremental)
       refs = parse(r_out).to_h { |k, _, res| [k, res] }
       rows = parse(h).map do |key, n, res|
         Row.new(key: key, name: n, host: res, ref: refs[key] || "Absent", scope: out_of_scope?(scope_rows, name, n))

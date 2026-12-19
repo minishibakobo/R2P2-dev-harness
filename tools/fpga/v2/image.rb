@@ -20,6 +20,9 @@ module FpgaV2
     CI_FRAMES = 4096 # mrb_context の ci の並びの数 (1 つは layout.rb の CI_SIZE バイト)
     # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
     POOL_BASE = 8 * 1024 * 1024
+    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 662,112 バイト、main の task の stack と ci の
+    # 約 320 KB (D140)、IO・kernel.rb (S7-7)、Task::Queue (S7-6c) を含む、2026-12-19) の約 3 倍
+    SMALL_HEAP = 1940 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
     # mrb_init_exception ...) と同じ親。mrblib が定義するもの (Comparable、NameError、NoMethodError、StopIteration) と include は mrblib がする
@@ -31,22 +34,29 @@ module FpgaV2
       ["Symbol", "Object", :class], ["String", "Object", :class],
       ["Array", "Object", :class], ["Hash", "Object", :class], ["Range", "Object", :class],
       ["Proc", "Object", :class],
-      ["Exception", "Object", :class], ["ScriptError", "Exception", :class], ["NotImplementedError", "ScriptError", :class],
+      ["GC", nil, :module],
+      ["Exception", "Object", :class], ["ScriptError", "Exception", :class], ["NotImplementedError", "ScriptError", :class], ["AbstractMethodError", "ScriptError", :class],
       ["StandardError", "Exception", :class], ["RuntimeError", "StandardError", :class], ["FrozenError", "RuntimeError", :class],
       ["ArgumentError", "StandardError", :class], ["LocalJumpError", "StandardError", :class], ["RangeError", "StandardError", :class],
       ["FloatDomainError", "RangeError", :class], ["RegexpError", "StandardError", :class], ["TypeError", "StandardError", :class],
       ["ZeroDivisionError", "StandardError", :class], ["SyntaxError", "ScriptError", :class], ["IndexError", "StandardError", :class],
       ["KeyError", "IndexError", :class], ["NoMatchingPatternError", "StandardError", :class],
       ["SystemStackError", "Exception", :class], ["NoMemoryError", "Exception", :class],
-      # gem の C が起動で定義するクラス (picoruby-gpio の mrb_picoruby_gpio_gem_init の mrb_define_class_id)
-      ["GPIO", "Object", :class]
+      # gem の C が起動で定義するクラス (picoruby-env、picoruby-io-console、picoruby-machine、picoruby-base64、mruby-encoding、
+      # picoruby-gpio の gem_init の mrb_define_class_id)
+      ["ENVClass", "Object", :class], ["IO", "Object", :class], ["IOError", "StandardError", :class], ["Machine", nil, :module],
+      ["Base64", nil, :module], ["Encoding", nil, :module], ["GPIO", "Object", :class],
+      # mruby-task の mrb_mruby_task_gem_init (Task、Task::Error、mrb_init_task_queue の Task::Queue)
+      ["Task", "Object", :class], ["Task::Error", "StandardError", :class], ["Task::Queue", "Object", :class]
     ].freeze
     # インスタンスの tt (boot_defclass と MRB_SET_INSTANCE_TT をする所: class.c、error.c、string.c、array.c、hash.c、range.c、proc.c、symbol.c、numeric.c、object.c)。
     # ほかのクラスは親から継ぐ (class.c の boot_defclass)
     INSTANCE_TT = {
       "BasicObject" => :OBJECT, "Object" => :OBJECT, "Module" => :MODULE, "Class" => :CLASS, # class.c の mrb_init_class
       "Exception" => :EXCEPTION, "String" => :STRING, "Array" => :ARRAY, "Hash" => :HASH, "Range" => :RANGE, "Proc" => :PROC,
-      "Symbol" => :SYMBOL, "Integer" => :INTEGER, "Float" => :FLOAT, "NilClass" => :FALSE, "TrueClass" => :TRUE, "FalseClass" => :FALSE
+      "Symbol" => :SYMBOL, "Integer" => :INTEGER, "Float" => :FLOAT, "NilClass" => :FALSE, "TrueClass" => :TRUE, "FalseClass" => :FALSE,
+      "ENVClass" => :CDATA, # picoruby-env の mrb_picoruby_env_gem_init
+      "Task" => :CDATA, "Task::Queue" => :CDATA # mruby-task の mrb_mruby_task_gem_init と mrb_init_task_queue
     }.freeze
     # Object は Kernel を include する (mruby の mrb_init_kernel)
     CORE_INCLUDES = { "Object" => "Kernel" }.freeze
@@ -61,7 +71,7 @@ module FpgaV2
       __fpga_putc __fpga_obj_alloc __fpga_mcache_fill __fpga_mcache_clear __fpga_invoke __fpga_run __fpga_mid __fpga_halt
       __fpga_int __fpga_hi __fpga_lo __fpga_image __fpga_reg __fpga_setreg __fpga_irep __fpga_tclass __fpga_and __fpga_or
       __fpga_xor __fpga_shl __fpga_shr __fpga_copy __fpga_core __fpga_rem __fpga_proc
-      __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id
+      __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id __fpga_fill __fpga_vm_exec
     ].freeze
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)
@@ -70,9 +80,14 @@ module FpgaV2
     attr_reader :mem, :syms, :classes, :top
 
     # heap_size: estalloc の pool の大きさ (小さいヒープの像、計画 S6 §9.3)。既定は記憶の残り全部
-    def initialize(firmware:, mrblib: nil, programs: [], heap_size: nil)
+    # gc_stress: stress の N (D87)。gc_stress_boot が偽なら起動 (mrblib まで) の後から、真なら起動から (計画 S6 §9.2 の「起動」の集合)。
+    # gc_stress_incremental: stress を incremental の 1 step にする (step_limit 16、計画 S6 §9.2 の incremental の stress)
+    def initialize(firmware:, mrblib: nil, programs: [], heap_size: nil, gc_stress: 0, gc_stress_boot: false, gc_stress_incremental: false)
       @fw_bin = firmware
       @heap_end = heap_size ? POOL_BASE + heap_size : MEM_SIZE
+      @gc_stress = gc_stress
+      @gc_stress_boot = gc_stress_boot
+      @gc_stress_incremental = gc_stress_incremental
       @mrblib = mrblib
       @programs = programs
       @mem = "\0".b * MEM_SIZE
@@ -273,14 +288,18 @@ end
         w32(c + C_SUPER, sup ? @classes.fetch(sup) : 0)
         w32(c + C_MT, mtable(pool: true))
         w32(c + C_ROM, mtable)
-        w32(c + C_NAME, intern(name))
+        w32(c + C_NAME, intern(name.split("::").last))
+        w32(c + C_OUTER, @classes.fetch(name.split("::")[0..-2].join("::"))) if name.include?("::") # mrb_define_class_under の outer
         w32(c + C_IV, ivtable(name == "Object" ? 128 : 16))
         itt = INSTANCE_TT.key?(name) ? TT.fetch(INSTANCE_TT[name]) : (sup ? (r32(@classes[sup] + H_FLAGS) >> H_FLAGS_SHIFT) & INSTANCE_TT_MASK : 0)
         w32(c + H_FLAGS, r32(c + H_FLAGS) | (itt << H_FLAGS_SHIFT))
         @classes[name] = c
       end
-      # 定数 (Object::Integer ...。mruby の mrb_define_class が Object に置く)
-      CORE.each { |name, *| iv_set(r32(@classes["Object"] + C_IV), @syms.fetch(name), TAG_OBJ, @classes[name]) }
+      # 定数 (Object::Integer ...。mruby の mrb_define_class が Object に置き、mrb_define_class_under が outer に置く)
+      CORE.each do |name, *|
+        *outer, base = name.split("::")
+        iv_set(r32(@classes[outer.empty? ? "Object" : outer.join("::")] + C_IV), @syms.fetch(base), TAG_OBJ, @classes[name])
+      end
       # include (iclass を親との間に挟む。iclass は module の表の見出しを共有する)
       CORE_INCLUDES.each { |name, inc| include_module(@classes[name], @classes.fetch(inc)) }
       # クラスの見出しのクラス: クラスはメタクラス、module は Module
@@ -330,6 +349,7 @@ end
       rec = pos
       nlocals = (@mem.getbyte(rec + 4) << 8) | @mem.getbyte(rec + 5)
       nregs = (@mem.getbyte(rec + 6) << 8) | @mem.getbyte(rec + 7)
+      raise Error, "irep load error (nlocals #{nlocals} > nregs #{nregs})" if nlocals > nregs # load.c の read_irep_record_1 は FALSE を返す
       rlen = (@mem.getbyte(rec + 8) << 8) | @mem.getbyte(rec + 9)
       clen = (@mem.getbyte(rec + 10) << 8) | @mem.getbyte(rec + 11)
       ilen = r32(rec + 12)
@@ -437,11 +457,14 @@ end
       blob = bytes(@fw_bin)
       top = irep_top(blob)
       regs = {} # レジスタ → クラスの番地 (CLASS / MODULE の後)
+      outer = {} # レジスタ → 入れ物のクラスの名前 (class A::B の GETCONST A)
       each_insn(top) do |i|
         case i.name
-        when "LOADNIL", "LOADSELF", "RETURN", "RETNIL", "STOP", "NOP"
+        when "LOADNIL" then outer.delete(i.a)
+        when "LOADSELF", "RETURN", "RETNIL", "STOP", "NOP"
+        when "GETCONST" then outer[i.a] = sym_name(irep_sym(top, i.b))
         when "CLASS", "MODULE"
-          name = sym_name(irep_sym(top, i.b))
+          name = [outer.delete(i.a), sym_name(irep_sym(top, i.b))].compact.join("::")
           regs[i.a] = @classes.fetch(name) { raise Error, "firmware: #{name} is not a core class (add it to Image::CORE)" }
         when "EXEC"
           class_body(regs.fetch(i.a), irep_rep(top, i.b))
@@ -496,7 +519,7 @@ end
       end
     end
 
-    # gc.c の mrb_gc_init (arena、heap page 1 枚、ratio)。GC の本体は S6-4 なので disabled で起動 (D88)、generational は無し (D21)
+    # gc.c の mrb_gc_init (arena、heap page 1 枚、ratio)。generational は無し (D21)
     # C: src/gc.c mrb_gc_init
     def gc_init
       gc_w(:gc_arena, palloc(MRB_GC_ARENA_SIZE * WORD))
@@ -507,7 +530,7 @@ end
       gc_w(:gc_step_ratio, DEFAULT_GC_STEP_RATIO)
       gc_w(:gc_malloc_threshold, MRB_GC_MALLOC_THRESHOLD)
       gc_w(:gc_auto_step, 1)
-      gc_w(:gc_disabled, 1)
+      gc_w(:gc_step_limit, 16) if @gc_stress_incremental # incremental の stress の一歩は小さく (計画 S6 §9.2、D87)
     end
 
     # --- 全体
@@ -551,7 +574,8 @@ end
         true_class: "TrueClass", false_class: "FalseClass", nil_class: "NilClass", symbol_class: "Symbol", kernel_module: "Kernel",
         symidx: @syms.size, symtbl: @sym_table, symcapa: SYM_CAPA, eException_class: "Exception", eStandardError_class: "StandardError",
         heap_start: POOL_BASE, heap_end: @heap_end, core_classes: core, fw_entry: boot, programs: progs, nprograms: @programs.size,
-        prims: prims, mrblib: mrblib, version: IMG_VERSION
+        prims: prims, mrblib: mrblib, version: IMG_VERSION,
+        gc_stress: @gc_stress_boot ? @gc_stress : 0, gc_stress_programs: @gc_stress, gc_stress_incremental: @gc_stress_incremental ? 1 : 0
       }
       state.each { |k, v| w32(IMG.fetch(k) * WORD, v.is_a?(String) ? @classes.fetch(v) : v) }
       @mem

@@ -5,7 +5,7 @@ set -euo pipefail
 
 RIG_DIR="$(cd "$(dirname "$0")" && pwd)"
 HARNESS_ROOT="$(cd "$RIG_DIR/../.." && pwd)"
-ESP32_REPO="${R2P2_ESP32_REPO:-$(cd "$HARNESS_ROOT/.." && pwd)/R2P2-ESP32}"
+ESP32_REPO="${R2P2_ESP32_REPO:-$HARNESS_ROOT/vendor/R2P2-ESP32}"
 SUBMODULE="$ESP32_REPO/components/picoruby-esp32/picoruby"
 MARKER="$ESP32_REPO/.qemu-ble-evq-applied"
 
@@ -15,20 +15,31 @@ if [ ! -f "$MARKER" ]; then
 fi
 
 if [ -s "$MARKER" ]; then
-  tail -r "$MARKER" | while read -r p; do
-    if [ -n "$p" ]; then
-      git -C "$SUBMODULE" apply -R "$RIG_DIR/$p"
-    fi
+  # Reverse line order without `tail -r`: that flag is BSD-only, and under
+  # pipefail its failure inside the Linux container aborted the revert halfway.
+  sed '1!G;h;$!d' "$MARKER" | while read -r step arg; do
+    case "$step" in
+      build)
+        rm -rf "$SUBMODULE/build/esp32-picoruby" "$SUBMODULE/build/esp32-femtoruby"
+        ;;
+      files)
+        rm -f "$ESP32_REPO/components/picoruby-esp32/rig_injector.c"
+        rm -f "$ESP32_REPO/components/picoruby-esp32/rig_nimble_stubs.c"
+        rm -f "$ESP32_REPO/sdkconfigs/qemu_ble_evq"
+        rm -f "$ESP32_REPO/storage/home/app.rb"
+        ;;
+      r2p2)
+        git -C "$ESP32_REPO" apply -R "$RIG_DIR/$arg"
+        ;;
+      stub)
+        git -C "$SUBMODULE" apply -R --ignore-whitespace "$RIG_DIR/$arg"
+        ;;
+      catchup)
+        git -C "$ESP32_REPO" apply -R "$RIG_DIR/r2p2-esp32-catchup.patch"
+        ;;
+    esac
   done
 fi
-git -C "$SUBMODULE" apply -R --ignore-whitespace "$RIG_DIR/radio_stub.patch"
-git -C "$ESP32_REPO" apply -R "$RIG_DIR/r2p2-esp32.patch"
-
-rm -f "$ESP32_REPO/components/picoruby-esp32/rig_injector.c"
-rm -f "$ESP32_REPO/sdkconfigs/qemu_ble_evq"
-rm -f "$ESP32_REPO/storage/home/app.rb"
-
-rm -rf "$SUBMODULE/build/esp32-picoruby" "$SUBMODULE/build/esp32-femtoruby"
 
 rm -f "$MARKER"
 echo "[qemu-ble-evq] reverted in $ESP32_REPO"
