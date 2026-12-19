@@ -112,6 +112,7 @@ class FpgaV2InventoryTest < Minitest::Test
   def test_committed_tables_are_current
     pico = FpgaConverter.default_picoruby
     skip "host の picoruby が無い (rake fpga:picoruby)" unless File.executable?(pico)
+    skip "表は Linux の host (Errno の集合と cc -E) で作る。この host は #{RUBY_PLATFORM}" unless RUBY_PLATFORM.include?("linux")
     r = I.build(picoruby: pico)
     ops, uncovered = FpgaV2::VmTable.build
     assert_equal File.read(I::OUT), I.tsv(r), "rake fpga:v2:inventory で作り直す"
