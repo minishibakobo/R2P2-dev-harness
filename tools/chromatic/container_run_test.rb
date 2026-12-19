@@ -31,6 +31,9 @@ class ChromaticContainerTest < Minitest::Test
   def test_mac_address
     a = ChromaticContainer.run_argv("gw_sh", [], workdir: "/w", env: { "GOWIN_MAC" => "02:42:ac:11:00:02" }, platform: "x86_64-linux")
     assert_includes a.each_cons(2).to_a, ["--mac-address", "02:42:ac:11:00:02"]
+    a = ChromaticContainer.run_argv("gw_sh", [], workdir: "/w", env: { "GOWIN_MAC" => "02:42:ac:11:00:02" }, platform: "arm64-darwin24")
+    assert_includes a.each_cons(2).to_a, ["--network", "default,mac=02:42:ac:11:00:02"]
+    refute_includes a, "--mac-address"
     assert_raises(ChromaticContainer::Error) do
       ChromaticContainer.run_argv("gw_sh", [], workdir: "/w", env: { "GOWIN_MAC" => "nope" }, platform: "x86_64-linux")
     end

@@ -6,7 +6,6 @@
 # GOWIN_LICENSE=<.lic の path> の dir を読み取り専用で /opt/gowin-license に載せる
 # (License Server なら GOWIN_LICENSE_SERVER=<port>@<host>)。
 # ライセンスがホストの MAC に紐づく場合は GOWIN_MAC=<aa:bb:...> で container の MAC を固定する
-# (docker / podman は --mac-address。Apple container で固定できるかは未確認、C0 で確かめる)。
 require "etc"
 
 module ChromaticContainer
@@ -45,7 +44,7 @@ module ChromaticContainer
     mac = env["GOWIN_MAC"]
     return [] unless mac && !mac.empty?
     raise Error, "GOWIN_MAC=#{mac} is not aa:bb:cc:dd:ee:ff" unless mac.match?(/\A\h\h(:\h\h){5}\z/)
-    ["--mac-address", mac] # docker / podman。Apple container の flag 名は未確認 (C0)
+    rt == "container" ? ["--network", "default,mac=#{mac}"] : ["--mac-address", mac]
   end
 
   def resource_args(rt, env)

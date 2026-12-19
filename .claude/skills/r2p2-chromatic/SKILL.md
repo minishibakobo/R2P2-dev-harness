@@ -46,7 +46,7 @@ rake chromatic:build:marked        # 版だけ 18.13 にした公式 (SRAM に�
 rake chromatic:report              # 報告だけもう一度
 ```
 
-Linux の docker で、偽の Gowin (配布物の形だけ真似た tarball) を使い `image` → `install.sh` → 包みの `gw_sh` → `build:official` (ライセンスの ini、`GOWIN_MAC`、報告、復旧像) が端から端まで通るのを確かめた (2026-12-16)。docker の `--mac-address` で container の MAC が固定されるのも確かめた。Apple container は未確認。
+Linux の docker で、偽の Gowin (配布物の形だけ真似た tarball) を使い `image` → `install.sh` → 包みの `gw_sh` → `build:official` (ライセンスの ini、`GOWIN_MAC`、報告、復旧像) が端から端まで通るのを確かめた (2026-12-16)。docker の `--mac-address` で container の MAC が固定されるのも確かめた。Apple container は `--network default,mac=<MAC>` で固定され、amd64 + Rosetta の container の `eth0` に出る (2026-12-19)。
 報告の読み取り (`tools/chromatic/gowin.rb`) は実物を見ずに書いた。最初の合成の後に `impl/pnr/` の実物に合わせて直す。
 
 ## 3. 板

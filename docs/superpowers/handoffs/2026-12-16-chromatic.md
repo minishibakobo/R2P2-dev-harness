@@ -24,7 +24,7 @@
 
 ## 未確認の事実
 
-- Gowin のライセンスが MAC に紐づくか。Apple container で MAC を固定できるか。`gwlicense.ini` の名前と書式
+- Gowin のライセンスが MAC に紐づくか。`gwlicense.ini` の名前と書式
 - Gowin の報告 (`impl/pnr/*.rpt.txt`、`*_tr_content.html`) の実際の形 (読み取りは推定で書いた)
 - brew の openFPGALoader が gwu2x を持つか
 - スイッチ off + USB 抜きで SRAM が消えて flash の公式に戻るか (USB を挿したままだと給電が続く見込み)
