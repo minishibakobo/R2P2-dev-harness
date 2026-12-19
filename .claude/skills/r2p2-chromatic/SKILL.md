@@ -58,7 +58,8 @@ rake chromatic:flash:sram          # 最後の build の .fs を SRAM へ (--wri
 ```
 
 - CDC のポートは製品名 `Chromatic*` (Mac は ioreg) と VID `374e` (Linux は sysfs) で選ぶ。`CHROMATIC_PORT` で上書き
-- **ポートを開くと ESP32 が reset する** (FPGA が `ESP32_EN <= ~RTS`)。backup の後にメニューが戻るかを見る
+- **ポートを開くと ESP32 が reset する** (FPGA が `ESP32_EN <= ~RTS`)。backup の後に ESP32 が起きたかは、RTS を離して読んだ起動 log が `mcu>` まで進むかで見る
+- **メニュー (ESP32 が重ねる OSD) はカートリッジを挿さないと開かない。** 無いと画面は白いままでメニューボタンも効かない (top.v 453〜458 行と 783 行)。メニューの版を目視する手順はカートリッジを挿して行う
 - Linux は GWU2X (33aa:0120) と CDC (374e) の udev の rule が要る (chromatic_mcu の README)
 
 ## 4. 公式に戻す
@@ -100,7 +101,7 @@ GitHub (PR、issue、release) はブラウザでなく `gh api` を使う。
 | USB の抜き差し、電源スイッチ | 物理操作。SRAM を消すのも抜き差し |
 | MR Updater の操作 | 公式の Mac 版の GUI |
 | Gowin と ModRetro のサイトへのログイン、ライセンスの申請の送信の承認、`.lic` の保存 | 本人のアカウントと個人の情報。ページの操作そのものは Claude in Chrome (5.) |
-| メニューの版、ゲーム、LED の目視 | 板の外から観測する手段が無い |
+| カートリッジを挿す。メニューの版、ゲーム、LED の目視 | 物理操作。板の外から観測する手段が無い |
 | 外部 flash と ESP32 の書き込みの承認 | 戻す道を壊し得る |
 
 頼むことは 1 回の返答にまとめる。

@@ -228,7 +228,7 @@ end
     FileUtils.rm_f second
     raise "two reads of the ESP32 flash differ; #{chromatic_rel(path)} is not trustworthy" unless same
     puts "backup: #{chromatic_rel(path)} (#{size} bytes, two reads identical; info in #{chromatic_rel(path)}.info.txt)"
-    puts "This file is specific to this unit (MAC, NVS). Do not commit or share it. Check that the menu comes back (ESP32 awake)."
+    puts "This file is specific to this unit (MAC, NVS). Do not commit or share it. The ESP32 was reset; with no cartridge the screen stays white and the menu does not open."
   end
 end
 
