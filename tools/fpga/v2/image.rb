@@ -20,9 +20,9 @@ module FpgaV2
     CI_FRAMES = 4096 # mrb_context の ci の並びの数 (1 つは layout.rb の CI_SIZE バイト)
     # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
     POOL_BASE = 8 * 1024 * 1024
-    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 651,248 バイト、main の task の stack と ci の
-    # 約 320 KB を含む。S7-6c で Task の物と Task::Queue の印、2026-12-19。D140) の約 3 倍
-    SMALL_HEAP = 1908 * 1024
+    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 662,112 バイト、main の task の stack と ci の
+    # 約 320 KB (D140)、IO・kernel.rb (S7-7)、Task::Queue (S7-6c) を含む、2026-12-19) の約 3 倍
+    SMALL_HEAP = 1940 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
     # mrb_init_exception ...) と同じ親。mrblib が定義するもの (Comparable、NameError、NoMethodError、StopIteration) と include は mrblib がする
@@ -42,8 +42,10 @@ module FpgaV2
       ["ZeroDivisionError", "StandardError", :class], ["SyntaxError", "ScriptError", :class], ["IndexError", "StandardError", :class],
       ["KeyError", "IndexError", :class], ["NoMatchingPatternError", "StandardError", :class],
       ["SystemStackError", "Exception", :class], ["NoMemoryError", "Exception", :class],
-      # gem の C が起動で定義するクラス (picoruby-env、picoruby-machine、picoruby-base64、picoruby-gpio の gem_init の mrb_define_class_id)
-      ["ENVClass", "Object", :class], ["Machine", nil, :module], ["Base64", nil, :module], ["GPIO", "Object", :class],
+      # gem の C が起動で定義するクラス (picoruby-env、picoruby-io-console、picoruby-machine、picoruby-base64、mruby-encoding、
+      # picoruby-gpio の gem_init の mrb_define_class_id)
+      ["ENVClass", "Object", :class], ["IO", "Object", :class], ["IOError", "StandardError", :class], ["Machine", nil, :module],
+      ["Base64", nil, :module], ["Encoding", nil, :module], ["GPIO", "Object", :class],
       # mruby-task の mrb_mruby_task_gem_init (Task、Task::Error、mrb_init_task_queue の Task::Queue)
       ["Task", "Object", :class], ["Task::Error", "StandardError", :class], ["Task::Queue", "Object", :class]
     ].freeze

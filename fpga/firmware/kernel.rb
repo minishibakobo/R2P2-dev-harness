@@ -1,25 +1,6 @@
-# firmware: Kernel の C の所 (mruby の src/kernel.c、picoruby-machine の Kernel#puts / print は IO を通すが、FPGA はコンソールの
-# primitive に直接書く) と BasicObject#method_missing (src/class.c、src/error.c)。
+# firmware: Kernel の C の所 (mruby の src/kernel.c) と BasicObject#method_missing (src/class.c、src/error.c)。
+# puts / print / p は picoruby-machine の mrblib (kernel.rb) が $stdout (IO、io.rb) で書き直す
 module Kernel
-  # puts (mruby の mrblib には無く、picoruby-machine の kernel.rb が $stdout に渡す。改行で終わらなければ改行を足す)
-  # C: none (D40)
-  def puts(*args)
-    n = __fpga_alen(args)
-    if n == 0
-      __fpga_putc(10)
-      return nil
-    end
-    i = 0
-    while i < n
-      s = __fpga_aref(args, i).to_s
-      __fpga_write_str(s)
-      len = s.bytesize
-      __fpga_putc(10) unless len > 0 && s.getbyte(len - 1) == 10
-      i += 1
-    end
-    nil
-  end
-
   # C: src/kernel.c mrb_print_m
   def print(*args)
     i = 0

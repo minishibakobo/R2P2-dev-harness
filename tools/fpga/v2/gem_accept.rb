@@ -24,7 +24,6 @@ module FpgaV2
       "D30" => /\beval\b/,
       "D106" => /\bFile\b|\bDir\b|__dir__|require_relative|\$LOAD_PATH/,
       "D37" => /\binstance_method\b|\bmethod\(/,
-      "D111" => /force_encoding|\bdecode64\b/ # 復号した物は BINARY の文字列
     }.freeze
     DEVIATIONS = File.join(ROOT, "docs", "fpga-v2-deviations.md")
 

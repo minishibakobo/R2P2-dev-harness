@@ -238,6 +238,14 @@ class.rb Object#__fpga_vm_const_base	src/variable.c mrb_vm_const_get	arena_resto
 class.rb Object#__fpga_vm_const_get_noraise	src/variable.c mrb_vm_const_get_noraise	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
 class.rb Object#__fpga_vm_const_get_path	src/variable.c mrb_vm_const_get_path	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 class.rb Object#__fpga_vm_define_method	src/vm.c vm_define_method	barrier free realloc	arena_restore arena_save barrier free realloc	
+encoding.rb Encoding#find	mrbgems/mruby-encoding/src/encoding.c enc_s_find	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+encoding.rb Encoding.find	mrbgems/mruby-encoding/src/encoding.c enc_s_find	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+encoding.rb Object#__fpga_enc_get	mrbgems/mruby-encoding/src/encoding.c get_encoding	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+encoding.rb Object#__fpga_enc_s_find	mrbgems/mruby-encoding/src/encoding.c enc_s_find	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+encoding.rb Object#__fpga_init_encoding	mrbgems/mruby-encoding/src/encoding.c mrb_mruby_encoding_gem_init	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+encoding.rb String#encoding	mrbgems/mruby-encoding/src/encoding.c str_encoding	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+encoding.rb String#force_encoding	mrbgems/mruby-encoding/src/encoding.c str_force_encoding		arena_restore arena_save barrier free realloc	
+encoding.rb Symbol#encoding	mrbgems/mruby-encoding/src/encoding.c sym_encoding	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 enum.rb Enumerable#__update_hash	src/enum.c enum_update_hash		arena_restore arena_save barrier free realloc	
 enum.rb Enumerable.__update_hash	src/enum.c enum_update_hash		arena_restore arena_save barrier free realloc	
 env.rb ENVClass#[]	picoruby-env/src/mruby/env.c mrb_env_aref	barrier free realloc	arena_restore arena_save barrier free realloc	
@@ -481,6 +489,13 @@ hash.rb Object#__fpga_obj_eql	src/hash.c obj_eql		arena_restore arena_save barri
 hash.rb Object#__fpga_op_HASH	src/vm.c OP_HASH		arena_restore arena_save barrier free realloc	
 hash.rb Object#__fpga_op_HASHADD	src/vm.c OP_HASHADD		arena_restore arena_save barrier free realloc	
 hash.rb Object#__fpga_op_HASHCAT	src/vm.c OP_HASHCAT		arena_restore arena_save barrier free protect realloc	
+io.rb IO#print	mrbgems/mruby-io/src/io.c io_print (D150)	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+io.rb IO#puts	mrbgems/mruby-io/src/io.c io_puts (D150)	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+io.rb IO#write	mrbgems/mruby-io/src/io.c io_write (D150)	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+io.rb IO.open	picoruby-io-console/src/mruby/io-console.c mrb_io_s_open		arena_restore arena_save barrier free realloc	
+io.rb Object#__fpga_io_puts_ary	mrbgems/mruby-io/src/io.c io_puts_ary (D150)	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+io.rb Object#__fpga_io_puts_str	mrbgems/mruby-io/src/io.c io_puts_str (D150)	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+io.rb Object#__fpga_io_write_obj	mrbgems/mruby-io/src/io.c io_write_obj (D150)	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 kernel.rb BasicObject#__defined_const?	src/kernel.c mrb_f_defined_const		arena_restore arena_save barrier free protect realloc	
 kernel.rb BasicObject#__defined_const_path?	src/kernel.c mrb_f_defined_const_path	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
 kernel.rb BasicObject#__defined_cvar?	src/kernel.c mrb_f_defined_cvar		arena_restore arena_save barrier free realloc	
@@ -721,6 +736,7 @@ string.rb String#<<	mrbgems/mruby-string-ext/src/string.c str_concat_m	free real
 string.rb String#[]	src/string.c mrb_str_aref_m	free	arena_restore arena_save barrier free realloc	
 string.rb String#[]=	src/string.c mrb_str_aset_m	free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#__sub_replace	src/string.c sub_replace	free realloc	arena_restore arena_save barrier free realloc	
+string.rb String#b	mrbgems/mruby-string-ext/src/string.c str_b	free		free
 string.rb String#byteindex	src/string.c mrb_str_byteindex_m		arena_restore arena_save barrier free realloc	
 string.rb String#byterindex	src/string.c mrb_str_byterindex_m		arena_restore arena_save barrier free realloc	
 string.rb String#bytes	src/string.c mrb_str_bytes	barrier free realloc	arena_restore arena_save barrier free realloc	
@@ -742,6 +758,7 @@ string.rb String#index	src/string.c mrb_str_index_m		arena_restore arena_save ba
 string.rb String#initialize	src/string.c mrb_str_init	free	arena_restore arena_save barrier free realloc	
 string.rb String#inspect	src/string.c mrb_str_inspect	free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#lstrip!	mrbgems/mruby-string-ext/src/string.c str_lstrip_bang	free	arena_restore arena_save barrier free realloc	
+string.rb String#ord	mrbgems/mruby-string-ext/src/string.c str_ord		arena_restore arena_save barrier free realloc	
 string.rb String#replace	src/string.c mrb_str_replace	free	arena_restore arena_save barrier free realloc	
 string.rb String#reverse	src/string.c mrb_str_reverse	free	arena_restore arena_save barrier free realloc	
 string.rb String#reverse!	src/string.c mrb_str_reverse_bang	free	arena_restore arena_save barrier free realloc	
