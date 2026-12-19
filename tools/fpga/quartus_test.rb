@@ -61,6 +61,7 @@ class FpgaQuartusTest < Minitest::Test
       assert_includes qsf, "set_location_assignment PIN_105 -to USER_LED[0]"
       assert_includes qsf, "set_global_assignment -name SYSTEMVERILOG_FILE src/mrb_core.sv"
       assert_includes qsf, "set_parameter -name CE_DIV 250"
+      assert_includes qsf, "set_global_assignment -name VERILOG_MACRO \"SYNTHESIS=1\""
       assert_includes qsf, "set_parameter -name ROM_FILE \"rom.hex\""
       FpgaQuartus.sources.each { |s| assert File.file?(File.join(dir, "src", File.basename(s))) }
       assert File.file?(File.join(dir, "rom.hex"))

@@ -58,12 +58,14 @@ module rite_core
   localparam logic [RCW-1:0] R_LAST = RCW'(NREG - 1), R_END = RCW'(NREG);
   // 前提を elaboration で確かめる。ROM_BYTES は 2 の冪 (番地が AW bit で回る) で 32768 以下 (error_pc と見出しの size が 16 bit)。
   // SW / CW は表の大きさと合うこと
+`ifndef SYNTHESIS
   if (ROM_BYTES < 2 || (ROM_BYTES & (ROM_BYTES - 1)) != 0 || ROM_BYTES > 32768) begin : chk_rom_bytes
     $error("rite_core: ROM_BYTES (%0d) must be a power of 2 and at most 32768", ROM_BYTES);
   end
   if (SW != $clog2(NSYM) || SW != $clog2(NSMAP) || CW != $clog2(NCLS)) begin : chk_pkg_widths
     $error("rite_core: SW / CW of rite_image_pkg do not match the table sizes");
   end
+`endif
 
   // ---- ROM (読み口 2 本) ----
   logic [AW-1:0] rom_addr, rom_addr2;   // 1 本目は ptr (名前を照らす S_IN3 の間は候補の文字)、2 本目は表の名前の文字
