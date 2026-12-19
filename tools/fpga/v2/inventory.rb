@@ -14,6 +14,7 @@ module FpgaV2
     VENDOR = File.join(ROOT, "vendor", "picoruby")
     GEMS_DIR = File.join(VENDOR, "mrbgems")
     MRUBY_DIR = File.join(GEMS_DIR, "picoruby-mruby", "lib", "mruby")
+    HARNESS_GEMS_DIR = File.join(ROOT, "fpga", "gems") # harness の板のモデルの gem (picoruby-lcd など、build_config/fpga-tools.rb)
     HOST_BUILD = File.join(ROOT, "build", "picoruby-fpga", "host")
     PRESYM_DIR = File.join(HOST_BUILD, "include", "mruby", "presym")
     REFLECT = File.join(ROOT, "fpga", "v2", "inventory", "reflect.rb")
@@ -99,7 +100,7 @@ module FpgaV2
 
     # --- gem の置き場
     def gem_dir(name)
-      [File.join(GEMS_DIR, name), File.join(MRUBY_DIR, "mrbgems", name)].find { |d| File.directory?(d) }
+      [File.join(GEMS_DIR, name), File.join(MRUBY_DIR, "mrbgems", name), File.join(HARNESS_GEMS_DIR, name)].find { |d| File.directory?(d) }
     end
 
     def host_gems = File.readlines(File.join(HOST_BUILD, "mrbgems", "active_gems.txt"), chomp: true).reject(&:empty?)

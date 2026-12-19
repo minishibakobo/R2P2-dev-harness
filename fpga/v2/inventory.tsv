@@ -1525,6 +1525,7 @@ sing	Kernel	sprintf	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/m
 sing	Kernel	srand	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-random/src/random.c:random_f_srand	mruby-random	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
 sing	Kernel	usleep	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_f_usleep	mruby-task	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 sing	Kernel	warn	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	mruby-io	no		-
+sing	LCD	put	c:fpga/gems/picoruby-lcd/src/lcd.c:mrb_s_put	-	?	[] const_missing inspect respond_to_missing? to_f to_s warn	3
 pub	LoadError	path	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 pub	LoadError	path=	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 const	Logger	DEBUG	mrblib:vendor/picoruby/mrbgems/picoruby-logger/mrblib/logger.rb	picoruby-logger	yes		-
@@ -2103,6 +2104,7 @@ const	Object	JSON	mrblib:vendor/picoruby/mrbgems/picoruby-json/mrblib/json.rb	pi
 const	Object	KarmaticArcade	c:vendor/picoruby/mrbgems/picoruby-karmatic_arcade/src/mruby/karmatic_arcade.c mrblib:vendor/picoruby/mrbgems/picoruby-karmatic_arcade/mrblib/karmatic_arcade.rb	picoruby-karmatic_arcade	yes		-
 const	Object	Kernel	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c c:vendor/picoruby/mrbgems/picoruby-require/src/mruby/require.c mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-object-ext/mrblib/object.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/mrblib/require.rb mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	mruby-core picoruby-require picoruby-machine mruby-enumerator mruby-io mruby-object-ext picoruby-mruby	yes		-
 const	Object	KeyError	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c	mruby-core	yes		-
+const	Object	LCD	c:fpga/gems/picoruby-lcd/src/lcd.c	-	?		-
 const	Object	LoadError	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 const	Object	LocalJumpError	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c	mruby-core	yes		-
 const	Object	Logger	mrblib:vendor/picoruby/mrbgems/picoruby-logger/mrblib/logger.rb	picoruby-logger	yes		-
