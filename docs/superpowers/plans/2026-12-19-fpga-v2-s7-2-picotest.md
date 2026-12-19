@@ -46,8 +46,20 @@ gem の並びは host の build の `mrb_init_mrbgems` の順 (依存の順) に
 - picoruby-require の mrblib は `$LOADED_FEATURES` を ["require"] から始め直すので、C の init が積んだ表は残らない。`require` は `extern` (prebuilt の表) で false を返し、名前を積む
 - 足りなかった C (test で見つかったもの): String#tr / tr! / tr_s / tr_s!、start_with? / end_with?、strip の 6 つ (mruby-string-ext)、Integer#chr (mruby-string-ext)、Module#remove_method (mruby-metaprog と class.c の mrb_remove_method)
 
+## 結果 (S7-2〜S7-5)
+
+- `rake fpga:v2:gem_accept`: 14 test class、範囲内 221 件が全部 host と同じ (下限 `fpga/v2/accept/gem_same_min.txt` = 221)
+  - S7-2: json・uri・picooptparse・env・require で 80/80
+  - S7-3: picoruby-machine の `uptime_us` (板のモデルのタイマー、D110) で midibase と midibase-mml、127/127
+  - S7-4: picoruby-base64 の C、138/138
+  - S7-5: mruby-pack の C で marshal 40/40 と yaml 42/42 (file を触る 17 件は D106 で範囲外)、json の `\u` も範囲に戻り 221/221
+- 範囲外の行は `fpga/v2/accept/gem_scope.tsv` に D 番号で置き、test の本文が D の理由 (gem_accept.rb の REASONS) に当たることを検査する。D106 (require に fs が無い)、D30 (eval)、D38 (Task の class)、D111 (BINARY の文字列)
+- 乖離表に D106〜D110 を足した (D107: picotest の Double の C、D108: data type は番号、D109: tzset は何もしない)
+- gem の mrblib が像に入り、起動が約 1,330 万命令、起動後のヒープ使用が 310,848 バイトになった。`run_source` と `Ref.new` の命令数の上限は 1,000 万 → 1 億、accept は 4 億 → 6 億 (hash が GC 1 回の重さで約 4.2 億命令。止まらない不具合ではない)。小さいヒープは使用量の約 3 倍の 912 KB で、下限は `same_min_small.txt` に別に持つ
+- mruby の test/t の accept は範囲内 884 件が全部 host と同じのまま
+
 ## 後の段
 
-- S7-3: picoruby-machine の `uptime_us` ほか (板のモデルのタイマー) で midibase と midibase-mml
-- S7-4: picoruby-time と pack で logger と marshal
-- 以降: regexp (D35 を消す)、benchmark、yaml、Double の C、R2P2 のプログラム
+- Task の class (D38)、BINARY の文字列 (D111)、IO と `p` (picoruby-machine の kernel.rb、D110)
+- picoruby-time と logger、random、picotest の Double の C (D107)
+- regexp (D35 を消す)、benchmark、R2P2 のプログラム

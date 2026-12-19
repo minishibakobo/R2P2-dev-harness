@@ -20,8 +20,8 @@ module FpgaV2
     CI_FRAMES = 4096 # mrb_context の ci の並びの数 (1 つは layout.rb の CI_SIZE バイト)
     # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
     POOL_BASE = 8 * 1024 * 1024
-    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 277,304 バイト、板の gem の mrblib を入れた S7-4、2026-12-19) の約 3 倍
-    SMALL_HEAP = 832 * 1024
+    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 310,848 バイト、板の gem の mrblib を入れた S7-5、2026-12-19) の約 3 倍
+    SMALL_HEAP = 912 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
     # mrb_init_exception ...) と同じ親。mrblib が定義するもの (Comparable、NameError、NoMethodError、StopIteration) と include は mrblib がする
