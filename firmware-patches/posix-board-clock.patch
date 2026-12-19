@@ -1,5 +1,5 @@
 diff --git a/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/ports/posix/task_hal.c b/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/ports/posix/task_hal.c
-index 432ac1d..f228715 100644
+index 432ac1d..ac05df4 100644
 --- a/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/ports/posix/task_hal.c
 +++ b/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/ports/posix/task_hal.c
 @@ -3,74 +3,36 @@
@@ -88,7 +88,7 @@ index 432ac1d..f228715 100644
  
  static void
  init_irq_lock(void)
-@@ -82,134 +44,84 @@ init_irq_lock(void)
+@@ -82,134 +44,90 @@ init_irq_lock(void)
    pthread_mutexattr_destroy(&attr);
  }
  
@@ -140,17 +140,10 @@ index 432ac1d..f228715 100644
  
 -static void
 -init_once(void)
--{
--  init_irq_lock();
--  pthread_atfork(atfork_prepare, atfork_parent, atfork_child);
--}
 +static uint32_t board_ticks = 0;
 +static long board_until_ms = -1;
 +static int board_irq_depth = 0; /* mrb_task_disable_irq nesting */
- 
--/* now on a clock that does not jump, in nanoseconds */
--static int64_t
--monotonic_ns(void)
++
 +#ifndef BOARD_INSNS_PER_US
 +#define BOARD_INSNS_PER_US 16
 +#endif
@@ -160,10 +153,21 @@ index 432ac1d..f228715 100644
 +uint32_t
 +fpga_board_ms(void)
  {
+-  init_irq_lock();
+-  pthread_atfork(atfork_prepare, atfork_parent, atfork_child);
++  return board_ticks * MRB_TICK_UNIT;
+ }
+ 
+-/* now on a clock that does not jump, in nanoseconds */
+-static int64_t
+-monotonic_ns(void)
++int
++fpga_board_logging(void)
+ {
 -  struct timespec ts;
 -  clock_gettime(CLOCK_MONOTONIC, &ts);
 -  return (int64_t)ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
-+  return board_ticks * MRB_TICK_UNIT;
++  return board_until_ms >= 0;
  }
  
 -#ifdef __APPLE__
@@ -175,8 +179,8 @@ index 432ac1d..f228715 100644
 -   runs as an ordinary thread and the catch-up below keeps the count. */
 -static void
 -set_ticker_policy(void)
-+int
-+fpga_board_logging(void)
++long
++fpga_board_until_ms(void)
  {
 -  mach_timebase_info_data_t tb;
 -  thread_time_constraint_policy_data_t policy;
@@ -189,7 +193,7 @@ index 432ac1d..f228715 100644
 -  policy.preemptible = TRUE;
 -  thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
 -                    (thread_policy_t)&policy, THREAD_TIME_CONSTRAINT_POLICY_COUNT);
-+  return board_until_ms >= 0;
++  return board_until_ms;
  }
 -#endif
  
@@ -282,7 +286,7 @@ index 432ac1d..f228715 100644
  
  /*
   * HAL Interface Implementation
-@@ -228,6 +140,15 @@ mrb_hal_task_init(mrb_state *mrb)
+@@ -228,6 +146,15 @@ mrb_hal_task_init(mrb_state *mrb)
    mrb->task.wakeup_tick = UINT32_MAX;
    mrb->task.switching = FALSE;
  
@@ -298,7 +302,7 @@ index 432ac1d..f228715 100644
  #ifndef __EMSCRIPTEN__
    int registered = 0;
  
-@@ -250,9 +171,6 @@ mrb_hal_task_init(mrb_state *mrb)
+@@ -250,9 +177,6 @@ mrb_hal_task_init(mrb_state *mrb)
      vm_list[vm_count++] = mrb;
    }
  
@@ -308,7 +312,7 @@ index 432ac1d..f228715 100644
    pthread_mutex_unlock(&irq_lock);
  #endif
  }
-@@ -260,6 +178,7 @@ mrb_hal_task_init(mrb_state *mrb)
+@@ -260,6 +184,7 @@ mrb_hal_task_init(mrb_state *mrb)
  void
  mrb_task_enable_irq(void)
  {
@@ -316,7 +320,7 @@ index 432ac1d..f228715 100644
  #ifndef __EMSCRIPTEN__
    pthread_mutex_unlock(&irq_lock);
  #endif
-@@ -271,88 +190,30 @@ mrb_task_disable_irq(void)
+@@ -271,88 +196,30 @@ mrb_task_disable_irq(void)
  #ifndef __EMSCRIPTEN__
    pthread_once(&irq_lock_once, init_once);
    pthread_mutex_lock(&irq_lock);
@@ -412,7 +416,7 @@ index 432ac1d..f228715 100644
    }
  }
  
-@@ -360,7 +221,7 @@ void
+@@ -360,7 +227,7 @@ void
  mrb_hal_task_final(mrb_state *mrb)
  {
  #ifndef __EMSCRIPTEN__
@@ -421,7 +425,7 @@ index 432ac1d..f228715 100644
  
    pthread_once(&irq_lock_once, init_once);
    pthread_mutex_lock(&irq_lock);
-@@ -376,21 +237,9 @@ mrb_hal_task_final(mrb_state *mrb)
+@@ -376,21 +243,9 @@ mrb_hal_task_final(mrb_state *mrb)
      }
    }
  

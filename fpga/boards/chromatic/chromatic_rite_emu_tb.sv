@@ -7,6 +7,7 @@ module chromatic_rite_emu_tb;
   localparam int MS_CYCLES = 20_000;
   logic pclk = 1'b0;
   logic power_good = 1'b0;
+  logic [8:0] btn = '0;
   always #5 pclk = ~pclk;
 
   wire        gbc_mode, boot_rom_enabled, CART_CLK, CART_CS, CART_RD, CART_WR, CART_DATA_DIR_E, IR_LED, LINK_CLK;
@@ -18,12 +19,13 @@ module chromatic_rite_emu_tb;
   wire [1:0]  gb_lcd_mode;
   wire [2:0]  rite_led;
 
-  chromatic_rite_emu #(.ROM_BYTES(4096), .ROM_FILE("fpga/rite/blink.hex"), .MS_CYCLES(MS_CYCLES)) dut (
+  chromatic_rite_emu #(.ROM_BYTES(4096), .ROM_FILE("fpga/rite/button.hex"), .MS_CYCLES(MS_CYCLES)) dut (
     .hclk(1'b0), .pclk, .fclk(1'b0), .xclk(1'b0), .reset_n(1'b1), .POWER_GOOD(power_good),
     .customPaletteEna(1'b0), .paletteBGIn(64'd0), .paletteOBJ0In(64'd0), .paletteOBJ1In(64'd0), .gbc_color_temp(3'd0),
     .paletteOff(1'b0), .gbc_mode, .gpd,
-    .BTN_NODIAGONAL(1'b0), .BTN_A(1'b0), .BTN_B(1'b0), .BTN_DPAD_DOWN(1'b0), .BTN_DPAD_LEFT(1'b0), .BTN_DPAD_RIGHT(1'b0),
-    .BTN_DPAD_UP(1'b0), .BTN_MENU(1'b0), .BTN_SEL(1'b0), .BTN_START(1'b0), .MENU_CLOSED(1'b0), .boot_rom_enabled,
+    .BTN_NODIAGONAL(1'b0), .BTN_A(btn[0]), .BTN_B(btn[1]), .BTN_SEL(btn[2]), .BTN_START(btn[3]), .BTN_DPAD_UP(btn[4]),
+    .BTN_DPAD_DOWN(btn[5]), .BTN_DPAD_LEFT(btn[6]), .BTN_DPAD_RIGHT(btn[7]), .BTN_MENU(btn[8]), .MENU_CLOSED(1'b0),
+    .boot_rom_enabled,
     .CART_A, .CART_CLK, .CART_CS, .CART_D_IN(8'hff), .CART_D_OUT, .CART_RD, .CART_WR, .CART_DATA_DIR_E,
     .IR_RX(1'b0), .IR_LED, .LINK_CLK, .LINK_CLK_DIR_LV, .LINK_IN(1'b0), .LINK_OUT, .left, .right,
     .lcd_on_int, .lcd_off_overwrite, .LCD_INIT_DONE(1'b0), .gb_lcd_clkena, .gb_lcd_data, .gb_lcd_mode, .gb_lcd_on, .gb_lcd_vsync,
@@ -46,7 +48,7 @@ module chromatic_rite_emu_tb;
     if (!dut.rst_sync[1] && rite_led[1] !== 1'b1) led_bad <= 1'b1;
     if (rite_led !== last_led) begin
       if (rite_led[2] !== last_led[2]) led_bad <= 1'b1;
-      if (rite_led[1] !== last_led[1] && power_good) begin
+      if (rite_led[1] !== last_led[1] && power_good && dut.core.ms_now >= 1) begin
         $display("green %0d %0d", dut.core.ms_now, rite_led[1]);
         n_green++;
       end
@@ -59,17 +61,37 @@ module chromatic_rite_emu_tb;
     bad = 1'b1;
   endtask
 
+  task automatic run_to_ms(input int ms);
+    while (dut.core.ms_now < ms && !dut.core.error) @(posedge pclk);
+  endtask
+
   initial begin
     repeat (30_000) @(posedge pclk);
     if (dut.core.ms_now !== 32'd0) fail("rite_core runs while POWER_GOOD is low");
     if (dut.core.in_exec) fail("rite_core executes while POWER_GOOD is low");
     if (rite_led !== 3'b110) fail("LED is not blue only (red off, green off, blue on) in reset");
 
+    for (int i = 0; i < 9; i++) begin
+      btn = 9'(1 << i);
+      repeat (3) @(posedge pclk);
+      if (dut.core.pins[8:0] !== btn) fail($sformatf("button %0d does not reach pin %0d", i, i));
+    end
+    btn = '0;
+    repeat (3) @(posedge pclk);
+    if (dut.core.pins[8:0] !== 9'd0) fail("released buttons do not read 0");
+    if (dut.core.pins[31:9] !== '1) fail("pins above the buttons are not undriven inputs (1)");
+
     @(posedge pclk) power_good = 1'b1;
-    while (dut.core.ms_now < 600 && !dut.core.error) @(posedge pclk);
+    run_to_ms(100);
+    if (rite_led !== 3'b111) fail("green is not off at 100 ms with A released");
+    btn[0] = 1'b1;
+    run_to_ms(150);
+    if (rite_led !== 3'b101) fail("green is not on 50 ms after A was pressed");
+    btn[0] = 1'b0;
+    run_to_ms(200);
+    if (rite_led !== 3'b111) fail("green is not off 50 ms after A was released");
     if (dut.core.error) fail("rite_core error");
-    if (rite_led !== 3'b111) fail("green is not off at 600 ms (blink.rb writes 0 at 500 ms)");
-    if (n_green < 1) fail("green did not follow pins[28]");
+    if (n_green != 2) fail($sformatf("green changed %0d times, expected 2 (on with A, off without)", n_green));
 
     @(posedge pclk) power_good = 1'b0;
     repeat (4) @(posedge pclk);

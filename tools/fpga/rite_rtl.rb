@@ -21,6 +21,7 @@ module FpgaRite
             "vendor/picoruby/mrbgems/picoruby-gpio/mrblib/gpio.rb"].map { |f| File.join(ROOT, f) }.freeze
   UNTIL_MS = 2000
   PIN_LINE = /\Apin (\d+) (\d+) ([01])\z/
+  STIM_LINE = /\A(\d+) (\d+) ([01])\z/
   END_LINE = /\Aend halted=(\d) error=(\d) op=(\d+) pc=(\d+)\z/
   RTL = %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_core.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv].freeze
   TB = "fpga/tb/rite_core_tb.sv".freeze
@@ -52,7 +53,19 @@ module FpgaRite
 
   def pin_lines(text) = text.lines(chomp: true).filter_map { |l| l.match(PIN_LINE)&.captures&.map(&:to_i) }
 
-  # Verilator で rite_core_tb を実行ファイルにする (Icarus より速い。1 ms が 20,000 cycle なので 2000 ms は 4 千万 cycle)
+  def stim_path(rb)
+    path = rb.sub(/\.rb\z/, ".stim")
+    return nil unless File.file?(path)
+    rows = File.readlines(path, chomp: true).each_with_index.map do |l, i|
+      m = l.match(STIM_LINE) or raise "#{path}:#{i + 1}: expected `<ms> <pin> <0|1>`, got #{l.inspect}"
+      m.captures.map(&:to_i).tap { |ms, pin, _| raise "#{path}:#{i + 1}: pin #{pin} is not below 32" unless pin < 32 }
+    end
+    raise "#{path}: lines are not in ms order" unless rows.map(&:first).each_cons(2).all? { |a, b| a <= b }
+    raise "#{path}: more than 256 lines" if rows.size > 256
+    path
+  end
+
+  # Verilator で rite_core_tb を実行ファイルにする (Icarus より速い。1 ms が 33,554 cycle なので 2000 ms は 6,700 万 cycle)
   def sim_bin
     dir = File.join(BUILD, "verilator")
     out = File.join(dir, "rite_core_tb")
@@ -66,15 +79,17 @@ module FpgaRite
     out
   end
 
-  def sim(hex_path, until_ms: UNTIL_MS)
-    o, st = Open3.capture2e(sim_bin, "+ROM=#{hex_path}", "+UNTIL_MS=#{until_ms}", "+EXPECT=none", chdir: ROOT)
+  def sim(hex_path, until_ms: UNTIL_MS, stim: nil)
+    args = ["+ROM=#{hex_path}", "+UNTIL_MS=#{until_ms}", "+EXPECT=none"] + (stim ? ["+STIM=#{stim}"] : [])
+    o, st = Open3.capture2e(sim_bin, *args, chdir: ROOT)
     raise "simulation failed:\n#{o}" unless st.success?
     e = o.lines(chomp: true).filter_map { |l| l.match(END_LINE) }.last or raise "no end line:\n#{o}"
     Sim.new(pins: pin_lines(o), halted: e[1] == "1", error: e[2] == "1", op: e[3].to_i, pc: e[4].to_i)
   end
 
   def host(rb, until_ms: UNTIL_MS, picoruby: FpgaConverter.default_picoruby)
-    _out, err, = Open3.capture3({ "FPGA_BOARD_UNTIL_MS" => until_ms.to_s }, picoruby, rb)
+    env = { "FPGA_BOARD_UNTIL_MS" => until_ms.to_s, "FPGA_BOARD_STIM" => stim_path(rb) }
+    _out, err, = Open3.capture3(env, picoruby, rb)
     pin_lines(err)
   end
 
@@ -82,7 +97,8 @@ module FpgaRite
     FileUtils.mkdir_p BUILD
     hex = File.join(BUILD, "#{File.basename(rb, '.rb')}.hex")
     File.write(hex, rom_hex(rb))
-    Result.new(name: File.basename(rb, ".rb"), host_pins: host(rb, until_ms: until_ms), sim: sim(hex, until_ms: until_ms))
+    Result.new(name: File.basename(rb, ".rb"), host_pins: host(rb, until_ms: until_ms),
+               sim: sim(hex, until_ms: until_ms, stim: stim_path(rb)))
   end
 
   def format_pins(pins) = pins.map { |ms, pin, v| "pin #{ms} #{pin} #{v}" }

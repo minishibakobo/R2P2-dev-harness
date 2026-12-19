@@ -1,7 +1,8 @@
 diff --git a/mrbgems/picoruby-gpio/ports/posix/gpio.c b/mrbgems/picoruby-gpio/ports/posix/gpio.c
+index cbbd131..7bb1744 100644
 --- a/mrbgems/picoruby-gpio/ports/posix/gpio.c
 +++ b/mrbgems/picoruby-gpio/ports/posix/gpio.c
-@@ -1,5 +1,47 @@
+@@ -1,5 +1,118 @@
  #include "../../include/gpio.h"
  
 +/*
@@ -16,44 +17,117 @@ diff --git a/mrbgems/picoruby-gpio/ports/posix/gpio.c b/mrbgems/picoruby-gpio/po
 + * goes to stderr as `pin <ms> <pin> <level>`.
 + */
 +#include <stdio.h>
++#include <stdlib.h>
 +
 +#define BOARD_PINS 32
++#define BOARD_STIM_MAX 256
 +
 +uint32_t fpga_board_ms(void);
 +int fpga_board_logging(void);
++long fpga_board_until_ms(void);
 +
 +static uint32_t board_out = 0;
 +static uint32_t board_dir = 0;
 +static uint32_t board_pull_up = 0;
 +static uint32_t board_pull_down = 0;
++static uint32_t board_drive = 0;
++static uint32_t board_level = 0;
++
++static int board_stim_n = -1;
++static int board_stim_next = 0;
++static uint32_t board_stim_ms[BOARD_STIM_MAX];
++static uint8_t board_stim_pin[BOARD_STIM_MAX];
++static uint8_t board_stim_level[BOARD_STIM_MAX];
 +
 +static uint32_t
 +board_levels(void)
 +{
-+  return (board_dir & board_out) | (~board_dir & ~board_pull_down);
++  return (board_dir & board_out) |
++         (~board_dir & ((board_drive & board_level) | (~board_drive & ~board_pull_down)));
 +}
 +
 +static void
-+board_log(uint32_t before)
++board_log_at(uint32_t before, uint32_t ms)
 +{
 +  uint32_t after = board_levels();
 +  int pin;
 +  if (!fpga_board_logging()) return;
 +  for (pin = 0; pin < BOARD_PINS; pin++) {
 +    if (((before ^ after) >> pin) & 1) {
-+      fprintf(stderr, "pin %u %d %u\n", (unsigned)fpga_board_ms(), pin, (unsigned)((after >> pin) & 1));
++      fprintf(stderr, "pin %u %d %u\n", (unsigned)ms, pin, (unsigned)((after >> pin) & 1));
 +    }
 +  }
++}
++
++static void
++board_log(uint32_t before)
++{
++  board_log_at(before, fpga_board_ms());
++}
++
++static void
++board_stim_until(uint32_t ms)
++{
++  while (board_stim_next < board_stim_n && board_stim_ms[board_stim_next] <= ms) {
++    uint32_t before = board_levels();
++    uint32_t bit = 1u << board_stim_pin[board_stim_next];
++    board_drive |= bit;
++    if (board_stim_level[board_stim_next]) {
++      board_level |= bit;
++    }
++    else {
++      board_level &= ~bit;
++    }
++    board_log_at(before, board_stim_ms[board_stim_next]);
++    board_stim_next++;
++  }
++}
++
++static void
++board_stim_flush(void)
++{
++  long until = fpga_board_until_ms();
++  if (until >= 0) board_stim_until((uint32_t)until);
++}
++
++static void
++board_stim(void)
++{
++  if (board_stim_n < 0) {
++    const char *path = getenv("FPGA_BOARD_STIM");
++    unsigned ms, pin, level;
++    FILE *f;
++    board_stim_n = 0;
++    if (path) {
++      f = fopen(path, "r");
++      if (!f) {
++        fprintf(stderr, "FPGA_BOARD_STIM: cannot open %s\n", path);
++        exit(EXIT_FAILURE);
++      }
++      while (board_stim_n < BOARD_STIM_MAX && fscanf(f, "%u %u %u", &ms, &pin, &level) == 3) {
++        if (pin >= BOARD_PINS) continue;
++        board_stim_ms[board_stim_n] = ms;
++        board_stim_pin[board_stim_n] = (uint8_t)pin;
++        board_stim_level[board_stim_n] = (uint8_t)(level & 1);
++        board_stim_n++;
++      }
++      fclose(f);
++      atexit(board_stim_flush);
++    }
++  }
++  board_stim_until(fpga_board_ms());
 +}
 +
  int
  GPIO_pin_num_from_char(const uint8_t *str)
  {
-@@ -10,11 +52,31 @@
+@@ -10,11 +123,35 @@ GPIO_pin_num_from_char(const uint8_t *str)
  void
  GPIO_init(uint8_t pin)
  {
-+  uint32_t before = board_levels();
++  uint32_t before;
++  board_stim();
++  before = board_levels();
 +  if (pin >= BOARD_PINS) return;
 +  /* gpio_init: input, latch 0 */
 +  board_dir &= ~(1u << pin);
@@ -64,7 +138,9 @@ diff --git a/mrbgems/picoruby-gpio/ports/posix/gpio.c b/mrbgems/picoruby-gpio/po
  void
  GPIO_set_dir(uint8_t pin, uint8_t dir)
  {
-+  uint32_t before = board_levels();
++  uint32_t before;
++  board_stim();
++  before = board_levels();
 +  if (pin >= BOARD_PINS) return;
 +  switch (dir) {
 +    case (IN):
@@ -81,11 +157,13 @@ diff --git a/mrbgems/picoruby-gpio/ports/posix/gpio.c b/mrbgems/picoruby-gpio/po
  }
  
  void
-@@ -26,25 +88,46 @@
+@@ -26,25 +163,53 @@ GPIO_open_drain(uint8_t pin)
  void
  GPIO_pull_up(uint8_t pin)
  {
-+  uint32_t before = board_levels();
++  uint32_t before;
++  board_stim();
++  before = board_levels();
 +  if (pin >= BOARD_PINS) return;
 +  board_pull_up |= 1u << pin;
 +  board_pull_down &= ~(1u << pin);
@@ -95,7 +173,9 @@ diff --git a/mrbgems/picoruby-gpio/ports/posix/gpio.c b/mrbgems/picoruby-gpio/po
  void
  GPIO_pull_down(uint8_t pin)
  {
-+  uint32_t before = board_levels();
++  uint32_t before;
++  board_stim();
++  before = board_levels();
 +  if (pin >= BOARD_PINS) return;
 +  board_pull_down |= 1u << pin;
 +  board_pull_up &= ~(1u << pin);
@@ -106,6 +186,7 @@ diff --git a/mrbgems/picoruby-gpio/ports/posix/gpio.c b/mrbgems/picoruby-gpio/po
  GPIO_read(uint8_t pin)
  {
 -  return 1;
++  board_stim();
 +  if (pin >= BOARD_PINS) return 1;
 +  return (board_levels() >> pin) & 1;
  }
@@ -113,7 +194,9 @@ diff --git a/mrbgems/picoruby-gpio/ports/posix/gpio.c b/mrbgems/picoruby-gpio/po
  void
  GPIO_write(uint8_t pin, uint8_t val)
  {
-+  uint32_t before = board_levels();
++  uint32_t before;
++  board_stim();
++  before = board_levels();
 +  if (pin >= BOARD_PINS) return;
 +  if (val == 1) {
 +    board_out |= 1u << pin;
