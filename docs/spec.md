@@ -1395,7 +1395,7 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 
 ### ModRetro Chromatic (Codex Edition、2026-12-16〜)
 
-**実機で確かめたのは、公式の像の合成と SRAM の往復 (反復 C0) と、rite_core の Lチカ を SRAM に載せたもの (反復 C1) まで。** 計画は [plans/2026-12-16-chromatic-rite.md](superpowers/plans/2026-12-16-chromatic-rite.md)、回し方は skill `r2p2-chromatic`。
+**実機で確かめたのは、公式の像の合成と SRAM の往復 (反復 C0) と、rite_core の Lチカ (反復 C1) とボタン (反復 C2) を SRAM に載せたものまで。** 計画は [plans/2026-12-16-chromatic-rite.md](superpowers/plans/2026-12-16-chromatic-rite.md)、回し方は skill `r2p2-chromatic`。
 
 - **石と道具:** FPGA は Gowin GW5A-25 (`GW5A-EV25UG256CC1/I0`、idcode `0x1281b`)。本体の USB-C の先のハブに JTAG ブリッジ GWU2X (`33aa:0120`) と FPGA のソフト USB (UVC・UAC・CDC、`374e`) がつながる。書き込みは `openFPGALoader --cable gwu2x --write-sram`
 - **上流 (GPL-3.0) は commit しない。** `rake chromatic:setup` が `vendor/` に sha で取る: chromatic_fpga v18.14 (a01aa37、Gameboy_MiSTer 44f43d5)、chromatic_mcu v4.6 (63ed3b6、app の版 0.13.8)、mruby-porting-kit eb31334 (MIT)
@@ -1415,7 +1415,7 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 - **ESP32 の backup (`rake chromatic:backup`):** `flash_id` で容量を見てから `read_flash` を 2 回、一致を確かめる。読む速さは 115200 baud。460800 baud では 4 MB の途中 (先頭と 1 MB あたり) で `Invalid head of packet (0xBD)` が出て 2 回とも落ち、115200 baud は 4 MB を読み切った (原因が CDC と UART の橋か、暗号化 IP の分周器かは未確定)。device lock と `tmo.rb` で囲む。機体固有なので commit しない
 - **LED:** `FPGA_LED_R/G/B` は active low (電源投入で 1 = 消灯、白は全 0)。LED は本体の底面にある
 - **rite_core の Lチカ (`rake chromatic:build:rite[fpga/rite/blink.rb]`、版 18.12、2026-12-20):** `u_emu_system_top` を `fpga/boards/chromatic/chromatic_rite_emu.sv` に差し替え、rite_core は pClk (33.554432 MHz) で R3 の blink の ROM を走らせる。SRAM に載せると `fwversion` の `fpga` が 18.12 になり、底面の緑の LED が 500 ms 点いて 500 ms 消える (user の目視と、Mac の内蔵カメラの 250 ms ごとの連続撮影で一致)。画面と backlight は消える。スイッチ off と USB 抜きで 18.14 に戻る。合成の数は計画の記録
-- **rite_core のボタン (反復 C2、`rake chromatic:build:rite` の既定、版 18.12。合成と testbench まで、板ではまだ):** top.v が `button_debouncer` (gClk、公式のまま) で揃えて MCU のボタンと OR した `BTN_*` (押すと 1) を、wrapper が pClk の 2 段の flop で受け、rite_core の pin 0〜8 (A、B、SEL、START、UP、DOWN、LEFT、RIGHT、MENU) を外から駆動する (`ext_drive` / `ext_level`)。入力のピンの水準は、駆動されていればその値、いなければ 1 (rite_core に pull_down は無い)。板では pin 0〜8 がいつも駆動されているので、Chromatic に載せる `.rb` の `.stim` は ms 0 で pin 0〜8 を 0 (離した状態) にする。ROM は `fpga/rite/button.rb` (A の水準を 20 ms ごとに緑の pin 28 に写す)。reset が解けてから `GPIO.new(28, GPIO::OUT)` までの ms 0 の間は pin 28 が入力で 1 なので、緑が一瞬点く。blink を焼くのは `rake chromatic:build:rite[fpga/rite/blink.rb]`
+- **rite_core のボタン (反復 C2、`rake chromatic:build:rite` の既定、版 18.12。板で A を押す間だけ緑が点くのを user が目視、2026-12-20):** top.v が `button_debouncer` (gClk、公式のまま) で揃えて MCU のボタンと OR した `BTN_*` (押すと 1) を、wrapper が pClk の 2 段の flop で受け、rite_core の pin 0〜8 (A、B、SEL、START、UP、DOWN、LEFT、RIGHT、MENU) を外から駆動する (`ext_drive` / `ext_level`)。入力のピンの水準は、駆動されていればその値、いなければ 1 (rite_core に pull_down は無い)。板では pin 0〜8 がいつも駆動されているので、Chromatic に載せる `.rb` の `.stim` は ms 0 で pin 0〜8 を 0 (離した状態) にする。ROM は `fpga/rite/button.rb` (A の水準を 20 ms ごとに緑の pin 28 に写す)。reset が解けてから `GPIO.new(28, GPIO::OUT)` までの ms 0 の間は pin 28 が入力で 1 なので、緑が一瞬点く。blink を焼くのは `rake chromatic:build:rite[fpga/rite/blink.rb]`
 - **暗号化 IP:** `pragma protect` の file は 6 本 (USB の softphy と device controller、fifo_video、color_space_convertor、`fifo1k`、BSP の UART の `fixed_point_divider`)。bitstream は配布しない。BSP には VHDL もあり、Verilator / Icarus で BSP 全体は回らない
 
 ### ボードエミュレーター
