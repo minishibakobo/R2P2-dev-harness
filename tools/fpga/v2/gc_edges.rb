@@ -47,7 +47,27 @@ module FpgaV2
       r += %i[nomem_err stack_err].map { |k| img.(k) }
       ctxs = [img.(:c), img.(:root_c)].uniq
       ctxs.each { |c| r += context_roots(ref, c) }
+      r += task_roots(ref)
       r.reject(&:zero?)
+    end
+
+    # task の queue (dormant、ready、waiting、suspended) の各 task の context (stack と ci)、self、result、raise、name と main_task
+    # C: mrbgems/mruby-task/src/task.c mrb_task_mark_all
+    def task_roots(ref)
+      img = ->(k) { ref.r32(IMG.fetch(k) * WORD) }
+      r = []
+      mt = img.(:task_main_task)
+      r += [TK_SELF, TK_RESULT, TK_NAME].map { |o| obj_of(ref.rv(mt + o)) } unless mt.zero?
+      %i[task_q_dormant task_q_ready task_q_waiting task_q_suspended].each do |q|
+        t = img.(q)
+        until t.zero?
+          c = t + TK_C
+          r += context_roots(ref, c) unless ref.r32(c + CTX_CIBASE).zero? || ref.r32(c + CTX_CI).zero?
+          r += [TK_SELF, TK_RESULT, TK_NAME].map { |o| obj_of(ref.rv(t + o)) } << ref.r32(t + TK_RAISE)
+          t = ref.r32(t + TK_NEXT)
+        end
+      end
+      r.compact
     end
 
     # 呼び出しの引数の数が窓に広がる分 (D12) と irep の nregs の大きい方まで。上は nil のはず

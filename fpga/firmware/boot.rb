@@ -31,21 +31,39 @@ class Object
     __fpga_gc_arena_restore(0)
     __fpga_builtin_op_init # mrb_open_core の bootstrapping の後
     __fpga_st32(1111 * 4, __fpga_image(1113)) if __fpga_image(1113) > 0 # L:IMG_gc_stress L:IMG_gc_stress_programs L:WORD stress を起動の後から (D87)
+    # picoruby-bin-picoruby の main: 最後の 1 本の前は -r の library で、root の context で順に走らせる (mrb_lib_run の mrb_top_run)。
+    # 最後の 1 本は main の task にし (mrc_create_task)、scheduler を回す (mrb_task_run)。終わったら task の結果の例外を出す
     progs = __fpga_image(1089) # L:IMG_programs
     n = __fpga_image(1090) # L:IMG_nprograms
     i = 0
-    while i < n
+    while i < n - 1
       ir = __fpga_load(__fpga_ld32(progs + i * 8))
       if ir == 0
         __fpga_irep_error # load_irep
       else
-        t = __fpga_task_create # main task (picoruby-bin-picoruby の mrc_create_task、D103)
-        ai = __fpga_execute_task(t)
         __fpga_run(__fpga_proc_new(ir, __fpga_image(5), 0), self) # L:IMG_object_class load.c の mrb_proc_new
-        __fpga_task_stopped(t, ai)
       end
-      __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD 捕まらなかった例外 (mrb_load_exec)
+      __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD 捕まらなかった例外 (mrb_lib_run の picorb_print_error)
       i += 1
+    end
+    t = 0
+    if n > 0
+      ir = __fpga_load(__fpga_ld32(progs + (n - 1) * 8))
+      if ir == 0
+        __fpga_irep_error # load_irep
+        __fpga_print_error
+      else
+        t = __fpga_create_task(__fpga_proc_new(ir, __fpga_image(5), 0), "main", nil, self) # L:IMG_object_class mrc_create_task
+      end
+    end
+    __fpga_task_run
+    __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD program_end
+    if t > 0
+      result = __fpga_ldv(t + 56) # L:TK_RESULT mrb_task_value
+      if __fpga_tag(result) == 7 && __fpga_tt(__fpga_addr(result)) == 14 # L:TAG_OBJ L:TT_EXCEPTION mrb_exception_p
+        __fpga_st32(3 * 4, __fpga_addr(result)) # L:IMG_exc L:WORD vm->exc = mrb_obj_ptr(result)
+        __fpga_print_error # program_end
+      end
     end
     __fpga_halt
   end

@@ -72,16 +72,21 @@ module FpgaV2
 
     def stress_gc_ok?(stats, n) = stats[:gc].to_i >= [1, stats[:stress_alloc].to_i / n / 2].max
 
-    # プログラム (.rb の中身) を走らせてコンソールの出力を返す
-    def run_source(src, max_steps: 100_000_000, gc_stress: 0, gc_stress_boot: false, heap_size: nil, gc_stress_incremental: false)
+    # プログラム (.rb の中身) を .mrb に (file の名前は一時の prog.rb)
+    def compile_source(src)
       Dir.mktmpdir do |dir|
         rb = File.join(dir, "prog.rb")
         File.write(rb, src)
-        ref = Ref.new(image([compile([rb])], gc_stress: gc_stress, gc_stress_boot: gc_stress_boot, heap_size: heap_size,
-                            gc_stress_incremental: gc_stress_incremental), max_steps: max_steps,
-                      gc_check: !heap_size.nil?)
-        [ref.run, ref]
+        compile([rb])
       end
+    end
+
+    # プログラム (.rb の中身) を走らせてコンソールの出力を返す
+    def run_source(src, max_steps: 100_000_000, gc_stress: 0, gc_stress_boot: false, heap_size: nil, gc_stress_incremental: false)
+      ref = Ref.new(image([compile_source(src)], gc_stress: gc_stress, gc_stress_boot: gc_stress_boot, heap_size: heap_size,
+                          gc_stress_incremental: gc_stress_incremental), max_steps: max_steps,
+                    gc_check: !heap_size.nil?)
+      [ref.run, ref]
     end
   end
 end

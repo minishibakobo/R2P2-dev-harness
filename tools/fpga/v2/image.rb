@@ -65,7 +65,7 @@ module FpgaV2
       __fpga_putc __fpga_obj_alloc __fpga_mcache_fill __fpga_mcache_clear __fpga_invoke __fpga_run __fpga_mid __fpga_halt
       __fpga_int __fpga_hi __fpga_lo __fpga_image __fpga_reg __fpga_setreg __fpga_irep __fpga_tclass __fpga_and __fpga_or
       __fpga_xor __fpga_shl __fpga_shr __fpga_copy __fpga_core __fpga_rem __fpga_proc
-      __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id __fpga_fill
+      __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id __fpga_fill __fpga_vm_exec
     ].freeze
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)

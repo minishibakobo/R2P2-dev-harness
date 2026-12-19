@@ -114,4 +114,29 @@ class FpgaV2GcTest < Minitest::Test
     assert_operator ref.stats[:gc_mark_steps], :>, 100
   end
 
+  # task の印 (mruby-task の mrb_task_mark_all、計画 S7-6a): sleep で待つ main の task の stack と ci は、scheduler が root の context で
+  # 回す incremental GC の一歩 (task_run_body の mrb_incremental_gc) でも印が付き、起きた task の局所変数の物が生きている。
+  # 走り終えた後、gc_edges の task の根 (task_roots) から辿れる物に FREE が無い
+  TASK_PROGRAM = <<~RUBY
+    keep = ["k" * 3, { a: [1, "b"] }]
+    8.times do |i|
+      tmp = "t\#{i}" * 2
+      sleep_ms 4
+      keep << tmp
+      x = [i.to_s] * 3
+    end
+    puts keep.inspect
+  RUBY
+
+  def test_parked_task_is_marked
+    skip_without_mrbc!
+    out, ref = FpgaV2::Build.run_source(TASK_PROGRAM, max_steps: 1_000_000_000, gc_stress: 1, gc_stress_incremental: true)
+    assert_equal "[\"kkk\", {a: [1, \"b\"]}, \"t0t0\", \"t1t1\", \"t2t2\", \"t3t3\", \"t4t4\", \"t5t5\", \"t6t6\", \"t7t7\"]\n", out
+    assert_operator ref.stats[:task_switch], :>=, 8
+    t = ref.r32(L::IMG.fetch(:task_q_dormant) * 4)
+    refute_equal 0, t
+    roots = FpgaV2::GcEdges.task_roots(ref)
+    assert_includes roots, ref.r32(ref.r32(t + L::TK_C + L::CTX_CIBASE) + L::CI_PROC) # task の ci の proc
+    assert_equal [], FpgaV2::GcEdges.walk(ref)[:bad]
+  end
 end

@@ -194,7 +194,7 @@ module FpgaV2
         name
       end
       c_of = c_targets.to_h { |d, src| [d, src] }
-      # 1 つの C の関数を幾つかの def に分けて写した所 (execute_task の前と後、D103 など) は、分けた def を合わせて 1 つと数える
+      # 1 つの C の関数を幾つかの def に分けて写した所 (C の関数の前と後を別の def にした所など) は、分けた def を合わせて 1 つと数える
       pieces = defs.group_by { |d| c_of[d] }
       whole = ->(d) { c_of[d] ? pieces[c_of[d]] : [d] }
       fw_reach = lambda do |d0|
