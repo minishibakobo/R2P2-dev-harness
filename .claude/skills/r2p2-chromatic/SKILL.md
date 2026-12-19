@@ -107,7 +107,7 @@ GitHub (PR、issue、release) はブラウザでなく `gh api` を使う。
 | USB の抜き差し、電源スイッチ | 物理操作。SRAM を消すのも抜き差し |
 | MR Updater の操作 | 公式の Mac 版の GUI |
 | Gowin と ModRetro のサイトへのログイン、ライセンスの申請の送信の承認、`.lic` の保存 | 本人のアカウントと個人の情報。ページの操作そのものは Claude in Chrome (5.) |
-| カートリッジを挿す。ゲームと LED の目視 | 物理操作。画面と LED は板の外から観測する手段が無い (版は `rake chromatic:fwversion` で Claude が読む) |
+| カートリッジを挿す。ゲームの目視。板をカメラに向けて持つ | 物理操作。版は `rake chromatic:fwversion`、LED (本体の底面) は Mac の内蔵カメラ (MCP `camera-control` か camera-daemon の CLI の `burst`) で Claude が見る。カメラの画角に板は入らないので、人が底面の LED の見える向きで持つ |
 | 外部 flash と ESP32 の書き込みの承認 | 戻す道を壊し得る |
 
 頼むことは 1 回の返答にまとめる。

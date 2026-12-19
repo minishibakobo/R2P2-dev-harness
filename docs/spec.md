@@ -1395,7 +1395,7 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 
 ### ModRetro Chromatic (Codex Edition、2026-12-16〜)
 
-**実機で確かめたのは、公式の像の合成と SRAM の往復 (反復 C0) まで。rite_core はまだ載せていない。** 計画は [plans/2026-12-16-chromatic-rite.md](superpowers/plans/2026-12-16-chromatic-rite.md)、回し方は skill `r2p2-chromatic`。
+**実機で確かめたのは、公式の像の合成と SRAM の往復 (反復 C0) と、rite_core の Lチカ を SRAM に載せたもの (反復 C1) まで。** 計画は [plans/2026-12-16-chromatic-rite.md](superpowers/plans/2026-12-16-chromatic-rite.md)、回し方は skill `r2p2-chromatic`。
 
 - **石と道具:** FPGA は Gowin GW5A-25 (`GW5A-EV25UG256CC1/I0`、idcode `0x1281b`)。本体の USB-C の先のハブに JTAG ブリッジ GWU2X (`33aa:0120`) と FPGA のソフト USB (UVC・UAC・CDC、`374e`) がつながる。書き込みは `openFPGALoader --cable gwu2x --write-sram`
 - **上流 (GPL-3.0) は commit しない。** `rake chromatic:setup` が `vendor/` に sha で取る: chromatic_fpga v18.14 (a01aa37、Gameboy_MiSTer 44f43d5)、chromatic_mcu v4.6 (63ed3b6、app の版 0.13.8)、mruby-porting-kit eb31334 (MIT)
@@ -1413,7 +1413,8 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 - **電源 (top.v 126〜131 行):** スイッチ off でも USB がつながっていると FPGA に給電が続く (充電のため)。SRAM を消すにはスイッチ off と USB の抜き差し。USB を挿したままスイッチを off → on しても、起動の画面はやり直されるが `fpga` は 18.13 のまま。USB も抜いて入れ直すと flash の公式 (18.14) に戻る (2026-12-19)
 - **CDC を開くと ESP32 が reset する (top.v 701〜702 行):** `ESP32_EN_INT <= ~UART_RTS`、`ESP32_IO0_INT <= (DTRRTS == 2'b00)`。DualKey の「開くだけでは reset しない」と逆
 - **ESP32 の backup (`rake chromatic:backup`):** `flash_id` で容量を見てから `read_flash` を 2 回、一致を確かめる。読む速さは 115200 baud。460800 baud では 4 MB の途中 (先頭と 1 MB あたり) で `Invalid head of packet (0xBD)` が出て 2 回とも落ち、115200 baud は 4 MB を読み切った (原因が CDC と UART の橋か、暗号化 IP の分周器かは未確定)。device lock と `tmo.rb` で囲む。機体固有なので commit しない
-- **LED:** `FPGA_LED_R/G/B` は active low (電源投入で 1 = 消灯、白は全 0)
+- **LED:** `FPGA_LED_R/G/B` は active low (電源投入で 1 = 消灯、白は全 0)。LED は本体の底面にある
+- **rite_core の Lチカ (`rake chromatic:build:rite`、版 18.12、2026-12-20):** `u_emu_system_top` を `fpga/boards/chromatic/chromatic_rite_emu.sv` に差し替え、rite_core は pClk (33.554432 MHz) で R3 の blink の ROM を走らせる。SRAM に載せると `fwversion` の `fpga` が 18.12 になり、底面の緑の LED が 500 ms 点いて 500 ms 消える (user の目視と、Mac の内蔵カメラの 250 ms ごとの連続撮影で一致)。画面と backlight は消える。スイッチ off と USB 抜きで 18.14 に戻る。合成の数は計画の記録
 - **暗号化 IP:** `pragma protect` の file は 6 本 (USB の softphy と device controller、fifo_video、color_space_convertor、`fifo1k`、BSP の UART の `fixed_point_divider`)。bitstream は配布しない。BSP には VHDL もあり、Verilator / Icarus で BSP 全体は回らない
 
 ### ボードエミュレーター

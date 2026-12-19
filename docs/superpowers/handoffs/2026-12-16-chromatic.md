@@ -19,7 +19,7 @@
 
 ## 関所の数
 
-公式 v18.14 の Gowin 1.9.12.04 の実合成の報告 (Logic・Register・BSRAM・DSP・Fmax) は spec §10。rite_core を入れた数はまだ無い。
+公式 v18.14 の Gowin 1.9.12.04 の実合成の報告 (Logic・Register・BSRAM・DSP・Fmax) は spec §10。rite_core を入れた C1 の数と予算は計画の記録と「資源の予算」。
 
 
 ## 未確認の事実
@@ -30,4 +30,4 @@
 
 ## 次に人がする物理操作 (1 回にまとめる)
 
-C0 は 2026-12-19 に Mac の実機で済んだ (detect、2 回の backup、Gowin 1.9.12.04 と `.lic`、公式 v18.14 の実合成、18.13 の SRAM の往復。spec §10)。C1 (RGB LED の Lチカ) は `rake chromatic:build:rite` の合成まで済んだ (計画の記録)。次は `rake chromatic:flash:sram` で載せ、`fwversion` の `fpga` が 18.12 (Claude)、緑が 500 ms ごとに点滅するのを目視かカメラ (青なら reset のまま、赤なら error)、スイッチ off と USB 抜き (人) で 18.14 に戻る (Claude)。rite_core の予算は計画の「資源の予算」(Logic 12,114、BSRAM 35 ほか、公式と EMU の合成の数から)。C1 の前に、overlay の top と core の境目 (clock、reset、LED、ROM) を参照 v2 の計画と突き合わせる。
+C0 は 2026-12-19 に Mac の実機で済んだ (detect、2 回の backup、Gowin 1.9.12.04 と `.lic`、公式 v18.14 の実合成、18.13 の SRAM の往復。spec §10)。C1 (RGB LED の Lチカ) は 2026-12-20 に Mac の実機で済んだ (18.12 を SRAM に載せ、底面の緑の LED の 500 ms ごとの点滅を user の目視とカメラの連続撮影で確かめ、スイッチ off と USB 抜きで 18.14 に戻った。spec §10)。次は C2 (ボタン): `BTN_*` を rite_core の GPIO 入力にし、`.stim` 入りのピンの列を比べ、実機では人がボタンを押して LED をカメラで見る。rite_core の予算は計画の「資源の予算」(Logic 12,114、BSRAM 35 ほか)。
