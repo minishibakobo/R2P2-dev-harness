@@ -113,6 +113,16 @@ backtrace.rb Object#__fpga_packed_backtrace	src/backtrace.c packed_backtrace		ar
 backtrace.rb Object#__fpga_print_error	src/backtrace.c print_backtrace	free realloc	arena_restore arena_save barrier free realloc	
 backtrace.rb Object#__fpga_read_section_debug	src/load.c read_section_debug	barrier free realloc		barrier free realloc
 backtrace.rb Object#__fpga_unpack_backtrace	src/backtrace.c mrb_unpack_backtrace	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64#decode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_decode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64#encode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_encode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64#strict_decode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_strict_decode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64#strict_encode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_strict_encode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64.decode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_decode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64.encode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_encode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64.strict_decode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_strict_decode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Base64.strict_encode64	picoruby-base64/src/mruby/base64.c mrb_base64_s_strict_encode64	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Object#__fpga_base64_decode_value	picoruby-base64/src/mruby/base64.c base64_decode_value	free realloc	arena_restore arena_save barrier free realloc	
+base64.rb Object#__fpga_base64_encode_value	picoruby-base64/src/mruby/base64.c base64_encode_value	free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_ary_splat	src/array.c mrb_ary_splat	barrier free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_boot	src/load.c mrb_load_irep	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_init_version	src/version.c mrb_init_version	barrier free realloc	arena_restore arena_save barrier free realloc	

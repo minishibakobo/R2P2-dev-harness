@@ -45,7 +45,7 @@ class FpgaV2GemAcceptTest < Minitest::Test
     out = "\nFrom x:\n  XTest#test_a \e[32m.\e[0m\e[31mF\e[0m\n  XTest#test_b \e[32m.\e[0m\n----\n" \
           "{\"success_count\":2,\"failures\":[{\"method\":\"test_a\",\"error_message\":\"no\"}],\"exceptions\":[],\"crashes\":[],\"skipped_count\":0,\"skipped\":[]}\n"
     rows = GA.parse(out.b, "XTest")
-    assert_equal ".F | failures: {\"method\":\"test_a\",\"error_message\":\"no\"}", rows["XTest#test_a"]
+    assert_equal ".F | failures: #{{ "method" => "test_a", "error_message" => "no" }.inspect}", rows["XTest#test_a"]
     assert_equal ".", rows["XTest#test_b"]
   end
 end

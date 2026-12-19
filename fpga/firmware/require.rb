@@ -22,7 +22,7 @@ class Object
   # tools/fpga/v2/build.rb の Build.prebuilt_gems と同じであることを firmware_test が確かめる
   # C: picoruby-require/templates/mruby/picogem_init.c.erb prebuilt_gems
   def __fpga_prebuilt_gems
-    ["mruby", "require", "env", "machine", "json", "picotest", "gpio", "midibase", "midibase-mml", "uri", "picooptparse",
+    ["mruby", "require", "env", "machine", "base64", "json", "picotest", "gpio", "midibase", "midibase-mml", "uri", "picooptparse",
      "task", "proc-ext", "toplevel-ext", "object-ext", "numeric-ext", "string-ext", "array-ext", "hash-ext", "sprintf", "metaprog"]
   end
 

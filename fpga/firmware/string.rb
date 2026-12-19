@@ -1071,9 +1071,13 @@ class Object
   # C: src/string.c resize_capa
   def __fpga_str_resize_capa(s, capacity)
     buf = __fpga_realloc(__fpga_ld32(s + 16), capacity + 1) # L:S_PTR
+    # C の heap の道は realloc だけで NUL を書かない (容量に直に書いた中身が残る、base64 の encode など)。
+    # 縮めて長さが容量を超える時だけ長さを詰める (C は mrb_str_resize がすぐ後に長さと NUL を書く)
     len = __fpga_ld32(s + 8) # L:S_LEN
-    len = capacity if len > capacity
-    __fpga_st8(buf + len, 0)
+    if len > capacity
+      len = capacity
+      __fpga_st8(buf + len, 0)
+    end
     __fpga_st32(s + 8, len) # L:S_LEN
     __fpga_st32(s + 16, buf) # L:S_PTR
     __fpga_st32(s + 12, capacity) # L:S_CAPA
