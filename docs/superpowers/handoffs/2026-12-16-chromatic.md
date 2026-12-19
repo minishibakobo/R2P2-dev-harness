@@ -26,10 +26,8 @@
 
 - Gowin のライセンスが MAC に紐づくか。`gwlicense.ini` の名前と書式
 - Gowin の報告 (`impl/pnr/*.rpt.txt`、`*_tr_content.html`) の実際の形 (読み取りは推定で書いた)
-- brew の openFPGALoader が gwu2x を持つか
 - スイッチ off + USB 抜きで SRAM が消えて flash の公式に戻るか (USB を挿したままだと給電が続く見込み)
-- CDC の製品名が実機で `Chromatic - Player N` か、ポートが 1 つか
-- ESP32 の flash の容量 (`flash_id` で見る)
+- ESP32 の backup が 460800 baud で化ける仕組み (115200 baud で回避した。spec §10)
 
 ## 次に人がする物理操作 (1 回にまとめる)
 

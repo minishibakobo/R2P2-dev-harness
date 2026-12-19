@@ -23,7 +23,7 @@ module ChromaticEsp
     m[1].to_i * (m[2].upcase == "M" ? 1024 * 1024 : 1024)
   end
 
-  def read_flash_argv(port, path, tool:, baud: 460_800, size: ChromaticPins::ESP32_FLASH_SIZE)
+  def read_flash_argv(port, path, tool:, baud: 115_200, size: ChromaticPins::ESP32_FLASH_SIZE)
     [tool, "--chip", "esp32", "--port", port, "--baud", baud.to_s, "--before", "default_reset", "--after", "hard_reset",
      "read_flash", "0", format("0x%X", size), path]
   end

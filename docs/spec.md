@@ -1399,7 +1399,8 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 
 - **石と道具:** FPGA は Gowin GW5A-25 (`GW5A-EV25UG256CC1/I0`、idcode `0x1281b`)。本体の USB-C の先のハブに JTAG ブリッジ GWU2X (`33aa:0120`) と FPGA のソフト USB (UVC・UAC・CDC、`374e`) がつながる。書き込みは `openFPGALoader --cable gwu2x --write-sram`
 - **上流 (GPL-3.0) は commit しない。** `rake chromatic:setup` が `vendor/` に sha で取る: chromatic_fpga v18.14 (a01aa37、Gameboy_MiSTer 44f43d5)、chromatic_mcu v4.6 (63ed3b6、app の版 0.13.8)、mruby-porting-kit eb31334 (MIT)
-- **openFPGALoader:** upstream v1.2.0 は既定で gwu2x を持ち、`--list-fpga` に GW5A-25 がある (Linux で build して確かめた)。Ubuntu 24.04 の apt の 0.12.0 は持たない
+- **openFPGALoader:** upstream v1.2.0 は既定で gwu2x を持ち、`--list-fpga` に GW5A-25 がある (Linux で build して確かめた)。Ubuntu 24.04 の apt の 0.12.0 は持たない。Mac の Homebrew の v1.2.0 も `--list-cables` に `gwu2x 0x33aa:0120` を持つ
+- **Mac での列挙 (2026-12-19):** 本体の USB-C を Mac に直結すると、`USB2.0 Hub` の下に `GWU2X` と `Chromatic - Player 01` が並ぶ。CDC のポートは 1 つ (`/dev/cu.usbmodem0123456783`)。`rake chromatic:detect` は idcode `0x1281b` (GW5A-25) を返した。ESP32 は `ESP32-U4WDH` (revision v3.1、flash 内蔵 4 MB)
 - **Gowin:** 正は Linux x86_64 版 1.9.12.03。Mac は Apple container (amd64 + Rosetta、image `r2p2-gowin`、volume `gowin`)、Linux arm64 は docker / podman + binfmt。包み `tools/chromatic/container/gw_sh` を PATH に足す。ライセンスは `GOWIN_LICENSE` / `GOWIN_LICENSE_SERVER`、MAC の固定は `GOWIN_MAC` (Apple container は `--network default,mac=<MAC>`、docker / podman は `--mac-address`。Apple container は amd64 + Rosetta の container の `eth0` に指定の MAC が出るのを確かめた、2026-12-19)。`gwlicense.ini` の書式は未確認
 - **合成 (`rake chromatic:build:official`):** 公式の木を `build/chromatic/official/esp32t` に写し、`tools/chromatic/invariants.rb` で不変条件 (JTAG を GPIO にしない、SSPI / MSPI / BACKGROUND_PROGRAMMING、`CHG_EN_FPGA` と `ESP32_EN` の論理、版) を見てから `gw_sh build.tcl`。像は `tmp/chromatic-recovery/` に sha256 付きで残す。報告の読み取りの形は未確認 (上流は `impl/pnr` を git に入れていない)。公式の使用量と Fmax はまだ無い
 - **配線の確かめ (2026-12-16、Linux の docker):** 偽の Gowin の tarball で `chromatic:image` → `install.sh` → 包みの `gw_sh` → `build:official` が通った (ライセンスの ini、報告の読み取り、復旧像)。`--mac-address` で container の MAC が固定される。Lean の包み (`tools/fpga/lean/lake`) は、この cloud では container の中から外へ出られず (Docker Hub の 429 と proxy) 未確認
@@ -1407,7 +1408,7 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 - **SRAM の往復の見分け:** 公式と同じ版を SRAM に載せても区別できないので、`rake chromatic:build:marked` (版 18.13) を載せてメニューの FPGA の版を見る
 - **電源 (top.v 126〜131 行):** スイッチ off でも USB がつながっていると FPGA に給電が続く (充電のため)。SRAM を消すにはスイッチ off と USB の抜き差し (未確認)
 - **CDC を開くと ESP32 が reset する (top.v 701〜702 行):** `ESP32_EN_INT <= ~UART_RTS`、`ESP32_IO0_INT <= (DTRRTS == 2'b00)`。DualKey の「開くだけでは reset しない」と逆
-- **ESP32 の backup (`rake chromatic:backup`):** `flash_id` で容量を見てから `read_flash` を 2 回、一致を確かめる。device lock と `tmo.rb` で囲む。機体固有なので commit しない
+- **ESP32 の backup (`rake chromatic:backup`):** `flash_id` で容量を見てから `read_flash` を 2 回、一致を確かめる。読む速さは 115200 baud。460800 baud では 4 MB の途中 (先頭と 1 MB あたり) で `Invalid head of packet (0xBD)` が出て 2 回とも落ち、115200 baud は 4 MB を読み切った (原因が CDC と UART の橋か、暗号化 IP の分周器かは未確定)。device lock と `tmo.rb` で囲む。機体固有なので commit しない
 - **LED:** `FPGA_LED_R/G/B` は active low (電源投入で 1 = 消灯、白は全 0)
 - **暗号化 IP:** `pragma protect` の file は 6 本 (USB の softphy と device controller、fifo_video、color_space_convertor、`fifo1k`、BSP の UART の `fixed_point_divider`)。bitstream は配布しない。BSP には VHDL もあり、Verilator / Icarus で BSP 全体は回らない
 

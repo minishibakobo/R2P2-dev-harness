@@ -19,7 +19,7 @@ CHROMATIC_BUILD = File.join(BUILD_DIR, "chromatic")
 CHROMATIC_LOCK = "chromatic".freeze
 # rake clean (build/ を消す) で消えない所に、公式の合成の像を sha256 付きで残す (戻す道 2: JTAG で公式の .fs)
 CHROMATIC_RECOVERY = File.join(HARNESS_ROOT, "tmp", "chromatic-recovery")
-# ESP32 の 4 MB を 460800 baud で読むのは 1 回 2 分ほど。wedge した port の open は返らないので tmo.rb で区切る
+# ESP32 の 4 MB を 115200 baud で読むのは 1 回 6 分ほど。wedge した port の open は返らないので tmo.rb で区切る
 CHROMATIC_BACKUP_SECS = Integer(ENV["CHROMATIC_BACKUP_SECS"] || 900)
 
 def chromatic_vendor(repo) = File.join(VENDOR_DIR, repo.name)
