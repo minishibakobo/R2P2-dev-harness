@@ -1,7 +1,8 @@
 `timescale 1ns / 1ps
 module chromatic_rite_emu #(
-  parameter int ROM_BYTES = 4096,
+  parameter int ROM_BYTES = 8192,
   parameter     ROM_FILE  = "src/rite/rom.hex",
+  parameter     FONT_FILE = "src/rite/font8x16.hex",
   parameter int MS_CYCLES = 33_554,
   parameter int LED_PIN   = 28
 ) (
@@ -88,16 +89,26 @@ module chromatic_rite_emu #(
   logic        halted, error;
   logic [7:0]  error_op;
   logic [15:0] error_pc;
+  logic        lcd_we;
+  logic [4:0]  lcd_x;
+  logic [3:0]  lcd_y;
+  logic [7:0]  lcd_c;
   rite_core #(.ROM_BYTES(ROM_BYTES), .ROM_FILE(ROM_FILE), .MS_CYCLES(MS_CYCLES)) core (
     .clk(pclk), .rst_n(rst_sync[1]), .ext_drive(32'h0000_01ff), .ext_level({23'd0, btn_q}),
-    .pins, .ms_now, .halted, .error, .error_op, .error_pc
+    .pins, .ms_now, .halted, .error, .error_op, .error_pc,
+    .lcd_we, .lcd_x, .lcd_y, .lcd_c
+  );
+
+  chromatic_rite_video #(.FONT_FILE(FONT_FILE)) video (
+    .pclk, .we(lcd_we), .x(lcd_x), .y(lcd_y), .c(lcd_c),
+    .hclk, .gb_lcd_clkena, .gb_lcd_data, .gb_lcd_mode, .gb_lcd_on, .gb_lcd_vsync
   );
 
   assign rite_led = {~error, ~(pins[LED_PIN] & rst_sync[1]), rst_sync[1]};
 
   assign gbc_mode          = 1'b1;
   assign gpd               = 64'd0;
-  assign boot_rom_enabled  = 1'b1;
+  assign boot_rom_enabled  = 1'b0;
   assign CART_A            = 16'd0;
   assign CART_CLK          = 1'b0;
   assign CART_CS           = 1'b1;
@@ -113,15 +124,10 @@ module chromatic_rite_emu #(
   assign right             = 16'd0;
   assign lcd_on_int        = 1'b0;
   assign lcd_off_overwrite = 1'b0;
-  assign gb_lcd_clkena     = 1'b1;
-  assign gb_lcd_data       = 15'd0;
-  assign gb_lcd_mode       = 2'b00;
-  assign gb_lcd_on         = 1'b1;
-  assign gb_lcd_vsync      = 1'b1;
-  assign o_emulator_reset  = 1'b1;
+  assign o_emulator_reset  = ~rst_sync[1];
 
   /* verilator lint_off UNUSEDSIGNAL */
-  wire unused = &{1'b0, hclk, fclk, xclk, reset_n, customPaletteEna, paletteBGIn, paletteOBJ0In, paletteOBJ1In, gbc_color_temp,
+  wire unused = &{1'b0, fclk, xclk, reset_n, customPaletteEna, paletteBGIn, paletteOBJ0In, paletteOBJ1In, gbc_color_temp,
                   paletteOff, BTN_NODIAGONAL, MENU_CLOSED, CART_D_IN, IR_RX, LINK_IN, LCD_INIT_DONE, latched_cart_rst_n,
                   ms_now, halted, error_op, error_pc};
   /* verilator lint_on UNUSEDSIGNAL */

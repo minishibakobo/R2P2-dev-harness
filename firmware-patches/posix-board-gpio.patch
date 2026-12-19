@@ -1,8 +1,8 @@
 diff --git a/mrbgems/picoruby-gpio/ports/posix/gpio.c b/mrbgems/picoruby-gpio/ports/posix/gpio.c
-index cbbd131..7bb1744 100644
+index cbbd131..485864e 100644
 --- a/mrbgems/picoruby-gpio/ports/posix/gpio.c
 +++ b/mrbgems/picoruby-gpio/ports/posix/gpio.c
-@@ -1,5 +1,118 @@
+@@ -1,5 +1,124 @@
  #include "../../include/gpio.h"
  
 +/*
@@ -118,10 +118,16 @@ index cbbd131..7bb1744 100644
 +  board_stim_until(fpga_board_ms());
 +}
 +
++void
++fpga_board_stim_sync(void)
++{
++  board_stim();
++}
++
  int
  GPIO_pin_num_from_char(const uint8_t *str)
  {
-@@ -10,11 +123,35 @@ GPIO_pin_num_from_char(const uint8_t *str)
+@@ -10,11 +129,35 @@ GPIO_pin_num_from_char(const uint8_t *str)
  void
  GPIO_init(uint8_t pin)
  {
@@ -157,7 +163,7 @@ index cbbd131..7bb1744 100644
  }
  
  void
-@@ -26,25 +163,53 @@ GPIO_open_drain(uint8_t pin)
+@@ -26,25 +169,53 @@ GPIO_open_drain(uint8_t pin)
  void
  GPIO_pull_up(uint8_t pin)
  {

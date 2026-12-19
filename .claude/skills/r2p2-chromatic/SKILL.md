@@ -43,12 +43,13 @@ openFPGALoader は gwu2x 入りが要る (`openFPGALoader --list-cables` に `gw
 ```sh
 rake chromatic:build:official      # 公式 v18.14。報告 (Logic / Register / BSRAM / DSP / Fmax) と、tmp/chromatic-recovery/ に .fs .bin と sha256
 rake chromatic:build:marked        # 版だけ 18.13 にした公式 (SRAM に載ったかを FPGA の版で見分ける)
-rake chromatic:build:rite          # Gameboy のコアを rite_core に差し替えた像、版 18.12。ROM は fpga/rite/button.rb (A を押す間だけ緑)
+rake chromatic:build:rite          # Gameboy のコアを rite_core に差し替えた像、版 18.12。ROM は fpga/rite/lcd.rb (画面に文字と数え上げ、A を押す間だけ緑が消える)
+rake "chromatic:build:rite[fpga/rite/button.rb]"  # 同じ像で ROM をボタンだけ (A を押す間だけ緑) にする
 rake "chromatic:build:rite[fpga/rite/blink.rb]"  # 同じ像で ROM を Lチカ (緑が 500 ms ごとに点滅) にする
 rake chromatic:report              # 報告だけもう一度
 ```
 
-`build:rite` の LED: 緑は ROM の pin 28、青は reset が解けていない、赤は rite_core が範囲の外で止まった。ボタンは pin 0〜8 (A、B、SEL、START、UP、DOWN、LEFT、RIGHT、MENU、押すと 1)。画面は黒で backlight も消え、本体が切れているように見えるが止まってはいない。
+`build:rite` の LED: 緑は ROM の pin 28、青は reset が解けていない、赤は rite_core が範囲の外で止まった。ボタンは pin 0〜8 (A、B、SEL、START、UP、DOWN、LEFT、RIGHT、MENU、押すと 1)。画面は ROM の `LCD.put` (20×9 の文字、x は 0〜19、y は 0〜8) が出る。
 
 Linux の docker で、偽の Gowin (配布物の形だけ真似た tarball) を使い `image` → `install.sh` → 包みの `gw_sh` → `build:official` (ライセンスの ini、`GOWIN_MAC`、報告、復旧像) が端から端まで通るのを確かめた (2026-12-16)。docker の `--mac-address` で container の MAC が固定されるのも確かめた。Apple container は `--network default,mac=<MAC>` で固定され、amd64 + Rosetta の container の `eth0` に出る (2026-12-19)。
 報告の読み取り (`tools/chromatic/gowin.rb`) は Gowin 1.9.12.04 の `impl/pnr/` の実物に合わせてある。

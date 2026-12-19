@@ -13,6 +13,7 @@ require_relative "../tools/chromatic/port"
 require_relative "../tools/chromatic/esp"
 require_relative "../tools/chromatic/invariants"
 require_relative "../tools/chromatic/rite"
+require_relative "../tools/chromatic/font"
 require "digest"
 require_relative "../tools/common/device_lock"
 
@@ -186,15 +187,22 @@ end
       chromatic_gowin_build("marked") { |dir| ChromaticInvariants.set_minor!(dir, minor) }
     end
 
-    desc "Synthesize the official design with rite_core running fpga/rite/<src> (default button.rb) in place of the Gameboy core " \
-         "(buttons A B SEL START UP DOWN LEFT RIGHT MENU -> pins 0..8, pins[28] -> green LED, error -> red, reset -> blue, " \
+    desc "Synthesize the official design with rite_core running fpga/rite/<src> (default lcd.rb) in place of the Gameboy core " \
+         "(buttons A B SEL START UP DOWN LEFT RIGHT MENU -> pins 0..8, pins[28] -> green LED, error -> red, reset -> blue, LCD.put -> 20x9 text on the screen, " \
          "version 18.#{ChromaticRite::MINOR}) into build/chromatic/rite. e.g. rake chromatic:build:rite[fpga/rite/blink.rb]"
     task :rite, [:src] => "fpga:picoruby" do |_t, args|
       require_relative "../tools/fpga/rite_rtl"
       puts ChromaticRite.testbench.lines.grep(/PASS|FAIL/)
-      rom = FpgaRite.rom_hex(args[:src] || File.join(FpgaRite::DIR, "button.rb"))
-      chromatic_gowin_build("rite", rite: true) { |dir| ChromaticRite.apply!(dir, rom_hex: rom) }
+      rom = FpgaRite.rom_hex(args[:src] || File.join(FpgaRite::DIR, "lcd.rb"))
+      chromatic_gowin_build("rite", rite: true) do |dir|
+        ChromaticRite.apply!(dir, rom_hex: rom)
+      end
     end
+  end
+
+  desc "Regenerate fpga/boards/chromatic/font8x16.hex from the Shinonome 8x16 BDF in vendor/picoruby"
+  task :font do
+    puts chromatic_rel(ChromaticFont.write_hex)
   end
 
   desc "Print the resource and Fmax report of a Gowin build (default build/chromatic/official/esp32t)"

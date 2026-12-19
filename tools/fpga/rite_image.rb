@@ -20,7 +20,8 @@ module FpgaRiteImage
     %w[NEW new], %w[INITIALIZE initialize], %w[AT_PIN @pin],
     %w[UINIT _init], %w[SET_DIR_AT set_dir_at], %w[WRITE write], %w[SLEEP_MS sleep_ms],
     %w[MODULE_FUNCTION module_function], %w[ATTR_READER attr_reader],
-    %w[AND &], %w[OR |], %w[RSHIFT >>], %w[EQQ ===], %w[NOT !], %w[READ read]
+    %w[AND &], %w[OR |], %w[RSHIFT >>], %w[EQQ ===], %w[NOT !], %w[READ read],
+    %w[LCD LCD], %w[PUT put]
   ].freeze
 
   # [SV の名前, superclass, mtc (メソッドの表を持つクラス、nil は自分), 特異クラス, 外側, 種類, 名前の sym (SV の名前)]
@@ -40,10 +41,12 @@ module FpgaRiteImage
     ["SYMBOL",  "OBJECT", nil,      nil,        nil, nil, nil],
     ["PROC",    "OBJECT", nil,      nil,        nil, nil, nil],
     ["GPIO",    "OBJECT", nil,      "S_GPIO",   nil, nil, "GPIO"],
+    ["LCD",     "OBJECT", nil,      "S_LCD",    nil, nil, "LCD"],
     ["S_BASIC",  "CLASS",    nil, nil, nil, :singleton, nil],
     ["S_OBJECT", "S_BASIC",  nil, nil, nil, :singleton, nil],
     ["S_KERNEL", "MODULE",   nil, nil, nil, :singleton, nil],
-    ["S_GPIO",   "S_OBJECT", nil, nil, nil, :singleton, nil]
+    ["S_GPIO",   "S_OBJECT", nil, nil, nil, :singleton, nil],
+    ["S_LCD",    "S_OBJECT", nil, nil, nil, :singleton, nil]
   ].freeze
 
   # C の関数 (回路が実行する)。[SV の名前, 写し元]
@@ -61,7 +64,8 @@ module FpgaRiteImage
     ["F_RSHIFT",       "numeric.c int_rshift"],
     ["F_EQQ",          "kernel.c mrb_eqq_m"],
     ["F_NOT",          "class.c mrb_bob_not"],
-    ["F_READ",         "picoruby-gpio gpio.c mrb_read"]
+    ["F_READ",         "picoruby-gpio gpio.c mrb_read"],
+    ["F_LCD_PUT",      "picoruby-lcd lcd.c mrb_s_put"]
   ].freeze
 
   # [クラス, 名前, 関数, private]
@@ -79,7 +83,8 @@ module FpgaRiteImage
     ["GPIO",    "UINIT",           "F_UINIT",       false],
     ["GPIO",    "WRITE",           "F_WRITE",       false],
     ["GPIO",    "READ",            "F_READ",        false],
-    ["S_GPIO",  "SET_DIR_AT",      "F_SET_DIR_AT",  false]
+    ["S_GPIO",  "SET_DIR_AT",      "F_SET_DIR_AT",  false],
+    ["S_LCD",   "PUT",             "F_LCD_PUT",     false]
   ].freeze
 
   # picoruby-gpio/include/gpio.h
@@ -87,7 +92,8 @@ module FpgaRiteImage
   TAGS = { nil: 0, false: 1, true: 2, int: 3, sym: 4, class: 5, obj: 6, proc: 7 }.freeze
 
   # [クラス, 名前, 種類, 値]
-  CONSTS = ([["OBJECT", "GPIO", :class, "GPIO"], ["OBJECT", "KERNEL", :class, "KERNEL"], ["OBJECT", "OBJECT", :class, "OBJECT"]] +
+  CONSTS = ([["OBJECT", "GPIO", :class, "GPIO"], ["OBJECT", "LCD", :class, "LCD"], ["OBJECT", "KERNEL", :class, "KERNEL"],
+             ["OBJECT", "OBJECT", :class, "OBJECT"]] +
             GPIO_FLAGS.map { |k, v| ["GPIO", k, :int, v] }).freeze
 
   OBJECTS = ["OBJECT"].freeze  # 0: main

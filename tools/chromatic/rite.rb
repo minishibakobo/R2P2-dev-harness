@@ -2,15 +2,19 @@ require "fileutils"
 require "open3"
 require "tmpdir"
 require_relative "invariants"
+require_relative "font"
 
 module ChromaticRite
   ROOT = File.expand_path("../..", __dir__)
   WRAPPER = File.join(ROOT, "fpga", "boards", "chromatic", "chromatic_rite_emu.sv")
+  VIDEO = File.join(ROOT, "fpga", "boards", "chromatic", "chromatic_rite_video.sv")
   RTL = %w[rite_image_pkg rite_ram rite_rom rite_core].map { |n| File.join(ROOT, "fpga", "rtl", "#{n}.sv") }.freeze
+  SOURCES = (RTL + [VIDEO, WRAPPER]).freeze
   MODULE = "chromatic_rite_emu".freeze
   MINOR = 12
   DIR = "src/rite".freeze
   ROM = "#{DIR}/rom.hex".freeze
+  FONT = "#{DIR}/#{File.basename(ChromaticFont::HEX)}".freeze
 
   LED_BLOCK = /(                \/\/ normal operations - switch on and\/or not connected over USB\n).*?(\n        end\n    end\n\n    wire \[15:0\]       hWrBurstQ;)/m
   LED_ASSIGNS = "                FPGA_LED_R <= rite_led[2];\n                FPGA_LED_G <= rite_led[1];\n                FPGA_LED_B <= rite_led[0];\n".freeze
@@ -36,8 +40,9 @@ module ChromaticRite
   end
 
   def edit_project!(esp32t)
-    files = (RTL + [WRAPPER]).map { |f| %(        <File path="#{DIR}/#{File.basename(f)}" type="file.verilog" enable="1"/>\n) }
+    files = SOURCES.map { |f| %(        <File path="#{DIR}/#{File.basename(f)}" type="file.verilog" enable="1"/>\n) }
     files << %(        <File path="#{ROM}" type="file.other" enable="1"/>\n)
+    files << %(        <File path="#{FONT}" type="file.other" enable="1"/>\n)
     replace_once!(File.join(esp32t, "evt1_x2.gprj"), TOP_ENTRY) { |m| files.join + m[0] }
   end
 
@@ -49,13 +54,14 @@ module ChromaticRite
   def copy_sources!(esp32t, rom_hex)
     dir = File.join(esp32t, DIR)
     FileUtils.mkdir_p dir
-    FileUtils.cp RTL + [WRAPPER], dir
+    FileUtils.cp SOURCES, dir
+    FileUtils.cp ChromaticFont::HEX, File.join(esp32t, FONT)
     File.write(File.join(esp32t, ROM), rom_hex)
   end
 
   def testbench
     Dir.mktmpdir do |d|
-      srcs = RTL + [WRAPPER, WRAPPER.sub(/\.sv\z/, "_tb.sv")]
+      srcs = SOURCES + [WRAPPER.sub(/\.sv\z/, "_tb.sv")]
       out, st = Open3.capture2e("verilator", "--binary", "--timing", "-Wall", "-j", "0", "--Mdir", d,
                                 "--top-module", "#{MODULE}_tb", "-o", "tb", *srcs)
       raise "verilator could not build #{MODULE}_tb:\n#{out}" unless st.success?

@@ -34,6 +34,7 @@ class ChromaticRiteTest < Minitest::Test
       assert_includes top, "wire [2:0]  rite_led;"
       assert_equal [18, 12], ChromaticInvariants.version(read(d, "src/rtl/BSP/system_monitor.sv"))
       assert_equal ROM, read(d, "src/rite/rom.hex")
+      assert_equal File.read(ChromaticFont::HEX), read(d, "src/rite/font8x16.hex")
     end
   end
 
@@ -66,7 +67,7 @@ class ChromaticRiteTest < Minitest::Test
       ChromaticRite.apply!(tree(d), rom_hex: ROM)
       paths = read(d, "evt1_x2.gprj").scan(/<File path="([^"]+)"/).flatten
       rite = paths.grep(%r{\Asrc/rite/})
-      assert_equal %w[rite_image_pkg.sv rite_ram.sv rite_rom.sv rite_core.sv chromatic_rite_emu.sv rom.hex], rite.map { |p| File.basename(p) }
+      assert_equal %w[rite_image_pkg.sv rite_ram.sv rite_rom.sv rite_core.sv chromatic_rite_video.sv chromatic_rite_emu.sv rom.hex font8x16.hex], rite.map { |p| File.basename(p) }
       assert_operator paths.index(rite.last), :<, paths.index("src/top.v")
       rite.each { |p| assert File.file?(File.join(d, p)), p }
     end
@@ -156,9 +157,39 @@ class ChromaticRiteTest < Minitest::Test
     end
   end
 
-  def test_wrapper_testbench_passes_on_verilator
+  def testbench_output
     skip "verilator is not installed" unless system("which verilator > /dev/null 2>&1")
-    skip "fpga/rite/button.hex is not there" unless File.file?(File.join(ChromaticRite::ROOT, "fpga/rite/button.hex"))
-    assert_includes ChromaticRite.testbench, "PASS chromatic_rite_emu_tb"
+    skip "fpga/rite/lcd.hex is not there" unless File.file?(File.join(ChromaticRite::ROOT, "fpga/rite/lcd.hex"))
+    self.class.instance_variable_get(:@testbench) || self.class.instance_variable_set(:@testbench, ChromaticRite.testbench)
+  end
+
+  def test_wrapper_testbench_passes_on_verilator
+    assert_includes testbench_output, "PASS chromatic_rite_emu_tb"
+  end
+
+  def grid_at(ms)
+    grid = Array.new(ChromaticFont::ROWS) { Array.new(ChromaticFont::COLS, 0x20) }
+    File.readlines(File.join(ChromaticRite::ROOT, "fpga/rite/lcd.pins"), chomp: true).each do |l|
+      kind, at, x, y, c = l.split
+      next unless kind == "lcd" && at.to_i <= ms
+      grid[y.to_i][x.to_i] = c.to_i & 0xff if x.to_i < ChromaticFont::COLS && y.to_i < ChromaticFont::ROWS
+    end
+    grid
+  end
+
+  def test_wrapper_frame_is_the_grid_the_host_log_puts_on_the_screen
+    out = testbench_output
+    row_ms = out.scan(/^ROW (\d+) (\d+)$/).map { |r, ms| [r.to_i, ms.to_i] }.to_h
+    lines = out.scan(/^LINE (\d+) ([0-9a-f]+)$/).to_h { |n, hex| [n.to_i, hex.scan(/.{4}/).map { |p| p.to_i(16) }] }
+    assert_equal (0..8).to_a, row_ms.keys
+    assert_equal (0...ChromaticFont::HEIGHT).to_a, lines.keys
+    assert(lines.values.all? { |l| l.size == ChromaticFont::WIDTH })
+    assert_operator row_ms.values_at(0, 1, 2, 3, 4).max, :<, 12, "rows 0 to 4 must be read before the first counter update"
+    row_ms.each do |r, ms|
+      expected = ChromaticFont.render(grid_at(ms))
+      16.times { |i| assert_equal expected[r * 16 + i], lines[r * 16 + i], "row #{r} line #{i} at ms #{ms}" }
+    end
+    assert_equal "RITE CORE", grid_at(row_ms[0])[0][0, 9].pack("C*")
+    assert_equal [ChromaticFont::BG, ChromaticFont::FG], lines.values.flatten.uniq.sort
   end
 end

@@ -46,4 +46,5 @@ MRuby::Build.new do |conf|
     picoruby-rotary_encoder picoruby-hcsr04 picoruby-median_filter picoruby-uri
     picoruby-picooptparse picoruby-markdown
   ].each { |g| conf.gem core: g }
+  conf.gem "../fpga/gems/picoruby-lcd"
 end

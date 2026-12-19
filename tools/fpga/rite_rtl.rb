@@ -2,7 +2,7 @@
 #
 # - rom_hex: 起動の像 (rite_image.rb) の後に、mrblib (MRBLIB、そのまま) と .rb を host の mrbc で .mrb にして並べ、ROM の
 #   $readmemh (1 行 1 バイト、ROM_BYTES まで 00 で埋める) にする。回路は mrb_open と同じく mrblib を先に実行してから .rb を実行する
-# - sim: Verilator で fpga/tb/rite_core_tb.sv を走らせ、ピンの変化の列 [[ms, pin, 水準], ...] と終わり方を得る
+# - sim: Verilator で fpga/tb/rite_core_tb.sv を走らせ、`pin <ms> <pin> <水準>` と `lcd <ms> <x> <y> <c>` の行を出た順に並べた列と、終わり方を得る
 # - host: 板のモデル入りの host の picoruby (firmware-patches/posix-board-{clock,gpio}.patch) で同じ .rb を走らせ、同じ形の列を得る
 # - check: 2 つの列を比べる
 require "fileutils"
@@ -15,20 +15,20 @@ module FpgaRite
   ROOT = FpgaV2::Build::ROOT
   DIR = File.join(ROOT, "fpga", "rite")
   BUILD = File.join(ROOT, "build", "fpga", "rite")
-  ROM_BYTES = 4096
+  ROM_BYTES = 8192
   # 起動の像の後に置く mrblib: mruby の kernel.rb (Kernel#loop) と picoruby-gpio の gpio.rb (GPIO#initialize ほか)
   MRBLIB = ["vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/kernel.rb",
             "vendor/picoruby/mrbgems/picoruby-gpio/mrblib/gpio.rb"].map { |f| File.join(ROOT, f) }.freeze
   UNTIL_MS = 2000
-  PIN_LINE = /\Apin (\d+) (\d+) ([01])\z/
+  EVENT_LINE = /\A(?:pin \d+ \d+ [01]|lcd \d+ \d+ \d+ \d+)\z/
   STIM_LINE = /\A(\d+) (\d+) ([01])\z/
   END_LINE = /\Aend halted=(\d) error=(\d) op=(\d+) pc=(\d+)\z/
   RTL = %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_core.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv].freeze
   TB = "fpga/tb/rite_core_tb.sv".freeze
 
-  Sim = Struct.new(:pins, :halted, :error, :op, :pc, keyword_init: true)
-  Result = Struct.new(:name, :host_pins, :sim, keyword_init: true) do
-    def ok? = !sim.error && host_pins == sim.pins
+  Sim = Struct.new(:events, :halted, :error, :op, :pc, keyword_init: true)
+  Result = Struct.new(:name, :host_events, :sim, keyword_init: true) do
+    def ok? = !sim.error && host_events == sim.events
   end
 
   module_function
@@ -51,7 +51,7 @@ module FpgaRite
     (bytes + [0] * (ROM_BYTES - bytes.size)).map { |b| format("%02x", b) }.join("\n") + "\n"
   end
 
-  def pin_lines(text) = text.lines(chomp: true).filter_map { |l| l.match(PIN_LINE)&.captures&.map(&:to_i) }
+  def event_lines(text) = text.lines(chomp: true).grep(EVENT_LINE)
 
   def stim_path(rb)
     path = rb.sub(/\.rb\z/, ".stim")
@@ -84,22 +84,25 @@ module FpgaRite
     o, st = Open3.capture2e(sim_bin, *args, chdir: ROOT)
     raise "simulation failed:\n#{o}" unless st.success?
     e = o.lines(chomp: true).filter_map { |l| l.match(END_LINE) }.last or raise "no end line:\n#{o}"
-    Sim.new(pins: pin_lines(o), halted: e[1] == "1", error: e[2] == "1", op: e[3].to_i, pc: e[4].to_i)
+    Sim.new(events: event_lines(o), halted: e[1] == "1", error: e[2] == "1", op: e[3].to_i, pc: e[4].to_i)
   end
 
   def host(rb, until_ms: UNTIL_MS, picoruby: FpgaConverter.default_picoruby)
     env = { "FPGA_BOARD_UNTIL_MS" => until_ms.to_s, "FPGA_BOARD_STIM" => stim_path(rb) }
     _out, err, = Open3.capture3(env, picoruby, rb)
-    pin_lines(err)
+    event_lines(err)
   end
 
   def check(rb, until_ms: UNTIL_MS)
     FileUtils.mkdir_p BUILD
     hex = File.join(BUILD, "#{File.basename(rb, '.rb')}.hex")
     File.write(hex, rom_hex(rb))
-    Result.new(name: File.basename(rb, ".rb"), host_pins: host(rb, until_ms: until_ms),
+    Result.new(name: File.basename(rb, ".rb"), host_events: host(rb, until_ms: until_ms),
                sim: sim(hex, until_ms: until_ms, stim: stim_path(rb)))
   end
 
-  def format_pins(pins) = pins.map { |ms, pin, v| "pin #{ms} #{pin} #{v}" }
+  def first_difference(host, rtl)
+    i = host.zip(rtl).index { |h, r| h != r } || [host.size, rtl.size].min
+    "line #{i + 1}: host #{host[i].inspect}, rtl #{rtl[i].inspect} (host #{host.size} lines, rtl #{rtl.size} lines)"
+  end
 end

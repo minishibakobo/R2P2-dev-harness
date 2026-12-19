@@ -13,7 +13,7 @@
 // - 定数 (variable.c の mrb_vm_const_get): 外側のクラスを辿り、次に superclass を辿る。object の ivar は (object、sym) の表
 // - 呼び出し: vm.c の cipush / OP_RETURN の形。呼ばれた側の R0 は呼んだ側の R[a] (レジスタの窓)。枠は 8 段 (M9K)
 // - C の関数 (rite_image_pkg の F_*): Class#new (mrb_instance_new: object を作り initialize を呼ぶ)、gpio.c の _init / set_dir_at /
-//   write / read、Kernel#sleep_ms、Module#module_function / attr_reader、Integer#& | >>、Kernel#===、BasicObject#!
+//   write / read、picoruby-lcd の lcd.c の put、Kernel#sleep_ms、Module#module_function / attr_reader、Integer#& | >>、Kernel#===、BasicObject#!
 // - 値: nil、false、true、Integer (32bit。mruby の 64bit でない)、Symbol、クラス、object、Proc (irep、env の窓、target class)。
 //   env は枠が生きている間だけ (枠の外へ出た Proc は範囲外)
 // - ピンの水準は host の板のモデル (firmware-patches/posix-board-gpio.patch) と同じ式で、pull_down は無い:
@@ -35,6 +35,10 @@ module rite_core
   input  logic [31:0] ext_level,
   output logic [31:0] pins,       // ピンの水準 (bit n = pin n)
   output logic [31:0] ms_now,     // 起動からの ms
+  output logic        lcd_we,
+  output logic [4:0]  lcd_x,
+  output logic [3:0]  lcd_y,
+  output logic [7:0]  lcd_c,
   output logic        halted,     // 正しく終わった (最後の .mrb の RETURN / STOP)
   output logic        error,      // 範囲の外に当たって止まった
   output logic [7:0]  error_op,   // その時の命令
@@ -42,7 +46,7 @@ module rite_core
 );
   localparam int AW = $clog2(ROM_BYTES);
   // 表の大きさ
-  localparam int NSYM = 256, NSMAP = 256, NIREP = 32, NREPS = 64, NCLS = 32, NMT = 64, NCONST = 32, NOBJ = 16, NIV = 32,
+  localparam int NSYM = 256, NSMAP = 256, NIREP = 32, NREPS = 64, NCLS = 32, NMT = 64, NCONST = 32, NOBJ = 16, NIV = 64,
                  NCI = 8, NREG = 64, NPD = 4;
   // 番地の幅 (XW) と数の幅 (XCW、0..N が入る) は表の大きさから導く (幅の数字を別に持たない)。SW と CW は rite_image_pkg の幅
   localparam int RW  = $clog2(NREG),   RCW  = $clog2(NREG + 1);     // レジスタ (RCW は窓の端 NREG まで持つ)
@@ -260,7 +264,7 @@ module rite_core
     S_HDR, S_REC, S_SKIP, S_CATCH, S_PLEN, S_PTT, S_PSTR, S_SLEN, S_SYMLEN, S_IN1, S_IN2, S_IN3, S_INDONE,
     S_IDONE, S_UP, S_START,
     S_OP, S_OPND, S_RD0, S_RD1, S_RD2, S_RD3, S_RD4, S_EXEC,
-    S_SEND, S_SCLS_O, S_SCLS_C, S_SENDD, S_NEW2, S_WRITE2, S_READ2, S_MF2, S_MF3, S_MF4, S_SYMRET,
+    S_SEND, S_SCLS_O, S_SCLS_C, S_SENDD, S_NEW2, S_WRITE2, S_READ2, S_LCD2, S_MF2, S_MF3, S_MF4, S_SYMRET,
     S_CLS2, S_CLS3, S_CLS4, S_CLS5, S_CLS6, S_MOD2, S_SDEF2, S_CGET2, S_IVGET2,
     S_ENT2, S_CALL, S_CALL2, S_PRS0, S_PRS2, S_PWS, S_PWN, S_FRAME, S_FRAME2, S_RET2,
     S_ML0, S_ML1, S_ML2, S_MD0, S_MD1, S_CL0, S_CL1, S_CL2, S_IVS0, S_IVS1,
@@ -516,11 +520,13 @@ module rite_core
       sym_n <= SCW'(1); sm_n <= '0; ir_n <= '0; rep_n <= '0; cls_n <= CCW'(1); mt_n <= '0; co_n <= '0; ob_n <= '0; iv_n <= '0;
       sp <= '0;
       gpio_we <= 1'b0; gpio_set_dir <= 1'b0; gpio_set_out <= 1'b0; gpio_out_v <= 1'b0; gpio_dir_v <= 1'b0; gpio_pin <= '0;
+      lcd_we <= 1'b0; lcd_x <= '0; lcd_y <= '0; lcd_c <= '0;
       halted <= 1'b0; error <= 1'b0; error_op <= '0; error_pc <= '0;
     end else begin
       r_we <= 1'b0; sy_we <= 1'b0; sm_we <= 1'b0; ir_we <= 1'b0; rp_we <= 1'b0; cl_we <= 1'b0; mt_we <= 1'b0;
       co_we <= 1'b0; ob_we <= 1'b0; iv_we <= 1'b0; ci_we <= 1'b0;
       gpio_we <= 1'b0;
+      lcd_we <= 1'b0;
       // 今の枠の R0 に書いたら self も変える (下の状態の代入が後に勝つ)
       if (r_we && r_wa == cur_base) cur_self <= r_wd;
       if (rd_wait) begin
@@ -950,6 +956,10 @@ module rite_core
               F_READ:
                 if (n_args == 4'd0 && recv.tag == T_OBJ) `RITE_CALL_IV(recv.val[OW-1:0], N_AT_PIN, 1'b0, NIL_V, S_READ2)
                 else `RITE_GOTO_ERR
+              F_LCD_PUT:
+                if (n_args == 4'd3 && v1.tag == T_INT && v2.tag == T_INT) begin
+                  r_ra <= abs_a[RW-1:0] + RW'(3); rd_wait <= 1'b1; st <= S_LCD2;
+                end else `RITE_GOTO_ERR
               F_SLEEP_MS:
                 if (n_args == 4'd1 && v1.tag == T_INT && !v1.val[31]) begin
                   wake_ms <= ms_now + v1.val;
@@ -999,6 +1009,15 @@ module rite_core
             st <= S_OP;
             if (tv.tag != T_INT) `RITE_GOTO_ERR
             else `RITE_WA(value_t'({T_INT, {31'd0, (tv.val < 32'd32) ? pins[tv.val[4:0]] : 1'b1}}))
+          end
+          S_LCD2: begin
+            st <= S_OP;
+            if (r_q.tag != T_INT) `RITE_GOTO_ERR
+            else begin
+              lcd_we <= (v1.val < 32'd20) && (v2.val < 32'd9);
+              lcd_x <= v1.val[4:0]; lcd_y <= v2.val[3:0]; lcd_c <= r_q.val[7:0];
+              `RITE_WA(NIL_V)
+            end
           end
           S_MF2: begin
             if (!lk_found) `RITE_GOTO_ERR

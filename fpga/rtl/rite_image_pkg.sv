@@ -32,6 +32,8 @@ package rite_image_pkg;
   localparam logic [SW-1:0] N_EQQ = SW'(23);  // ===
   localparam logic [SW-1:0] N_NOT = SW'(24);  // !
   localparam logic [SW-1:0] N_READ = SW'(25);  // read
+  localparam logic [SW-1:0] N_LCD = SW'(26);  // LCD
+  localparam logic [SW-1:0] N_PUT = SW'(27);  // put
   // クラス (0 は無い)
   localparam logic [CW-1:0] C_BASIC = CW'(1);
   localparam logic [CW-1:0] C_OBJECT = CW'(2);
@@ -46,10 +48,12 @@ package rite_image_pkg;
   localparam logic [CW-1:0] C_SYMBOL = CW'(11);
   localparam logic [CW-1:0] C_PROC = CW'(12);
   localparam logic [CW-1:0] C_GPIO = CW'(13);
-  localparam logic [CW-1:0] C_S_BASIC = CW'(14);
-  localparam logic [CW-1:0] C_S_OBJECT = CW'(15);
-  localparam logic [CW-1:0] C_S_KERNEL = CW'(16);
-  localparam logic [CW-1:0] C_S_GPIO = CW'(17);
+  localparam logic [CW-1:0] C_LCD = CW'(14);
+  localparam logic [CW-1:0] C_S_BASIC = CW'(15);
+  localparam logic [CW-1:0] C_S_OBJECT = CW'(16);
+  localparam logic [CW-1:0] C_S_KERNEL = CW'(17);
+  localparam logic [CW-1:0] C_S_GPIO = CW'(18);
+  localparam logic [CW-1:0] C_S_LCD = CW'(19);
   // C の関数
   localparam logic [FW-1:0] F_NEW = FW'(0);  // class.c mrb_instance_new
   localparam logic [FW-1:0] F_DO_NOTHING = FW'(1);  // class.c mrb_do_nothing
@@ -65,5 +69,6 @@ package rite_image_pkg;
   localparam logic [FW-1:0] F_EQQ = FW'(11);  // kernel.c mrb_eqq_m
   localparam logic [FW-1:0] F_NOT = FW'(12);  // class.c mrb_bob_not
   localparam logic [FW-1:0] F_READ = FW'(13);  // picoruby-gpio gpio.c mrb_read
+  localparam logic [FW-1:0] F_LCD_PUT = FW'(14);  // picoruby-lcd lcd.c mrb_s_put
 endpackage
 /* verilator lint_on UNUSEDPARAM */

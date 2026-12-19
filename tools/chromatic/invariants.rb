@@ -31,7 +31,8 @@ module ChromaticInvariants
     [/assign IR_LED\s+= 1'b0;/, "keep IR_LED off"],
     [/assign left\s+= 16'd0;/, "keep audio left silent"],
     [/assign right\s+= 16'd0;/, "keep audio right silent"],
-    [/assign o_emulator_reset\s+= 1'b1;/, "report the emulator as in reset (appear_off)"],
+    [/assign o_emulator_reset\s+= ~rst_sync\[1\];/, "report the emulator as in reset only while rite_core is held in reset (appear_off)"],
+    [/assign boot_rom_enabled\s+= 1'b0;/, "report the boot ROM as done (boot_rom_enabled = 1 keeps the backlight PWM at 0)"],
     [/\.clk\(pclk\), \.rst_n\(rst_sync\[1\]\)/, "run rite_core on pclk with the synchronized reset"],
     [/parameter int MS_CYCLES = 33_554\b/, "MS_CYCLES = 33_554"]
   ].freeze

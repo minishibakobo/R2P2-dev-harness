@@ -9,7 +9,7 @@
 // CLOCK_50 で 1 ms は 50,000 cycle。点灯の極性 (LED_ACTIVE_LOW) は実機で未確認
 `timescale 1ns / 1ps
 module peridot_air_rite_top #(
-  parameter int ROM_BYTES      = 4096,
+  parameter int ROM_BYTES      = 8192,
   parameter     ROM_FILE       = "",   // string。型を付けると Icarus が渡せない
   parameter int MS_CYCLES      = 50_000,
   parameter int LED_PIN        = 28,
@@ -27,11 +27,15 @@ module peridot_air_rite_top #(
     else          rst_sync <= {rst_sync[0], 1'b1};
 
   logic [31:0] pins, ms_now;
+  logic        lcd_we;
+  logic [4:0]  lcd_x;
+  logic [3:0]  lcd_y;
+  logic [7:0]  lcd_c;
   logic        halted, error;
   logic [7:0]  error_op;
   logic [15:0] error_pc;
   rite_core #(.ROM_BYTES(ROM_BYTES), .ROM_FILE(ROM_FILE), .MS_CYCLES(MS_CYCLES)) core (
-    .clk(CLOCK_50), .rst_n(rst_sync[1]), .ext_drive(32'd0), .ext_level(32'd0), .pins, .ms_now, .halted, .error, .error_op, .error_pc
+    .clk(CLOCK_50), .rst_n(rst_sync[1]), .ext_drive(32'd0), .ext_level(32'd0), .pins, .ms_now, .lcd_we, .lcd_x, .lcd_y, .lcd_c, .halted, .error, .error_op, .error_pc
   );
 
   assign USER_LED[0] = pins[LED_PIN] ^ LED_ACTIVE_LOW;
@@ -39,6 +43,6 @@ module peridot_air_rite_top #(
 
   // D は使わない (次の反復の GPIO の入力)
   /* verilator lint_off UNUSEDSIGNAL */
-  wire unused = &{1'b0, D, ms_now, halted, error_op, error_pc};
+  wire unused = &{1'b0, D, ms_now, lcd_we, lcd_x, lcd_y, lcd_c, halted, error_op, error_pc};
   /* verilator lint_on UNUSEDSIGNAL */
 endmodule

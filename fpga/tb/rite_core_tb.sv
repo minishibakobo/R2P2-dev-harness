@@ -1,9 +1,10 @@
-// rite_core を ROM の .mrb で走らせ、ピンの変化を `pin <ms> <pin> <水準>` の行で出す (host の板のモデルの stderr と同じ形)。
+// rite_core を ROM の .mrb で走らせ、ピンの変化を `pin <ms> <pin> <水準>` の行で、LCD.put を `lcd <ms> <x> <y> <c>` の行で、
+// 同じ順に出す (host の板のモデルの stderr と同じ形)。
 // UNTIL_MS を超える時刻の前で止め、`end halted=<0|1> error=<0|1> op=<> pc=<>` を出す。
 //
 // +ROM=<file> (1 行 1 バイトの hex、既定 fpga/rite/blink.hex)、+UNTIL_MS=<ms> (既定 2000)。
 // +EXPECT=<file> (既定 fpga/rite/blink.pins、host の picoruby が出したピンの列。rake fpga:rite:hex が作る) があれば、
-// ピンの列がそれと同じで error が立たなければ PASS。+EXPECT=none で比べない (rake fpga:rite:check が host と比べる)。
+// pin と lcd の列がそれと同じで error が立たなければ PASS。+EXPECT=none で比べない (rake fpga:rite:check が host と比べる)。
 // +TRACE で、実行した命令を `insn <cycle> <ms> <pc> <op>` の行で出す (rake fpga:rite:view)
 `timescale 1ns / 1ps
 module rite_core_tb;
@@ -19,20 +20,26 @@ module rite_core_tb;
   /* verilator lint_on BLKSEQ */
 
   logic [31:0] pins, ms_now;
+  logic        lcd_we;
+  logic [4:0]  lcd_x;
+  logic [3:0]  lcd_y;
+  logic [7:0]  lcd_c;
   logic        halted, error;
   logic [7:0]  error_op;
   logic [15:0] error_pc;
   logic [31:0] ext_drive = '0, ext_level = '0;
-  rite_core #(.ROM_BYTES(4096), .MS_CYCLES(MS_CYCLES)) dut (
-    .clk, .rst_n, .ext_drive, .ext_level, .pins, .ms_now, .halted, .error, .error_op, .error_pc
+  rite_core #(.ROM_BYTES(8192), .MS_CYCLES(MS_CYCLES)) dut (
+    .clk, .rst_n, .ext_drive, .ext_level, .pins, .ms_now, .lcd_we, .lcd_x, .lcd_y, .lcd_c, .halted, .error, .error_op, .error_pc
   );
 
   string  rom_file, expect_file, stim_file;
-  integer until_ms, fd, n_seen, n_expect, ems, epin, elv;
+  localparam int NSEEN = 4096;
+  integer until_ms, fd, n_seen, n_expect, ems, ea, eb, ec;
+  logic [31:0] ekind;
   integer n_stim, next_stim, sms, spin, slv;
   integer stim_ms [0:255], stim_pin [0:255], stim_lv [0:255];
   logic   bad;
-  integer seen_ms [0:255], seen_pin [0:255], seen_lv [0:255];
+  integer seen_kind [0:NSEEN-1], seen_ms [0:NSEEN-1], seen_a [0:NSEEN-1], seen_b [0:NSEEN-1], seen_c [0:NSEEN-1];
   logic [31:0] last;
   logic        trace;
   longint      cycle;
@@ -42,10 +49,18 @@ module rite_core_tb;
       for (int p = 0; p < 32; p++)
         if (pins[p] !== last[p]) begin
           $display("pin %0d %0d %0d", ms_now, p, pins[p]);
-          if (n_seen < 256) begin seen_ms[n_seen] = ms_now; seen_pin[n_seen] = p; seen_lv[n_seen] = 32'(pins[p]); end
+          if (n_seen < NSEEN) begin seen_kind[n_seen] = 0; seen_ms[n_seen] = ms_now; seen_a[n_seen] = p; seen_b[n_seen] = 32'(pins[p]); seen_c[n_seen] = 0; end
           n_seen++;
         end
       last = pins;
+    end
+  endtask
+
+  task automatic log_lcd();
+    if (lcd_we) begin
+      $display("lcd %0d %0d %0d %0d", ms_now, lcd_x, lcd_y, lcd_c);
+      if (n_seen < NSEEN) begin seen_kind[n_seen] = 1; seen_ms[n_seen] = ms_now; seen_a[n_seen] = 32'(lcd_x); seen_b[n_seen] = 32'(lcd_y); seen_c[n_seen] = 32'(lcd_c); end
+      n_seen++;
     end
   endtask
 
@@ -85,6 +100,7 @@ module rite_core_tb;
         #0.01;
         log_pins();
       end
+      log_lcd();
     end
     $display("end halted=%0d error=%0d op=%0d pc=%0d", halted, error, error_op, error_pc);
     // $finish の後も続ける simulator (Verilator) があるので、比べる所は if の中に置く
@@ -93,15 +109,22 @@ module rite_core_tb;
       n_expect = 0;
       fd = $fopen(expect_file, "r");
       if (fd == 0) $fatal(1, "no %s", expect_file);
-      while ($fscanf(fd, "pin %d %d %d\n", ems, epin, elv) == 3) begin
-        if (n_expect >= n_seen || seen_ms[n_expect] != ems || seen_pin[n_expect] != epin || seen_lv[n_expect] != elv) begin
-          $display("expected [%0d] pin %0d %0d %0d", n_expect, ems, epin, elv);
+      while ($fscanf(fd, "%s", ekind) == 1) begin
+        ec = 0;
+        if (ekind == "pin") begin
+          if ($fscanf(fd, "%d %d %d", ems, ea, eb) != 3) bad = 1;
+        end else if (ekind == "lcd") begin
+          if ($fscanf(fd, "%d %d %d %d", ems, ea, eb, ec) != 4) bad = 1;
+        end else bad = 1;
+        if (n_expect >= n_seen || seen_kind[n_expect] != ((ekind == "lcd") ? 1 : 0) || seen_ms[n_expect] != ems ||
+            seen_a[n_expect] != ea || seen_b[n_expect] != eb || seen_c[n_expect] != ec) begin
+          $display("expected [%0d] %0s %0d %0d %0d %0d", n_expect, ekind, ems, ea, eb, ec);
           bad = 1;
         end
         n_expect++;
       end
       $fclose(fd);
-      if (n_expect != n_seen) begin $display("expected %0d pin changes, got %0d", n_expect, n_seen); bad = 1; end
+      if (n_expect != n_seen) begin $display("expected %0d changes, got %0d", n_expect, n_seen); bad = 1; end
       if (bad) $fatal(1, "FAIL rite_core_tb");
       $display("PASS rite_core_tb");
     end
