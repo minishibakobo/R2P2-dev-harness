@@ -24,7 +24,9 @@ module peridot_air_top
   output wire [1:0] USER_LED
 );
   // RESET_N を CLOCK_50 に同期させてから使う (解除だけ同期)
+  /* verilator lint_off SYNCASYNCNET */
   logic [1:0] rst_sync;
+  /* verilator lint_on SYNCASYNCNET */
   always_ff @(posedge CLOCK_50 or negedge RESET_N)
     if (!RESET_N) rst_sync <= 2'b00;
     else          rst_sync <= {rst_sync[0], 1'b1};

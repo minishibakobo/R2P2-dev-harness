@@ -526,7 +526,7 @@ module rite_core
         case (st)
           // レジスタを clr_i から clr_end の前まで nil にする (起動と、呼び出しの stack_clear)
           S_CLR: begin
-            if (clr_i >= clr_end) st <= clr_boot ? S_IMAG : S_FRAME;
+            if (clr_i >= clr_end) st <= state_t'(clr_boot ? S_IMAG : S_FRAME);
             else begin `RITE_WREG(clr_i[RW-1:0], NIL_V) clr_i <= clr_i + RCW'(1); end
           end
 
@@ -543,7 +543,7 @@ module rite_core
             if (rom_q == 8'd0) begin
               if (isec == SEC_OBJ) begin fbase <= ptr + AW'(1); hdr_i <= '0; st <= S_HDR; end
               else isec <= isec + 3'd1;
-            end else st <= (isec == SEC_SYM) ? S_ISYM : S_IITEM;
+            end else st <= state_t'((isec == SEC_SYM) ? S_ISYM : S_IITEM);
           end
           // presym の 1 つ: 長さと名前。表には名前の番地と長さを置く
           S_ISYM: begin
@@ -552,7 +552,7 @@ module rite_core
               sy_we <= 1'b1; sy_wa <= sym_n[SW-1:0]; sy_wd <= {ptr + AW'(1), rom_q}; sym_n <= sym_n + SCW'(1);
               skip_base <= ptr + AW'(1); skip <= AW'(rom_q); st <= S_SKIP;
               icnt <= icnt - 8'd1;
-              skip_next <= (icnt == 8'd1) ? S_ICNT : S_ISYM;
+              skip_next <= state_t'((icnt == 8'd1) ? S_ICNT : S_ISYM);
               if (icnt == 8'd1) isec <= SEC_CLS;
             end
           end
@@ -645,7 +645,7 @@ module rite_core
             `RITE_NEXT(ptr + AW'(1))
             if (cnt == 3'd1) begin
               pool_left <= be16; cnt <= '0; acc <= '0;
-              st <= (be16 == 16'd0) ? S_SLEN : S_PTT;
+              st <= state_t'((be16 == 16'd0) ? S_SLEN : S_PTT);
             end else cnt <= cnt + 3'd1;
           end
           // pool の 1 つ: 種類で長さが決まる。文字列の中身は使わないので飛ばす (PT_*)
@@ -682,7 +682,7 @@ module rite_core
               nsyms <= be16; sym_i <= '0; cnt <= '0; acc <= '0;
               pir.symb <= sm_n[MPW-1:0]; pir.nsym <= rom_q;
               if (acc[7:0] != 8'd0 || be16 > 16'(NSMAP) - 16'(sm_n)) `RITE_GOTO_PERR   // irep の sym の表に入らない
-              else st <= (be16 == 16'd0) ? S_IDONE : S_SYMLEN;
+              else st <= state_t'((be16 == 16'd0) ? S_IDONE : S_SYMLEN);
             end else cnt <= cnt + 3'd1;
           end
           // 1 つの sym の長さ (2 バイト、0xFFFF は名前の無い sym)。名前は sym の表と照らす (S_IN*)
@@ -793,7 +793,7 @@ module rite_core
           S_RD3: begin v1 <= r_q; bsym <= sm_q; rpid <= rp_q; st <= S_RD4; end
           S_RD4: begin
             v2 <= r_q;
-            st <= is_send ? S_SEND : S_EXEC;
+            st <= state_t'(is_send ? S_SEND : S_EXEC);
           end
           S_EXEC: begin
             st <= S_OP;   // 次の命令は ptr から
@@ -1049,13 +1049,13 @@ module rite_core
               cur_isblk <= c_isblk; cur_retself <= c_retself;
               `RITE_NEXT(ir_q.iseq)
               clr_i <= c_base + RCW'(c_clr); clr_end <= c_base + RCW'(ir_q.nregs);
-              st <= (c_self == CS_ENV) ? S_PRS0 : (c_self == CS_SELF) ? S_PWS : c_nil ? S_PWN : S_CLR;
+              st <= state_t'((c_self == CS_ENV) ? S_PRS0 : (c_self == CS_SELF) ? S_PWS : c_nil ? S_PWN : S_CLR);
             end
           end
           // ブロックの self: env の R0 を読む
           S_PRS0: begin r_ra <= c_env; rd_wait <= 1'b1; st <= S_PRS2; end
           S_PRS2: begin cself <= r_q; st <= S_PWS; end
-          S_PWS: begin `RITE_WREG(cur_base, cself) st <= c_nil ? S_PWN : S_CLR; end
+          S_PWS: begin `RITE_WREG(cur_base, cself) st <= state_t'(c_nil ? S_PWN : S_CLR); end
           S_PWN: begin `RITE_WREG(nil_idx, NIL_V) st <= S_CLR; end
           // 今の irep の表と self を読む
           S_FRAME: begin ir_ra <= cur_irep; r_ra <= cur_base; rd_wait <= 1'b1; st <= S_FRAME2; end

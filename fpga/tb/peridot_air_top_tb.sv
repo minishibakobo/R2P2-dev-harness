@@ -9,7 +9,8 @@ module peridot_air_top_tb;
 
   localparam int CE_DIV = 4;
 
-  logic       clk = 1'b0;
+  logic       clk;
+  initial clk = 1'b0;
   logic       reset_n = 1'b0;
   logic [0:0] d = 1'b1;   // pull-up: 押していない
   wire  [1:0] led;
@@ -44,8 +45,9 @@ module peridot_air_top_tb;
   end
 
   // led[0] の立ち上がりの間隔 (cycle)
-  int cycles = 0, last_rise = -1, period = -1;
-  logic led0_q = 1'b0;
+  int cycles, last_rise, period;
+  logic led0_q;
+  initial begin cycles = 0; last_rise = -1; period = -1; led0_q = 1'b0; end
   always @(posedge clk) begin
     cycles++;
     if (led[0] && !led0_q) begin
