@@ -1451,7 +1451,8 @@ CPU は1命令 2 cycle なので、`CE_DIV=1` なら 125MHz で 6250 万命令/�
 ### 版と波形
 
 確認した組み合わせ: Ubuntu 24.04 の apt (Verilator 5.020 / Icarus 12.0)。
-Homebrew は Verilator 5.052 / Icarus 13.0 / Surfer 0.7.0 (MacではVerilator 5.052で`rake fpga:rite:check`と`fpga:sim[rite_core_tb]`がgreen。Surferは未確認)。
+Homebrew は Verilator 5.054 / Icarus 13.0 / Surfer 0.7.0 (Macで`rake fpga:tb`の5本がVerilatorとIcarusの両方でgreen、`rake fpga:rite:check`もgreen。Surferは未確認)。
+Icarus 13 は enum への三項演算子の代入に明示の cast (`state_t'(...)`) を、宣言より前の wire の参照を拒む。Verilator 5.054 の `-Wall` は宣言の初期値への手続きの代入 (PROCASSINIT) と、reset の同期回路の `rst_sync` (SYNCASYNCNET) で止まる。
 `--binary` は Verilator 5.002 以降。
 
 **波形を見る。** `rake fpga:sim[counter8_tb]` の後に `surfer build/fpga/counter8_tb.fst`
