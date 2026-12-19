@@ -73,6 +73,7 @@ def chromatic_gowin_build(name, official: false)
   src = File.join(chromatic_vendor(ChromaticPins::FPGA), "esp32t")
   raise "#{chromatic_rel(src)} is not there. Run `rake chromatic:setup`" unless File.directory?(src)
   esp32t = ChromaticGowin.copy_tree(src, File.join(CHROMATIC_BUILD, name, "esp32t"))
+  ChromaticGowin.drop_text_timing_option!(esp32t)
   yield esp32t if block_given? # overlay を当てる口 (C1 以降)
   bad = ChromaticInvariants.violations(esp32t, official: official)
   raise "#{chromatic_rel(esp32t)} breaks the invariants:\n  #{bad.join("\n  ")}" unless bad.empty?
@@ -81,7 +82,9 @@ def chromatic_gowin_build(name, official: false)
   puts "project: #{chromatic_rel(esp32t)}"
   if gw
     puts "gw_sh: #{gw}#{' (container)' if ChromaticGowin.wrapped?(gw)}"
-    FileUtils.cd(esp32t) { sh gw, "build.tcl" }
+    lic = ENV["GOWIN_LICENSE"].to_s
+    env = lic.empty? ? {} : { "GOWIN_LICENSE" => File.expand_path(lic, HARNESS_ROOT) }
+    FileUtils.cd(esp32t) { sh env, gw, "build.tcl" }
   elsif host
     ChromaticGowin.ssh_commands(esp32t, host: host, remote: ENV["GOWIN_REMOTE_DIR"] || "r2p2-chromatic-build",
                                         gw_sh: ENV["GOWIN_REMOTE_SH"] || "gw_sh").each { |c| sh(*c) }

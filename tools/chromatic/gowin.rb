@@ -18,7 +18,7 @@ module ChromaticGowin
   Clock = Struct.new(:name, :constraint_mhz, :fmax_mhz, keyword_init: true)
   Report = Struct.new(:usage, :clocks, keyword_init: true)
 
-  RESOURCES = ["Logic", "Register", "BSRAM", "DSP", "SSRAM", "I/O Port", "PLL"].freeze
+  RESOURCES = ["Logic", "Register", "CLS", "BSRAM", "DSP", "I/O Port", "PLLA"].freeze
   MAC_GLOBS = ["/Applications/Gowin*.app/Contents/Resources/Gowin_EDA/IDE/bin/gw_sh",
                "/Applications/Gowin*.app/Contents/Resources/IDE/bin/gw_sh",
                "/Applications/Gowin*/IDE/bin/gw_sh"].freeze
@@ -49,6 +49,17 @@ module ChromaticGowin
     dest
   end
 
+  TEXT_TIMING_MAP = /^[ \t]*Generate_Plain_Text_Timing_Report[ \t]+gen_text_timing_rpt[ \t]*\n/
+
+  def drop_text_timing_option!(esp32t)
+    cfg = File.read(File.join(esp32t, "impl", "evt1_x2_process_config.json"))
+    if cfg.match?(/"Generate_Plain_Text_Timing_Report"\s*:\s*true/)
+      raise Error, "Generate_Plain_Text_Timing_Report is on, but gw_sh 1.9.12.04 has no -gen_text_timing_rpt"
+    end
+    path = File.join(esp32t, "build_options.tcl")
+    File.write(path, File.read(path).sub(TEXT_TIMING_MAP, ""))
+  end
+
   def pnr_dir(esp32t) = File.join(esp32t, "impl", "pnr")
   def fs_path(esp32t) = File.join(pnr_dir(esp32t), "#{ChromaticPins::OUTPUT_BASE}.fs")
   def bin_path(esp32t) = File.join(pnr_dir(esp32t), "#{ChromaticPins::OUTPUT_BASE}.bin")
@@ -71,14 +82,15 @@ module ChromaticGowin
   def parse_usage(text)
     RESOURCES.filter_map do |name|
       line = text.each_line.find { |l| l =~ /^\s*#{Regexp.escape(name)}\s*\|/ }
-      next unless line && line =~ /\|\s*([\d,]+)\s*\/\s*([\d,]+)/
-      Usage.new(name: name, used: Regexp.last_match(1).delete(",").to_i, total: Regexp.last_match(2).delete(",").to_i)
+      next unless line && line =~ /\|\s*([\d,.]+)\s*\/\s*([\d,]+)/
+      used = Regexp.last_match(1).delete(",")
+      Usage.new(name: name, used: used.include?(".") ? used.to_f : used.to_i, total: Regexp.last_match(2).delete(",").to_i)
     end
   end
 
   # 時間の報告 (HTML) の "Max Frequency Summary" の行: 番号、clock、制約 (MHz)、実際の Fmax (MHz)、...
   def parse_fmax(html)
-    text = html.gsub(%r{</t[dh]>}i, "\t").gsub(%r{</tr>}i, "\n").gsub(/<[^>]+>/, "").gsub("&nbsp;", " ")
+    text = html.gsub(/\s*\n\s*/, "").gsub(%r{</t[dh]>}i, "\t").gsub(%r{</tr>}i, "\n").gsub(/<[^>]+>/, "").gsub("&nbsp;", " ")
     sec = text.split(/Max Frequency Summary/i, 2)[1]
     return [] unless sec
     sec = sec.split(/Total Negative Slack|Detail Timing Paths|Timing Exceptions/i, 2)[0]
@@ -92,7 +104,7 @@ module ChromaticGowin
   end
 
   def format_report(r)
-    lines = r.usage.map { |u| format("  %-9s %7d / %-7d %5.1f%%", u.name, u.used, u.total, u.percent || 0) }
+    lines = r.usage.map { |u| format("  %-9s %7s / %-7d %5.1f%%", u.name, u.used, u.total, u.percent || 0) }
     lines += r.clocks.map { |c| format("  Fmax %-24s %8.3f MHz (constraint %.3f)", c.name, c.fmax_mhz, c.constraint_mhz) }
     lines.empty? ? ["  (no report found)"] : lines
   end
