@@ -13,7 +13,7 @@ module FpgaV2
     MRUBY_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems", "picoruby-mruby", "lib", "mruby")
     TEST_DIR = File.join(MRUBY_DIR, "test", "t")
     # test/t の外の gem の test (mruby-test が gem ごとに走らせる test/*.rb)。名前 → file。名前は test/t のものと重ならない
-    GEM_TESTS = { "task" => File.join(MRUBY_DIR, "mrbgems", "mruby-task", "test", "task.rb") }.freeze
+    GEM_TESTS = %w[task queue gc_task].to_h { |n| [n, File.join(MRUBY_DIR, "mrbgems", "mruby-task", "test", "#{n}.rb")] }.freeze
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "scope.tsv")
     IN_SCOPE_MIN = File.join(ACCEPT_DIR, "in_scope_min.txt")
@@ -34,7 +34,6 @@ module FpgaV2
       "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/,
       "D35" => /\\`/,
       "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$/,
-      "D141" => /\.raise\b|__raise_mode/,
       "D142" => /TaskTest|Fiber/,
       "D143" => /while true/
     }.freeze

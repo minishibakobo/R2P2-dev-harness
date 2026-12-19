@@ -1067,6 +1067,7 @@ module FpgaV2
     EXC_AT = IMG.fetch(:exc) * WORD
     SWITCHING_AT = IMG.fetch(:task_switching) * WORD
     ITERATING_AT = IMG.fetch(:gc_iterating) * WORD
+    TASK_RAISE_AT = IMG.fetch(:task_raise) * WORD
 
     # __fpga_vm_exec(proc, pc): mrb_vm_exec。firmware (execute_task) が mrb->c に置いた context を回路の context のレジスタに読み、
     # その ci を proc と pc から走らせる。ai はその時の arena_idx で、cibase の CI_AI に置く (D82)。呼んだ firmware のフレームは
@@ -1087,6 +1088,13 @@ module FpgaV2
       w32(r32(c + CTX_CIBASE) + CI_AI, @ai + 1)
       @jumped = true
       @stats[:vm_exec] += 1
+      # Task#raise を受けた task は止まった所から上げる (mrb->task.raise を mrb->exc にして L_RAISE)。上げるのは firmware の mrb_exc_raise の罠
+      raise_exc = r32(TASK_RAISE_AT)
+      unless raise_exc.zero?
+        w32(TASK_RAISE_AT, 0)
+        @pc_next = @f.pc
+        return trap_call("__fpga_exc_raise", [obj(raise_exc)])
+      end
       task_check unless @f.fw # INIT_DISPATCH の RETURN_IF_TASK_STOPPED
     end
 
@@ -1119,11 +1127,39 @@ module FpgaV2
     # 切り替えの所 (ci->pc が次に走る命令を指す所): 条件が立てば __fpga_vm_exec を呼んだ firmware のフレームへ nil で戻る
     def task_check
       return unless task_stopped?
-      # STOPPED の task が C の関数の中 (入れ子の mrb_vm_exec) にいる時は、その内側の mrb_vm_exec から戻る。Task#terminate (S7-6c) までは無い
-      raise Error, "a stopped task inside a C function's activation (Task#terminate is S7-6c)" if across_c_boundary?
+      return stopped_inner_return if across_c_boundary?
 
       @stats[:task_switch] += 1
       vm_exec_leave(NIL)
+    end
+
+    # STOPPED の task が C の関数の中 (入れ子の mrb_vm_exec) にいる: 内側の mrb_vm_exec が nil で C の関数へ戻る。
+    # 一番近い C の関数の写し (firmware のフレーム) か cci > 0 のフレームの活性化の頭のフレームから nil を返し、その上のフレームは捨てる。
+    # C は ci を戻さずに返る (task は終わるので使わない)。C の関数は続き、Ruby のフレームへ戻る所で外側の mrb_vm_exec が戻る (D141)
+    def stopped_inner_return
+      base = r32(@ctx + CTX_CIBASE)
+      ci = @f.addr
+      head = nil
+      while ci > base
+        trap = TRAP_CONTS.include?(r8(ci + CI_CONT))
+        by_trap = TRAP_CONTS.include?(r8(ci - CI_SIZE + CI_CONT))
+        fw = r32(r32(ci + CI_PROC) + P_BODY) < @heap_start
+        if !trap && fw
+          head = ci + CI_SIZE
+          break
+        end
+        if !trap && r8(ci + CI_CCI) > 0 && !by_trap
+          head = ci
+          break
+        end
+        ci -= CI_SIZE
+      end
+      raise Error, "no C function activation to return from" unless head && head <= @f.addr
+
+      @stats[:task_switch] += 1
+      return trap_call("__fpga_unwind_close", [int(head), NIL, TRUE_]) if envs_to_close?(head, true)
+
+      unwind_ret(head, NIL)
     end
 
     # vm.c の mrb_task_across_c_boundary: cibase より上に cci > 0 のフレームか firmware のフレーム (C の関数の写し) がある。

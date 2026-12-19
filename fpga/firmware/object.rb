@@ -577,6 +577,7 @@ class Object
   def __fpga_data_struct_name(type)
     return "ENV" if type == 1 # L:DATA_TYPE_ENV mrb_env_type
     return "Task" if type == 2 # L:DATA_TYPE_TASK mrb_task_type
+    return "Task::Queue" if type == 3 # L:DATA_TYPE_TASK_QUEUE mrb_task_queue_type
     ""
   end
 
@@ -585,5 +586,6 @@ class Object
   def __fpga_data_dfree(type, ptr)
     __fpga_env_free(ptr) if type == 1 # L:DATA_TYPE_ENV mrb_env_free
     __fpga_task_free(ptr) if type == 2 # L:DATA_TYPE_TASK mrb_task_free
+    __fpga_free(ptr) if type == 3 # L:DATA_TYPE_TASK_QUEUE mrb_task_queue_free
   end
 end

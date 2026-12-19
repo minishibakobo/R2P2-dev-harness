@@ -113,6 +113,8 @@ module FpgaV2
     DATA_TYPE_ENV = 1
     # C: mrbgems/mruby-task/src/task.c mrb_task_type
     DATA_TYPE_TASK = 2
+    # C: mrbgems/mruby-task/src/task_queue.c mrb_task_queue_type
+    DATA_TYPE_TASK_QUEUE = 3
     # RString: 長さ (バイト)、容量、中身の番地
     # C: include/mruby/string.h RString (D04)
     S_LEN  = 8
@@ -414,7 +416,13 @@ module FpgaV2
       # mrb_state.task の scheduler_lock (同期の実行の数)、loop_running (mrb_task_run の loop の中)、exception_as_result (task の捕まらない例外を値で返す)。
       # 番号を付け直さないよう後ろに足した (計画 S7-6)
       # C: include/mruby.h mrb_task_state
-      [:task_scheduler_lock, 1], [:task_loop_running, 1], [:task_exception_as_result, 1]
+      [:task_scheduler_lock, 1], [:task_loop_running, 1], [:task_exception_as_result, 1],
+      # mrb_state.task の raise (Task#raise の例外を mrb_vm_exec へ渡す、0 は無し)。番号を付け直さないよう後ろに足した (計画 S7-6c)
+      # C: include/mruby.h mrb_task_state
+      [:task_raise, 1],
+      # mruby-task の task_queue.c の static (task_error_class_、wait_retry_、wait_timeout_ の物の番地)。像だけの欄 (D18)
+      # C: mrbgems/mruby-task/src/task_queue.c task_error_class_
+      [:task_queue_error_class, 1], [:task_queue_wait_retry, 1], [:task_queue_wait_timeout, 1]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze

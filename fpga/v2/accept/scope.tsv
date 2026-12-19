@@ -77,11 +77,3 @@ task	a task that asked for Fiber.current gives way when its slice ends	D142
 task	a task that only calls methods gives way when its slice ends	D142
 task	Task#raise reaches a task where it waits	D142
 task	Task#raise reaches a task that only computes	D143
-task	Task#raise unrescued ends the task with the exception	D141
-task	Task#raise on the current task and on a finished one	D141
-task	Task.__raise_mode on blocking holds a Task#raise until the task waits	D141
-task	Task.__raise_mode on blocking lets a Task#raise wake a waiting task	D141
-task	Task.__raise_mode never holds a Task#raise past a wait	D141
-task	Task#raise on the current task held by its raise mode	D141
-task	Task.__raise_mode on the root context and its range	D141
-task	Task#raise on a task the exception's #initialize closes	D141

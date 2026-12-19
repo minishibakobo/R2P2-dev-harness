@@ -363,6 +363,12 @@ gc	OP_MATH does not retain a boxed Float in the GC arena	-
 gc	OP_DIV does not retain a boxed Float in the GC arena	-
 gc	OP_ADDI does not retain a boxed Float in the GC arena	-
 gc	OP_LOADL does not retain a boxed Float in the GC arena	-
+gc_task	GC.scheduler_driven toggles and forces generational mode off	mruby-task
+gc_task	GC.scheduler_driven= raises while GC disabled, flags unchanged	mruby-task
+gc_task	GC.generational_mode= refuses to re-enable while scheduler-driven	mruby-task
+gc_task	GC.debt_limit= validates and round-trips	mruby-task
+gc_task	GC.scheduler_driven collects during scheduler idle	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+gc_task	Task.current.name still answers "main" after GC	mruby-fiber mruby-task
 hash	Hash	-
 hash	Hash#[]	-
 hash	Hash#clear	mruby-hash-ext picoruby-env picoruby-picooptparse
@@ -664,6 +670,33 @@ proc	#6345: dup of a block from method is treated as orphan	-
 proc	identity check for proc object	-
 proc	block parameter with trailing comma (implicit rest)	-
 proc	return leaves captured local variables alone	-
+queue	Task::Queue.new creates a queue	-
+queue	Task::Queue push and non-blocking pop return item in FIFO order	-
+queue	Task::Queue << alias works	-
+queue	Task::Queue enq/deq aliases work	mruby-task
+queue	Task::Queue shift alias works	-
+queue	Task::Queue size and length	-
+queue	Task::Queue empty?	-
+queue	Task::Queue clear	-
+queue	Task::Queue pop(true) raises Task::Error when empty	-
+queue	Task::Queue close and closed?	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+queue	Task::Queue push raises Task::Error after close	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+queue	Task::Queue pop(true) returns nil when closed and empty	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+queue	Task::Queue pops remaining items after close, then nil	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+queue	Task::Queue double close is no-op	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+queue	Task::Queue num_waiting is 0 with no blocked tasks	mruby-task
+queue	Task::Queue blocking pop wakes on push	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+queue	Task::Queue multiple producers and consumers	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+queue	Task::Queue blocking pop returns nil when queue is closed	mruby-dir mruby-io mruby-task picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+queue	Task::Queue num_waiting reflects blocked task count	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+queue	Task::Queue pop returns nil after timeout	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+queue	Task::Queue pop wakes on push before timeout	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+queue	Task::Queue pop with zero timeout still returns an available item	-
+queue	Task::Queue timeout validates arguments	-
+queue	Task::Queue keeps its storage out of reach of instance variables	mruby-metaprog
+queue	Task::Queue raises before #initialize has run	-
+queue	Task::Queue keeps its sentinel when the constant is removed	mruby-task
+queue	Task::Queue raises Task::Error when the constant is removed	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
 range	Range	-
 range	Range#==	-
 range	Range#===	-
