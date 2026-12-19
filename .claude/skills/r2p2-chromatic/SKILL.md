@@ -62,6 +62,7 @@ rake chromatic:fwversion           # ESP32 の console の fwversion: {"mcu":..,
 - **ポートを開くと ESP32 が reset する** (FPGA が `ESP32_EN <= ~RTS`)。backup の後に ESP32 が起きたかは `rake chromatic:fwversion` が答えるかで見る
 - **版はメニューを開かずに `rake chromatic:fwversion` で読む。** ESP32 は FPGA からの UART が途切れると light sleep に入り console の入力では起きないので、task は `mcu>` が出たらすぐ送る
 - **メニュー (ESP32 が重ねる OSD) はカートリッジを挿さないと開かない。** 無いと画面は白いままでメニューボタンも効かない (top.v 453〜458 行と 783 行)
+- **付属のカートリッジ (Codex Edition) にゲームは入っていない。** 起動で `System Ready` と `Press 'A' for your instructions` が出る。A で説明に進めば、載せた像でカートリッジが動いている
 - Linux は GWU2X (33aa:0120) と CDC (374e) の udev の rule が要る (chromatic_mcu の README)
 
 ## 4. 公式に戻す

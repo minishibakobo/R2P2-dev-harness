@@ -22,9 +22,9 @@ mruby ネイティブの携帯機にする。使い方は R2P2 と同じ (電源
 | Gowin の暗号化 IP | `usb2_0_softphy_encryption.v` | `pragma protect` は 6 本: `src/fifo1k/fifo1k.v`、`rtl/BSP/uart/fixed_point_divider/fixed_point_divider.v` (BSP の UART の下)、USB の softphy、`usb_device_controller.v`、`fifo_video.v`、`color_space_convertor.v`。USB をオープンなコアにしても BSP に暗号化 IP が残る。BSP には VHDL (`PSRAMController.vhd`、`MultiPortRamCtrl.vhd`、`overlay*.vhd`) もあり、Verilator / Icarus では BSP 全体を回せない |
 | FPGA_LED の極性 | — | top.v 266〜296 行: 電源投入で R/G/B = 1 (消灯)、白は全 0。active low |
 | `ESP32_EN` / `ESP32_IO0` | FPGA が握る | top.v 671〜702 行: 起動で `ESP32_EN_INT = 1` を 8 段の shift で遅らせて出す。USB の CDC の後は `ESP32_EN_INT <= ~UART_RTS`、`ESP32_IO0_INT <= (DTRRTS == 2'b00)`。**ポートを開いて RTS が立つと ESP32 が reset に落ちる** (DualKey の「開くだけでは reset しない」と逆) |
-| 電源 | — | top.v 126〜131 行: 電源スイッチが off でも USB がつながっていれば FPGA に給電されている (`POWER_ON_FPGA` が high、充電のため)。**SRAM を消すにはスイッチ off に加えて USB を抜く** (未確認、C0 で確かめる) |
+| 電源 | — | top.v 126〜131 行: 電源スイッチが off でも USB がつながっていれば FPGA に給電されている (`POWER_ON_FPGA` が high、充電のため)。**SRAM を消すにはスイッチ off に加えて USB を抜く** (C0 で確かめた。USB を挿したままのスイッチ off → on では 18.13 が残る) |
 | USB の CDC | 製品名で選ぶ | `usbuvcuart_top.v` 352〜354 行: VID `0x374E`、PID `0x013F` (記述子の PID の下位は 0)、製品名の既定 `Chromatic - Player XX` |
-| openFPGALoader | GWU2X 対応の build が要る | upstream v1.2.0 は既定 (`ENABLE_CABLE_ALL`) で `gwu2x` を持ち (`--list-cables` に `gwu2x 0x33aa:0120`)、`--list-fpga` に `0x0001281b GW5A-25` がある (Linux で build して確かめた)。Ubuntu 24.04 の apt の 0.12.0 は持たない。brew の版は未確認 |
+| openFPGALoader | GWU2X 対応の build が要る | upstream v1.2.0 は既定 (`ENABLE_CABLE_ALL`) で `gwu2x` を持ち (`--list-cables` に `gwu2x 0x33aa:0120`)、`--list-fpga` に `0x0001281b GW5A-25` がある (Linux で build して確かめた)。Ubuntu 24.04 の apt の 0.12.0 は持たない。Mac の Homebrew の v1.2.0 は持つ |
 | mruby 4.1.1 | 2026-12-09 | tag 4.1.1 はある。4.1.0 → 4.1.1 は 91 file (+4338 −741): vm.c、hash.c、array.c、class.c、symbol.c、variable.c、string.c、kernel.c、error.c、range.c、khash.h、mruby-compiler の codegen.c (+71) ほか。`ops.h` と `load.c` は同じ |
 | picoruby master の mruby | 4.1 系 | 222e523 (2026-12-16) の `mrbgems/picoruby-mruby/lib/mruby` は 375c30b = mruby master の先頭 (`version.h` が 4.1.0 のままなだけ)。vm.c は 4.1.0 とも 4.1.1 とも違う。compiler は `picoruby/mruby-compiler2` b7be599。host の oracle は「mruby master + compiler2 + PicoRuby の gem」 |
 | mruby-porting-kit | — | tag 無し。HEAD eb31334 (2026-09-23) に固定する |
@@ -55,7 +55,7 @@ C1 で RGB LED を rite_core に渡すと、公式の LED の表示 (充電中�
 
 | 反復 | 範囲 | 確かめ | 人がすること | 状態 |
 |---|---|---|---|---|
-| **C0 足場と往復** | 下の「C0 の表」 | `rake chromatic:detect` が `0x1281b`。印を付けた公式 (版 18.13) を SRAM に載せて `chromatic:fwversion` の `fpga` が 18.13、電源断と USB 抜きで 18.14 に戻る | 下の「人に頼む物」 | 進行中 (cloud の分は済) |
+| **C0 足場と往復** | 下の「C0 の表」 | `rake chromatic:detect` が `0x1281b`。印を付けた公式 (版 18.13) を SRAM に載せて `chromatic:fwversion` の `fpga` が 18.13、電源断と USB 抜きで 18.14 に戻る | 下の「人に頼む物」 | 済 (Mac の実機、2026-12-19) |
 | C1 RGB LED で Lチカ | overlay の top (BSP は公式のまま、`EMU` を外して rite_core)。`pins` → `FPGA_LED_R/G/B` (active low)、`MS_CYCLES` は 33.55432 MHz。ROM は R3 と同じ。公式の LED の表示は消える | `rake fpga:rite:check` 不変で green。不変条件の検査。Gowin の合成が通り関所の表に数。SRAM で LED が 500 ms ごとに点滅、電源断で公式に戻る | 電源、目視 | まだ |
 | C2 ボタン | `BTN_*` を GPIO 入力 (`button_debounce.v` は GPL なので `fpga/boards/chromatic/` の中で使う) | `.stim` 入りのピンの列の比較 | ボタン、目視 | まだ |
 | C3 画面 | 文字のタイル 20×18 を BSRAM、ST7785 の経路。Verilator でフレーム → PNG / HTML。ST7785 の経路だけを切り出し、暗号化 IP と VHDL は stub にする | エミュレーターの画像 = host の期待値 | 目視 | まだ |
@@ -75,16 +75,16 @@ C1 で RGB LED を rite_core に渡すと、公式の LED の表示 (充電中�
 
 | タスク | 意味 | 走る所 | 確かめる所 |
 |---|---|---|---|
-| `test:chromatic` | argv の組み立て、出力の読み取り、不変条件の検査 (板も Gowin も不要) | どこでも | **cloud で green** (32 件) |
+| `test:chromatic` | argv の組み立て、出力の読み取り、不変条件の検査 (板も Gowin も不要) | どこでも | **cloud と Mac で green** |
 | `chromatic:setup` | `vendor/chromatic_fpga` (v18.14 + Gameboy_MiSTer 44f43d5)、`vendor/chromatic_mcu` (v4.6)、`vendor/mruby-porting-kit` (eb31334) を commit の sha で取って照合する | ホスト | **cloud で通った** |
 | `chromatic:doctor` | openFPGALoader と `gwu2x`、`gw_sh`、container の runtime、(Linux arm64) binfmt、(Linux) udev の rule、ライセンス、esptool、Verilator / Icarus、vendor の版 | ホスト | **cloud で動いた** (Gowin と esptool は無し) |
-| `chromatic:image` | Gowin を走らせる x86_64 Linux の image `r2p2-gowin` (Mac は Apple container、Linux は docker / podman) | ホスト | Mac |
-| `chromatic:detect` | `openFPGALoader --cable gwu2x --detect`。idcode が `0x1281b` でなければ落ちる | ホスト (USB) | Mac (板) |
-| `chromatic:build:official` | 公式の木を `build/chromatic/official/esp32t` に写し、不変条件を検査して `gw_sh build.tcl`。報告を表にし、`.fs` / `.bin` を sha256 付きで `tmp/chromatic-recovery/` に残す (戻す道 2 の像。`rake clean` で消えない) | Gowin のある所 | Mac (Gowin とライセンス) |
-| `chromatic:build:marked[minor]` | 公式から `version` の minor だけを小さくした像 (既定 18.13)。SRAM に載ったのか flash のままかを FPGA の版 (`chromatic:fwversion`) で見分ける | 同上 | 同上 |
-| `chromatic:report[dir]` | 報告の要約 (Logic / Register / BSRAM / DSP / Fmax)。読み取りの形は Gowin 1.9.x の流儀からの推定で、**最初の実物で確かめて直す** | どこでも | Mac |
-| `chromatic:flash:sram[fs]` | `openFPGALoader --cable gwu2x --write-sram <fs>`。`build/chromatic/` か `tmp/chromatic-recovery/` の `.fs` だけ | ホスト (USB) | Mac (板) |
-| `chromatic:backup` | ESP32 の flash を `flash_id` で容量を確かめてから `read_flash` で 2 回吸い出し、一致を確かめて `tmp/chromatic-backup/` に残す。lock (`tools/common/device_lock.rb`) と時間区切り (`tools/pico2w/tmo.rb`)。機体固有 (MAC、NVS) なので commit も共有もしない | ホスト (USB) | Mac (板) |
+| `chromatic:image` | Gowin を走らせる x86_64 Linux の image `r2p2-gowin` (Mac は Apple container、Linux は docker / podman) | ホスト | **Mac で通った** |
+| `chromatic:detect` | `openFPGALoader --cable gwu2x --detect`。idcode が `0x1281b` でなければ落ちる | ホスト (USB) | **Mac の板で通った** |
+| `chromatic:build:official` | 公式の木を `build/chromatic/official/esp32t` に写し、不変条件を検査して `gw_sh build.tcl`。報告を表にし、`.fs` / `.bin` を sha256 付きで `tmp/chromatic-recovery/` に残す (戻す道 2 の像。`rake clean` で消えない) | Gowin のある所 | **Mac で通った** |
+| `chromatic:build:marked[minor]` | 公式から `version` の minor だけを小さくした像 (既定 18.13)。SRAM に載ったのか flash のままかを FPGA の版 (`chromatic:fwversion`) で見分ける | 同上 | **Mac で通った** |
+| `chromatic:report[dir]` | 報告の要約 (Logic / Register / BSRAM / DSP / Fmax)。読み取りの形は Gowin 1.9.12.04 の公式 v18.14 の報告の実物に合わせた | どこでも | **Mac で通った** |
+| `chromatic:flash:sram[fs]` | `openFPGALoader --cable gwu2x --write-sram <fs>`。`build/chromatic/` か `tmp/chromatic-recovery/` の `.fs` だけ | ホスト (USB) | **Mac の板で通った** |
+| `chromatic:backup` | ESP32 の flash を `flash_id` で容量を確かめてから `read_flash` で 2 回吸い出し、一致を確かめて `tmp/chromatic-backup/` に残す。lock (`tools/common/device_lock.rb`) と時間区切り (`tools/pico2w/tmo.rb`)。機体固有 (MAC、NVS) なので commit も共有もしない | ホスト (USB) | **Mac の板で通った** |
 
 外部 flash の読み出し (`--dump-flash`) と書き込み、ESP32 の書き換えのタスクは作らない。要る時は人に諮り、承認を得て一度ずつ手で打つ。
 
@@ -103,7 +103,7 @@ C1 で RGB LED を rite_core に渡すと、公式の LED の表示 (充電中�
 1. Claude が固定する MAC を決める (locally administered の `02:xx:...`)
 2. Apple container でその MAC を固定できるかを確かめる (docker / podman は `--mac-address`、`GOWIN_MAC` で渡す)。駄目なら QEMU に落とす
 3. 人に「この MAC で `.lic` を申請」と頼む (node-lock なら MAC を後から変えると取り直しになる)
-4. `.lic` は `GOWIN_LICENSE=<path>` で渡す (dir を読み取り専用で載せる)。License Server なら `GOWIN_LICENSE_SERVER=<port>@<host>`。image の入口 `gowin-run` が `IDE/bin/gwlicense.ini` に書く (file 名と書式は Gowin 1.9.x の Linux 版の流儀からの推定で、未確認)
+4. `.lic` は `GOWIN_LICENSE=<path>` で渡す (dir を読み取り専用で載せる)。License Server なら `GOWIN_LICENSE_SERVER=<port>@<host>`。image の入口 `gowin-run` が `IDE/bin/gwlicense.ini` に書く (Gowin 1.9.12.04 の Linux 版で通った)
 
 USB は container に渡さない。板に触るもの (detect、flash、backup) はホストで動かす。
 
@@ -115,7 +115,7 @@ USB は container に渡さない。板に触るもの (detect、flash、backup)
 4. MR Updater で公式の最新に更新 (人)
 5. もう一度 `rake chromatic:backup` (更新後の像)
 6. Gowin とライセンスを通す (上の順)。`rake chromatic:build:official` で公式 v18.14 を合成し、使用量と Fmax を記録する。報告の読み取りを実物で直す
-7. カートリッジを挿す (無いとゲームが動かず画面は白いまま、top.v 453〜458 行)。`rake chromatic:build:marked` → `rake chromatic:flash:sram` → `rake chromatic:fwversion` の `fpga` が 18.13。ゲームが動くのを目視
+7. カートリッジを挿す (無いとゲームが動かず画面は白いまま、top.v 453〜458 行)。`rake chromatic:build:marked` → `rake chromatic:flash:sram` → `rake chromatic:fwversion` の `fpga` が 18.13。ゲームが動くのを目視 (付属のカートリッジは `Press 'A' for your instructions` で A を押すと画面が進む)
 8. スイッチ off → USB を抜く → 数秒 → 入れ直す。`rake chromatic:fwversion` の `fpga` が 18.14 に戻る (USB を抜かずに戻るかも記録する)
 
 ### C0-m: mruby 4.1 系に固定し直す
@@ -203,3 +203,4 @@ Mac の Claude Code では、ブラウザが要る作業 (配布物を落とす�
 | 2026-12-19 | S6-5 / S6-6 の検証 | PR の 8091487 で `rake fpga:v2:stress` と `stress[inc]` (incremental と write barrier) が通った。stress 1 で accept の 11 file が 482/482。小さいヒープ (352 KB) は 787/884 で、落ちたのは全部 NoMemoryError。host も hash・module・string は 1 MB、array・basicobject・range は 4 MB の pool で同じく尽きるので容量の差で、小さいヒープの下限を別に持つことにした (`same_min_small.txt`) |
 | 2026-12-19 | S7-2〜S7-5 gem の test | picotest を参照 v2 で走らせ、gem の test を host と test method ごとに比べる `rake fpga:v2:gem_accept` を足した。require・env・machine (uptime_us は板のモデルのタイマー)・base64・mruby-pack の C を写し、json・uri・picooptparse・env・require・midibase・midibase-mml・base64・marshal・yaml の 14 class で範囲内 221 件が全部 host と同じ (下限 221)。範囲外は `gem_scope.tsv` に D 番号 (D30 / D38 / D106 / D111) で置く。乖離表に D106〜D110。起動が約 1,330 万命令・ヒープ 310,848 バイトに増え、命令数の上限を 1,000 万 → 1 億 (accept は 4 億 → 6 億、hash が約 4.2 億)、小さいヒープを 912 KB に。accept 884/884、fuzz 100/100、check、stress、stress[inc] が通った。小さいヒープは 879/884 (違う 5 件は全部 NoMemoryError、下限 879) |
 | 2026-12-19 | C0 (Mac、公式の実合成) | `.lic` (Local、MAC `02-52-32-50-00-01`) が届き、`gw_sh` がライセンスを通った (`GOWIN_MAC` を外すと hostid not match)。Gowin 同梱の freetype と Ubuntu の fontconfig の食い違いを `LD_PRELOAD` で避け、上流の `-gen_text_timing_rpt` (1.9.12.04 が知らない唯一の option、値は false) を写した木から除いた。`chromatic:build:official` は 279.00 秒で通り、Logic 16,234 / 23,040、Register 8,525、CLS 10,131 / 11,520、BSRAM 44 / 56、DSP 11.5 / 28、I/O 125 / 191、PLLA 2 / 6。8 つの時計の Fmax は全部制約を満たす (最小の余裕は hclk 22.921 / 16.777 MHz)。報告の読み取りを実物に合わせて直した。予算の決め直し (「23,040 × 0.9 − (公式 − EMU)」) は EMU の数が要るので未 |
+| 2026-12-19 | C0 (Mac、SRAM の往復) | `chromatic:build:marked` (版 18.13) は 290.25 秒、Logic 16,201 / 23,040、Register 8,525、CLS 10,210、BSRAM 44、DSP 11.5、8 つの時計の Fmax は全部制約を満たす。書く前の `fwversion` は 18.14 (2.24 秒)、`chromatic:flash:sram` は 1.82〜1.84 秒、書いた後は 18.13 (2.04 秒)。付属のカートリッジは `System Ready` / `Press 'A' for your instructions` を出し、A で説明に進んだ (user が目視。公式でも同じ画面で、このカートリッジにゲームは入っていない)。スイッチ off と USB 抜きで 18.14 に戻った (2 回)。USB を挿したままのスイッチ off → on は起動の画面をやり直すが 18.13 のまま。1 回目の `flash:sram` は USB が外れていて `No USB devices found` (何も書かれない)。最初の build は Claude が PATH から `/usr/local/bin` を落として `container` が見つからず 0.74 秒で落ちた |

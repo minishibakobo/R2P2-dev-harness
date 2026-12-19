@@ -19,16 +19,15 @@
 
 ## 関所の数
 
-まだ無い。公式 v18.14 の Gowin の実合成の報告 (Logic・Register・BSRAM・DSP・Fmax) が C0 の記録の対象。
+公式 v18.14 の Gowin 1.9.12.04 の実合成の報告 (Logic・Register・BSRAM・DSP・Fmax) は spec §10。rite_core を入れた数はまだ無い。
 
 
 ## 未確認の事実
 
-- スイッチ off + USB 抜きで SRAM が消えて flash の公式に戻るか (USB を挿したままだと給電が続く見込み)
 - ESP32 の backup が 460800 baud で化ける仕組み (115200 baud で回避した。spec §10)
 - Gowin 1.9.12.04 で公式 v18.14 を合成した数が、README の 1.9.12.03 の build と同じか (1.9.12.03 は配布が終わった)
 - カートリッジが無い時に `rake chromatic:fwversion` の `fpga` が届くか
 
 ## 次に人がする物理操作 (1 回にまとめる)
 
-計画の「人に頼む物」の表のとおり。2026-12-19 に、detect、2 回の backup (出荷時と MR Updater で v4.6 にした後)、Gowin 1.9.12.04 の配布物と container への install、`.lic` (MAC `02-52-32-50-00-01`)、公式 v18.14 の実合成 (`chromatic:build:official`、spec §10) まで済んだ。残りは: カートリッジを挿して `build:marked` を SRAM に載せ、`chromatic:fwversion` の `fpga` が 18.13 (Claude)、ゲームを目視 (人) → スイッチ off と USB 抜き (人) で `fpga` が 18.14 に戻る (Claude)。
+C0 は 2026-12-19 に Mac の実機で済んだ (detect、2 回の backup、Gowin 1.9.12.04 と `.lic`、公式 v18.14 の実合成、18.13 の SRAM の往復。spec §10)。次は C1 (RGB LED の Lチカ): overlay の top を合成して SRAM に載せ、LED が 500 ms ごとに点滅するのを目視 (人)、スイッチ off と USB 抜き (人) で `fpga` が 18.14 に戻る (Claude)。C1 の前に、資源の予算 (「23,040 × 0.9 − (公式 − EMU)」) を EMU の数で決め直す。
