@@ -536,10 +536,59 @@ class Object
     end
   end
 
-  # C: mrbgems/mruby-task/src/task.c mrb_task_mark_all
+  # 4 つの queue の task の stack (生きている所の上は nil で埋める)、ci の proc と target_class、self、result、raise、name。
+  # ci の svar と Fiber (c->fib、parked) は無い (D132)
+  # C: mrbgems/mruby-task/src/task.c mrb_task_mark_all (D132)
   def __fpga_task_mark_all
+    mt = __fpga_image(1104) # L:IMG_task_main_task
+    if mt > 0
+      __fpga_gc_mark_value(__fpga_ldv(mt + 40)) # L:TK_SELF
+      __fpga_gc_mark_value(__fpga_ldv(mt + 56)) # L:TK_RESULT
+      __fpga_gc_mark_value(__fpga_ldv(mt + 16)) # L:TK_NAME
+    end
     return if __fpga_image(1097) == 0 && __fpga_image(1098) == 0 && __fpga_image(1099) == 0 && __fpga_image(1100) == 0 # L:IMG_task_q_dormant L:IMG_task_q_ready L:IMG_task_q_waiting L:IMG_task_q_suspended
-    # task は context も object も持たない (D103)。各 task の stack と ci は S7 で足す
+    qi = 0
+    while qi < 4
+      t = __fpga_image(1097 + qi) # L:IMG_task_q_dormant
+      while t > 0
+        c = t + 72 # L:TK_C
+        stbase = __fpga_ld32(c + 4) # L:CTX_STBASE
+        if stbase > 0
+          ci = __fpga_ld32(c + 12) # L:CTX_CI
+          e = 0
+          if ci > 0
+            stack = __fpga_ld32(ci + 16) # L:CI_STACK
+            e = __fpga_shr(stack - stbase, 4) if stack > 0 # VALUE の 16 バイトは 4 bit
+            e += __fpga_ci_nregs(ci)
+          end
+          stend = __fpga_ld32(c + 8) # L:CTX_STEND
+          e = __fpga_shr(stend - stbase, 4) if stbase + e * 16 > stend # L:VALUE
+          i = 0
+          while i < e
+            __fpga_gc_mark_value(__fpga_ldv(stbase + i * 16)) # L:VALUE
+            i += 1
+          end
+          __fpga_fill(stbase + e * 16, 0, stend - (stbase + e * 16)) # L:VALUE SET_NIL_VALUE を stend まで (D81)
+        end
+        cibase = __fpga_ld32(c + 16) # L:CTX_CIBASE
+        top = __fpga_ld32(c + 12) # L:CTX_CI
+        if cibase > 0 && top > 0
+          ci = cibase
+          while ci <= top
+            __fpga_gc_mark(__fpga_ld32(ci + 8)) if __fpga_ld32(ci + 8) > 0 # L:CI_PROC L:CI_PROC
+            __fpga_gc_mark(__fpga_ld32(ci + 24)) if __fpga_ld32(ci + 24) > 0 # L:CI_U L:CI_U ci->u.target_class
+            ci += 64 # L:CI_SIZE
+          end
+        end
+        __fpga_gc_mark(__fpga_ld32(c + 32)) # L:CTX_FIB
+        __fpga_gc_mark_value(__fpga_ldv(t + 40)) # L:TK_SELF
+        __fpga_gc_mark_value(__fpga_ldv(t + 56)) # L:TK_RESULT
+        __fpga_gc_mark(__fpga_ld32(t + 112)) if __fpga_ld32(t + 112) > 0 # L:TK_RAISE L:TK_RAISE
+        __fpga_gc_mark_value(__fpga_ldv(t + 16)) # L:TK_NAME
+        t = __fpga_ld32(t + 0) # L:TK_NEXT
+      end
+      qi += 1
+    end
   end
 
   # --- khash.h (gcroot と giv の表の型。key と値は 4 バイト、KHASH_INITIAL_SIZE 16 (D26) なので小さい表 (n_buckets 0) には入らない)。

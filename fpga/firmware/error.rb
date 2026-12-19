@@ -399,8 +399,10 @@ class Object
   end
 
   # L_RAISE: 今の ci から、catch handler (rescue か ensure) のある ci を探して飛ぶ。無ければ cipop。
-  # __fpga_run のフレーム (vm.c の CINFO_SKIP に当たる) を出る時は、exc を残してそこから nil を返す
-  # C: src/vm.c L_RAISE
+  # __fpga_run のフレーム (vm.c の CINFO_SKIP に当たる) を出る時は、exc を残してそこから nil を返す。
+  # task の context の cibase まで捕まらなければ、context を終わらせて (fiber_terminate の status) exc を値として返す
+  # (TASK_RETURN_EXCEPTION_AS_VALUE、execute_task_vm が task の結果にする)。fiber_terminate の stack と ci の解放は無い (D141)
+  # C: src/vm.c L_RAISE (D141)
   def __fpga_throw
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI
     base = __fpga_cibase
@@ -408,7 +410,11 @@ class Object
       ch = __fpga_ci_catch(ci, 3) # MRB_CATCH_FILTER_ALL
       return __fpga_unwind(ci, __fpga_catch_target(ci, ch)) if ch > 0
       return __fpga_unwind_ret(ci, nil) if __fpga_ld8(ci + 3) == 5 # L:CI_CONT L:CONT_RUN
-      __fpga_halt if ci == base # 起動のフレームまで捕まらない (mrb_print_error は S5)
+      if ci == base
+        __fpga_halt if __fpga_image(0) == __fpga_image(1) # L:IMG_c L:IMG_root_c 起動のフレームまで捕まらない
+        __fpga_st32(__fpga_image(0) + 28, 5) # L:IMG_c L:CTX_STATUS L:TASK_STOPPED fiber_terminate
+        return __fpga_unwind_ret(ci, __fpga_obj(__fpga_ld32(3 * 4))) # L:IMG_exc L:WORD
+      end
       ci -= 64 # L:CI_SIZE cipop
     end
   end
