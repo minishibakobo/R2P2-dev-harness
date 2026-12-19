@@ -8,4 +8,5 @@ lic=${GOWIN_LICENSE_FILE:-$GOWIN_LICENSE_SERVER}
 if [ -n "$lic" ]; then
   printf '[license]\nlic="%s"\n' "$lic" > /opt/gowin/IDE/bin/gwlicense.ini
 fi
+export LD_PRELOAD=/lib/x86_64-linux-gnu/libfreetype.so.6
 exec "/opt/gowin/IDE/bin/$tool" "$@"
