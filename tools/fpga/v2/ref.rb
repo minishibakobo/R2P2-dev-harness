@@ -361,7 +361,7 @@ module FpgaV2
       case i.name
       when "NOP"
       when "MOVE" then move(a, b)
-      when "LOADL" then setreg(a, pool(b))
+      when "LOADL" then loadl(a, b)
       when "LOADI8" then setreg(a, int(b))
       when "LOADINEG" then setreg(a, int(-b))
       when "LOADI__1" then setreg(a, int(-1))
@@ -429,6 +429,12 @@ module FpgaV2
     def pool(i)
       v = rv(r32(@f.irep + I_POOL) + i * VALUE)
       v[0] == TAG_UNDEF ? NIL : v # 数でない pool (文字列) は nil (vm.c の OP_LOADL の default)
+    end
+
+    def loadl(a, b)
+      v = rv(r32(@f.irep + I_POOL) + b * VALUE)
+      return trap_call("__fpga_op_overflow", [int(a), NIL]) if v[0] == TAG_UNDEF && v[1].zero?
+      setreg(a, pool(b))
     end
 
     # mrb_state.bop_redefined の bit (mruby.h の MRB_BOP_*): 演算子を再定義したら、回路の近道をやめて送る (vm.c の OP_ADD / OP_CMP / OP_EQ)

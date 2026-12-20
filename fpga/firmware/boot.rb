@@ -17,6 +17,7 @@ class Object
     __fpga_init_task # mruby-task の mrb_mruby_task_gem_init (gem の C の init)
     __fpga_init_require # picoruby-require の mrb_picoruby_require_gem_init (gem の C の init、host の build の gem の順)
     __fpga_init_random # mruby-random の mrb_mruby_random_gem_init (gem の C の init)
+    __fpga_init_numeric_ext
     __fpga_init_encoding # mruby-encoding の mrb_mruby_encoding_gem_init (gem の C の init)
     __fpga_init_gpio # picoruby-gpio の mrb_picoruby_gpio_gem_init (gem の C の init)
     __fpga_gc_arena_restore(0)
@@ -162,8 +163,11 @@ class Object
         hi = __fpga_ld8(p + 4) + __fpga_ld8(p + 5) * 256 + __fpga_ld8(p + 6) * 65536 + __fpga_ld8(p + 7) * 16777216
         __fpga_stv(pool + k * 16, __fpga_mkval(5, __fpga_s64(hi, lo))) # L:TAG_FLOAT
         p += 8
+      elsif tt == 7
+        __fpga_stv(pool + k * 16, __fpga_mkval(6, 0)) # L:TAG_UNDEF
+        p += __fpga_ld8(p) + 2
       else
-        __fpga_halt # bigint (R2P2 の build に無い)
+        __fpga_halt
       end
       k += 1
     end

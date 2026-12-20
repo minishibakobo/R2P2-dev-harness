@@ -314,6 +314,50 @@ ensure	ensure with local ||= preserves return value	-
 ensure	ensure with an op-assign of every kind preserves the return value	picoruby-time
 ensure	begin with an empty ensure keeps its value in a register of its own	-
 ensure	an exception passes through a begin with an empty ensure	-
+enum-ext-enum	Enumerable#drop	mruby-enum-ext mruby-enum-lazy
+enum-ext-enum	Enumerable#drop_while	mruby-enum-ext mruby-enum-lazy
+enum-ext-enum	Enumerable#take	mruby-enum-ext mruby-enum-lazy picoruby-irq
+enum-ext-enum	Enumerable#take_while	mruby-enum-ext mruby-enum-lazy
+enum-ext-enum	Enumerable#each_cons	mruby-enum-ext
+enum-ext-enum	Enumerable#each_slice	mruby-enum-ext
+enum-ext-enum	Enumerable#group_by	mruby-enum-ext
+enum-ext-enum	Enumerable#sort_by	mruby-enum-ext
+enum-ext-enum	Array#sort_by!	mruby-enum-ext mruby-enum-lazy mruby-enumerator
+enum-ext-enum	Enumerable#first	-
+enum-ext-enum	Enumerable#count	mruby-enum-ext mruby-string-ext
+enum-ext-enum	Enumerable#flat_map	mruby-enum-ext mruby-enum-lazy
+enum-ext-enum	Enumerable#max_by	mruby-enum-ext
+enum-ext-enum	Enumerable#min_by	mruby-enum-ext
+enum-ext-enum	Enumerable#minmax	mruby-enum-ext
+enum-ext-enum	Enumerable#minmax_by	mruby-enum-ext
+enum-ext-enum	Enumerable#none?	mruby-enum-ext
+enum-ext-enum	Enumerable#one?	mruby-enum-ext
+enum-ext-enum	Enumerable#all? (enhancement)	-
+enum-ext-enum	Enumerable#any? (enhancement)	-
+enum-ext-enum	Enumerable#each_with_object	mruby-enum-ext
+enum-ext-enum	Enumerable#reverse_each	mruby-array-ext mruby-enum-ext
+enum-ext-enum	Enumerable#cycle	mruby-enum-ext
+enum-ext-enum	Enumerable#find_index	mruby-enum-ext
+enum-ext-enum	Enumerable#zip	mruby-enum-ext mruby-enum-lazy mruby-enumerator
+enum-ext-enum	Enumerable#to_h	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
+enum-ext-enum	Enumerable#to_h with a multi-value yield	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
+enum-ext-enum	Enumerable#filter_map	mruby-enum-ext
+enum-ext-enum	Enumerable#tally	mruby-enum-ext
+enum-ext-enum	Enumerable#grep_v	mruby-enum-ext mruby-enum-lazy
+enum-ext-enum	Enumerable#each_entry	mruby-enum-ext
+enum-ext-enum	Enumerable size arguments reject a redefined converter	mruby-enum-ext mruby-enum-lazy picoruby-irq
+enum-ext-enum	Enumerable#minmax - a comparison with no answer	mruby-enum-ext
+enum-ext-enum	Enumerable#max_by, #min_by and #minmax_by - a comparison with no answer	mruby-enum-ext
+enum-ext-enum	Enumerable#minmax_by - the block is asked once an element	mruby-enum-ext
+enum-ext-enum	Array#minmax - the walk made in C	mruby-enum-ext
+enum-ext-enum	Array#count - the walk made in C	mruby-enum-ext mruby-string-ext
+enum-ext-enum	Array#count - a comparison that runs Ruby	mruby-enum-ext mruby-string-ext
+enum-ext-enum	Array#count - a comparison that answers with a fresh object	mruby-enum-ext mruby-string-ext
+enum-ext-enum	Enumerable#count - an argument decides over a block	mruby-enum-ext mruby-string-ext
+enum-ext-enum	Enumerable#count and #find_index take an element for equal to itself	mruby-enum-ext mruby-string-ext
+enum-ext-enum	Enumerable#count sends a `==` written in Ruby in the VM it runs in	mruby-enum-ext mruby-enumerator mruby-fiber mruby-proc-ext mruby-string-ext mruby-task picoruby-midibase-mml picoruby-sandbox
+enum-ext-enum	Array#count with a NaN	mruby-enum-ext mruby-string-ext
+enum-ext-enum	Array#minmax keeps the pair it returns out of reach	mruby-enum-ext mruby-objectspace
 enumerable	Enumerable	-
 enumerable	Enumerable#all?	-
 enumerable	Enumerable#any?	-
@@ -754,6 +798,23 @@ numeric	Numeric#step	-
 numeric	a Numeric converts to Float with its to_f	-
 numeric	a Numeric whose to_f is answered by method_missing	-
 numeric	mrb_as_float conversions and TypeError messages	-
+numeric-ext-numeric	Integer#div	-
+numeric-ext-numeric	Float#div	-
+numeric-ext-numeric	Integer#div with a Float	-
+numeric-ext-numeric	Float#remainder	mruby-numeric-ext
+numeric-ext-numeric	Integer#zero?	mruby-io mruby-numeric-ext
+numeric-ext-numeric	Integer#nonzero?	mruby-numeric-ext
+numeric-ext-numeric	Integer#pow	mruby-numeric-ext
+numeric-ext-numeric	Integer#pow(e, m) takes the sign of m	mruby-numeric-ext
+numeric-ext-numeric	Integer#gcd	mruby-numeric-ext
+numeric-ext-numeric	Integer#lcm	mruby-numeric-ext
+numeric-ext-numeric	Integer#ceildiv	mruby-numeric-ext
+numeric-ext-numeric	Integer#even?	mruby-numeric-ext
+numeric-ext-numeric	Integer#odd?	mruby-numeric-ext
+numeric-ext-numeric	Integer#digits	mruby-numeric-ext
+numeric-ext-numeric	Integer#digits with Bigint	mruby-numeric-ext
+numeric-ext-numeric	Integer.sqrt	mruby-math mruby-numeric-ext
+numeric-ext-numeric	Integer#bit_length	mruby-numeric-ext
 object	Object	-
 object	Object superclass	-
 platform	MRUBY_PLATFORM	-

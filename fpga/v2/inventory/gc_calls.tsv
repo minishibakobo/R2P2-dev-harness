@@ -12,12 +12,14 @@ array.rb Array#[]	src/array.c mrb_ary_aget	realloc	arena_restore arena_save barr
 array.rb Array#[]=	src/array.c mrb_ary_aset	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Array#__combination_init	mrbgems/mruby-array-ext/src/array.c ary_combination_init		arena_restore arena_save barrier free realloc	
 array.rb Array#__combination_next	mrbgems/mruby-array-ext/src/array.c ary_combination_next	barrier free realloc	arena_restore arena_save barrier free realloc	
+array.rb Array#__count	mrbgems/mruby-enum-ext/src/enum.c ary_count	arena_restore arena_save	arena_restore arena_save	
 array.rb Array#__fetch	mrbgems/mruby-array-ext/src/array.c ary_fetch		arena_restore arena_save barrier free realloc	
 array.rb Array#__fill_exec	mrbgems/mruby-array-ext/src/array.c ary_fill_exec	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Array#__fill_parse_arg	mrbgems/mruby-array-ext/src/array.c ary_fill_parse_arg	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Array#__fpga_push1	src/array.c mrb_ary_push	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Array#__max	mrbgems/mruby-array-ext/src/array.c ary_max	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 array.rb Array#__min	mrbgems/mruby-array-ext/src/array.c ary_min	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+array.rb Array#__minmax	mrbgems/mruby-enum-ext/src/enum.c ary_minmax	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 array.rb Array#__normalize_index	mrbgems/mruby-array-ext/src/array.c ary_normalize_index		arena_restore arena_save barrier free realloc	
 array.rb Array#__product_generate	mrbgems/mruby-array-ext/src/array.c ary_product_generate	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Array#__product_next	mrbgems/mruby-array-ext/src/array.c ary_product_next	barrier free realloc	arena_restore arena_save barrier free realloc	
@@ -341,6 +343,7 @@ float.rb Object#__fpga_as_float	src/object.c mrb_ensure_float_type	arena_restore
 float.rb Object#__fpga_check_num_exact	src/numeric.c mrb_check_num_exact		arena_restore arena_save barrier free realloc	
 float.rb Object#__fpga_cmpnum	src/numeric.c cmpnum	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 float.rb Object#__fpga_cmpnum_total	src/numeric.c cmpnum_total	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+float.rb Object#__fpga_flo_floor_div	src/numeric.c flo_floor_div		arena_restore arena_save barrier free realloc	
 float.rb Object#__fpga_flo_rounding	src/numeric.c flo_rounding		arena_restore arena_save barrier free realloc	
 float.rb Object#__fpga_flo_rounding_int	src/numeric.c flo_rounding_int		arena_restore arena_save barrier free realloc	
 float.rb Object#__fpga_flo_to_i	src/numeric.c flo_to_i		arena_restore arena_save barrier free realloc	
@@ -572,6 +575,7 @@ module.rb Object#__fpga_op_GETCV	src/vm.c OP_GETCV		arena_restore arena_save bar
 module.rb Object#__fpga_op_SETCV	src/vm.c OP_SETCV		arena_restore arena_save barrier free realloc	
 module.rb Object#__fpga_scope_vis	src/class.c mrb_define_method_raw	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Object#__fpga_set_scope_vis	src/class.c vis_scope_persist	barrier	barrier	
+numeric.rb Float#remainder	mrbgems/mruby-numeric-ext/src/numeric_ext.c flo_remainder		arena_restore arena_save barrier free realloc	
 numeric.rb Integer#%	src/numeric.c int_mod	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 numeric.rb Integer#&	src/numeric.c int_and		arena_restore arena_save barrier free realloc	
 numeric.rb Integer#*	src/numeric.c int_mul	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
@@ -591,17 +595,25 @@ numeric.rb Integer#__coerce_step_counter	src/numeric.c coerce_step_counter	arena
 numeric.rb Integer#__fpga_num_shift	src/numeric.c mrb_num_shift		arena_restore arena_save barrier free realloc	
 numeric.rb Integer#__fpga_shr_s	src/numeric.c mrb_num_shift		arena_restore arena_save barrier free realloc	
 numeric.rb Integer#ceil	src/numeric.c int_ceil		arena_restore arena_save barrier free realloc	
+numeric.rb Integer#digits	mrbgems/mruby-numeric-ext/src/numeric_ext.c int_digits	barrier free realloc	arena_restore arena_save barrier free realloc	
 numeric.rb Integer#div	src/numeric.c int_idiv	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 numeric.rb Integer#divmod	src/numeric.c int_divmod	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 numeric.rb Integer#fdiv	src/numeric.c int_fdiv	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 numeric.rb Integer#floor	src/numeric.c int_floor		arena_restore arena_save barrier free realloc	
+numeric.rb Integer#gcd	mrbgems/mruby-numeric-ext/src/numeric_ext.c int_gcd		arena_restore arena_save barrier free realloc	
+numeric.rb Integer#lcm	mrbgems/mruby-numeric-ext/src/numeric_ext.c int_lcm		arena_restore arena_save barrier free realloc	
+numeric.rb Integer#pow	mrbgems/mruby-numeric-ext/src/numeric_ext.c int_powm		arena_restore arena_save barrier free realloc	
 numeric.rb Integer#quo	src/numeric.c int_quo	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+numeric.rb Integer#remainder	mrbgems/mruby-numeric-ext/src/numeric_ext.c int_remainder	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 numeric.rb Integer#round	src/numeric.c int_round		arena_restore arena_save barrier free realloc	
 numeric.rb Integer#to_s	src/numeric.c int_to_s		arena_restore arena_save barrier free realloc	
 numeric.rb Integer#truncate	src/numeric.c int_truncate		arena_restore arena_save barrier free realloc	
 numeric.rb Integer#|	src/numeric.c int_or		arena_restore arena_save barrier free realloc	
 numeric.rb Integer.__ensure	src/numeric.c int_s_ensure		arena_restore arena_save barrier free realloc	
+numeric.rb Integer.sqrt	mrbgems/mruby-numeric-ext/src/numeric_ext.c int_sqrt		arena_restore arena_save barrier free realloc	
 numeric.rb Object#__fpga_div_int_value	src/numeric.c mrb_div_int_value		arena_restore arena_save barrier free realloc	
+numeric.rb Object#__fpga_flo_remainder	mrbgems/mruby-numeric-ext/src/numeric_ext.c flo_remainder		arena_restore arena_save barrier free realloc	
+numeric.rb Object#__fpga_init_numeric_ext	mrbgems/mruby-numeric-ext/src/numeric_ext.c mrb_mruby_numeric_ext_gem_init	barrier free realloc	arena_restore arena_save barrier free realloc	
 numeric.rb Object#__fpga_int_noconv	src/numeric.c mrb_int_noconv		arena_restore arena_save barrier free realloc	
 numeric.rb Object#__fpga_int_pow	src/numeric.c mrb_int_pow		arena_restore arena_save barrier free realloc	
 numeric.rb Object#__fpga_intdivmod	src/numeric.c intdivmod		arena_restore arena_save barrier free realloc	

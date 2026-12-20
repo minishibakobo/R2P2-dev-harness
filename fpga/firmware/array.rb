@@ -174,6 +174,38 @@ class Array
     ary
   end
 
+  # C: mrbgems/mruby-enum-ext/src/enum.c ary_minmax
+  def __minmax
+    return [nil, nil] if __fpga_alen(self) == 0
+    min = __fpga_aref(self, 0)
+    max = min
+    ai = __fpga_gc_arena_save
+    i = 1
+    while i < __fpga_alen(self)
+      val = __fpga_aref(self, i)
+      max = val if __fpga_ary_cmp_ordered(val, max) > 0
+      min = val if __fpga_ary_cmp_ordered(val, min) < 0
+      __fpga_gc_arena_restore(ai)
+      __fpga_gc_protect_value(min)
+      __fpga_gc_protect_value(max)
+      i += 1
+    end
+    [min, max]
+  end
+
+  # C: mrbgems/mruby-enum-ext/src/enum.c ary_count
+  def __count(obj)
+    n = 0
+    ai = __fpga_gc_arena_save
+    i = 0
+    while i < __fpga_alen(self)
+      n += 1 if __fpga_equal(__fpga_aref(self, i), obj)
+      __fpga_gc_arena_restore(ai)
+      i += 1
+    end
+    n
+  end
+
   # C: mrbgems/mruby-array-ext/src/array.c ary_s_try_convert
   def self.try_convert(obj)
     __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 17 ? obj : nil # L:TAG_OBJ L:TT_ARRAY

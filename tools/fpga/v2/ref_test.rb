@@ -45,6 +45,12 @@ class FpgaV2RefTest < Minitest::Test
     assert_operator ref.stats[:array_alloc] + ref.stats[:op_ARRAY], :>, 0 # 空の配列は回路 (速い道) か firmware の ary_new_capa(0) が作る
   end
 
+  def test_bigint_literal_loads_and_raises_on_use
+    src = "p 1\nbegin\n  x = 4722366482869645213696\nrescue RangeError => e\n  p e.message\nend\n"
+    out, = FpgaV2::Build.run_source(src)
+    assert_equal "1\n\"integer overflow\"\n", out
+  end
+
   def test_splat_passes_more_than_255_arguments
     src = "def f(*a, **k)\n  [a.size, k.size]\nend\nx = []\ni = 0\nwhile i < 300\n  x << i\n  i += 1\nend\n" \
           "puts f(*x).inspect, f(*x, z: 1).inspect, [].push(*x).size, x.values_at(*x).last\n"

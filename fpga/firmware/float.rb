@@ -1200,6 +1200,14 @@ class Object
     [div, mod]
   end
 
+  # C: src/numeric.c flo_floor_div
+  def __fpga_flo_floor_div(x, y)
+    __fpga_raise(ZeroDivisionError, "divided by 0") if __fpga_f64_cmp(y, 0) == 0
+    f = __fpga_f64_floor(__fpga_f64_div(x, y))
+    __fpga_check_num_exact(f)
+    __fpga_flo_rounding_int(f)
+  end
+
   # (mrb_int)f を Integer に。あふれは RangeError
   # C: src/numeric.c flo_rounding_int
   def __fpga_flo_rounding_int(f)
@@ -1389,11 +1397,7 @@ class Float
 
   # C: src/numeric.c flo_idiv
   def div(y)
-    x = __fpga_int(self)
-    __fpga_check_num_exact(x)
-    y = __fpga_as_int(y)
-    __fpga_raise(RangeError, "integer overflow in div") unless __fpga_fixable_float(x) # mrb_int_overflow
-    __fpga_div_int_value(__fpga_f64_to_int(x), y)
+    __fpga_flo_floor_div(__fpga_int(self), __fpga_as_float(y))
   end
 
   # C: src/numeric.c flo_add
