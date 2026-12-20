@@ -2074,6 +2074,265 @@ class String
     return self if __fpga_str_tr(self, p1, p2, true)
     nil
   end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_squeeze_m
+  def squeeze(*args)
+    __fpga_check_argc(args, 0, 1)
+    pat = __fpga_alen(args) > 0 ? __fpga_aref(args, 0) : nil
+    __fpga_ensure_string_type(pat) if __fpga_alen(args) > 0
+    dup = __fpga_str_dup(self)
+    __fpga_str_filter(dup, pat, true)
+    dup
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_squeeze_bang
+  def squeeze!(*args)
+    __fpga_check_argc(args, 0, 1)
+    pat = __fpga_alen(args) > 0 ? __fpga_aref(args, 0) : nil
+    __fpga_ensure_string_type(pat) if __fpga_alen(args) > 0
+    return self if __fpga_str_filter(self, pat, true)
+    nil
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_delete_m
+  def delete(pat)
+    __fpga_ensure_string_type(pat)
+    dup = __fpga_str_dup(self)
+    __fpga_str_filter(dup, pat, false)
+    dup
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_delete_bang
+  def delete!(pat)
+    __fpga_ensure_string_type(pat)
+    return self if __fpga_str_filter(self, pat, false)
+    nil
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_swapcase_bang
+  def swapcase!
+    __fpga_str_swapcase_bang(self)
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_swapcase
+  def swapcase
+    str = __fpga_str_dup(self)
+    __fpga_str_swapcase_bang(str)
+    str
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_casecmp
+  def casecmp(str)
+    __fpga_str_casecmp(self, str)
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_casecmp_p
+  def casecmp?(other)
+    return nil unless __fpga_tag(other) == 7 && __fpga_tt(__fpga_addr(other)) == 18 # L:TAG_OBJ L:TT_STRING
+    if !__fpga_str_single_byte_p(self) || !__fpga_str_single_byte_p(other)
+      a = __fpga_str_dup(self)
+      b = __fpga_str_dup(other)
+      __fpga_str_fold_ascii(a) if __fpga_str_case_convert_unicode(a, 4) < 0
+      __fpga_str_fold_ascii(b) if __fpga_str_case_convert_unicode(b, 4) < 0
+      return __fpga_str_equal(a, b)
+    end
+    __fpga_str_casecmp(self, other) == 0
+  end
+end
+
+class Object
+  # C: mrbgems/mruby-string-ext/src/string.c str_casecmp
+  def __fpga_str_casecmp(str1, str)
+    return nil unless __fpga_tag(str) == 7 && __fpga_tt(__fpga_addr(str)) == 18 # L:TAG_OBJ L:TT_STRING
+    s1 = __fpga_addr(str1)
+    s2 = __fpga_addr(str)
+    len1 = __fpga_ld32(s1 + 8) # L:S_LEN
+    len2 = __fpga_ld32(s2 + 8) # L:S_LEN
+    len = len1 < len2 ? len1 : len2
+    p1 = __fpga_ld32(s1 + 16) # L:S_PTR
+    p2 = __fpga_ld32(s2 + 16) # L:S_PTR
+    return 0 if p1 == p2
+    i = 0
+    while i < len
+      c1 = __fpga_ld8(p1 + i)
+      c2 = __fpga_ld8(p2 + i)
+      c1 = __fpga_tolower(c1) if c1 < 128 && __fpga_isupper(c1)
+      c2 = __fpga_tolower(c2) if c2 < 128 && __fpga_isupper(c2)
+      return 1 if c1 > c2
+      return -1 if c1 < c2
+      i += 1
+    end
+    return 0 if len1 == len2
+    len1 > len2 ? 1 : -1
+  end
+end
+
+class String
+  # C: mrbgems/mruby-string-ext/src/string.c str_lines
+  def __lines
+    s = __fpga_addr(self)
+    b = __fpga_ld32(s + 16) # L:S_PTR
+    p = b
+    e = b + __fpga_ld32(s + 8) # L:S_LEN
+    result = []
+    ai = __fpga_gc_arena_save
+    while p < e
+      t = p
+      p += 1 while p < e && __fpga_ld8(p) != 10
+      p += 1 if p < e && __fpga_ld8(p) == 10
+      line = __fpga_str_new(t, p - t)
+      __fpga_str_enc_copy(line, self)
+      result.__fpga_push1(line)
+      __fpga_gc_arena_restore(ai)
+    end
+    result
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_del_prefix_bang
+  def delete_prefix!(prefix)
+    __fpga_ensure_string_type(prefix)
+    s = __fpga_addr(self)
+    slen = __fpga_ld32(s + 8) # L:S_LEN
+    plen = __fpga_ld32(__fpga_addr(prefix) + 8) # L:S_LEN
+    return nil if plen > slen
+    return nil unless __fpga_memcmp(__fpga_ld32(s + 16), __fpga_ld32(__fpga_addr(prefix) + 16), plen) == 0 # L:S_PTR
+    __fpga_check_frozen(s)
+    __fpga_str_modify(s)
+    ptr = __fpga_ld32(s + 16) # L:S_PTR
+    __fpga_copy(ptr, ptr + plen, slen - plen)
+    __fpga_st32(s + 8, slen - plen) # L:S_LEN
+    __fpga_st8(ptr + slen - plen, 0)
+    self
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_del_prefix
+  def delete_prefix(prefix)
+    __fpga_ensure_string_type(prefix)
+    s = __fpga_addr(self)
+    slen = __fpga_ld32(s + 8) # L:S_LEN
+    plen = __fpga_ld32(__fpga_addr(prefix) + 8) # L:S_LEN
+    return __fpga_str_dup(self) if plen > slen
+    return __fpga_str_dup(self) unless __fpga_memcmp(__fpga_ld32(s + 16), __fpga_ld32(__fpga_addr(prefix) + 16), plen) == 0 # L:S_PTR
+    __fpga_str_byte_subseq(self, plen, slen - plen)
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_del_suffix_bang
+  def delete_suffix!(suffix)
+    __fpga_ensure_string_type(suffix)
+    s = __fpga_addr(self)
+    __fpga_check_frozen(s)
+    slen = __fpga_ld32(s + 8) # L:S_LEN
+    plen = __fpga_ld32(__fpga_addr(suffix) + 8) # L:S_LEN
+    return nil if plen > slen
+    return nil unless __fpga_memcmp(__fpga_ld32(s + 16) + (slen - plen), __fpga_ld32(__fpga_addr(suffix) + 16), plen) == 0 # L:S_PTR
+    __fpga_st32(s + 8, slen - plen) # L:S_LEN
+    __fpga_st8(__fpga_ld32(s + 16) + slen - plen, 0) # L:S_PTR
+    self
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_del_suffix
+  def delete_suffix(suffix)
+    __fpga_ensure_string_type(suffix)
+    s = __fpga_addr(self)
+    slen = __fpga_ld32(s + 8) # L:S_LEN
+    plen = __fpga_ld32(__fpga_addr(suffix) + 8) # L:S_LEN
+    return __fpga_str_dup(self) if plen > slen
+    return __fpga_str_dup(self) unless __fpga_memcmp(__fpga_ld32(s + 16) + (slen - plen), __fpga_ld32(__fpga_addr(suffix) + 16), plen) == 0 # L:S_PTR
+    __fpga_str_byte_subseq(self, 0, slen - plen)
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_count
+  def count(v_pat)
+    __fpga_ensure_string_type(v_pat)
+    __fpga_tr_validate(self)
+    pat = __fpga_tr_parse_pattern(v_pat, true)
+    s = __fpga_addr(self)
+    p = __fpga_ld32(s + 16) # L:S_PTR
+    e = p + __fpga_ld32(s + 8) # L:S_LEN
+    count = 0
+    while p < e
+      r = __fpga_tr_next(p, e, __fpga_str_binary_p(self))
+      p = __fpga_aref(r, 1)
+      count += 1 if __fpga_tr_matches(pat, __fpga_aref(r, 0))
+    end
+    count
+  end
+end
+
+class Object
+  # C: mrbgems/mruby-string-ext/src/string.c str_swapcase_bang
+  def __fpga_str_swapcase_bang(str)
+    uc = __fpga_str_case_convert_unicode(str, 3)
+    return uc == 1 ? str : nil if uc >= 0
+    modify = false
+    s = __fpga_addr(str)
+    __fpga_str_modify(s)
+    p = __fpga_ld32(s + 16) # L:S_PTR
+    pend = p + __fpga_ld32(s + 8) # L:S_LEN
+    while p < pend
+      c = __fpga_ld8(p)
+      if __fpga_isupper(c)
+        __fpga_st8(p, __fpga_tolower(c))
+        modify = true
+      elsif __fpga_islower(c)
+        __fpga_st8(p, __fpga_toupper(c))
+        modify = true
+      end
+      p += 1
+    end
+    modify ? str : nil
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_fold_ascii
+  def __fpga_str_fold_ascii(str)
+    s = __fpga_addr(str)
+    __fpga_str_modify(s)
+    p = __fpga_ld32(s + 16) # L:S_PTR
+    pend = p + __fpga_ld32(s + 8) # L:S_LEN
+    while p < pend
+      __fpga_st8(p, __fpga_tolower(__fpga_ld8(p))) if __fpga_isupper(__fpga_ld8(p))
+      p += 1
+    end
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c tr_matches
+  def __fpga_tr_matches(pat, ch)
+    if ch < 256
+      found = __fpga_and(__fpga_ld8(__fpga_aref(pat, 1) + __fpga_shr(ch, 3)), __fpga_shl(1, __fpga_and(ch, 7))) != 0
+      return found != __fpga_aref(pat, 2)
+    end
+    __fpga_tr_find_character(pat, ch) >= 0
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_filter
+  def __fpga_str_filter(str, v_pat, squeeze)
+    __fpga_check_frozen(__fpga_addr(str))
+    __fpga_tr_validate(str)
+    has_pattern = __fpga_tag(v_pat) > 0 # L:TAG_NIL
+    pat = has_pattern ? __fpga_tr_parse_pattern(v_pat, true) : nil
+    result = __fpga_str_new(0, 0)
+    __fpga_str_enc_copy(result, str)
+    changed = false
+    last = -1
+    s = __fpga_addr(str)
+    p = __fpga_ld32(s + 16) # L:S_PTR
+    e = p + __fpga_ld32(s + 8) # L:S_LEN
+    while p < e
+      start = p
+      r = __fpga_tr_next(p, e, __fpga_str_binary_p(str))
+      ch = __fpga_aref(r, 0)
+      p = __fpga_aref(r, 1)
+      matches = !has_pattern || __fpga_tr_matches(pat, ch)
+      if matches && (!squeeze || ch == last)
+        changed = true
+      else
+        __fpga_str_cat(result, start, p - start)
+      end
+      last = ch
+    end
+    __fpga_tr_commit(str, result) if changed
+    changed
+  end
 end
 
 class Object
