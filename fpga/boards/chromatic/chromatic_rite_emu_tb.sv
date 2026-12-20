@@ -62,7 +62,7 @@ module chromatic_rite_emu_tb;
     if (cap_on && gb_lcd_clkena) begin
       if (cap_n == 0) begin
         cap_c = hcyc - cap_start - 92 * 4;
-        if (cap_c < -24 || cap_c > -16) cap_bad <= 1'b1;
+        if (cap_c < 16 || cap_c > 24) cap_bad <= 1'b1;
       end
       if (hcyc - cap_start !== (cap_n / 160) * 456 * 4 + (92 + cap_n % 160) * 4 + cap_c) cap_bad <= 1'b1;
       if (cap_n % 2560 == 0) row_ms[cap_n / 2560] = dut.core.ms_now;

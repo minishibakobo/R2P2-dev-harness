@@ -25,7 +25,7 @@
 module rite_core
   import rite_image_pkg::*;
 #(
-  parameter int ROM_BYTES = 4096,
+  parameter int ROM_BYTES = 8192,
   parameter     ROM_FILE  = "",     // $readmemh の file (1 行 1 バイト)。型を付けると Icarus が渡せない
   parameter int MS_CYCLES = 50_000  // 1 ms の cycle 数 (CLOCK_50 なら 50,000)
 ) (

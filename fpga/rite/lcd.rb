@@ -42,7 +42,6 @@ sleep_ms 4
 down = GPIO.new(5, GPIO::IN)
 left = GPIO.new(6, GPIO::IN)
 right = GPIO.new(7, GPIO::IN)
-menu = GPIO.new(8, GPIO::IN)
 sleep_ms 4
 one = 1
 @n = 0
@@ -57,7 +56,6 @@ loop do
   put_key(5, down, 68)
   put_key(6, left, 76)
   put_key(7, right, 82)
-  put_key(8, menu, 77)
   if a.read == 1
     led.write(0)
   else
