@@ -691,7 +691,7 @@ fpga/corpus/*.rb --mrbc--> .mrb --mrb2rom.rb (PicoRuby)--> ROM (48bit/命令, $r
 | `rake fpga:rite:hex` | `fpga/rtl/rite_image_pkg.sv` (起動の像の番号) と `fpga/rite/*.hex` (ROM 8,192 バイト: 起動の像、mrblib の `kernel.rb` と `gpio.rb`、`.rb` を mrbc した `.mrb` を並べたもの) と `*.pins` (host の pin と lcd の行。`.stim` があればそれで駆動した列。`rite_core_tb` の既定の期待値は `blink.pins`) を作り直す |
 | `rake fpga:rite:build[src]` | `rite_core`をPERIDOT-Air向けにQuartusで合成する (USER_LED[0] = pin 28、USER_LED[1] = error)。`.svf`と`.rbf`を作る。SRAMへの書き込みは`rake fpga:flash`、設定用フラッシュへは`rake fpga:flash:epcq`。R3のLチカを実機で確認した (SRAMは2026-10-11、設定用フラッシュからの起動は2026-10-25、下記)。Quartusは`PATH="$PWD/tools/fpga/container:$PATH"`を付けて呼ぶ |
 
-**並べて回す (`FPGA_JOBS`)。** `test:fpga` (ファイルごと)、`fpga:corpus` / `corpus:check` (1 本ごとの mrbc と変換器)、`fpga:tb` ((tb, シミュレーター) ごと)、`fpga:check` / `fpga:gap` / `fpga:emu:check` (1 本ごと)、`fpga:fuzz` (1 本ごと。program は親が seed の rng の順に作るので、seed ごとの program の列と要約は1本ずつ回した時と同じ) は CPU の数だけ並べて回す (`tools/fpga/parallel.rb`)。本数は `FPGA_JOBS` (既定は CPU の数、1 ならその場で順に)。出力は1本ずつ回した時と同じ順にまとめて出す。シミュレーションの実行ファイル (mrb_run_tb、board_emu) は並べる前に親が build する。1つの rake の中で並べるので、同じ worktree で rake の check / gap / fuzz を2つ同時に走らせない (build の dir を取り合う) は変わらない。**長い物から始める (2026-12-17):** 各タスクは 1 本ごとの所要時間を `build/fpga/timings.json` に残し、次の回は長い順に投入する (記録の無い物は先頭)。一番長い 1 本 (accept の string、Icarus の peridot_air_top_tb) が最後に始まって尾を引くのを防ぐ。前回の accept の時間で見積もると 4 並列で 933 秒 → 706 秒。**並べる本数は機械ごとに決める:** `FPGA_JOBS` が無ければ min(CPU の数、Linux の cgroup の CPU の割り当て、使える記憶 / 300 MB) (accept の 1 file の実測は 61 MB)。container (開発用、Gowin、Lean、Quartus) の CPU の既定もホストの CPU の数。`rake fpga:doctor` が本数と YJIT の有無を出す。**YJIT:** Ruby が YJIT 付きなら、rake の中と `test:fpga` の子の ruby で有効にする。accept の kernel の参照は 32.7 秒 → 13.3 秒 (約 2.5 倍、結果は同じ、2026-12-17)。YJIT 付きの Ruby は rustc がある所で build する (Mac は `ruby --yjit -e 1` で確かめる。cloud の container は `tools/cloud/setup_yjit.sh` で 3.3.6 を YJIT 付きで build して `/usr/local/bin` の ruby をそこへ向ける。source は cache.ruby-lang.org から落とすので環境の許可 host に要る (github の archive は proxy に拒まれる)。cloud の accept の 2 file で 488 秒 → 269 秒、全数で約 26 分、2026-12-19)
+**並べて回す (`FPGA_JOBS`)。** `test:fpga` (ファイルごと)、`fpga:corpus` / `corpus:check` (1 本ごとの mrbc と変換器)、`fpga:tb` ((tb, シミュレーター) ごと)、`fpga:check` / `fpga:gap` / `fpga:emu:check` (1 本ごと)、`fpga:fuzz` (1 本ごと。program は親が seed の rng の順に作るので、seed ごとの program の列と要約は1本ずつ回した時と同じ) は CPU の数だけ並べて回す (`tools/fpga/parallel.rb`)。本数は `FPGA_JOBS` (既定は CPU の数、1 ならその場で順に)。出力は1本ずつ回した時と同じ順にまとめて出す。シミュレーションの実行ファイル (mrb_run_tb、board_emu) は並べる前に親が build する。1つの rake の中で並べるので、同じ worktree で rake の check / gap / fuzz を2つ同時に走らせない (build の dir を取り合う) は変わらない。**長い物から始める (2026-12-17):** 各タスクは 1 本ごとの所要時間を `build/fpga/timings.json` に残し、次の回は長い順に投入する (記録の無い物は先頭)。一番長い 1 本 (accept の string、Icarus の peridot_air_top_tb) が最後に始まって尾を引くのを防ぐ。前回の accept の時間で見積もると 4 並列で 933 秒 → 706 秒。**並べる本数は機械ごとに決める:** `FPGA_JOBS` が無ければ min(CPU の数、Linux の cgroup の CPU の割り当て、使える記憶 / 300 MB) (accept の 1 file の実測は 61 MB)。container (開発用、Gowin、Lean、Quartus) の CPU の既定もホストの CPU の数。`rake fpga:doctor` が本数と YJIT の有無を出す。**YJIT:** Ruby が YJIT 付きなら、rake の中と `test:fpga` の子の ruby で有効にする。accept の kernel の参照は 32.7 秒 → 13.3 秒 (約 2.5 倍、結果は同じ、2026-12-17)。YJIT 付きの Ruby は rustc がある所で build する。版は repo の `.ruby-version` で、CI の setup-ruby、cloud の `tools/cloud/setup_yjit.sh`、Mac の rbenv が同じ版を読む (Mac は `RUBY_CONFIGURE_OPTS=--enable-yjit` を付けて rbenv install し、`ruby --yjit -e 1` で確かめる。cloud の container は `tools/cloud/setup_yjit.sh` が `tools/cloud/ruby-build/<版>` の定義で YJIT 付きで build して `/usr/local/bin` の ruby をそこへ向ける。cloud の ruby-build は新しい版の定義を持たないことがあるので、定義は repo に置く。source は cache.ruby-lang.org から落とすので環境の許可 host に要る (github の archive は proxy に拒まれる)。cloud の accept の 2 file で 488 秒 → 269 秒、全数で約 26 分、2026-12-19)
 
 `fpga:test` は `vendor/picoruby` 無しで回る (コーパスの `.mrb` と ROM を commit してあるため)。`rake test` には含まれない。
 picoruby (host VM) が要るのは変換器を走らせる `fpga:rom` / `fpga:run` / `fpga:build` / `fpga:corpus`。この VM は
@@ -1421,6 +1421,32 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 - **rite_core のボタン (反復 C2、版 18.12。板で A を押す間だけ緑が点くのを user が目視、2026-12-20):** top.v が `button_debouncer` (gClk、公式のまま) で揃えて MCU のボタンと OR した `BTN_*` (押すと 1) を、wrapper が pClk の 2 段の flop で受け、rite_core の pin 0〜8 (A、B、SEL、START、UP、DOWN、LEFT、RIGHT、MENU) を外から駆動する (`ext_drive` / `ext_level`)。入力のピンの水準は、駆動されていればその値、いなければ 1 (rite_core に pull_down は無い)。板では pin 0〜8 がいつも駆動されているので、Chromatic に載せる `.rb` の `.stim` は ms 0 で pin 0〜8 を 0 (離した状態) にする。ROM は `fpga/rite/button.rb` (A の水準を 20 ms ごとに緑の pin 28 に写す。焼くのは `rake chromatic:build:rite[fpga/rite/button.rb]`)。reset が解けてから `GPIO.new(28, GPIO::OUT)` までの ms 0 の間は pin 28 が入力で 1 なので、緑が一瞬点く。blink を焼くのは `rake chromatic:build:rite[fpga/rite/blink.rb]`
 - **rite_core の画面 (反復 C3、`rake chromatic:build:rite` の既定、版 18.12。板で文字と数え上げが出て、A と START で表示が変わるのを確かめた、2026-12-20):** mruby から `LCD.put(x, y, c)` (x は 0〜19、y は 0〜8、c は下位 8 bit の文字の番号。範囲の外は何もしない) が 20×9 の文字の表に書く。表は `fpga/boards/chromatic/chromatic_rite_video.sv` の BSRAM で、pClk で書き hClk で読む。文字は Shinonome の 8×16 の ASCII (0x20〜0x7e、Public Domain) で、`rake chromatic:font` が `vendor/picoruby` の BDF から `fpga/boards/chromatic/font8x16.hex` に生成し、`chromatic:build:rite` が `src/rite/` に写して `$readmemh` で読む。wrapper は EMU と同じ `gb_lcd_*` を出す (hClk 16.777 MHz の 4 clock に 1 dot、1 行 456 dot で 154 行、うち 160 dot × 144 行が画素で、vsync は 0 行目の dot 5 で立つ)。これを公式の ST7785 の経路 (暗号化 IP を通らない) がそのまま LCD に出す。画面を出すため `o_emulator_reset` は rite_core の reset 中だけ 1 (top.v の `appear_off` が LCD を黒にして backlight を消す。pClk の `rst_sync[1]` の反転で、変わるのは reset が解ける時だけ)、`boot_rom_enabled` は 0 (1 だと backlight の PWM が 0 のまま、top.v 811 行)。ROM は 8 KB (`ROM_BYTES` = 8192)。ROM は `fpga/rite/lcd.rb` (「RITE CORE」と 16 進の数え上げ、ボタンの状態を出し、A を押す間は緑が消える)。`chromatic_rite_emu_tb` が wrapper の出力から 1 フレームを取り、Ruby で描いた期待の画像と画素ごとに合うのを `rake test:chromatic` で見る
 - **暗号化 IP:** `pragma protect` の file は 6 本 (USB の softphy と device controller、fifo_video、color_space_convertor、`fifo1k`、BSP の UART の `fixed_point_divider`)。bitstream は配布しない。BSP には VHDL もあり、Verilator / Icarus で BSP 全体は回らない
+
+### Chromatic の装置の番地 (rite_core と v2 の約束)
+
+rite_core と v2 は、Chromatic の装置を同じ番地の表で触る。mruby から見た装置の意味を 2 つの core で 1 つにし、host の板のモデルと比べ方の行を共有するため。表は v2 の板のモデル ([S7 の計画の「板のモデル」](superpowers/plans/2026-09-28-fpga-v2-s7-gems.md)、`tools/fpga/v2/layout.rb` の `MMIO_*`) の番地をそのまま使い、画面と音を足したもの。
+
+| 番地 | 名前 | 読む | 書く |
+|---|---|---|---|
+| 0x0400_0000 | `MMIO_GPIO_OUT` | 出力の latch (bit n = pin n) | latch |
+| 0x0400_0004 | `MMIO_GPIO_DIR` | 向き (1 = 出力) | 向き |
+| 0x0400_0008 | `MMIO_GPIO_IN` | ピンの値 | — |
+| 0x0400_000C | `MMIO_GPIO_PULL_UP` | pull up の bit | pull up |
+| 0x0400_0010 | `MMIO_GPIO_PULL_DOWN` | pull down の bit | pull down |
+| 0x0400_0020 | `MMIO_TIMER_TICKS` | 電源投入からの tick の数 (下 32 bit。1 tick は `MRB_TICK_UNIT` の 4 ms) | — |
+| 0x0400_0024 | `MMIO_WFI` | — | 次の tick まで待ち、tick の割り込みを立てる |
+| 0x0400_0028 | `MMIO_IRQ` | 立っている割り込み (bit 0 = tick) | 1 を書いた bit を下ろす |
+| 0x0400_002C | `MMIO_RNG` | 読むたびに次の 32 bit の乱数 | — |
+| 0x0400_0100 | `MMIO_LCD_PUT` | — | `LCD.put(x, y, c)`: bit 0〜7 が x、8〜15 が y、16〜23 が c。x が 0〜19、y が 0〜8 の外は何もしない |
+| 0x0400_0200 | `MMIO_PSG_SELECT` | — | `PSG::Driver.select_pwm(left, right)`: bit 0〜7 が left、8〜15 が right。音源を `reset_psg` の状態から始める |
+| 0x0400_0204 | `MMIO_PSG_REG` | — | `PSG::Driver#send_reg(reg, val)`: bit 0〜7 が reg、8〜15 が val |
+| 0x0400_0208 | `MMIO_PSG_MUTE` | — | `PSG::Driver#mute(tr, flag)`: bit 0〜7 が tr、8〜15 が flag |
+
+- **ピン:** pin 0〜8 はボタン (A、B、SEL、START、UP、DOWN、LEFT、RIGHT、MENU。押すと 1、板がいつも駆動する)、pin 28 は底面の緑の LED (1 で点く)。MENU は公式の firmware のもので、program の入力に数えない
+- **音:** `send_reg` と `mute` の 3 つ目の引数 (tick の遅れ) は 0 だけで、書いた時に音源に効く
+- **比べ方の行:** host の板のモデルは、書き込みを `pin <ms> <pin> <0|1>`、`lcd <ms> <x> <y> <c>`、`psg <ms> init <left> <right>`、`psg <ms> reg <reg> <val>`、`psg <ms> mute <tr> <flag>` の行にして出た順に並べる。rite_core と v2 は同じ行で host と比べる
+- **変え方:** 表は約束で、変えるのはそれだけの PR (CLAUDE.md の「並行開発」)。番地は空いた所に足し、在る番地の意味は変えない
+- **使う所:** v2 は GPIO・時計・乱数をこの番地で触る (firmware の mruby ソースコードが `__fpga_ld32` / `__fpga_st32` で)。rite_core は C の関数を回路で持ち、反復 C3b で装置への口を 1 本の bus (番地、書く値、書く、読む値) にして、wrapper が番地で装置に振る ([Chromatic の計画](superpowers/plans/2026-12-16-chromatic-rite.md))。rite_core の `sleep_ms` の時計は回路の中にあり、番地には出さない
 
 ### ボードエミュレーター
 
