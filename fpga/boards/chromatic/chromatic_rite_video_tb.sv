@@ -108,6 +108,7 @@ module chromatic_rite_video_tb;
     if (gb_lcd_on !== 1'b1) fail("gb_lcd_on is not 1");
     if (gb_lcd_vsync && !vs_prev) begin
       finish_frame();
+      if (gb_lcd_mode !== 2'd1) fail($sformatf("vsync rises in mode %0d, expected vblank (mode 1) before line 0's mode[1] rise", gb_lcd_mode));
       frames <= frames + 1;
       in_frame <= 1'b1;
       rise_t <= tcount;

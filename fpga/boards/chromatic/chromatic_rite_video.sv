@@ -24,7 +24,7 @@ module chromatic_rite_video #(
   localparam int FIRST_PIXEL    = 92;
   localparam int PIXELS         = 160;
   localparam int MODE3_END      = 252;
-  localparam int VSYNC_DOT      = 5;
+  localparam int VSYNC_DOT      = 451;
 
   logic [7:0] tiles [0:255];
   logic [7:0] font  [0:2047];
@@ -79,7 +79,8 @@ module chromatic_rite_video #(
       else if (dot < 9'(MODE2_END))  gb_lcd_mode <= 2'd2;
       else if (dot < 9'(MODE3_END))  gb_lcd_mode <= 2'd3;
       else                           gb_lcd_mode <= 2'd0;
-      gb_lcd_vsync <= (line == 8'd0 && dot >= 9'(VSYNC_DOT)) || (line == 8'd1 && dot < 9'(VSYNC_DOT));
+      if (line == 8'(LINES_PER_FRAME - 1) && dot == 9'(VSYNC_DOT)) gb_lcd_vsync <= 1'b1;
+      else if (line == 8'd0 && dot == 9'(VSYNC_DOT))                gb_lcd_vsync <= 1'b0;
       if (dot == 9'(DOTS_PER_LINE - 1)) begin
         dot  <= 9'd0;
         line <= (line == 8'(LINES_PER_FRAME - 1)) ? 8'd0 : line + 8'd1;
