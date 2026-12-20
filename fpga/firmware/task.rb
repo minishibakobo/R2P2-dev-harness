@@ -868,19 +868,32 @@ class Object
     nil
   end
 
-  # task の stack を指している env を閉じる (task の stack が無くなる前に)。svar は無い (D132)
-  # C: src/vm.c mrb_env_detach_all (D132)
-  def __fpga_env_detach_all(c)
-    base = __fpga_ld32(c + 16) # L:CTX_CIBASE
-    ci = __fpga_ld32(c + 12) # L:CTX_CI
-    return nil if base == 0 || ci == 0
-    while ci >= base
-      e = __fpga_ci_env(ci)
-      __fpga_env_unshare(e, true) if e > 0 && __fpga_object_dead_p(e) == false && __fpga_ld32(e + 12) > 0 # L:E_CXT MRB_ENV_ONSTACK_P
-      ci -= 64 # L:CI_SIZE
+# task の stack を指している env を閉じる (task の stack が無くなる前に)。各フレームの svar の入れ物を持たせる (resolve は TRUE)
+# C: src/vm.c mrb_env_detach_all
+def __fpga_env_detach_all(c)
+  base = __fpga_ld32(c + 16) # L:CTX_CIBASE
+  ci = __fpga_ld32(c + 12) # L:CTX_CI
+  return nil if base == 0 || ci == 0
+  gc_was = __fpga_image(1061) # L:IMG_gc_disabled
+  __fpga_st32(1061 * 4, 1) # L:IMG_gc_disabled L:WORD
+  while ci >= base
+    e = __fpga_ci_env(ci)
+    if e > 0 && __fpga_object_dead_p(e) == false && __fpga_ld32(e + 12) > 0 # L:E_CXT MRB_ENV_ONSTACK_P
+      sv = 0
+      unless ci == base
+        sv = __fpga_ci_svar(c, ci)
+        if sv == 0
+          sv = __fpga_svar_frame_container(c, ci)
+          sv = 0 if sv > 0 && __fpga_tt(sv) == 20 && __fpga_object_dead_p(sv) # L:TT_ENV
+        end
+      end
+      __fpga_env_detach(e, sv, true)
     end
-    nil
+    ci -= 64 # L:CI_SIZE
   end
+  __fpga_st32(1061 * 4, gc_was) # L:IMG_gc_disabled L:WORD
+  nil
+end
 
   # mrb_task_type の dfree。main の task は GC の登録を外さない (mrb_close の中)
   # C: mrbgems/mruby-task/src/task.c mrb_task_free
@@ -889,6 +902,7 @@ class Object
     __fpga_gc_unregister(__fpga_ldv(t + 40)) unless t == __fpga_image(1104) # L:TK_SELF L:IMG_task_main_task
     __fpga_free(__fpga_ld32(t + 72 + 4)) # L:TK_C L:CTX_STBASE
     __fpga_free(__fpga_ld32(t + 72 + 16)) # L:TK_C L:CTX_CIBASE
+    __fpga_free(__fpga_ld32(t + 72 + 24)) # L:TK_C L:CTX_SVARS
     __fpga_free(t)
     nil
   end

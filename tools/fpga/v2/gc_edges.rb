@@ -85,6 +85,8 @@ module FpgaV2
       e = (stack - stbase) / VALUE + nregs
       (0...e).each { |i| r << obj_of(ref.rv(stbase + i * VALUE)) }
       (cibase..top).step(CI_SIZE) { |ci| r << ref.r32(ci + CI_PROC) << ref.r32(ci + CI_U) }
+      sv = ref.r32(c + CTX_SVARS) # the frames' special variables (mrb_ci_svar)
+      (0..(top - cibase) / CI_SIZE).each { |i| r << ref.r32(sv + i * WORD) } unless sv.zero?
       r << ref.r32(c + CTX_FIB)
       r.compact
     end
@@ -123,6 +125,7 @@ module FpgaV2
       when TT[:ENV] # C: gc_mark_children MRB_TT_ENV
         len = (f >> H_FLAGS_SHIFT) & 0xFF
         ch += (0...len).map { |i| obj_of(ref.rv(ref.r32(o + E_STACK) + i * VALUE)) }
+        ch << obj_of(ref.rv(ref.r32(o + E_STACK) + len * VALUE)) if f.anybits?(ENV_SVAR) # the escaped scope's container (MRB_ENV_SVAR_SLOT)
       when TT[:ARRAY], TT[:STRUCT] # C: gc_mark_children MRB_TT_ARRAY
         ch += (0...ref.r32(o + A_LEN)).map { |i| obj_of(ref.rv(ref.r32(o + A_PTR) + i * VALUE)) }
       when TT[:HASH] # C: gc_mark_children MRB_TT_HASH
@@ -133,6 +136,9 @@ module FpgaV2
           e = ref.r32(o + RG_EDGES)
           ch << obj_of(ref.rv(e)) << obj_of(ref.rv(e + VALUE))
         end
+      when TT[:SVAR] # C: gc_mark_children MRB_TT_SVAR
+        slots = ref.r32(o + SV_SLOTS)
+        ch += (0...MRB_SVAR_MAX).map { |i| obj_of(ref.rv(slots + i * VALUE)) } unless slots.zero?
       when TT[:BREAK] # C: gc_mark_children MRB_TT_BREAK
         ch << obj_of(ref.rv(o + BRK_VAL))
       when TT[:EXCEPTION] # C: gc_mark_children MRB_TT_EXCEPTION

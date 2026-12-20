@@ -176,6 +176,52 @@ class String
   end
 
   # BINARY の写し
+# C: mrbgems/mruby-string-ext/src/string.c mrb_str_slice_bang
+def slice!(arg1, arg2 = __fpga_undef)
+  __fpga_check_frozen(__fpga_addr(self))
+  str_len = __fpga_str_char_len(self)
+  if __fpga_tag(arg2) == 6 # L:TAG_UNDEF argc == 1
+    if __fpga_tag(arg1) == 7 && __fpga_tt(__fpga_addr(arg1)) == 18 # L:TAG_OBJ L:TT_STRING
+      return nil unless __fpga_str_valid_encoding_p(arg1) # see String#index: a needle that spells no character is found nowhere
+      pos = __fpga_str_index(self, __fpga_ld32(__fpga_addr(arg1) + 16), __fpga_ld32(__fpga_addr(arg1) + 8), 0) # L:S_PTR L:S_LEN
+      return nil if pos == -1
+      beg = __fpga_str_byte_to_char(self, pos)
+      return nil if beg < 0
+      len = __fpga_str_char_len(arg1)
+    elsif __fpga_tag(arg1) == 7 && __fpga_tt(__fpga_addr(arg1)) == 19 # L:TAG_OBJ L:TT_RANGE mrb_range_p
+      bl = __fpga_range_beg_len(arg1, str_len, true)
+      return nil unless bl # MRB_RANGE_OK でない
+      beg, len = bl
+    else
+      beg = __fpga_as_int(arg1)
+      beg += str_len if beg < 0
+      return nil if beg < 0 || beg >= str_len
+      len = 1
+    end
+  else
+    beg = __fpga_as_int(arg1)
+    len = __fpga_as_int(arg2)
+    beg += str_len if beg < 0
+    return nil if len < 0
+    return nil if beg < 0 || beg > str_len
+  end
+  return nil if beg > str_len
+  len = str_len - beg if __fpga_int_add_overflow(beg, len) || beg + len > str_len
+  len = 0 if len < 0
+  byte_beg = __fpga_str_char_to_byte(self, 0, beg)
+  byte_len = __fpga_str_char_to_byte(self, byte_beg, len)
+  slen = __fpga_ld32(__fpga_addr(self) + 8) # L:S_LEN
+  return nil if byte_beg < 0 || byte_beg > slen || __fpga_int_add_overflow(byte_beg, byte_len) || byte_beg + byte_len > slen
+  ptr = __fpga_ld32(__fpga_addr(self) + 16) # L:S_PTR
+  result = __fpga_str_new(ptr + byte_beg, byte_len)
+  __fpga_str_enc_copy(result, self) # RSTR_ENC_COPY
+  __fpga_str_modify(__fpga_addr(self))
+  ptr = __fpga_ld32(__fpga_addr(self) + 16) # L:S_PTR
+  __fpga_move(ptr + byte_beg, ptr + byte_beg + byte_len, slen - byte_beg - byte_len)
+  __fpga_st32(__fpga_addr(self) + 8, slen - byte_len) # L:S_LEN RSTR_SET_LEN
+  result
+end
+
   # C: mrbgems/mruby-string-ext/src/string.c str_b
   def b
     str = __fpga_str_dup(self)

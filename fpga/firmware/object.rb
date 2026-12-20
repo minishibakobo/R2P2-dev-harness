@@ -581,6 +581,9 @@ class Object
     return "Task::Queue" if type == 3 # L:DATA_TYPE_TASK_QUEUE mrb_task_queue_type
     return "Time" if type == 4 # L:DATA_TYPE_TIME mrb_time_type
     return "TimeMethods" if type == 5 # L:DATA_TYPE_TIME_METHODS mrb_time_methods_type
+    return "picorb_regexp" if type == 6 # L:DATA_TYPE_REGEXP regexp_type
+    return "picorb_match_data" if type == 7 # L:DATA_TYPE_MATCH_DATA match_data_type
+    return "gv_virtual" if type == 8 # L:DATA_TYPE_GV_VIRTUAL gv_virtual_type
     ""
   end
 
@@ -591,5 +594,8 @@ class Object
     __fpga_task_free(ptr) if type == 2 # L:DATA_TYPE_TASK mrb_task_free
     __fpga_free(ptr) if type == 3 # L:DATA_TYPE_TASK_QUEUE mrb_task_queue_free
     __fpga_time_free(ptr) if type == 4 || type == 5 # L:DATA_TYPE_TIME L:DATA_TYPE_TIME_METHODS mrb_time_free
+    __fpga_regexp_free(ptr) if type == 6 # L:DATA_TYPE_REGEXP regexp_free
+    __fpga_match_data_free(ptr) if type == 7 # L:DATA_TYPE_MATCH_DATA match_data_free
+    __fpga_free(ptr) if type == 8 # L:DATA_TYPE_GV_VIRTUAL gv_virtual_free
   end
 end

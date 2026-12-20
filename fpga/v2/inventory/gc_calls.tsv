@@ -125,6 +125,9 @@ base64.rb Object#__fpga_base64_decode_value	picoruby-base64/src/mruby/base64.c b
 base64.rb Object#__fpga_base64_encode_value	picoruby-base64/src/mruby/base64.c base64_encode_value	free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_ary_splat	src/array.c mrb_ary_splat	barrier free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_boot	src/load.c mrb_load_irep	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc register	
+boot.rb Object#__fpga_gv_define_virtual	src/variable.c mrb_gv_define_virtual (D173)	realloc	free	realloc
+boot.rb Object#__fpga_gv_set	src/variable.c mrb_gv_set	realloc	arena_restore arena_save barrier free realloc	
+boot.rb Object#__fpga_gv_virtual_call_set	none (D173)		arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_init_version	src/version.c mrb_init_version	barrier free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_intern	src/symbol.c mrb_intern (D07)	free realloc		free realloc
 boot.rb Object#__fpga_intern_str	src/symbol.c mrb_intern_str	free realloc		free realloc
@@ -133,7 +136,7 @@ boot.rb Object#__fpga_load	src/load.c read_irep	arena_restore arena_save barrier
 boot.rb Object#__fpga_mt_grow	src/class.c mt_grow (D05)	realloc	free	realloc
 boot.rb Object#__fpga_mt_set	src/class.c mt_put (D05)	realloc	free	realloc
 boot.rb Object#__fpga_op_ARYCAT	src/vm.c OP_ARYCAT		arena_restore arena_save barrier free realloc	
-boot.rb Object#__fpga_op_SETGV	src/variable.c mrb_gv_set	realloc	free	realloc
+boot.rb Object#__fpga_op_SETGV	src/vm.c OP_SETGV		arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_op_STRCAT	src/vm.c OP_STRCAT		arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_op_TDEF	src/vm.c OP_TDEF		arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_read_irep	src/load.c read_irep_record_1	arena_restore arena_save free realloc	arena_restore arena_save	free realloc
@@ -674,7 +677,9 @@ picotest.rb Picotest::Double#remove_singleton	picoruby-picotest/src/mruby/picote
 proc.rb Object#__fpga_check_target_class	src/vm.c check_target_class		arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_closure_new	src/proc.c mrb_closure_new	barrier	barrier	
 proc.rb Object#__fpga_closure_setup	src/proc.c closure_setup	barrier	barrier	
+proc.rb Object#__fpga_env_detach	src/vm.c mrb_env_detach	barrier free	arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_env_unshare	src/vm.c mrb_env_unshare	barrier free	arena_restore arena_save barrier free realloc	
+proc.rb Object#__fpga_env_unshare_with_svar	src/vm.c env_unshare_with_svar	barrier free	arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_make_lambda	src/vm.c L_MAKE_LAMBDA		barrier	
 proc.rb Object#__fpga_op_BLOCK	src/vm.c OP_BLOCK		barrier	
 proc.rb Object#__fpga_op_LAMBDA	src/vm.c OP_LAMBDA		barrier	
@@ -723,6 +728,101 @@ range.rb Range#initialize	src/range.c range_initialize	arena_restore arena_save 
 range.rb Range#initialize_copy	src/range.c range_initialize_copy	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 range.rb Range#inspect	src/range.c range_inspect	barrier free realloc	arena_restore arena_save barrier free realloc	
 range.rb Range#to_s	src/range.c range_to_s	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#[]	picoruby-regexp/src/mruby/regexp.c mrb_match_data_aref	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#__bytes?	picoruby-regexp/src/mruby/regexp.c mrb_match_data_bytes_p	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#__group	picoruby-regexp/src/mruby/regexp.c mrb_match_data_group_ref	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#__last_group	picoruby-regexp/src/mruby/regexp.c mrb_match_data_last_group	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#__post_match	picoruby-regexp/src/mruby/regexp.c mrb_match_data_post_match	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#__pre_match	picoruby-regexp/src/mruby/regexp.c mrb_match_data_pre_match	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#begin	picoruby-regexp/src/mruby/regexp.c mrb_match_data_begin	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#byteoffset	picoruby-regexp/src/mruby/regexp.c mrb_match_data_byteoffset	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#captures	picoruby-regexp/src/mruby/regexp.c mrb_match_data_captures	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#end	picoruby-regexp/src/mruby/regexp.c mrb_match_data_end	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#initialize_copy	picoruby-regexp/src/mruby/regexp.c mrb_match_data_init_copy	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#inspect	picoruby-regexp/src/mruby/regexp.c mrb_match_data_inspect	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#length	picoruby-regexp/src/mruby/regexp.c mrb_match_data_length	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#post_match	picoruby-regexp/src/mruby/regexp.c mrb_match_data_post_match	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#pre_match	picoruby-regexp/src/mruby/regexp.c mrb_match_data_pre_match	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#regexp	picoruby-regexp/src/mruby/regexp.c mrb_match_data_regexp	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#size	picoruby-regexp/src/mruby/regexp.c mrb_match_data_length	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#string	picoruby-regexp/src/mruby/regexp.c mrb_match_data_string	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#to_a	picoruby-regexp/src/mruby/regexp.c mrb_match_data_to_a	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb MatchData#to_s	picoruby-regexp/src/mruby/regexp.c mrb_match_data_to_s	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_backref_gv_set	picoruby-regexp/src/mruby/regexp.c backref_gv_set	barrier realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_ensure_regexp	picoruby-regexp/src/mruby/regexp.c ensure_regexp	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_exec_ruby_loop	picoruby-regexp/src/mruby/regexp.c exec_ruby_loop	barrier free realloc		barrier free realloc
+regexp.rb Object#__fpga_get_match_data	picoruby-regexp/src/mruby/regexp.c get_match_data	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_get_regexp	picoruby-regexp/src/mruby/regexp.c get_regexp	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_init_regexp	picoruby-regexp/src/mruby/regexp.c mrb_picoruby_regexp_gem_init (D174)	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+regexp.rb Object#__fpga_match_data_free	picoruby-regexp/src/mruby/regexp.c match_data_free	free	free	
+regexp.rb Object#__fpga_match_data_new	picoruby-regexp/src/mruby/regexp.c match_data_new	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_md_char_offset	picoruby-regexp/src/mruby/regexp.c md_char_offset	free	free	
+regexp.rb Object#__fpga_md_group	picoruby-regexp/src/mruby/regexp.c md_group	free	free	
+regexp.rb Object#__fpga_md_groups	picoruby-regexp/src/mruby/regexp.c md_groups	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_md_offset_index	picoruby-regexp/src/mruby/regexp.c md_offset_index	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_md_resolve	picoruby-regexp/src/mruby/regexp.c md_resolve	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_md_string	picoruby-regexp/src/mruby/regexp.c md_string	free	free	
+regexp.rb Object#__fpga_partition_common	picoruby-regexp/src/mruby/regexp.c partition_common	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_partition_result	picoruby-regexp/src/mruby/regexp.c partition_result	free		free
+regexp.rb Object#__fpga_pattern_regexp	picoruby-regexp/src/mruby/regexp.c pattern_regexp	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_picorb_rx_escape	picoruby-regexp/src/regexp.c picorb_rx_escape		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_picorb_rx_expand	picoruby-regexp/src/regexp.c picorb_rx_expand		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_picorb_rx_letters	picoruby-regexp/src/regexp.c picorb_rx_letters		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_picorb_rx_rindex	picoruby-regexp/src/regexp.c picorb_rx_rindex		arena_restore arena_save free	
+regexp.rb Object#__fpga_picorb_rx_scan	picoruby-regexp/src/regexp.c picorb_rx_scan		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_picorb_rx_split	picoruby-regexp/src/regexp.c picorb_rx_split		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_picorb_rx_sub	picoruby-regexp/src/regexp.c picorb_rx_sub		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_picorb_rx_to_s_prefix	picoruby-regexp/src/regexp.c picorb_rx_to_s_prefix		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_regex_compile_words	picoruby-regexp/lib/regex_engine.c regex_compile_words	free	free	
+regexp.rb Object#__fpga_regex_exec	picoruby-regexp/lib/regex_engine.c regex_exec	free	arena_restore arena_save free	
+regexp.rb Object#__fpga_regex_exec_at	picoruby-regexp/lib/regex_engine.c regex_exec_at	free	arena_restore arena_save free	
+regexp.rb Object#__fpga_regex_free	picoruby-regexp/src/mruby/regexp.c regex_free	free	free	
+regexp.rb Object#__fpga_regexp_aref_common	picoruby-regexp/src/mruby/regexp.c aref_common	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_regexp_bytes_p	picoruby-regexp/src/mruby/regexp.c regexp_bytes_p		arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_regexp_check_exec	picoruby-regexp/src/mruby/regexp.c regexp_check_exec		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_regexp_compile	picoruby-regexp/src/mruby/regexp.c regexp_compile	free	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_regexp_first	picoruby-regexp/src/mruby/regexp.c regexp_first		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_regexp_free	picoruby-regexp/src/mruby/regexp.c regexp_free	free	free	
+regexp.rb Object#__fpga_regexp_index_of	picoruby-regexp/src/mruby/regexp.c regexp_index_of	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_regexp_match_at	picoruby-regexp/src/mruby/regexp.c regexp_match_at	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_regexp_match_start	picoruby-regexp/src/mruby/regexp.c match_start	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_regexp_new	picoruby-regexp/src/mruby/regexp.c regexp_new	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_regexp_options_from_arg	picoruby-regexp/src/mruby/regexp.c options_from_arg		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_regexp_p	picoruby-regexp/src/mruby/regexp.c regexp_p		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_regexp_raise_incompatible	picoruby-regexp/src/mruby/regexp.c raise_incompatible	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_regexp_rmatch_at	picoruby-regexp/src/mruby/regexp.c regexp_rmatch_at	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_regexp_run	picoruby-regexp/src/mruby/regexp.c regexp_run	free	arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_regexp_run_bytes	picoruby-regexp/src/mruby/regexp.c regexp_run_bytes	free	arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_regexp_target_str	picoruby-regexp/src/mruby/regexp.c regexp_target_str		arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_regexp_test_at	picoruby-regexp/src/mruby/regexp.c regexp_test_at	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_rx_bt_exec	picoruby-regexp/lib/regex_engine.c bt_exec	free	free	
+regexp.rb Object#__fpga_scan_match	picoruby-regexp/src/mruby/regexp.c scan_match	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_set_last_match	picoruby-regexp/src/mruby/regexp.c set_last_match	barrier realloc	barrier realloc	
+regexp.rb Object#__fpga_split_piece	picoruby-regexp/src/mruby/regexp.c split_piece	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Object#__fpga_sub_common	picoruby-regexp/src/mruby/regexp.c sub_common	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Object#__fpga_sub_loop	picoruby-regexp/src/mruby/regexp.c sub_loop	barrier free realloc		barrier free realloc
+regexp.rb Object#__fpga_sub_string	picoruby-regexp/src/mruby/regexp.c sub_string	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Regexp#===	picoruby-regexp/src/mruby/regexp.c mrb_regexp_eqq	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Regexp#=~	picoruby-regexp/src/mruby/regexp.c mrb_regexp_match_op	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Regexp#__bmatch	picoruby-regexp/src/mruby/regexp.c mrb_regexp_bmatch	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Regexp#__bytes?	picoruby-regexp/src/mruby/regexp.c mrb_regexp_bytes_p	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp#__has_high?	picoruby-regexp/src/mruby/regexp.c mrb_regexp_has_high_p	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp#__smatch	picoruby-regexp/src/mruby/regexp.c mrb_regexp_smatch	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Regexp#casefold?	picoruby-regexp/src/mruby/regexp.c mrb_regexp_casefold_p	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp#initialize_copy	picoruby-regexp/src/mruby/regexp.c mrb_regexp_init_copy	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp#inspect	picoruby-regexp/src/mruby/regexp.c mrb_regexp_inspect	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp#match	picoruby-regexp/src/mruby/regexp.c mrb_regexp_match	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Regexp#match?	picoruby-regexp/src/mruby/regexp.c mrb_regexp_match_p	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+regexp.rb Regexp#named_captures	picoruby-regexp/src/mruby/regexp.c mrb_regexp_named_captures	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp#names	picoruby-regexp/src/mruby/regexp.c mrb_regexp_names	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp#options	picoruby-regexp/src/mruby/regexp.c mrb_regexp_options	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp#source	picoruby-regexp/src/mruby/regexp.c mrb_regexp_source	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp#to_s	picoruby-regexp/src/mruby/regexp.c mrb_regexp_to_s	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp.compile	picoruby-regexp/src/mruby/regexp.c mrb_regexp_compile	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp.escape	picoruby-regexp/src/mruby/regexp.c mrb_regexp_escape		arena_restore arena_save barrier free realloc	
+regexp.rb Regexp.last_match	picoruby-regexp/src/mruby/regexp.c mrb_regexp_s_last_match	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp.new	picoruby-regexp/src/mruby/regexp.c mrb_regexp_compile	barrier free realloc	arena_restore arena_save barrier free realloc	
+regexp.rb Regexp.quote	picoruby-regexp/src/mruby/regexp.c mrb_regexp_escape		arena_restore arena_save barrier free realloc	
 require.rb Kernel#extern	picoruby-require/src/mruby/require.c mrb_extern		arena_restore arena_save barrier free realloc	
 require.rb Object#__fpga_init_require	picoruby-require/src/mruby/require.c mrb_picoruby_require_gem_init	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 sprintf.rb Kernel#format	mrbgems/mruby-sprintf/src/sprintf.c mrb_f_sprintf	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
@@ -815,6 +915,7 @@ string.rb String#rindex	src/string.c mrb_str_rindex_m		arena_restore arena_save 
 string.rb String#rjust	mrbgems/mruby-string-ext/src/string.c str_rjust_core	free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#rstrip!	mrbgems/mruby-string-ext/src/string.c str_rstrip_bang	free	arena_restore arena_save barrier free realloc	
 string.rb String#setbyte	src/string.c mrb_str_setbyte	free	arena_restore arena_save barrier free realloc	
+string.rb String#slice!	mrbgems/mruby-string-ext/src/string.c mrb_str_slice_bang	free	arena_restore arena_save barrier free realloc	
 string.rb String#split	src/string.c mrb_str_split_m	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#start_with?	mrbgems/mruby-string-ext/src/string.c str_start_with	arena_restore arena_save	arena_restore arena_save barrier free realloc	
 string.rb String#strip!	mrbgems/mruby-string-ext/src/string.c str_strip_bang	free	arena_restore arena_save barrier free realloc	
@@ -828,6 +929,33 @@ string.rb String#tr_s!	mrbgems/mruby-string-ext/src/string.c str_tr_s_bang	barri
 string.rb String#upcase	src/string.c mrb_str_upcase	free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#upcase!	src/string.c mrb_str_upcase_bang	free realloc	arena_restore arena_save barrier free realloc	
 string.rb Symbol#inspect	src/symbol.c sym_inspect	free realloc	arena_restore arena_save barrier free realloc	
+string_regexp.rb Object#__fpga_scan_all	picoruby-regexp/src/mruby/regexp.c scan_all	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#=~	picoruby-regexp/src/mruby/regexp.c mrb_string_match_op	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#[]	picoruby-regexp/src/mruby/regexp.c mrb_string_aref	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#__scan	picoruby-regexp/src/mruby/regexp.c mrb_string_scan_c	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#__split	picoruby-regexp/src/mruby/regexp.c mrb_string_split_c	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#__sub	picoruby-regexp/src/mruby/regexp.c mrb_string_sub_c	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#gsub	picoruby-regexp/src/mruby/regexp.c mrb_string_gsub	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#gsub!	picoruby-regexp/src/mruby/regexp.c mrb_string_gsub_bang	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#index	picoruby-regexp/src/mruby/regexp.c mrb_string_index	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#match	picoruby-regexp/src/mruby/regexp.c mrb_string_match	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#match?	picoruby-regexp/src/mruby/regexp.c mrb_string_match_p	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#partition	picoruby-regexp/src/mruby/regexp.c mrb_string_partition	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#rindex	picoruby-regexp/src/mruby/regexp.c mrb_string_rindex	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#rpartition	picoruby-regexp/src/mruby/regexp.c mrb_string_rpartition	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#scan	picoruby-regexp/src/mruby/regexp.c mrb_string_scan	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#slice	picoruby-regexp/src/mruby/regexp.c mrb_string_slice	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#slice!	picoruby-regexp/src/mruby/regexp.c mrb_string_slice_bang	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#start_with?	picoruby-regexp/src/mruby/regexp.c mrb_string_start_with	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#sub	picoruby-regexp/src/mruby/regexp.c mrb_string_sub	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb String#sub!	picoruby-regexp/src/mruby/regexp.c mrb_string_sub_bang	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb Symbol#=~	picoruby-regexp/src/mruby/regexp.c mrb_symbol_match_op	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb Symbol#match	picoruby-regexp/src/mruby/regexp.c mrb_symbol_match	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+string_regexp.rb Symbol#match?	picoruby-regexp/src/mruby/regexp.c mrb_symbol_match_p	barrier free realloc	arena_restore arena_save barrier free protect realloc	
+svar.rb Object#__fpga_svar_owner_adopt	src/vm.c svar_owner_adopt (D172)	barrier realloc	barrier realloc	
+svar.rb Object#__fpga_svar_owner_force	src/vm.c svar_owner_force	barrier realloc	barrier realloc	
+svar.rb Object#__fpga_svar_slot_ensure	src/vm.c svar_slot_ensure	realloc	realloc	
+svar.rb Object#__fpga_vm_svar_set	src/vm.c mrb_vm_svar_set	barrier realloc	barrier realloc	
 task.rb GC.debt_limit	mrbgems/mruby-task/src/gc.c gc_debt_limit_get		arena_restore arena_save	
 task.rb GC.debt_limit=	mrbgems/mruby-task/src/gc.c gc_debt_limit_set		arena_restore arena_save barrier free realloc	
 task.rb Kernel#sleep	mrbgems/mruby-task/src/task.c mrb_f_sleep		arena_restore arena_save barrier free realloc	
@@ -838,7 +966,7 @@ task.rb Kernel.sleep_ms	mrbgems/mruby-task/src/task.c mrb_f_sleep_ms		arena_rest
 task.rb Kernel.usleep	mrbgems/mruby-task/src/task.c mrb_f_usleep		arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_close_task	mrbgems/mruby-task/src/task.c mrb_close_task	barrier free register	arena_restore arena_save barrier free realloc register	
 task.rb Object#__fpga_create_task	mrbgems/mruby-task/src/task.c mrb_create_task	arena_restore arena_save barrier free protect realloc register	arena_restore arena_save barrier free realloc register	protect
-task.rb Object#__fpga_env_detach_all	src/vm.c mrb_env_detach_all (D132)	barrier free	arena_restore arena_save barrier free realloc	
+task.rb Object#__fpga_env_detach_all	src/vm.c mrb_env_detach_all	barrier free	arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_execute_task	mrbgems/mruby-task/src/task.c execute_task (D141)	arena_restore arena_save barrier free	arena_restore arena_save	barrier free
 task.rb Object#__fpga_f_sleep	mrbgems/mruby-task/src/task.c mrb_f_sleep		arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_f_sleep_ms	mrbgems/mruby-task/src/task.c mrb_f_sleep_ms		arena_restore arena_save barrier free realloc	

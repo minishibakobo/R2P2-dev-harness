@@ -31,6 +31,8 @@ class Object
       __fpga_print_error if __fpga_ld32(3 * 4) > 0 # L:IMG_exc L:WORD
     end
     __fpga_gc_arena_restore(0)
+    __fpga_init_regexp # picoruby-regexp の mrb_picoruby_regexp_gem_init の実行時の所 (core の mrblib の後、D174)
+    __fpga_gc_arena_restore(0)
     __fpga_builtin_op_init # mrb_open_core の bootstrapping の後
     __fpga_st32(1111 * 4, __fpga_image(1113)) if __fpga_image(1113) > 0 # L:IMG_gc_stress L:IMG_gc_stress_programs L:WORD stress を起動の後から (D87)
     # picoruby-bin-picoruby の main: 最後の 1 本の前は -r の library で、root の context で順に走らせる (mrb_lib_run の mrb_top_run)。
@@ -447,16 +449,68 @@ end
     d
   end
 
-  # OP_GETGV: R[a] = 大域変数 Syms[b] (variable.c の mrb_gv_get、表は mrb_state.globals)。仮想の大域変数 ($~ など) は S5
-  # C: src/variable.c mrb_gv_get
-  def __fpga_op_GETGV(a, b, c)
-    row = __fpga_tbl_find(__fpga_image(2), __fpga_irep_sym(__fpga_irep, b)) # L:IMG_globals
-    __fpga_setreg(a, row == 0 ? nil : __fpga_ldv(row + 4))
-  end
+# OP_GETGV: R[a] = 大域変数 Syms[b] (variable.c の mrb_gv_get、表は mrb_state.globals)
+# C: src/vm.c OP_GETGV
+def __fpga_op_GETGV(a, b, c)
+  __fpga_setreg(a, __fpga_gv_get(__fpga_irep_sym(__fpga_irep, b)))
+end
 
-  # OP_SETGV: 大域変数 Syms[b] = R[a] (variable.c の mrb_gv_set)
-  # C: src/variable.c mrb_gv_set
-  def __fpga_op_SETGV(a, b, c)
-    __fpga_tbl_set(__fpga_image(2), __fpga_irep_sym(__fpga_irep, b), __fpga_reg(a)) # L:IMG_globals
+# OP_SETGV: 大域変数 Syms[b] = R[a] (variable.c の mrb_gv_set)
+# C: src/vm.c OP_SETGV
+def __fpga_op_SETGV(a, b, c)
+  __fpga_gv_set(__fpga_irep_sym(__fpga_irep, b), __fpga_reg(a))
+end
+
+# C: src/variable.c mrb_gv_get
+def __fpga_gv_get(sym)
+  row = __fpga_tbl_find(__fpga_image(2), sym) # L:IMG_globals
+  return nil if row == 0
+  v = __fpga_ldv(row + 4)
+  vt = __fpga_gv_virtual_check(v)
+  return __fpga_gv_virtual_call_get(__fpga_ld32(vt)) if vt > 0
+  v
+end
+
+# gv_put: 仮想の名前は上書きせず、set に渡す
+# C: src/variable.c mrb_gv_set
+def __fpga_gv_set(sym, v)
+  row = __fpga_tbl_find(__fpga_image(2), sym) # L:IMG_globals
+  if row > 0
+    vt = __fpga_gv_virtual_check(__fpga_ldv(row + 4))
+    return __fpga_gv_virtual_call_set(__fpga_ld32(vt + 4), v) if vt > 0
   end
+  __fpga_tbl_set(__fpga_image(2), sym, v) # L:IMG_globals
+end
+
+# 仮想の大域変数の物 (class が 0 の CDATA、gv_virtual_type) なら struct gv_virtual の番地、ほかは 0
+# C: src/variable.c gv_virtual_check
+def __fpga_gv_virtual_check(v)
+  return 0 unless __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 13 # L:TAG_OBJ L:TT_CDATA mrb_data_p
+  return 0 unless __fpga_ld32(__fpga_addr(v) + 8) == 8 # L:D_TYPE L:DATA_TYPE_GV_VIRTUAL
+  __fpga_ld32(__fpga_addr(v) + 12) # L:D_DATA
+end
+
+# struct gv_virtual は {get, set} の関数の番号 (C は関数の番地、D173)。仮想の名前を表に置く
+# C: src/variable.c mrb_gv_define_virtual (D173)
+def __fpga_gv_define_virtual(sym, get, set)
+  d = __fpga_data_object_alloc(0, 0, 8) # L:DATA_TYPE_GV_VIRTUAL classless
+  vt = __fpga_malloc(8)
+  __fpga_st32(vt, get)
+  __fpga_st32(vt + 4, set)
+  __fpga_st32(d + 12, vt) # L:D_DATA
+  __fpga_tbl_set(__fpga_image(2), sym, __fpga_obj(d)) # L:IMG_globals iv_put
+end
+
+# vt->get(mrb) の番号の先 (1 は picoruby-regexp の $~)
+# C: none (D173)
+def __fpga_gv_virtual_call_get(k)
+  return __fpga_backref_gv_get if k == 1
+  nil
+end
+
+# vt->set(mrb, v) の番号の先
+# C: none (D173)
+def __fpga_gv_virtual_call_set(k, v)
+  __fpga_backref_gv_set(v) if k == 1
+end
 end

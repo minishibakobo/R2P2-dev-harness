@@ -449,6 +449,30 @@ class Object
     elsif tt == 20 # L:TT_ENV
       len = __fpga_and(__fpga_shr(f, 12), 255) # L:H_FLAGS_SHIFT MRB_ENV_LEN
       __fpga_gc_mark_values(__fpga_ld32(obj + 8), len) # L:E_STACK
+      if __fpga_and(f, 134217728) > 0 # L:ENV_SVAR the escaped scope's special-variable container, one slot past the locals
+        __fpga_gc_mark_value(__fpga_ldv(__fpga_ld32(obj + 8) + len * 16)) # L:E_STACK L:VALUE
+      else
+        c = __fpga_ld32(obj + 12) # L:E_CXT
+        if c > 0 && (c == __fpga_image(1)) == false && __fpga_ld32(c + 16) > 0 # L:IMG_root_c L:CTX_CIBASE
+          # the owning frame's container is kept alive through the env (what the detach in a teardown will carry)
+          base = __fpga_ld32(c + 16) # L:CTX_CIBASE
+          ci = __fpga_ld32(c + 12) # L:CTX_CI
+          while true
+            if __fpga_ld32(ci + 24) == obj # L:CI_U
+              sv = __fpga_ci_svar(c, ci)
+              if sv == 0 && (ci == base) == false
+                sv = __fpga_svar_frame_container(c, ci)
+                __fpga_st32(__fpga_ld32(c + 24) + __fpga_shr(ci - base, 6) * 4, sv) if sv > 0 && __fpga_ld32(c + 24) > 0 # L:CTX_SVARS
+              end
+              __fpga_gc_mark(sv)
+              children += 1
+              break
+            end
+            break if ci == base
+            ci -= 64 # L:CI_SIZE
+          end
+        end
+      end
       children += len
     elsif tt == 17 || tt == 22 # L:TT_ARRAY L:TT_STRUCT
       len = __fpga_ld32(obj + 8) # L:A_LEN
@@ -474,6 +498,12 @@ class Object
       end
     elsif tt == 28 # L:TT_BACKTRACE
       children += __fpga_ld32(obj + 8) # L:BT_LEN
+    elsif tt == 30 # L:TT_SVAR
+      slots = __fpga_ld32(obj + 8) # L:SV_SLOTS (NULL only in the window svar_new leaves)
+      if slots > 0
+        __fpga_gc_mark_values(slots, 2) # L:MRB_SVAR_MAX
+        children += 2 # L:MRB_SVAR_MAX
+      end
     end
     children
   end
@@ -529,6 +559,14 @@ class Object
           __fpga_gc_mark(__fpga_ld32(ci + 24)) # L:CI_U ci->u.target_class
           ci += 64 # L:CI_SIZE
         end
+        svars = __fpga_ld32(c + 24) # L:CTX_SVARS the frames' special variables, kept beside them
+        if svars > 0
+          i = 0
+          while i <= __fpga_shr(top - cibase, 6) # L:CI_SIZE (64 は 6 bit)
+            __fpga_gc_mark(__fpga_ld32(svars + i * 4))
+            i += 1
+          end
+        end
       end
       __fpga_gc_mark(__fpga_ld32(c + 32)) # L:CTX_FIB
       c = __fpga_ld32(c + 0) # L:CTX_PREV
@@ -537,7 +575,7 @@ class Object
   end
 
   # 4 つの queue の task の stack (生きている所の上は nil で埋める)、ci の proc と target_class、self、result、raise、name。
-  # ci の svar と Fiber (c->fib、parked) は無い (D132)
+  # Fiber (c->fib、parked) は無い (D132)
   # C: mrbgems/mruby-task/src/task.c mrb_task_mark_all (D132)
   def __fpga_task_mark_all
     mt = __fpga_image(1104) # L:IMG_task_main_task
@@ -576,6 +614,8 @@ class Object
           ci = cibase
           while ci <= top
             __fpga_gc_mark(__fpga_ld32(ci + 8)) if __fpga_ld32(ci + 8) > 0 # L:CI_PROC L:CI_PROC
+            sv = __fpga_ci_svar(c, ci) # the frame's special variables
+            __fpga_gc_mark(sv) if sv > 0
             __fpga_gc_mark(__fpga_ld32(ci + 24)) if __fpga_ld32(ci + 24) > 0 # L:CI_U L:CI_U ci->u.target_class
             ci += 64 # L:CI_SIZE
           end
@@ -953,6 +993,8 @@ class Object
       __fpga_gc_free_iv(obj)
     elsif tt == 28 # L:TT_BACKTRACE
       __fpga_free(__fpga_ld32(obj + 12)) # L:BT_LOCATIONS (irep は参照の数を数えない、D130)
+    elsif tt == 30 # L:TT_SVAR
+      __fpga_free(__fpga_ld32(obj + 8)) # L:SV_SLOTS
     end
     if __fpga_image(1111) > 0 # L:IMG_gc_stress MRB_GC_STRESS && MRB_DEBUG (D87)
       __fpga_fill(obj, 255, 64) # L:SLOT memset(obj, -1, sizeof(RVALUE))

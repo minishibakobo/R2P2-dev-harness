@@ -41,7 +41,7 @@ module FpgaV2
     # gem の mrblib は mruby の lib/mruby/gem.rb と同じく mrblib/**/*.rb を名前の順に
     BOARD_GEMS_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems")
     MRBLIB_BOARD_GEMS = %w[picoruby-mruby picoruby-require picoruby-env picoruby-io-console picoruby-machine picoruby-time picoruby-yaml picoruby-random picoruby-base64 picoruby-json
-                           picoruby-marshal picoruby-logger picoruby-picotest picoruby-gpio
+                           picoruby-marshal picoruby-logger picoruby-regexp picoruby-picotest picoruby-gpio
                            picoruby-midibase picoruby-midibase-mml picoruby-uri picoruby-picooptparse].freeze
     def mrblib_sources
       Dir[File.join(MRBLIB_DIR, "*.rb")].sort + MRBLIB_GEMS.flat_map { |g| Dir[File.join(MRBLIB_GEMS_DIR, g, "mrblib", "**", "*.rb")].sort } +

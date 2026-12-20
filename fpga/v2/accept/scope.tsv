@@ -24,8 +24,6 @@ string	character indexing of a string already read as UTF-8	D116
 gc	GC.malloc_threshold - does not mark through stale realloc buffers	D116
 kernel	a long chain of Strings through instance variables survives GC	D116
 hash	Hash#replace keeps the entries of an old receiver alive	D116
-string	String#gsub with backslash	D35
-string	String#sub with backslash	D35
 task	join inside a block called from C fails instead of running on	D142
 task	join of a finished task inside a block called from C returns its value	D142
 task	join inside a synchronously executed proc fails instead of stalling	D142

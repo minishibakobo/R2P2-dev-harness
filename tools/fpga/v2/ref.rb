@@ -724,6 +724,8 @@ module FpgaV2
         w32(ci + CI_CFCALL, { false => 0, nil => 0, true => 1, op: 2 }.fetch(fcall))
         w32(ci + CI_CDST, resume[5] ? resume[5] + 1 : 0) if resume[0] == :send
       end
+      sv = r32(@ctx + CTX_SVARS) # cipush: c->svars[ci - c->cibase] = NULL
+      w32(sv + (ci - r32(@ctx + CTX_CIBASE)) / CI_SIZE * WORD, 0) unless sv.zero?
       w32(@ctx + CTX_CI, ci)
       @f = Ci.new(self, ci)
       @f.pc = 0
@@ -965,6 +967,8 @@ module FpgaV2
 
     # vm.c の cipop: env を unshare し、渡したブロック (ci->blk) が strict でなく、その env が 1 つ下の ci の env なら ORPHAN にする
     def cipop(ci)
+      raise Error, "cipop needs an allocation (the firmware closes the env first)" if env_to_close?(ci)
+
       env_unshare(r32(ci + CI_U))
       b = r32(ci + CI_BLK)
       return if b.zero?
@@ -976,11 +980,26 @@ module FpgaV2
       end
     end
 
-    # ci の env がスタックを指していて、閉じると中身の確保が要るか (vm.c の cipop の mrb_env_unshare)
-    def env_to_close?(ci)
-      u = r32(ci + CI_U)
-      env?(u) && !r32(u + E_CXT).zero? && env_len(u).positive?
-    end
+# ci の env がスタックを指していて、閉じると確保が要るか (vm.c の cipop の mrb_env_detach)。中身があるか、svar の入れ物を
+# 持っていくか (ci の svar、持たない scopeless のフレームは svar_owner_adopt が入れ物を作る)
+def env_to_close?(ci)
+  u = r32(ci + CI_U)
+  return false unless env?(u) && !r32(u + E_CXT).zero?
+  return true if env_len(u).positive?
+
+  sv = r32(@ctx + CTX_SVARS)
+  return true if !sv.zero? && !r32(sv + (ci - r32(@ctx + CTX_CIBASE)) / CI_SIZE * WORD).zero?
+
+  scopeless?(ci)
+end
+
+# vm.c の svar_scopeless_frame_p: scope も env も持たない irep の Proc (firmware の Proc は C の関数)
+def scopeless?(ci)
+  pr = r32(ci + CI_PROC)
+  return false if pr.zero? || pr < @heap_start || (r32(pr + P_FLAGS) & 3) != PROC_IREP
+
+  (r32(pr + P_FLAGS) & (PROC_SCOPE | PROC_ENVSET)).zero?
+end
 
     def ret(v)
       done = @f
@@ -1234,6 +1253,7 @@ module FpgaV2
             return unwind_ret(args[0][1], args[1])
           when "__fpga_run" then return run_irep(args[0][1], args[1], a) # (proc, self): Proc は firmware が作る (load.c の mrb_load_exec)
           when "__fpga_vm_exec" then return vm_exec(args[0][1], args[1][1]) # (proc, pc): 今の mrb->c の ci から (vm.c の mrb_vm_exec)
+          when "__fpga_exec_irep" then return exec_irep(args[0], args[1][1], args[2], args[3], a) # (self, proc, args の配列, blk): vm.c の mrb_exec_irep
           when "__fpga_obj_alloc" # (tt, cls): 枠を 1 つ。速い道に乗らなければ primitive ごと firmware の mrb_obj_alloc_core へ
             no_alloc_while_collecting!
 
@@ -1296,6 +1316,37 @@ module FpgaV2
       end
       false
     end
+
+# __fpga_exec_irep(self, proc, args, blk): VM から呼ばれた C の関数 (firmware の def) のフレームを、proc の irep のフレームにして
+# 頭から走らせる (vm.c の exec_irep: ci->proc を置き換え、C の関数の終わりの arena の shrink と RETURN_IF_TASK_STOPPED)。
+# C の関数は firmware の def と、その中から呼ぶ __fpga_ の helper (C の static 関数) のフレームの並びなので、helper のフレームは降ろす。
+# VM から呼ばれていない (C から呼ばれた) def は、mrb_exec_irep の cipush と mrb_vm_run の道で上にフレームを積む
+def exec_irep(self_, pr, args, blk, a)
+  ci = @f.addr
+  base = r32(@ctx + CTX_CIBASE)
+  ci -= CI_SIZE while ci > base && Ci.new(self, ci).fw && Ci.new(self, ci).kind == :call && fpga_sym?(r32(ci + CI_MID))
+  t = Ci.new(self, ci)
+  unless ci > base && t.fw && t.kind == :call && r8(ci + CI_CCI) == CINFO_NONE && !Ci.new(self, ci - CI_SIZE).fw
+    return invoke(self_, pr, args, blk, nil, a)
+  end
+
+  pop_to(ci) unless ci == @f.addr
+  list = args[0] == TAG_OBJ ? ary_values(args[1]) : []
+  setreg(0, self_)
+  list.each_with_index { |v, k| setreg(1 + k, v) }
+  setreg(list.size + 1, blk)
+  w32(ci + CI_PROC, pr)
+  @f = Ci.new(self, ci)
+  @f.argc = list.size
+  w32(ci + CI_BLK, blk[0] == TAG_OBJ && (r32(blk[1] + H_FLAGS) & 0xFF) == TT[:PROC] ? blk[1] : 0)
+  nregs = r16(@f.irep + I_NREGS)
+  ((list.size + 2)...nregs).each { |k| setreg(k, NIL) }
+  @ai = activation_ai(ci)
+  arena_restore
+  @stats[:exec_irep] += 1
+  jump(0)
+  task_check
+end
 
     # __fpga_run(proc, self): プログラムの一番外の Proc (firmware が mrb_proc_new で作った) を、firmware のフレームの上で実行する。戻り値は R[a] へ
     def run_irep(pr, self_, a)
