@@ -81,9 +81,11 @@ accept[,0,small] (889)、stress[inc]、regexp の gem の test のうち RegexpB
 (file ごとに `tmp/work/s79_ga.rb` で。全 gem の gem_accept は 上の (1) で通していない)。
 
 残り:
-1. `RegexpBackrefTest#test_backtracking_limit_raises` をどうするか決める。案: (a) gem_scope.tsv で範囲外にし、D116 と同じ形の行
-   (参照 v2 の命令の数の上限に収まらない、本文に `(x+x+)+y` か `backtracking limit` がある) を足す (gem_accept.rb の REASONS も)。
-   (b) gem_accept の max_steps を上げる (3 回 × 1,000 万 step × 1 step 数百命令で数十億、時間が掛かりすぎる)。(a) が筋
+1. 済 (cloud、2026-12-20、案 (a))。`gem_scope.tsv` に `RegexpBackrefTest#test_backtracking_limit_raises` を D116 で足し、
+   gem_accept.rb の REASONS に D116 の印 (`(x+x+)+y` か `backtracking limit`) を足した。範囲外にするだけでは ref がその test の本文を
+   上限まで回し、同じクラスの後の test が Absent になるので、D116 の行の test は host と ref の両方で走らせない (`NOT_RUN`)。
+   乖離表の D116 にこの test を書いた。`rake fpga:v2:gem_accept[picoruby-regexp]` は 26 class、範囲内 280 test が全部 host と同じ
+   (RegexpBackrefTest は 9 test、RegexpTest 116、RegexpStringTest 43。627.74 秒)
 2. その後 `rake fpga:v2:gem_accept` (全 gem) を通し、`gem_same_min.txt` を上げる (225 + regexp の範囲内の数。範囲内 270 なら 495 の見込み、
    S7-8 の gem と合わせる時は数え直す)
 3. `rake fpga:v2:stress` (確保ごとに full GC) は途中で止めた (前は 4285 秒)。通して記録する
