@@ -1,3 +1,6 @@
 /vendor/
 /build/
 /tmp/
+/.claude/worktrees/
+# Lean (fpga/lean) の build の生成物
+.lake/

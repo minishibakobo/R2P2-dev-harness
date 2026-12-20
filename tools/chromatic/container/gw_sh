@@ -1,0 +1,6 @@
+#!/bin/sh
+# Gowin の gw_sh を container の x86_64 Linux で走らせる薄い包み。この dir を PATH に入れると
+# rake chromatic:build:official が gw_sh をここから見つける。今の dir を /work に載せる。
+# argv は tools/chromatic/container_run.rb が組む (Mac は Apple container、Linux は docker / podman)。
+here=$(cd "$(dirname "$0")" && pwd)
+exec ruby "$here/../container_run_cli.rb" "$(basename "$0")" "$PWD" "$@"

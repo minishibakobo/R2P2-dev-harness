@@ -6,6 +6,7 @@
 # argv の組み立ては tools/container/run_args.rb にあり、`rake test:container` で確かめる。
 # 実機を触るタスク (flash / upload / run / reboot) はホストのまま。container から serial は見えない。
 require "json"
+require "etc"
 require "open3"
 require_relative "../tools/container/run_args"
 require_relative "../tools/container/picoruby_tree"
@@ -119,7 +120,7 @@ def container_up
   argv = ContainerRun.create_argv(
     harness_root: HARNESS_ROOT, uid: Process.uid, gid: Process.gid,
     esp32_repo: esp32_repo_dir, esp32_picoruby: tree, picoruby_git_dir: git_dir,
-    cpus: container_env("CONTAINER_CPUS") || "8", memory: container_env("CONTAINER_MEMORY") || "8G"
+    cpus: container_env("CONTAINER_CPUS") || Etc.nprocessors.to_s, memory: container_env("CONTAINER_MEMORY") || "8G"
   )
   state = container_state
   saved = File.exist?(CONTAINER_CREATED) && JSON.parse(File.read(CONTAINER_CREATED))

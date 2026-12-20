@@ -1,0 +1,450 @@
+diff --git a/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/ports/posix/task_hal.c b/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/ports/posix/task_hal.c
+index 432ac1d..ac05df4 100644
+--- a/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/ports/posix/task_hal.c
++++ b/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/ports/posix/task_hal.c
+@@ -3,74 +3,36 @@
+ **
+ ** See Copyright Notice in mruby.h
+ **
+-** POSIX implementation: a ticker thread calls mrb_tick() for every
+-** registered VM each MRB_TICK_UNIT ms, holding a recursive mutex that
+-** mrb_task_disable_irq()/mrb_task_enable_irq() take and release, as the
+-** Windows port does with a CRITICAL_SECTION and the glib port with a
+-** GRecMutex. No signal is involved: the tick neither interrupts the VM
+-** thread's system calls nor takes SIGALRM or ITIMER_REAL from a program.
+-**
+-** The tick is a thread and not an interval timer (setitimer) because an
+-** interval timer survives execve and its SIGALRM would kill the program
+-** exec replaces this one with. A thread ends with the process image. A
+-** child of fork has no ticker thread; its lock is made usable again.
+-**
+-** The thread starts at the first exclusion (mrb_task_disable_irq), which
+-** is the first thing a task, a sleep or a wait does, rather than when a
+-** VM opens: a program that never uses the scheduler has no thread and
+-** no wakeups. A thread that cannot be made then is reported where the
+-** scheduler would wait for a tick that is not coming (idle_cpu).
+-**
+-** What the tick changes (the tick count, the queues, the switch request)
+-** is changed on the VM side only inside the exclusion, which every caller
+-** enters through mrb_task_excl_enter(); the VM reads the switch request
+-** between instructions without it, as on the other threaded ports.
++** POSIX implementation, R2P2-dev-harness board model (firmware-patches/
++** posix-board-clock.patch, the same model as the FPGA reference's
++** tools/fpga/v2/board.rb): there is no ticker thread and no timer. See
++** "Board model clock" below. mrb_task_disable_irq()/mrb_task_enable_irq()
++** still take and release a recursive mutex, as the other ports do.
+ **
+ ** Supported platforms: Linux, macOS, BSD, Unix
+ **
+-** Note: When compiled for Emscripten/WASM there is no ticker thread,
+-** because JavaScript calls mrb_tick via setInterval. Using both would
+-** cause tick_ to increment twice as fast, making sleep wake up early.
++** Note: When compiled for Emscripten/WASM there is no lock,
++** because JavaScript calls mrb_tick via setInterval.
+ */
+ 
+ #include <mruby.h>
+ #include "task_hal.h"
+ #ifndef __EMSCRIPTEN__
+-#include <errno.h>
+ #include <pthread.h>
+-#include <signal.h>
+-#include <string.h>
+-#ifdef __APPLE__
+-#include <mach/mach.h>
+-#include <mach/mach_time.h>
+-#include <mach/thread_policy.h>
+-#endif
+ #endif
+ #include <time.h>
+ #include <unistd.h>
+ #include <stdint.h>
+ 
+-/* Time conversion constants.  NSEC_PER_SEC is spelled exactly as
+-   mruby-process's process_hal.h spells it, so an amalgamated build carrying
+-   both gems sees identical definitions rather than a redefinition. */
+-#define NSEC_PER_MSEC 1000000ULL
+-#ifndef NSEC_PER_SEC
+-#define NSEC_PER_SEC 1000000000LL
+-#endif
+-#define USEC_PER_MSEC 1000ULL
+-
+ #ifndef __EMSCRIPTEN__
+-/* The registered VMs, the ticker, and the lock that orders them: the
+-   ticker calls mrb_tick with it held, the VM side holds it to change task
+-   state (mrb_task_disable_irq) and to register. Recursive, since two VMs
+-   on one thread can nest their exclusions. */
++/* The registered VMs, and the lock that orders them: the VM side holds it to
++   change task state (mrb_task_disable_irq) and to register, and board_tick
++   calls mrb_tick with it held. Recursive, since two VMs on one thread can
++   nest their exclusions. */
+ static mrb_state *vm_list[MRB_TASK_MAX_VMS];
+ static int vm_count = 0;                /* under irq_lock */
+ static pthread_mutex_t irq_lock;
+ static pthread_once_t irq_lock_once = PTHREAD_ONCE_INIT;
+-static pthread_t ticker_thread;
+-static int ticker_running = 0;          /* under irq_lock */
+-static int ticker_owed = 0;             /* VMs registered and no ticker yet */
+ 
+ static void
+ init_irq_lock(void)
+@@ -82,134 +44,90 @@ init_irq_lock(void)
+   pthread_mutexattr_destroy(&attr);
+ }
+ 
+-/* fork: the forking thread takes the lock around it, so no ticker holds it
+-   at the moment of the fork. The child, whose only thread is the forking
+-   one, makes its lock anew (it cannot always release one locked in the
+-   parent: macOS refuses). It has no ticker thread, and starts one at its
+-   first exclusion (mrb_task_disable_irq), as a new VM does. */
+ static void
+-atfork_prepare(void)
++init_once(void)
+ {
+-  pthread_mutex_lock(&irq_lock);
++  init_irq_lock();
+ }
+ 
+-static void
+-atfork_parent(void)
+-{
+-  pthread_mutex_unlock(&irq_lock);
+-}
++#endif /* __EMSCRIPTEN__ */
+ 
+-static void
+-atfork_child(void)
+-{
+-  ticker_running = 0;
+-  ticker_owed = (vm_count > 0);
+-  init_irq_lock();
+-}
++/*
++ * Board model clock.
++ *
++ * There is no timer. Time is a count of ticks (MRB_TICK_UNIT ms)
++* and moves one tick at a time while every task waits
++* (mrb_hal_task_idle_cpu), in a blocking sleep (mrb_hal_task_sleep_us),
++* and while code runs: BOARD_INSNS_PER_US bytecode instructions take 1 us,
++* the same rate as the FPGA reference (tools/fpga/isa.rb INSNS_PER_US).
++* A task that spins without yielding therefore still lets time pass and
++* is preempted at the end of its timeslice, as on the board. Running
++* code is counted by mruby's code fetch hook (MRB_USE_DEBUG_HOOK); a tick
++* that falls while the scheduler has interrupts disabled waits until
++* they are enabled again. FPGA_BOARD_UNTIL_MS=<ms> in the environment
++ * makes the board write its pin changes to stderr (posix-board-gpio.patch)
++ * and exit(0) before a tick past that time.
++ */
++#include <stdio.h>
++#include <stdlib.h>
+ 
+-static void
+-init_once(void)
++static uint32_t board_ticks = 0;
++static long board_until_ms = -1;
++static int board_irq_depth = 0; /* mrb_task_disable_irq nesting */
++
++#ifndef BOARD_INSNS_PER_US
++#define BOARD_INSNS_PER_US 16
++#endif
++#define BOARD_INSNS_PER_TICK ((uint32_t)BOARD_INSNS_PER_US * 1000u * MRB_TICK_UNIT)
++static uint32_t board_insns = 0;
++
++uint32_t
++fpga_board_ms(void)
+ {
+-  init_irq_lock();
+-  pthread_atfork(atfork_prepare, atfork_parent, atfork_child);
++  return board_ticks * MRB_TICK_UNIT;
+ }
+ 
+-/* now on a clock that does not jump, in nanoseconds */
+-static int64_t
+-monotonic_ns(void)
++int
++fpga_board_logging(void)
+ {
+-  struct timespec ts;
+-  clock_gettime(CLOCK_MONOTONIC, &ts);
+-  return (int64_t)ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
++  return board_until_ms >= 0;
+ }
+ 
+-#ifdef __APPLE__
+-/* macOS coalesces the wakeups of an ordinary thread: a 4 ms sleep comes
+-   back after 15 ms or more while the VM thread burns CPU, and a timeslice
+-   that should end inside a 50 ms stretch of work ends after it. A thread
+-   with the time-constraint policy (what audio threads use) wakes on time;
+-   it asks for a sliver of each tick. Should the kernel refuse, the ticker
+-   runs as an ordinary thread and the catch-up below keeps the count. */
+-static void
+-set_ticker_policy(void)
++long
++fpga_board_until_ms(void)
+ {
+-  mach_timebase_info_data_t tb;
+-  thread_time_constraint_policy_data_t policy;
+-  uint64_t ms;
+-  if (mach_timebase_info(&tb) != KERN_SUCCESS || tb.numer == 0) return;
+-  ms = NSEC_PER_MSEC * tb.denom / tb.numer;   /* one millisecond in Mach units */
+-  policy.period = (uint32_t)(ms * MRB_TICK_UNIT);
+-  policy.computation = (uint32_t)(ms / 10);
+-  policy.constraint = (uint32_t)(ms / 2);
+-  policy.preemptible = TRUE;
+-  thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+-                    (thread_policy_t)&policy, THREAD_TIME_CONSTRAINT_POLICY_COUNT);
++  return board_until_ms;
+ }
+-#endif
+ 
+-/* The ticker thread: mrb_tick on every registered VM, with the lock held,
+-   until told to stop. It sleeps MRB_TICK_UNIT ms at a time, but a sleep
+-   can come back much later (macOS coalesces timers), so each wakeup gives
+-   one tick per MRB_TICK_UNIT that passed on the clock and carries the rest
+-   to the next, as the glib port does: the tick count stays true to the
+-   clock however late a wakeup is. */
+-static void *
+-ticker(void *arg)
++static void
++board_tick(mrb_state *mrb)
+ {
+-  const int64_t unit_ns = (int64_t)MRB_TICK_UNIT * (int64_t)NSEC_PER_MSEC;
+-  const struct timespec unit = {
+-    (time_t)(MRB_TICK_UNIT / 1000),
+-    (long)(MRB_TICK_UNIT % 1000) * (long)NSEC_PER_MSEC
+-  };
+-  int64_t last, carry = 0;
+-  (void)arg;
+-#ifdef __APPLE__
+-  set_ticker_policy();
+-#endif
+-  last = monotonic_ns();
+-  for (;;) {
+-    struct timespec left = unit;
+-    int r, i;
+-    int64_t now, total, ticks, k;
+-    while ((r = nanosleep(&left, &left)) != 0 && errno == EINTR) {}
+-    pthread_mutex_lock(&irq_lock);
+-    /* an interval nanosleep refuses gives no ticks, as a refused
+-       setitimer gave none, rather than a tick as fast as it can */
+-    if (!ticker_running || r != 0) {
+-      pthread_mutex_unlock(&irq_lock);
+-      break;
+-    }
+-    now = monotonic_ns();
+-    total = now - last + carry;
+-    ticks = total / unit_ns;
+-    carry = total - ticks * unit_ns;
+-    last = now;
+-    for (i = 0; i < vm_count; i++) {
+-      for (k = 0; k < ticks; k++) {
+-        mrb_tick(vm_list[i]);
+-      }
+-    }
+-    pthread_mutex_unlock(&irq_lock);
++  if (board_until_ms >= 0 && (long)(board_ticks + 1) * MRB_TICK_UNIT > board_until_ms) {
++    exit(EXIT_SUCCESS);
+   }
+-  return NULL;
++  board_ticks++;
++#ifndef __EMSCRIPTEN__
++  pthread_mutex_lock(&irq_lock);
++  mrb_tick(mrb);
++  pthread_mutex_unlock(&irq_lock);
++#else
++  mrb_tick(mrb);
++#endif
+ }
+ 
+-/* With irq_lock held. The thread takes no signal: one meant for the
+-   process goes to a thread that runs Ruby. 0, or the error of
+-   pthread_create. */
+-static int
+-start_ticker(void)
++#ifdef MRB_USE_DEBUG_HOOK
++/* Running code takes time: one tick per BOARD_INSNS_PER_TICK instructions */
++static void
++board_code_fetch(mrb_state *mrb, const struct mrb_irep *irep, const mrb_code *pc, mrb_value *regs)
+ {
+-  sigset_t all, old;
+-  int err;
+-  sigfillset(&all);
+-  pthread_sigmask(SIG_SETMASK, &all, &old);
+-  err = pthread_create(&ticker_thread, NULL, ticker, NULL);
+-  pthread_sigmask(SIG_SETMASK, &old, NULL);
+-  ticker_running = (err == 0);
+-  return err;
++  (void)irep; (void)pc; (void)regs;
++  if (board_insns < BOARD_INSNS_PER_TICK) board_insns++;
++  if (board_insns >= BOARD_INSNS_PER_TICK && board_irq_depth == 0) {
++    board_insns = 0;
++    board_tick(mrb);
++  }
+ }
+-#endif /* __EMSCRIPTEN__ */
++#endif
+ 
+ /*
+  * HAL Interface Implementation
+@@ -228,6 +146,15 @@ mrb_hal_task_init(mrb_state *mrb)
+   mrb->task.wakeup_tick = UINT32_MAX;
+   mrb->task.switching = FALSE;
+ 
++  {
++    /* Board model: no timer, the limit comes from the environment */
++    const char *until = getenv("FPGA_BOARD_UNTIL_MS");
++    board_until_ms = until ? atol(until) : -1;
++  }
++#ifdef MRB_USE_DEBUG_HOOK
++  mrb->code_fetch_hook = board_code_fetch;
++#endif
++
+ #ifndef __EMSCRIPTEN__
+   int registered = 0;
+ 
+@@ -250,9 +177,6 @@ mrb_hal_task_init(mrb_state *mrb)
+     vm_list[vm_count++] = mrb;
+   }
+ 
+-  /* the ticker waits for the first exclusion */
+-  if (!ticker_running) ticker_owed = 1;
+-
+   pthread_mutex_unlock(&irq_lock);
+ #endif
+ }
+@@ -260,6 +184,7 @@ mrb_hal_task_init(mrb_state *mrb)
+ void
+ mrb_task_enable_irq(void)
+ {
++  board_irq_depth--;
+ #ifndef __EMSCRIPTEN__
+   pthread_mutex_unlock(&irq_lock);
+ #endif
+@@ -271,88 +196,30 @@ mrb_task_disable_irq(void)
+ #ifndef __EMSCRIPTEN__
+   pthread_once(&irq_lock_once, init_once);
+   pthread_mutex_lock(&irq_lock);
+-  if (ticker_owed) {
+-    /* the first exclusion of a VM, or of a forked child: the VMs tick from
+-       here. Should the thread not start, the next exclusion tries again,
+-       and idle_cpu reports it. */
+-    if (vm_count == 0 || ticker_running || start_ticker() == 0) {
+-      ticker_owed = 0;
+-    }
+-  }
+ #endif
++  board_irq_depth++;
+ }
+ 
+ void
+ mrb_hal_task_idle_cpu(mrb_state *mrb)
+ {
+-#ifndef __EMSCRIPTEN__
+-  /* Every task waits for a tick here, so a ticker that could not be made
+-     would leave them waiting for good: try once more, and raise if not. */
+-  int err = 0;
+-  pthread_mutex_lock(&irq_lock);
+-  if (ticker_owed && vm_count > 0 && !ticker_running) {
+-    err = start_ticker();
+-    if (err == 0) ticker_owed = 0;
+-  }
+-  pthread_mutex_unlock(&irq_lock);
+-  if (err != 0) {
+-    mrb_raisef(mrb, E_RUNTIME_ERROR, "cannot start the tick thread: %s", strerror(err));
+-  }
+-#else
+-  (void)mrb;
+-#endif
+-  /* On POSIX, just pause briefly */
+-  usleep(MRB_TICK_UNIT * 1000);
++  /* Board model: wait for the next tick, which runs the tick interrupt */
++  board_tick(mrb);
+ }
+ 
+ void
+ mrb_hal_task_sleep_us(mrb_state *mrb, mrb_int usec)
+ {
+-  struct timespec start, now, sleep_time;
+-  int ret;
+-
+-  (void)mrb;
++  /* Board model: a blocking sleep waits whole ticks (rounded down) */
++  mrb_int n;
+ 
+   /* Validate input to prevent overflow */
+   if (usec < 0) {
+     return;
+   }
+ 
+-  ret = clock_gettime(CLOCK_MONOTONIC, &start);
+-  if (ret != 0) {
+-    /* Fallback to simple usleep if clock_gettime fails */
+-    usleep(usec);
+-    return;
+-  }
+-
+-  uint64_t target_ns = (uint64_t)usec * USEC_PER_MSEC;
+-
+-  /* Loop until enough real time has elapsed */
+-  while (1) {
+-    ret = clock_gettime(CLOCK_MONOTONIC, &now);
+-    if (ret != 0) {
+-      break;  /* Clock failure - exit loop */
+-    }
+-
+-    uint64_t elapsed_ns = (uint64_t)(now.tv_sec - start.tv_sec) * NSEC_PER_SEC +
+-                          (uint64_t)(now.tv_nsec - start.tv_nsec);
+-
+-    if (elapsed_ns >= target_ns) {
+-      break;
+-    }
+-
+-    /* Sleep for remaining time, but at least 1ms to allow timer interrupts */
+-    uint64_t remaining_ns = target_ns - elapsed_ns;
+-    if (remaining_ns > NSEC_PER_MSEC) {
+-      sleep_time.tv_sec = remaining_ns / NSEC_PER_SEC;
+-      sleep_time.tv_nsec = remaining_ns % NSEC_PER_SEC;
+-    }
+-    else {
+-      sleep_time.tv_sec = 0;
+-      sleep_time.tv_nsec = NSEC_PER_MSEC;
+-    }
+-
+-    nanosleep(&sleep_time, NULL);  /* Interrupted by signals - that's OK */
++  for (n = usec / (MRB_TICK_UNIT * 1000); n > 0; n--) {
++    board_tick(mrb);
+   }
+ }
+ 
+@@ -360,7 +227,7 @@ void
+ mrb_hal_task_final(mrb_state *mrb)
+ {
+ #ifndef __EMSCRIPTEN__
+-  int i, j, stop = 0;
++  int i, j;
+ 
+   pthread_once(&irq_lock_once, init_once);
+   pthread_mutex_lock(&irq_lock);
+@@ -376,21 +243,9 @@ mrb_hal_task_final(mrb_state *mrb)
+     }
+   }
+ 
+-  /* The last VM stops the ticker; it is joined with the lock released,
+-     which the ticker takes to see it is to stop */
+-  if (vm_count == 0) {
+-    ticker_owed = 0;
+-    if (ticker_running) {
+-      ticker_running = 0;
+-      stop = 1;
+-    }
+-  }
+   pthread_mutex_unlock(&irq_lock);
+-  if (stop) {
+-    pthread_join(ticker_thread, NULL);
+-  }
+ #else
+-  /* WASM: No timer cleanup needed */
++  /* WASM: nothing to release */
+   (void)mrb;
+ #endif
+ }
