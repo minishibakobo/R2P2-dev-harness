@@ -2,28 +2,32 @@
 #
 # - rom_hex: 起動の像 (rite_image.rb) の後に、mrblib (MRBLIB、そのまま) と .rb を host の mrbc で .mrb にして並べ、ROM の
 #   $readmemh (1 行 1 バイト、ROM_BYTES まで 00 で埋める) にする。回路は mrb_open と同じく mrblib を先に実行してから .rb を実行する
-# - sim: Verilator で fpga/tb/rite_core_tb.sv を走らせ、`pin <ms> <pin> <水準>` と `lcd <ms> <x> <y> <c>` の行を出た順に並べた列と、終わり方を得る
-# - host: 板のモデル入りの host の picoruby (firmware-patches/posix-board-{clock,gpio}.patch) で同じ .rb を走らせ、同じ形の列を得る
+# - sim: Verilator で fpga/tb/rite_core_tb.sv を走らせ、`pin <ms> <pin> <水準>`、`lcd <ms> <x> <y> <c>`、`psg <ms> <init|reg|mute> <a> <v>` の行を出た順に並べた列と、終わり方を得る
+# - host: 板のモデル入りの host の picoruby (firmware-patches/posix-board-{clock,gpio,psg}.patch) で同じ .rb を走らせ、同じ形の列を得る
 # - check: 2 つの列を比べる
 require "fileutils"
 require "open3"
 require "tmpdir"
 require_relative "v2/build"
 require_relative "rite_image"
+require_relative "mmio"
 
 module FpgaRite
   ROOT = FpgaV2::Build::ROOT
   DIR = File.join(ROOT, "fpga", "rite")
   BUILD = File.join(ROOT, "build", "fpga", "rite")
-  ROM_BYTES = 8192
-  # 起動の像の後に置く mrblib: mruby の kernel.rb (Kernel#loop) と picoruby-gpio の gpio.rb (GPIO#initialize ほか)
+  ROM_BYTES = 16384
+  PERIDOT_ROM_BYTES = 8192
+  # 起動の像の後に置く mrblib: mruby の kernel.rb (Kernel#loop)、picoruby-gpio の gpio.rb (GPIO#initialize ほか)、
+  # picoruby-psg の driver.rb (PSG::Driver#initialize ほか)
   MRBLIB = ["vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/kernel.rb",
-            "vendor/picoruby/mrbgems/picoruby-gpio/mrblib/gpio.rb"].map { |f| File.join(ROOT, f) }.freeze
+            "vendor/picoruby/mrbgems/picoruby-gpio/mrblib/gpio.rb",
+            "vendor/picoruby/mrbgems/picoruby-psg/mrblib/driver.rb"].map { |f| File.join(ROOT, f) }.freeze
   UNTIL_MS = 2000
-  EVENT_LINE = /\A(?:pin \d+ \d+ [01]|lcd \d+ \d+ \d+ \d+)\z/
+  EVENT_LINE = /\A(?:pin \d+ \d+ [01]|lcd \d+ \d+ \d+ \d+|psg \d+ (?:init|reg|mute) \d+ \d+)\z/
   STIM_LINE = /\A(\d+) (\d+) ([01])\z/
   END_LINE = /\Aend halted=(\d) error=(\d) op=(\d+) pc=(\d+)\z/
-  RTL = %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_core.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv].freeze
+  RTL = %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_mmio_pkg.sv fpga/rtl/rite_core.sv fpga/rtl/rite_mmio.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv].freeze
   TB = "fpga/tb/rite_core_tb.sv".freeze
 
   Sim = Struct.new(:events, :halted, :error, :op, :pc, keyword_init: true)
@@ -44,11 +48,11 @@ module FpgaRite
     end
   end
 
-  def rom_hex(rb)
+  def rom_hex(rb, rom_bytes: ROM_BYTES)
     bytes = FpgaRiteImage.image + (MRBLIB + [rb]).flat_map { |f| mrb(f).bytes }
     # 最後の .mrb の後に 0 のバイトが要る (回路はそこで止まる)
-    raise "#{rb}: the .mrb files are #{bytes.size} bytes, the ROM holds #{ROM_BYTES - 1}" if bytes.size >= ROM_BYTES
-    (bytes + [0] * (ROM_BYTES - bytes.size)).map { |b| format("%02x", b) }.join("\n") + "\n"
+    raise "#{rb}: the .mrb files are #{bytes.size} bytes, the ROM holds #{rom_bytes - 1}" if bytes.size >= rom_bytes
+    (bytes + [0] * (rom_bytes - bytes.size)).map { |b| format("%02x", b) }.join("\n") + "\n"
   end
 
   def event_lines(text) = text.lines(chomp: true).grep(EVENT_LINE)

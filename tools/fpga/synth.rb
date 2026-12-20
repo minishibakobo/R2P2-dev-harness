@@ -87,7 +87,7 @@ TARGETS = {
   # BSRAM 56 のうち 24、DSP 28 のうち 4 (64bit の乗算)。残りは BSP (LCD・音・USB・PSRAM・system_monitor) とデバイスと余白。
   # C0 で公式 v18.14 の実合成の数が取れたら「23,040 × 0.9 − BSP」で決め直す (docs/superpowers/plans/2026-12-16-chromatic-rite.md)。
   # cycloneiv は PERIDOT-Air のコアの割り当て (LE 4,000、SDRAM の制御とデバイスに残り)
-  "rite_core" => { files: %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_core.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv], top: "rite_core", blackbox: %w[rite_rom],
+  "rite_core" => { files: %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_mmio_pkg.sv fpga/rtl/rite_core.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv], top: "rite_core", blackbox: %w[rite_rom],
                    budget: { gw5a: { lut: 8000, ff: 6000, bsram: 24, depth: DEPTH_100MHZ }, cycloneiv: { le: 4000, m9k: 15, depth: DEPTH_100MHZ } } }
 }.freeze
 DEVICES = %i[gw5a cycloneiv].freeze

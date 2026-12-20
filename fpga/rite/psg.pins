@@ -1,0 +1,58 @@
+pin 0 0 0
+pin 0 1 0
+pin 0 2 0
+pin 0 3 0
+pin 0 4 0
+pin 0 5 0
+pin 0 6 0
+pin 0 7 0
+pin 0 8 0
+lcd 0 0 0 80
+lcd 0 1 0 83
+lcd 0 2 0 71
+lcd 0 3 0 32
+lcd 0 4 0 84
+lcd 0 5 0 79
+lcd 0 6 0 78
+lcd 0 7 0 69
+psg 0 init 0 1
+psg 0 mute 0 0
+psg 0 reg 8 15
+pin 4 28 0
+psg 8 reg 0 142
+psg 8 reg 1 0
+lcd 8 0 2 48
+lcd 8 1 2 48
+lcd 8 2 2 56
+lcd 8 3 2 69
+pin 8 28 1
+pin 500 0 1
+psg 508 reg 0 107
+psg 508 reg 1 0
+lcd 508 0 2 48
+lcd 508 1 2 48
+lcd 508 2 2 54
+lcd 508 3 2 66
+pin 508 28 0
+pin 900 0 0
+psg 908 reg 0 142
+psg 908 reg 1 0
+lcd 908 0 2 48
+lcd 908 1 2 48
+lcd 908 2 2 56
+lcd 908 3 2 69
+pin 908 28 1
+pin 1200 1 1
+psg 1208 reg 0 190
+psg 1208 reg 1 0
+lcd 1208 0 2 48
+lcd 1208 1 2 48
+lcd 1208 2 2 66
+lcd 1208 3 2 69
+pin 1600 1 0
+psg 1608 reg 0 142
+psg 1608 reg 1 0
+lcd 1608 0 2 48
+lcd 1608 1 2 48
+lcd 1608 2 2 56
+lcd 1608 3 2 69

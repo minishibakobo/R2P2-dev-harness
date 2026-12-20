@@ -4,6 +4,7 @@ require "fileutils"
 require "open3"
 require "zlib"
 require_relative "font"
+require_relative "verilator"
 
 class ChromaticFontTest < Minitest::Test
   ROOT = ChromaticFont::ROOT
@@ -23,7 +24,7 @@ class ChromaticFontTest < Minitest::Test
   end
 
   def verilate(top, srcs, plusargs, dir)
-    out, st = Open3.capture2e("verilator", "--binary", "--timing", "-Wall", "-Wno-lint", "-j", "0", "--Mdir", dir,
+    out, st = Open3.capture2e("verilator", "--binary", "--timing", "-Wall", "-Wno-lint", *ChromaticVerilator.flags, "-j", "0", "--Mdir", dir,
                               "--top-module", top, "-o", "tb", *srcs)
     raise "verilator could not build #{top}:\n#{out}" unless st.success?
     out, st = Open3.capture2e(File.join(dir, "tb"), *plusargs, chdir: ROOT)

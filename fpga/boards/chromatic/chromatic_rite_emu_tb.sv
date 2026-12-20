@@ -1,6 +1,5 @@
 `timescale 1ns / 1ps
 /* verilator lint_off UNUSEDSIGNAL */
-/* verilator lint_off PROCASSINIT */
 /* verilator lint_off SYNCASYNCNET */
 /* verilator lint_off BLKSEQ */
 module chromatic_rite_emu_tb;
@@ -23,7 +22,7 @@ module chromatic_rite_emu_tb;
   wire [1:0]  gb_lcd_mode;
   wire [2:0]  rite_led;
 
-  chromatic_rite_emu #(.ROM_BYTES(8192), .ROM_FILE("fpga/rite/lcd.hex"), .FONT_FILE("fpga/boards/chromatic/font8x16.hex"), .MS_CYCLES(MS_CYCLES)) dut (
+  chromatic_rite_emu #(.ROM_BYTES(16384), .ROM_FILE("fpga/rite/lcd.hex"), .FONT_FILE("fpga/boards/chromatic/font8x16.hex"), .MS_CYCLES(MS_CYCLES)) dut (
     .hclk, .pclk, .fclk(1'b0), .xclk(1'b0), .reset_n(1'b1), .POWER_GOOD(power_good),
     .customPaletteEna(1'b0), .paletteBGIn(64'd0), .paletteOBJ0In(64'd0), .paletteOBJ1In(64'd0), .gbc_color_temp(3'd0),
     .paletteOff(1'b0), .gbc_mode, .gpd,
@@ -110,12 +109,12 @@ module chromatic_rite_emu_tb;
     for (int i = 0; i < 9; i++) begin
       btn = 9'(1 << i);
       repeat (3) @(posedge pclk);
-      if (dut.core.pins[8:0] !== btn) fail($sformatf("button %0d does not reach pin %0d", i, i));
+      if (dut.mmio.pins[8:0] !== btn) fail($sformatf("button %0d does not reach pin %0d", i, i));
     end
     btn = '0;
     repeat (3) @(posedge pclk);
-    if (dut.core.pins[8:0] !== 9'd0) fail("released buttons do not read 0");
-    if (dut.core.pins[31:9] !== '1) fail("pins above the buttons are not undriven inputs (1)");
+    if (dut.mmio.pins[8:0] !== 9'd0) fail("released buttons do not read 0");
+    if (dut.mmio.pins[31:9] !== '1) fail("pins above the buttons are not undriven inputs (1)");
 
     @(posedge gb_lcd_vsync);
     repeat (FRAME_PCLK - 40_000) @(posedge pclk);

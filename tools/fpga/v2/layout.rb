@@ -2,6 +2,8 @@
 # 定数は gen_layout が書く 00_layout.rb) が同じ値を使う。
 #
 # 記憶はバイト単位の番地 (32bit)。語は 4 バイト big endian (.mrb と同じ向き)。
+require_relative "../mmio"
+
 module FpgaV2
   module Layout
     # C: none (D02)
@@ -599,21 +601,22 @@ module FpgaV2
     # C: mrbgems/mruby-task/include/task.h MRB_TIMESLICE_TICK_COUNT
     TASK_TIMESLICE = 3
 
-    # 板のモデルの mmio (docs/superpowers/plans/2026-09-28-fpga-v2-s7-gems.md)。SDRAM (32 MB) の外。ピンは bit n = pin n
+    # 板のモデルの mmio (docs/superpowers/plans/2026-09-28-fpga-v2-s7-gems.md)。SDRAM (32 MB) の外。ピンは bit n = pin n。
+    # 番地の正本は tools/fpga/mmio.rb (docs/spec.md §10「Chromatic の装置の番地」、rite_core と同じ表)
     # C: none (D102)
-    MMIO_BASE           = 0x0400_0000
-    MMIO_GPIO_OUT       = 0x0400_0000
-    MMIO_GPIO_DIR       = 0x0400_0004
-    MMIO_GPIO_IN        = 0x0400_0008
-    MMIO_GPIO_PULL_UP   = 0x0400_000C
-    MMIO_GPIO_PULL_DOWN = 0x0400_0010
-    MMIO_TIMER_TICKS    = 0x0400_0020
-    MMIO_WFI            = 0x0400_0024
-    MMIO_IRQ            = 0x0400_0028
+    MMIO_BASE           = FpgaMmio::BASE
+    MMIO_GPIO_OUT       = FpgaMmio::GPIO_OUT
+    MMIO_GPIO_DIR       = FpgaMmio::GPIO_DIR
+    MMIO_GPIO_IN        = FpgaMmio::GPIO_IN
+    MMIO_GPIO_PULL_UP   = FpgaMmio::GPIO_PULL_UP
+    MMIO_GPIO_PULL_DOWN = FpgaMmio::GPIO_PULL_DOWN
+    MMIO_TIMER_TICKS    = FpgaMmio::TIMER_TICKS
+    MMIO_WFI            = FpgaMmio::WFI
+    MMIO_IRQ            = FpgaMmio::IRQ
     # 板のモデルの乱数 (読むたびに次の 32bit。rp2040 の get_rand_32 の代わり、D161)
     # C: picoruby-random/ports/rp2040/random.c picorb_random_bytes (D161)
-    MMIO_RNG            = 0x0400_002C
-    MMIO_IRQ_TICK       = 1
+    MMIO_RNG            = FpgaMmio::RNG
+    MMIO_IRQ_TICK       = FpgaMmio::IRQ_TICK
     # C: none (D101)
     GPIO_PINS = 32
 

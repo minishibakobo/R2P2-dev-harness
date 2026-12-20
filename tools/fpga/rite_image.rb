@@ -21,7 +21,9 @@ module FpgaRiteImage
     %w[UINIT _init], %w[SET_DIR_AT set_dir_at], %w[WRITE write], %w[SLEEP_MS sleep_ms],
     %w[MODULE_FUNCTION module_function], %w[ATTR_READER attr_reader],
     %w[AND &], %w[OR |], %w[RSHIFT >>], %w[EQQ ===], %w[NOT !], %w[READ read],
-    %w[LCD LCD], %w[PUT put]
+    %w[LCD LCD], %w[PUT put],
+    %w[PSG PSG], %w[DRIVER Driver], %w[HASH Hash], %w[DRUM_CHANNEL DRUM_CHANNEL], %w[CHIP_CLOCK CHIP_CLOCK],
+    %w[SAMPLE_RATE SAMPLE_RATE], %w[SELECT_PWM select_pwm], %w[SEND_REG send_reg], %w[MUTE mute], %w[NIL_P nil?]
   ].freeze
 
   # [SV の名前, superclass, mtc (メソッドの表を持つクラス、nil は自分), 特異クラス, 外側, 種類, 名前の sym (SV の名前)]
@@ -42,11 +44,15 @@ module FpgaRiteImage
     ["PROC",    "OBJECT", nil,      nil,        nil, nil, nil],
     ["GPIO",    "OBJECT", nil,      "S_GPIO",   nil, nil, "GPIO"],
     ["LCD",     "OBJECT", nil,      "S_LCD",    nil, nil, "LCD"],
+    ["PSG",     nil,      nil,      nil,        nil, :module, "PSG"],
+    ["DRIVER",  "OBJECT", nil,      "S_DRIVER", "PSG", nil, "DRIVER"],
+    ["HASH",    "OBJECT", nil,      nil,        nil, nil, "HASH"],
     ["S_BASIC",  "CLASS",    nil, nil, nil, :singleton, nil],
     ["S_OBJECT", "S_BASIC",  nil, nil, nil, :singleton, nil],
     ["S_KERNEL", "MODULE",   nil, nil, nil, :singleton, nil],
     ["S_GPIO",   "S_OBJECT", nil, nil, nil, :singleton, nil],
-    ["S_LCD",    "S_OBJECT", nil, nil, nil, :singleton, nil]
+    ["S_LCD",    "S_OBJECT", nil, nil, nil, :singleton, nil],
+    ["S_DRIVER", "S_OBJECT", nil, nil, nil, :singleton, nil]
   ].freeze
 
   # C の関数 (回路が実行する)。[SV の名前, 写し元]
@@ -65,7 +71,12 @@ module FpgaRiteImage
     ["F_EQQ",          "kernel.c mrb_eqq_m"],
     ["F_NOT",          "class.c mrb_bob_not"],
     ["F_READ",         "picoruby-gpio gpio.c mrb_read"],
-    ["F_LCD_PUT",      "picoruby-lcd lcd.c mrb_s_put"]
+    ["F_LCD_PUT",      "picoruby-lcd lcd.c mrb_s_put"],
+    ["F_SELECT_PWM",   "picoruby-psg src/mruby/psg.c mrb_driver_s_select_pwm"],
+    ["F_SEND_REG",     "picoruby-psg src/mruby/psg.c mrb_driver_send_reg"],
+    ["F_MUTE",         "picoruby-psg src/mruby/psg.c mrb_driver_mute"],
+    ["F_NIL_P_FALSE",  "kernel.c mrb_false (Kernel#nil?)"],
+    ["F_NIL_P_TRUE",   "object.c mrb_true (NilClass#nil?)"]
   ].freeze
 
   # [クラス, 名前, 関数, private]
@@ -84,16 +95,23 @@ module FpgaRiteImage
     ["GPIO",    "WRITE",           "F_WRITE",       false],
     ["GPIO",    "READ",            "F_READ",        false],
     ["S_GPIO",  "SET_DIR_AT",      "F_SET_DIR_AT",  false],
-    ["S_LCD",   "PUT",             "F_LCD_PUT",     false]
+    ["S_LCD",   "PUT",             "F_LCD_PUT",     false],
+    ["S_DRIVER", "SELECT_PWM",     "F_SELECT_PWM",  false],
+    ["DRIVER",  "SEND_REG",        "F_SEND_REG",    false],
+    ["DRIVER",  "MUTE",            "F_MUTE",        false],
+    ["KERNEL",  "NIL_P",           "F_NIL_P_FALSE", false],
+    ["NIL",     "NIL_P",           "F_NIL_P_TRUE",  false]
   ].freeze
 
   # picoruby-gpio/include/gpio.h
   GPIO_FLAGS = { "IN" => 1, "OUT" => 2, "HIGH_Z" => 4, "PULL_UP" => 8, "PULL_DOWN" => 16, "OPEN_DRAIN" => 32, "ALT" => 64 }.freeze
   TAGS = { nil: 0, false: 1, true: 2, int: 3, sym: 4, class: 5, obj: 6, proc: 7 }.freeze
 
-  # [クラス, 名前, 種類, 値]
+  # [クラス, 名前, 種類, 値]。PSG::Driver::TIMBRES (Hash) は持たない
   CONSTS = ([["OBJECT", "GPIO", :class, "GPIO"], ["OBJECT", "LCD", :class, "LCD"], ["OBJECT", "KERNEL", :class, "KERNEL"],
-             ["OBJECT", "OBJECT", :class, "OBJECT"]] +
+             ["OBJECT", "OBJECT", :class, "OBJECT"], ["OBJECT", "PSG", :class, "PSG"], ["OBJECT", "HASH", :class, "HASH"],
+             ["PSG", "DRIVER", :class, "DRIVER"], ["PSG", "DRUM_CHANNEL", :int, 9],
+             ["DRIVER", "CHIP_CLOCK", :int, 2_000_000], ["DRIVER", "SAMPLE_RATE", :int, 22_050]] +
             GPIO_FLAGS.map { |k, v| ["GPIO", k, :int, v] }).freeze
 
   OBJECTS = ["OBJECT"].freeze  # 0: main
@@ -133,7 +151,7 @@ module FpgaRiteImage
              "package rite_image_pkg;",
              "  localparam int SW = 8;  // sym の番号の幅",
              "  localparam int CW = 5;  // クラスの番号の幅",
-             "  localparam int FW = 4;  // C の関数の番号の幅",
+             "  localparam int FW = 5;  // C の関数の番号の幅",
              "  // presym (sym の番号。0 は名前の無い sym)"]
     PRESYM.each { |n, s| lines << "  localparam logic [SW-1:0] N_#{n} = SW'(#{sym_id(n)});  // #{s}" }
     lines << "  // クラス (0 は無い)"

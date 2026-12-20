@@ -5,7 +5,7 @@
 package rite_image_pkg;
   localparam int SW = 8;  // sym の番号の幅
   localparam int CW = 5;  // クラスの番号の幅
-  localparam int FW = 4;  // C の関数の番号の幅
+  localparam int FW = 5;  // C の関数の番号の幅
   // presym (sym の番号。0 は名前の無い sym)
   localparam logic [SW-1:0] N_GPIO = SW'(1);  // GPIO
   localparam logic [SW-1:0] N_KERNEL = SW'(2);  // Kernel
@@ -34,6 +34,16 @@ package rite_image_pkg;
   localparam logic [SW-1:0] N_READ = SW'(25);  // read
   localparam logic [SW-1:0] N_LCD = SW'(26);  // LCD
   localparam logic [SW-1:0] N_PUT = SW'(27);  // put
+  localparam logic [SW-1:0] N_PSG = SW'(28);  // PSG
+  localparam logic [SW-1:0] N_DRIVER = SW'(29);  // Driver
+  localparam logic [SW-1:0] N_HASH = SW'(30);  // Hash
+  localparam logic [SW-1:0] N_DRUM_CHANNEL = SW'(31);  // DRUM_CHANNEL
+  localparam logic [SW-1:0] N_CHIP_CLOCK = SW'(32);  // CHIP_CLOCK
+  localparam logic [SW-1:0] N_SAMPLE_RATE = SW'(33);  // SAMPLE_RATE
+  localparam logic [SW-1:0] N_SELECT_PWM = SW'(34);  // select_pwm
+  localparam logic [SW-1:0] N_SEND_REG = SW'(35);  // send_reg
+  localparam logic [SW-1:0] N_MUTE = SW'(36);  // mute
+  localparam logic [SW-1:0] N_NIL_P = SW'(37);  // nil?
   // クラス (0 は無い)
   localparam logic [CW-1:0] C_BASIC = CW'(1);
   localparam logic [CW-1:0] C_OBJECT = CW'(2);
@@ -49,11 +59,15 @@ package rite_image_pkg;
   localparam logic [CW-1:0] C_PROC = CW'(12);
   localparam logic [CW-1:0] C_GPIO = CW'(13);
   localparam logic [CW-1:0] C_LCD = CW'(14);
-  localparam logic [CW-1:0] C_S_BASIC = CW'(15);
-  localparam logic [CW-1:0] C_S_OBJECT = CW'(16);
-  localparam logic [CW-1:0] C_S_KERNEL = CW'(17);
-  localparam logic [CW-1:0] C_S_GPIO = CW'(18);
-  localparam logic [CW-1:0] C_S_LCD = CW'(19);
+  localparam logic [CW-1:0] C_PSG = CW'(15);
+  localparam logic [CW-1:0] C_DRIVER = CW'(16);
+  localparam logic [CW-1:0] C_HASH = CW'(17);
+  localparam logic [CW-1:0] C_S_BASIC = CW'(18);
+  localparam logic [CW-1:0] C_S_OBJECT = CW'(19);
+  localparam logic [CW-1:0] C_S_KERNEL = CW'(20);
+  localparam logic [CW-1:0] C_S_GPIO = CW'(21);
+  localparam logic [CW-1:0] C_S_LCD = CW'(22);
+  localparam logic [CW-1:0] C_S_DRIVER = CW'(23);
   // C の関数
   localparam logic [FW-1:0] F_NEW = FW'(0);  // class.c mrb_instance_new
   localparam logic [FW-1:0] F_DO_NOTHING = FW'(1);  // class.c mrb_do_nothing
@@ -70,5 +84,10 @@ package rite_image_pkg;
   localparam logic [FW-1:0] F_NOT = FW'(12);  // class.c mrb_bob_not
   localparam logic [FW-1:0] F_READ = FW'(13);  // picoruby-gpio gpio.c mrb_read
   localparam logic [FW-1:0] F_LCD_PUT = FW'(14);  // picoruby-lcd lcd.c mrb_s_put
+  localparam logic [FW-1:0] F_SELECT_PWM = FW'(15);  // picoruby-psg src/mruby/psg.c mrb_driver_s_select_pwm
+  localparam logic [FW-1:0] F_SEND_REG = FW'(16);  // picoruby-psg src/mruby/psg.c mrb_driver_send_reg
+  localparam logic [FW-1:0] F_MUTE = FW'(17);  // picoruby-psg src/mruby/psg.c mrb_driver_mute
+  localparam logic [FW-1:0] F_NIL_P_FALSE = FW'(18);  // kernel.c mrb_false (Kernel#nil?)
+  localparam logic [FW-1:0] F_NIL_P_TRUE = FW'(19);  // object.c mrb_true (NilClass#nil?)
 endpackage
 /* verilator lint_on UNUSEDPARAM */

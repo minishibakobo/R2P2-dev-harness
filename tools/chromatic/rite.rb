@@ -3,13 +3,15 @@ require "open3"
 require "tmpdir"
 require_relative "invariants"
 require_relative "font"
+require_relative "verilator"
 
 module ChromaticRite
   ROOT = File.expand_path("../..", __dir__)
   WRAPPER = File.join(ROOT, "fpga", "boards", "chromatic", "chromatic_rite_emu.sv")
   VIDEO = File.join(ROOT, "fpga", "boards", "chromatic", "chromatic_rite_video.sv")
-  RTL = %w[rite_image_pkg rite_ram rite_rom rite_core].map { |n| File.join(ROOT, "fpga", "rtl", "#{n}.sv") }.freeze
-  SOURCES = (RTL + [VIDEO, WRAPPER]).freeze
+  PSG = File.join(ROOT, "fpga", "boards", "chromatic", "chromatic_rite_psg.sv")
+  RTL = %w[rite_image_pkg rite_mmio_pkg rite_ram rite_rom rite_core rite_mmio].map { |n| File.join(ROOT, "fpga", "rtl", "#{n}.sv") }.freeze
+  SOURCES = (RTL + [VIDEO, PSG, WRAPPER]).freeze
   MODULE = "chromatic_rite_emu".freeze
   MINOR = 12
   DIR = "src/rite".freeze
@@ -62,7 +64,7 @@ module ChromaticRite
   def testbench
     Dir.mktmpdir do |d|
       srcs = SOURCES + [WRAPPER.sub(/\.sv\z/, "_tb.sv")]
-      out, st = Open3.capture2e("verilator", "--binary", "--timing", "-Wall", "-j", "0", "--Mdir", d,
+      out, st = Open3.capture2e("verilator", "--binary", "--timing", "-Wall", *ChromaticVerilator.flags, "-j", "0", "--Mdir", d,
                                 "--top-module", "#{MODULE}_tb", "-o", "tb", *srcs)
       raise "verilator could not build #{MODULE}_tb:\n#{out}" unless st.success?
       out, st = Open3.capture2e(File.join(d, "tb"), chdir: ROOT)
