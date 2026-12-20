@@ -115,6 +115,24 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 
 進行中 (PR #29): S7-8 (time / logger / random / picotest の Double)、S7-9 (regexp)。
 
+## 段 2 の測定: mruby の gem の test (2026-12-20)
+
+`tools/fpga/v2/gem_tests_measure.rb` で、`mrbgems/*/test/*.rb` (mruby-task を除く 69 file) を accept と同じ形で host と参照 v2 に走らせた。範囲外の表は使わず、accept と下限は変えていない。
+- 結果: file ごとの数を `fpga/v2/inventory/mruby_gem_tests.tsv` に置いた。列は assert の数、host と同じ数、host で OK の数、参照が止まった理由
+- 所要時間: cloud の 4 core で 5,787 秒。終わりの 20 分余りは 1 file だけが走っていた (命令の上限の 6 億まで回る file)
+- 合計: 2,412 assert のうち、host で OK は 1,134、host と同じは 1,488。表で「not on host」の gem は host の build に無く、host の側も落ちるので、「同じ」の数に意味は無い
+
+読み方:
+- **host で OK が多いのに、同じが 0 の file:** data、enum-ext、enum-lazy、enumerator、errno、io (fnmatch、kernel)、method、numeric-ext、eval。上の 1. の「像に入っていない gem」と同じ顔ぶれ。参照の出力の頭を見ると、`uninitialized constant Enumerator` / `Data` / `Errno` / `File` や `undefined method 'drop' for Array` で、assert ごとに Crash になっていた (各 60〜160 秒)。段 3 で写せば数が上がる
+- **参照が命令の上限 (6 億) で止まる file:** encoding/string、pack、string-ext/string、regexp/large_program。string-ext/string は host で 108 が OK なので、段 4 で最初に見る。遅いだけなのか、ループで回っているのかは、まだ見ていない
+- **参照が call depth で止まる file:** regexp/regexp。picoruby-regexp でなく mruby-regexp の test で、mruby-regexp は host の build に無い
+- **すぐ accept に入れられそうな file:** host で OK の assert が全部 host と同じ。random (16 OK)、random-urandom、sleep_test、strftime (host の build には無いが 16 OK)、toplevel-ext、encoding の encoding と symbol、string-ext の numeric と range。hash-ext (OK 38、同じ 32) と array-ext (OK 61、同じ 57) は、少し直せば入る
+
+次の一手:
+1. 「すぐ入れられそう」な file を `Accept::GEM_TESTS` に足す。名前は test/t と重ならないように付け、範囲外は scope.tsv に理由つきで書き、下限を上げる
+2. string-ext/string が上限で止まる理由を見る
+3. 段 3 の順 (math → enum-ext → ...) で gem を写す
+
 ## cloud の Ruby (YJIT)
 
 参照 v2 は CRuby で走るので、YJIT の有無で確かめの時間が大きく変わる。
