@@ -6,18 +6,10 @@
 # 数百 MB と数分を見込む。
 name: test
 
-# Actions の時間を節約する (2026-12-20、user の指示: 使いすぎの通知が来た)。branch への push ごとには回さない:
-# - main への push (merge した時)
-# - PR を draft から ready for review にした時 (opened / synchronize では回さない。PR に push を重ねても回らない)
-# - 手で回す時 (Actions の画面か `gh workflow run test.yml --ref <branch>`)
-# 文書だけの変更 (*.md、docs/) は回さない。同じ branch の新しい run が来たら古い run は止める
+# 手で回す時だけ (Actions の画面か `gh workflow run test.yml --ref <branch>`)。2026-12-20、user の指示で Actions の時間を節約する。
+# merge の前の検査は cloud と Mac の session が回して結果を PR と計画の記録に書くので、push や PR ごとに CI で回し直さない
+# (fpga の job は runner の日によって 13〜30 分かかり、同じ検査の二度回しになっていた)
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["**/*.md", "docs/**"]
-  pull_request:
-    types: [ready_for_review]
-    paths-ignore: ["**/*.md", "docs/**"]
   workflow_dispatch:
 
 concurrency:
@@ -26,7 +18,6 @@ concurrency:
 
 jobs:
   host:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -47,7 +38,6 @@ jobs:
 
   # FPGA の HDL シミュレーション (docs/spec.md §10)。picoruby は要らないので host とは独立。
   fpga:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # fpga:test は 13 分ほどかかり、15 分では runner の遅い日に切れた
     timeout-minutes: 30
