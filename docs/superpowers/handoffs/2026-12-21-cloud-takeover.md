@@ -1,0 +1,33 @@
+# Handoff: 進行を Claude Code Web の session に渡す (2026-12-21)
+
+進行を Mac (板) の session から Claude Code Web の session へ渡す。Mac の session は止まるので、Mac の持ち主の file (CLAUDE.md の「並行開発」の「file の持ち主」) も、cloud が引き継いでよい (同じ節の「引き継ぎ」)。板の作業 (Gowin の合成、SRAM への書き込み、目視) は Mac にしかできないので残す。
+
+- main の先頭: a30329c
+- 決まり: CLAUDE.md の「並行開発」。装置の番地の正本は `tools/fpga/mmio.rb`
+- 計画: [mruby 4.1 のカバー率](../plans/2026-12-19-fpga-v2-mruby41-coverage.md) (段 2 の「次の一手」に今日の数と理由)、[Chromatic](../plans/2026-12-16-chromatic-rite.md)、乖離表 `docs/fpga-v2-deviations.md` (D116、D175)
+
+## Mac の session でしたこと
+
+| 何 | 中身 |
+|---|---|
+| PR #41、#42 | C3b の板の段 (合成、SRAM、音とボタンを人が確かめた)。CRuby の gem (serialport ほか) を Gemfile と worktree ごとの `bundle install` に |
+| PR #43 | C3c 音ゲー `fpga/rite/rhythm.rb` (rite_core を変えずに、今の命令だけで書いた)。板で遊べた |
+| PR #44 | 段 2 の 9 file を accept に。下限 978 → 1,030 |
+| main に直接 (user が許した、2026-12-21) | 8a01fed〜a30329c。hash-ext、array-ext、string-ext/string、enum-ext、numeric-ext を accept に。参照の splat の引数の数 (8 bit で切れていた)、`Hash.[]`、`try_convert`、`Array#fill`、`Integer#div` / `Float#div` の Float、64 bit を越える整数の literal (firmware が読み込みで止まっていた) を直した。string-ext の C (24 個) と numeric-ext の C を写した。enum-ext を像に入れた。範囲外 D175 (像に無い ObjectSpace / Fiber / Enumerator) を足した |
+
+最後の状態 (a30329c) を Mac で確かめた数: accept 68 file、範囲内 1,293 / 全 1,468 が全部 host と同じ (2,304 秒、下限 1,293)。gem_accept 44 class、範囲内 633 が全部同じ (1,815 秒)。`tools/fpga/*_test.rb` と `tools/fpga/v2/*_test.rb` は synth_test を除いて全部通った。`bundle exec rake test` は 4 suite が通った。
+
+## 次にやること
+
+1. **小さいヒープと stress を通し直す。** 今日の変更の後、`rake fpga:v2:accept[,0,small]` (下限 `same_min_small.txt` 889) と `rake fpga:v2:stress[inc]` は回していない。上がっていれば下限を上げる
+2. **段 3 の続き (カバー率の計画の「段の順」の 3.)。** enum-ext は入れた。次は math (Math が丸ごと無い。三角関数ほかを soft-float で写す、float.rb の D50 の形)、kernel-ext、data / errno / objectspace、fiber、enumerator / enum-lazy。fiber と enumerator が入れば D175 の assert を範囲に戻す
+3. **段 4 の残り:** metaprog の C (8 / 36)。string-ext と numeric-ext は test が呼ぶ分だけを写したので、`rake fpga:v2:coverage` で名前の数を測り直す (計画の「いまのカバー率」と「1.」の表は測り直していない)
+4. **段 2 の測定の残りの file:** `fpga/v2/inventory/mruby_gem_tests.tsv` のうち、まだ accept に無い file (encoding/string、pack、kernel-ext ほか)。gem を写した後に足す
+5. **synth_test:** `tools/fpga/synth_test.rb` の `test_adder_depth_is_the_depth_unit` が Mac で落ちる (FF が 0)。変更の前の main でも落ちるので今日の変更とは関係ない。cloud の yosys で通るかを見る
+
+## 守ること
+
+- 説明は日本語で。CI は手で回す時だけ
+- merge は確かめてから。下限 (`fpga/v2/accept/*_min.txt`) は上げるだけ
+- 長い検査の数と所要時間は、計画と commit message に残す
+- `fpga/v2/inventory.tsv` と `fpga/v2/inventory/unmatched.tsv` は cloud で作る。Mac で作ると macOS の `Errno` の定数と `cc -E` の違いで中身が変わるので、Mac の版は commit していない
