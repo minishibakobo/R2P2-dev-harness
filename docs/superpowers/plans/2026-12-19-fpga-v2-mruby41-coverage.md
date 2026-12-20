@@ -31,13 +31,13 @@ FPGA v2 (#4) の目標は「mruby 4.1 相当」。この doc は、参照 v2 (`t
 | 物差し | 数 |
 |---|---|
 | 命令 (vm.c の OP_*) | 119 / 119 が ref.rb にある |
-| mruby の test/t と mruby の gem の test (accept) | 範囲内 1,236 / 全 1,407 assert (66 file、2026-12-21)。範囲内は全部 host と同じ。範囲外は 171 |
+| mruby の test/t と mruby の gem の test (accept) | 範囲内 1,293 / 全 1,468 assert (68 file、2026-12-21)。範囲内は全部 host と同じ。範囲外は 175 |
 | 名前 (host の 3,073 行) | y 1,268、n 357、noowner 1,282、err 166 (private) |
 | 名前、mruby-core | 420 / 428 |
 | 名前、mruby の gem を含めた mruby 全体 | 675 / 1,298 (52%) |
 | 名前、PicoRuby の gem | 593 / 1,311 (45%) |
 
-test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*/test`、70 dir) は、accept に入っているのは mruby-task の 3 file と、下の「段 2 の測定」の 12 file だけ。
+test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*/test`、70 dir) は、accept に入っているのは mruby-task の 3 file と、下の「段 2 の測定」の 14 file だけ。
 
 ## 1. 像に入っていない mruby の gem
 
@@ -46,7 +46,7 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 | gem | 数 | メモ |
 |---|---|---|
 | mruby-math | 0 / 56 | Math が丸ごと無い |
-| mruby-enum-ext | 0 / 36 | MRBLIB_GEMS に無い |
+| mruby-enum-ext | 0 / 36 | 2026-12-21 に MRBLIB_GEMS に入れた (数は測り直していない) |
 | mruby-enumerator、mruby-enum-lazy | 0 / 26、0 / 24 | Enumerator は Fiber に依る |
 | mruby-fiber | 0 / 15 | D132 |
 | mruby-method | 0 / 35 | D37 |
@@ -54,7 +54,7 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 | mruby-io、mruby-dir | 2 / 199、0 / 41 | 板の IO は D150。file system は D106 |
 | mruby-random、mruby-data、mruby-errno、mruby-binding、mruby-objectspace | ほぼ 0 | |
 | mruby-eval | 0 / 3 | D30 (下の 3.) |
-| mruby-string-ext、mruby-numeric-ext、mruby-metaprog | 25 / 63、10 / 33、8 / 36 | mrblib は入っているが C の側が足りない |
+| mruby-string-ext、mruby-numeric-ext、mruby-metaprog | 25 / 63、10 / 33、8 / 36 | mrblib は入っているが C の側が足りない。string-ext と numeric-ext は 2026-12-21 に test が呼ぶ C を写した (数は測り直していない) |
 
 ## 2. accept の範囲外 (167 assert) の内訳
 
@@ -109,7 +109,7 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 1. syntax.rb を範囲に戻す。TestNotImplement などの test の helper を accept の側で用意する。
 2. mruby の gem の test (`mrbgems/*/test`) を accept に入れ、gem ごとに範囲内と範囲外を数える。
 3. 像に無い mruby の gem を写す: math → enum-ext → kernel-ext → random → data / errno / objectspace → fiber → enumerator / enum-lazy → method → binding。
-4. string-ext・numeric-ext・metaprog の C の残りを写す (string-ext は 2026-12-21 に test が呼ぶ分を写した)。参照 v2 に `private_method_defined?` が入れば、coverage の err も数えられる。
+4. string-ext・numeric-ext・metaprog の C の残りを写す (string-ext と numeric-ext は 2026-12-21 に test が呼ぶ分を写した)。参照 v2 に `private_method_defined?` が入れば、coverage の err も数えられる。
 5. D140 を直す (task の stack と ci を C の realloc の形に)。
 6. D116 の上限を上げて戻す。D143 の時刻の模型。
 
@@ -133,7 +133,8 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 2. (済、2026-12-21) hash-ext と array-ext を直して入れた。違いの元は 4 つ: 参照が splat の引数の数を 8 bit に切っていた (`values_at(*1000 個)` が 232 個、ref.rb の `CALL_ARGS`)、`Hash.[]` がクラスメソッドからインスタンスの helper `__fpga_copy_identity` を呼んでいた、`Hash.try_convert` と `Array.try_convert` が無かった、`Array#fill` の写しが古い C だった。残る 5 件は像に無い gem (ObjectSpace、Fiber) を使う assert で、範囲外 D175 にした。hash-ext は範囲内 36、array-ext は 59 が全部 host と同じ (357.80 秒、340.51 秒)
 3. (済、2026-12-21) string-ext/string が上限で止まる理由: `String character patterns handle long offsets and receiver aliases` が 65,534 文字の pattern で `tr` を呼ぶ。参照の firmware の `tr` は pattern の 1 文字に約 1.2 万命令 (1,000 文字と 4,000 文字で測って長さに比例) で、1 回が約 7.9 億命令になる。回り続けるのでなく遅いだけなので D116 で走らせない。残りを測ると、範囲内 111 のうち host と同じは 54 で、違うのは firmware に無い string-ext の C のメソッド 27 種類だった。段 4 の先取りで string-ext の C (`count`、`delete`、`squeeze`、`swapcase`、`casecmp`、`casecmp?`、`succ`、`next`、`dump`、`insert`、`prepend`、`append_as_bytes`、`hex`、`oct`、`chr`、`clear`、`delete_prefix`、`delete_suffix`、`String.try_convert`、mrblib から呼ぶ `__lines`、`__codepoints`、`__chars`、`__scrub`、`__scrub_chunks`) を写し、111 が全部 host と同じになった (638.03 秒)。`succ` が引く Unicode の英数字の表 (str_alnum.h) は unicase.h と同じく def の literal に置いた
    - accept の全 66 file: 範囲内 1,236 / 全 1,407 が全部 host と同じ (Mac、Ruby 4.0.10、YJIT。2,024.65 秒)。下限を 1,030 → 1,236 に上げた。小さいヒープの下限は測っていないので変えていない
-4. 段 3 の順 (math → enum-ext → ...) で gem を写す
+4. 段 3 の順 (math → enum-ext → ...) で gem を写す。(2026-12-21) enum-ext を先に像に入れた (mrblib と C の `__minmax` / `__count`、require の表は host の順で metaprog の後)。enum-ext の test は 44 のうち 40 が host と同じで、残る 4 は Enumerator、Fiber、ObjectSpace を使うので D175 (Enumerator を足した)。その test が頼る numeric-ext の C (段 4) も写した (`even?`、`odd?`、`gcd`、`lcm`、`pow` の剰余の形、`digits`、`bit_length`、`size`、`remainder`、`Integer.sqrt`、`modulo`、Float の定数)。numeric-ext の test は 17 が全部 host と同じ。途中で見つけた違いを 2 つ直した: `Integer#div` と `Float#div` が Float の引数を整数にしていた (今の C は `flo_floor_div`)、64 bit を越える整数の literal (pool の IREP_TT_BIGINT) で firmware が読み込みの所で止まっていた (host は読み込み、`OP_LOADL` で RangeError)
+   - accept の全 68 file: 範囲内 1,293 / 全 1,468 が全部 host と同じ (Mac、2,304.27 秒)。下限を 1,236 → 1,293 に上げた。gem_accept は 44 class、範囲内 633 が全部 host と同じ (1,814.98 秒、下限 633 のまま)
 
 ## cloud の Ruby (YJIT)
 
