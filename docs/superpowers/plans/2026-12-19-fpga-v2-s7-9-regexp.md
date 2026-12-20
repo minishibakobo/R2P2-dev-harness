@@ -100,3 +100,9 @@ String の版の置き換えは string.rb の後の file (string_regexp.rb) の 
 ## 後の段
 
 - picoruby-strscan (`Regexp#__smatch` を使う) と picoruby-date は、gem を像に入れる段で
+
+## 記録
+
+| 日 | 何を | 結果 |
+|---|---|---|
+| 2026-12-20 | S7-9 を S7-8 に合わせた 4a63d08 を cloud (YJIT の Ruby 3.3.6) で通し直した (branch claude/v2-s79-merge-verify)。順に picoruby の build、ref_test、softfloat_test、check、fuzz[100,1]、accept、accept[,0,small]、gem_accept、stress[inc]、rake test | 全部 exit 0。ref_test 586 秒、softfloat_test 1,062 秒、check 9/9 (47 秒)、fuzz 100/100 (391 秒)、accept 範囲内 978 件が全部 host と同じ (654 秒、下限 978 のまま)、accept[,0,small] (2,092 KB) 978 件のうち 889 件 (777 秒、下限 889 のまま。届かない分に task の halted before report を含む)、gem_accept 44 class、範囲内 634 test のうち 632 件が host と同じ (2,932 秒、`gem_same_min.txt` を 353 → 632)。host と違う 2 件は RegexpBackrefTest の `test_backtracking_limit_raises` (ref の命令の上限 20 億に届いて止まった、2,235 秒) と、その後ろで走らなかった `test_recursive_call_nested_too_deep` (ref の出力に無い)。stress[inc] 起動 26,692,625 命令、gc 2,789、35 秒、programs が host と同じ (105 秒)。rake test 21/21 と examples の mrbc が通った (25 秒)。上の「残り」の 1 (後戻りの上限の test) と 3 (stress の全部) は開いたまま |
