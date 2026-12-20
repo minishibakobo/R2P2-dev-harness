@@ -46,6 +46,7 @@ rake chromatic:build:marked        # 版だけ 18.13 にした公式 (SRAM に�
 rake chromatic:build:rite          # Gameboy のコアを rite_core に差し替えた像、版 18.12。ROM は fpga/rite/lcd.rb (画面に文字と数え上げ、A を押す間だけ緑が消える)
 rake "chromatic:build:rite[fpga/rite/button.rb]"  # 同じ像で ROM をボタンだけ (A を押す間だけ緑) にする
 rake "chromatic:build:rite[fpga/rite/blink.rb]"  # 同じ像で ROM を Lチカ (緑が 500 ms ごとに点滅) にする
+rake "chromatic:build:rite[fpga/rite/psg.rb]"    # 同じ像で ROM を音 (鳴り続け、A で高く B で低く、A の間は緑が消える) にする
 rake chromatic:report              # 報告だけもう一度
 ```
 

@@ -39,10 +39,15 @@ darwin 版の USB 機器、ESP32 向けの USB 周辺機器 gem、iPhone / Apple
 ## 使う
 
 ```sh
-rake setup   # vendor/picoruby を取得する
-rake test    # picotest (ホスト) + example の compile。board 無しではここまで
-rake -T      # 何ができるか
+bundle install   # Gemfile の gem (serialport ほか) を worktree ごとの .bundle/gems に入れる
+rake setup       # vendor/picoruby を取得する
+rake test        # picotest (ホスト) + example の compile。board 無しではここまで
+rake -T          # 何ができるか
 ```
+
+板の serial を開くタスク (`rp2040:upload` / `run` / `reboot`、`esp32:*` の shell と reset、`chromatic:fwversion`) は
+`serialport` gem を使うので `bundle exec rake ...` で回す。`.bundle/config` は worktree ごとに置かれるので、
+新しい worktree では `bundle config set --local path .bundle/gems` と `bundle install` をする。
 
 `rake setup` は host build に要る submodule だけを取る。firmware を作るなら
 `rake rp2040:setup` で pico-sdk を足してから `rake rp2040:build`。
@@ -216,7 +221,7 @@ rake container:down             # コンテナを消す (image と tmp/container
 | `rake setup` / `refresh` / `test:host` / `clean` | 実装済み |
 | `rake rp2040:setup` / `rp2040:build` / `stamp` / `firmware` | 実装済み。**ビルドは通る** (4.6MB の .uf2 が出る) |
 | `rake rp2040:flash` | 実装済み。**Pico 2 W 実機で BOOTSEL ボタンなしに通した** (patch 入り firmware が載っていれば) |
-| `rake rp2040:upload` / `run` / `reboot` | 実装済み。Pico 2 W 実機で通した。`.rb` は mrbc で `.mrb` にして送る (macOS の `ioreg` と `serialport` gem が要る) |
+| `rake rp2040:upload` / `run` / `reboot` | 実装済み。Pico 2 W 実機で通した。`.rb` は mrbc で `.mrb` にして送る (macOS の `ioreg` が要り、`bundle exec rake` で回す) |
 | `rake rp2040:verify` | 未実装。判定する相手役が無いので落ちる |
 | `rake esp32:build` / `flash` / `upload` / `run` / `reboot` | 実装済み。M5Stack Chain DualKey 実機で通した (`R2P2-ESP32` の sibling checkout が要る)。`.rb` → `.mrb` → 転送 → 実行 (現在の既定) も `rake esp32:run` で DualKey 実機に通した |
 | `rake esp32:qemu_check` | 実装済み。QEMU で panic の有無をログから判定する。PASS 側 (通常の構成) と FAIL 側 (`PICORB_TASK_STACK_SIZE=1024` で Core 1 が panic) を QEMU で通した |
