@@ -85,7 +85,9 @@ module FpgaV2
           i = (text.index("\n", i) || n) if i.zero? || text.getbyte(i - 1) == 10
         when 123 # {
           if depth.zero?
-            head = text.byteslice([0, i - 400].max, i - [0, i - 400].max)
+            # gcc は system header の macro (stdbool.h の bool など) を展開した所で宣言の途中にも line marker の行を挟むので、
+            # 広めに取ってそれを抜いてから関数の頭を探す (400 バイトでは bool の引数 3 つの regex_exec の名前に届かなかった)
+            head = text.byteslice([0, i - 4000].max, i - [0, i - 4000].max).gsub(/^#[^\n]*\n/, "")
             head = head[/[;}]\s*([^;}]*)\z/m, 1] || head
             if (m = head.match(/\b([A-Za-z_]\w*)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*\z/m)) && !C_KEYWORDS.include?(m[1]) && head !~ /=\s*\z/
               start = [m[1], i]
