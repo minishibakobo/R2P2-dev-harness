@@ -40,7 +40,8 @@ module FpgaV2
     # 板の gem (PicoRuby の gem、core の gem の後)。C は firmware に写す (計画 S7-1、S7-2)。並びは host の build の gem_init.c の順。
     # gem の mrblib は mruby の lib/mruby/gem.rb と同じく mrblib/**/*.rb を名前の順に
     BOARD_GEMS_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems")
-    MRBLIB_BOARD_GEMS = %w[picoruby-mruby picoruby-require picoruby-env picoruby-io-console picoruby-machine picoruby-yaml picoruby-base64 picoruby-json picoruby-marshal picoruby-picotest picoruby-gpio
+    MRBLIB_BOARD_GEMS = %w[picoruby-mruby picoruby-require picoruby-env picoruby-io-console picoruby-machine picoruby-time picoruby-yaml picoruby-random picoruby-base64 picoruby-json
+                           picoruby-marshal picoruby-logger picoruby-picotest picoruby-gpio
                            picoruby-midibase picoruby-midibase-mml picoruby-uri picoruby-picooptparse].freeze
     def mrblib_sources
       Dir[File.join(MRBLIB_DIR, "*.rb")].sort + MRBLIB_GEMS.flat_map { |g| Dir[File.join(MRBLIB_GEMS_DIR, g, "mrblib", "**", "*.rb")].sort } +
@@ -49,10 +50,10 @@ module FpgaV2
     # gem の require の名前 (mrbgem.rake の spec.require_name。無い gem は名前から picoruby- を除いたもの)
     REQUIRE_NAMES = { "picoruby-io-console" => "io/console" }.freeze
     # C を (一部でも) firmware に写した mruby の gem で、mrblib の無いもの
-    C_GEMS = %w[mruby-pack mruby-encoding mruby-metaprog].freeze
+    C_GEMS = %w[mruby-pack mruby-random mruby-random-urandom mruby-encoding mruby-metaprog].freeze
     # require が見る gem の表 (picoruby-require の mrbgem.rake の collect_gems と templates/mruby/picogem_init.c.erb)。
     # picoruby- の gem の後に mruby- の gem、それぞれ host の build の順。firmware の __fpga_prebuilt_gems と同じであること
-    HOST_GEM_ORDER = %w[mruby-task mruby-proc-ext mruby-pack mruby-toplevel-ext mruby-object-ext mruby-numeric-ext mruby-string-ext
+    HOST_GEM_ORDER = %w[mruby-task mruby-proc-ext mruby-pack mruby-random mruby-random-urandom mruby-toplevel-ext mruby-object-ext mruby-numeric-ext mruby-string-ext
                         mruby-encoding mruby-array-ext mruby-hash-ext mruby-sprintf mruby-metaprog].freeze
     def prebuilt_gems
       mgems = HOST_GEM_ORDER & (MRBLIB_GEMS + C_GEMS)

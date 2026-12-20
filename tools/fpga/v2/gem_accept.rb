@@ -16,14 +16,19 @@ module FpgaV2
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "gem_scope.tsv")
     SAME_MIN = File.join(ACCEPT_DIR, "gem_same_min.txt")
-    # 対象の gem (計画 S7-2: C を写した require と env、mrblib だけの json・uri・picooptparse。S7-3: Machine の時間を写した midibase と midibase-mml。S7-4: base64 の C。S7-5: mruby-pack の C と、それを使う yaml と marshal)
-    GEMS = %w[picoruby-require picoruby-env picoruby-yaml picoruby-base64 picoruby-json picoruby-marshal picoruby-midibase picoruby-midibase-mml picoruby-uri picoruby-picooptparse].freeze
+    # 対象の gem (計画 S7-2: C を写した require と env、mrblib だけの json・uri・picooptparse。S7-3: Machine の時間を写した midibase と midibase-mml。S7-4: base64 の C。S7-5: mruby-pack の C と、それを使う yaml と marshal。
+    # S7-8: picoruby-time の C、mruby-random の C と picoruby-random、picotest の Double の C を使う logger)
+    GEMS = %w[picoruby-require picoruby-env picoruby-time picoruby-yaml picoruby-random picoruby-base64 picoruby-json picoruby-marshal picoruby-logger picoruby-midibase
+              picoruby-midibase-mml picoruby-uri picoruby-picooptparse].freeze
+    # 印字の中の今の時刻 (Time#to_s の形、logger の行が書く)。板の時計は 1970 から数え host は実時間なので、両方で伏せて比べる (D160)
+    NOW = /-?\d{4,}-\d\d-\d\d \d\d:\d\d:\d\d (?:UTC|[+-]\d{4})/n
     SEPARATOR = "----\n"
     # 範囲外の理由 (乖離表の範囲の行) と、test の本文に無ければならないもの
     REASONS = {
       "D30" => /\beval\b/,
       "D106" => /\bFile\b|\bDir\b|__dir__|require_relative|\$LOAD_PATH/,
       "D37" => /\binstance_method\b|\bmethod\(/,
+      "D160" => /\bTime\.now\b/,
     }.freeze
     DEVIATIONS = File.join(ROOT, "docs", "fpga-v2-deviations.md")
 
@@ -94,7 +99,7 @@ module FpgaV2
       marks = {}
       head.to_s.each_line do |l|
         m = l.chomp.match(/\A  (#{klass}#test_\w+) (.*)\z/n) or next
-        marks[m[1]] = m[2].gsub(/\e\[\d+m/n, "")
+        marks[m[1]] = m[2].gsub(/\e\[\d+m/n, "").gsub(NOW, "<now>")
       end
       result = begin
         JSON.parse(json.to_s.force_encoding(Encoding::UTF_8).lines.first.to_s)
