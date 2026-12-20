@@ -29,6 +29,8 @@ module FpgaV2
       "D106" => /\bFile\b|\bDir\b|__dir__|require_relative|\$LOAD_PATH/,
       "D37" => /\binstance_method\b|\bmethod\(/,
       "D160" => /\bTime\.now\b/,
+      # 参照 v2 の命令の数の上限に収まらない後戻り (regexp の engine の上限 1,000 万 step を 3 回)
+      "D116" => /\(x\+x\+\)\+y|backtracking limit/,
     }.freeze
     DEVIATIONS = File.join(ROOT, "docs", "fpga-v2-deviations.md")
 
@@ -166,12 +168,18 @@ module FpgaV2
       end
     end
 
+    # 範囲外のうち本文を走らせない理由。D116 は参照 v2 の命令の数の上限に収まらず、走らせると同じクラスの後の test が測れなくなる
+    NOT_RUN = %w[D116].freeze
+
+    def not_run?(rows, gem, key) = rows.any? { |r| NOT_RUN.include?(r[:code]) && r[:gem] == gem && r[:name] == key }
+
     def out_of_scope?(rows, gem, key) = rows.any? { |r| r[:gem] == gem && (r[:name] == "*" || r[:name] == key || r[:name] == "#{key.split("#", 2)[0]}#*") }
 
     # 1 つの gem の test のクラスを全部、host と参照 v2 で走らせて比べる
     def check(gem, picoruby:, max_steps: 2_000_000_000, scope_rows: scope)
       test_files(gem).flat_map do |path|
-        classes(File.read(path, encoding: "UTF-8")).map do |klass, tests|
+        classes(File.read(path, encoding: "UTF-8")).map do |klass, all|
+          tests = all.reject { |t| not_run?(scope_rows, gem, "#{klass}##{t}") }   # host と参照の両方で走らせない
           Dir.mktmpdir do |dir|
             sp = File.join(dir, "#{klass}.rb")
             File.write(sp, script(gem, path, klass, tests))

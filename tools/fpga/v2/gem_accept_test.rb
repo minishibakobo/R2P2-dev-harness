@@ -28,6 +28,16 @@ class FpgaV2GemAcceptTest < Minitest::Test
     assert_equal ["picoruby-yaml YAMLPsychAPITest#*: body has no sign of D37"], GA.check_scope([rows[0].merge(code: "D37")])
   end
 
+  # D116 (参照 v2 の命令の数の上限に収まらない) の行の test は本文を走らせない。ほかの理由の行は走らせて範囲外に数える
+  def test_d116_rows_are_not_run
+    rows = [{ gem: "picoruby-regexp", name: "RegexpBackrefTest#test_backtracking_limit_raises", code: "D116" },
+            { gem: "picoruby-time", name: "TimeTest#test_now_is_reasonably_recent", code: "D160" }]
+    assert GA.not_run?(rows, "picoruby-regexp", "RegexpBackrefTest#test_backtracking_limit_raises")
+    refute GA.not_run?(rows, "picoruby-regexp", "RegexpBackrefTest#test_recursive_call_nested_too_deep")
+    refute GA.not_run?(rows, "picoruby-time", "TimeTest#test_now_is_reasonably_recent")
+    assert GA.not_run?(GA.scope, "picoruby-regexp", "RegexpBackrefTest#test_backtracking_limit_raises")
+  end
+
   def test_same_minimum_is_recorded
     assert_operator File.read(GA::SAME_MIN).to_i, :>, 0
   end
