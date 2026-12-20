@@ -79,6 +79,68 @@ array	Array shared from an emptied heap array keeps a buffer	-
 array	Array#== and #eql? with recursive elements	-
 array	Array#[]= with a length or range end at the Integer limit	-
 array	Array grown from an odd capacity stops at the length limit	-
+array-ext-array	Array#assoc	-
+array-ext-array	Array#at	mruby-array-ext picoruby-time
+array-ext-array	Array#rassoc	-
+array-ext-array	Array#uniq!	mruby-array-ext
+array-ext-array	Array - a frozen receiver of a call that writes nothing	mruby-array-ext mruby-string-ext picoruby-vram
+array-ext-array	Array#uniq	mruby-array-ext mruby-enum-ext mruby-enum-lazy
+array-ext-array	Array#uniq, Array#- and Array#include? with a NaN	mruby-array-ext mruby-enum-ext mruby-enum-lazy
+array-ext-array	Array#-	-
+array-ext-array	Array#|	-
+array-ext-array	Array#| with large arrays	-
+array-ext-array	Array#union	mruby-array-ext picoruby-regexp
+array-ext-array	Array#difference	mruby-array-ext
+array-ext-array	Array#difference drops an element found in any argument, on either path	mruby-array-ext
+array-ext-array	Array#&	-
+array-ext-array	Array#& with large arrays	-
+array-ext-array	Array#intersection	mruby-array-ext
+array-ext-array	Array#intersect?	mruby-array-ext
+array-ext-array	Array#intersect? with large arrays	mruby-array-ext
+array-ext-array	Array#flatten	mruby-array-ext mruby-hash-ext
+array-ext-array	Array#flatten!	mruby-array-ext
+array-ext-array	Array#flatten detects recursion	mruby-array-ext mruby-hash-ext
+array-ext-array	Array#compact	mruby-array-ext mruby-hash-ext
+array-ext-array	Array#compact!	mruby-array-ext mruby-hash-ext
+array-ext-array	Array#fetch	mruby-array-ext mruby-hash-ext picoruby-env picoruby-picooptparse
+array-ext-array	Array#fetch_values	mruby-array-ext mruby-hash-ext
+array-ext-array	Array#fill	mruby-array-ext picoruby-vram
+array-ext-array	Array#reverse_each	mruby-array-ext mruby-enum-ext
+array-ext-array	Array#rotate	mruby-array-ext picoruby-logger
+array-ext-array	Array#rotate!	mruby-array-ext picoruby-logger
+array-ext-array	Array#delete_if	mruby-array-ext mruby-hash-ext
+array-ext-array	Array#reject!	-
+array-ext-array	Array#insert	mruby-array-ext mruby-string-ext
+array-ext-array	Array#bsearch	mruby-array-ext
+array-ext-array	Array#keep_if	mruby-array-ext mruby-hash-ext
+array-ext-array	Array#select!	-
+array-ext-array	Array#values_at	mruby-array-ext mruby-hash-ext picoruby-env
+array-ext-array	Array#to_h	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
+array-ext-array	Array#dig	mruby-array-ext mruby-hash-ext picoruby-json
+array-ext-array	Array#slice!	mruby-array-ext mruby-hash-ext mruby-string-ext picoruby-regexp
+array-ext-array	Array#permutation	-
+array-ext-array	Array#combination	-
+array-ext-array	Array#transpose	mruby-array-ext
+array-ext-array	Array#product	mruby-array-ext
+array-ext-array	Array#repeated_combination	mruby-array-ext
+array-ext-array	Array#repeated_permutation	mruby-array-ext
+array-ext-array	Array#deconstruct	-
+array-ext-array	Array#find	-
+array-ext-array	Array#rfind	mruby-array-ext
+array-ext-array	Array#uniq over an array of duplicates keeps the arena	mruby-array-ext mruby-enum-ext mruby-enum-lazy
+array-ext-array	mrb_ary_unshift respects a frozen receiver	-
+array-ext-array	Array set operations compare with eql? on both sides of the hash threshold	mruby-array-ext mruby-enum-ext mruby-enum-lazy
+array-ext-array	Array#max, #min - the walk made in C	-
+array-ext-array	Array#max, #min - a comparison that runs Ruby	-
+array-ext-array	Array#include?, #member? - the walk made in C	-
+array-ext-array	Array#include? - a comparison that runs Ruby	-
+array-ext-array	Array#intersection narrows by every argument, not by their union	mruby-array-ext
+array-ext-array	Array#intersection result shrunk from an element #hash	mruby-array-ext mruby-enum-ext mruby-objectspace mruby-string-ext
+array-ext-array	Array set operations keep keys reachable from #hash alive	mruby-array-ext mruby-objectspace
+array-ext-array	Array#union over the hash threshold keeps every distinct element	mruby-array-ext picoruby-regexp
+array-ext-array	Array#intersection with no argument copies the receiver	mruby-array-ext
+array-ext-array	Array set operations keep their results out of reach of ObjectSpace	mruby-array-ext mruby-enum-ext mruby-enum-lazy mruby-objectspace picoruby-regexp
+array-ext-array	Array.try_convert	mruby-array-ext mruby-hash-ext mruby-string-ext
 autoload	Module#autoload	-
 autoload	Module#autoload?	-
 autoload	Module#autoload leaves a defined constant alone	-
@@ -241,6 +303,10 @@ comparable	Comparable#>	-
 comparable	Comparable#>=	-
 comparable	Comparable#between?	-
 comparable	Comparable#between? - a comparison with no answer	-
+encoding-encoding	Encoding.find	-
+encoding-encoding	Encoding.find with the special names	-
+encoding-symbol	Symbol#encoding	mruby-encoding mruby-string-ext
+encoding-symbol	Encoding::ASCII	-
 ensure	ensure - context - yield	-
 ensure	ensure - context - yield and break	-
 ensure	ensure - context - yield and return	-
@@ -404,6 +470,44 @@ hash	Hash#compare_by_identity is kept by dup, clone and replace	-
 hash	Hash#== and #eql? with a hash that compares by identity	-
 hash	Hash#compare_by_identity on a frozen Hash	-
 hash	Hash#select and Hash#reject keep compare_by_identity	-
+hash-ext-hash	Hash.[] Hash	-
+hash-ext-hash	Hash.[] [ [ ["b_key", "b_value" ] ] ]	-
+hash-ext-hash	Hash.[] "c_key", "c_value"	-
+hash-ext-hash	Hash.[] for sub class	-
+hash-ext-hash	Hash#merge!	mruby-hash-ext picoruby-env
+hash-ext-hash	Hash#values_at	mruby-array-ext mruby-hash-ext picoruby-env
+hash-ext-hash	Hash#compact	mruby-array-ext mruby-hash-ext
+hash-ext-hash	Hash#compact!	mruby-array-ext mruby-hash-ext
+hash-ext-hash	Hash#compact! on a hash large enough to be indexed	mruby-array-ext mruby-hash-ext
+hash-ext-hash	Hash#fetch	mruby-array-ext mruby-hash-ext picoruby-env picoruby-picooptparse
+hash-ext-hash	Hash - a frozen receiver of a call that writes nothing	mruby-array-ext mruby-hash-ext picoruby-env
+hash-ext-hash	Hash#delete_if	mruby-array-ext mruby-hash-ext
+hash-ext-hash	Hash#flatten	mruby-array-ext mruby-hash-ext
+hash-ext-hash	Hash#invert	mruby-hash-ext
+hash-ext-hash	Hash#invert with sub class	mruby-hash-ext
+hash-ext-hash	Hash#keep_if	mruby-array-ext mruby-hash-ext
+hash-ext-hash	Hash#key	mruby-hash-ext picoruby-env picoruby-picooptparse
+hash-ext-hash	Hash#key keeps the key it answers with across the comparison	mruby-hash-ext picoruby-env picoruby-picooptparse
+hash-ext-hash	Hash#slice keeps the value it carries across the set	-
+hash-ext-hash	Hash#slice! keeps the value it removed across the set	mruby-array-ext mruby-hash-ext mruby-string-ext picoruby-regexp
+hash-ext-hash	Hash#to_h	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
+hash-ext-hash	Hash#to_h with a block	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
+hash-ext-hash	Hash#<	-
+hash-ext-hash	Hash#< and its siblings take a value for equal to itself	-
+hash-ext-hash	Hash#<= sends a `==` written in Ruby in the VM it runs in	mruby-enumerator mruby-fiber mruby-proc-ext mruby-task picoruby-midibase-mml picoruby-sandbox
+hash-ext-hash	Hash#<=	-
+hash-ext-hash	Hash#>=	-
+hash-ext-hash	Hash#>	-
+hash-ext-hash	Hash#dig	mruby-array-ext mruby-hash-ext picoruby-json
+hash-ext-hash	Hash#transform_keys	mruby-hash-ext
+hash-ext-hash	Hash#transform_values	mruby-hash-ext
+hash-ext-hash	Hash#slice	-
+hash-ext-hash	Hash#slice!	mruby-array-ext mruby-hash-ext mruby-string-ext picoruby-regexp
+hash-ext-hash	Hash#except	mruby-hash-ext
+hash-ext-hash	Hash[] keeps the pair it is storing alive	-
+hash-ext-hash	Hash methods keep what they build out of reach of ObjectSpace	mruby-array-ext mruby-hash-ext mruby-objectspace mruby-string-ext picoruby-env picoruby-regexp
+hash-ext-hash	Hash derived from one comparing by identity	mruby-hash-ext
+hash-ext-hash	Hash.try_convert	mruby-array-ext mruby-hash-ext mruby-string-ext
 indexerror	IndexError	-
 integer	Integer	-
 integer	Integer#+	-
@@ -697,6 +801,25 @@ queue	Task::Queue keeps its storage out of reach of instance variables	mruby-met
 queue	Task::Queue raises before #initialize has run	-
 queue	Task::Queue keeps its sentinel when the constant is removed	mruby-task
 queue	Task::Queue raises Task::Error when the constant is removed	mruby-dir mruby-io mruby-task picoruby-logger picoruby-sandbox
+random-random	Random.new	mruby-random
+random-random	Kernel#srand	mruby-random
+random-random	Random.srand	mruby-random
+random-random	Random#bytes	-
+random-random	return class of Kernel#rand	mruby-random
+random-random	Array#shuffle	mruby-random
+random-random	Array#shuffle!	mruby-random
+random-random	Array#shuffle(random)	mruby-random
+random-random	Array#shuffle!(random)	mruby-random
+random-random	Array#sample	mruby-random
+random-random	Array#sample(random)	mruby-random
+random-random	Kernel#rand()	mruby-random
+random-random	Kernel#rand integer range overflow	mruby-random
+random-random	Kernel#rand with a Float limit that stands for no Integer	mruby-random
+random-random	Random#rand with a negative limit	mruby-random
+random-random	Random#rand with a negative big integer limit	mruby-random
+random-random	Random#rand with a limit above 2**32	mruby-random
+random-urandom-urandom	Random.urandom	mruby-random-urandom
+random-urandom-urandom	Random.urandom rejects a bad size	mruby-random-urandom
 range	Range	-
 range	Range#==	-
 range	Range#===	-
@@ -727,7 +850,30 @@ rangeerror	RangeError	-
 refinement	Refinement	-
 runtimeerror	RuntimeError	-
 shareable_constant	constant writes under shareable_constant_value	-
+sleep-sleep_test	sleep works	mruby-task picoruby-machine
+sleep-sleep_test	sleep would accept non-negative float value	mruby-task picoruby-machine
+sleep-sleep_test	sleep would not accept negative integer value	mruby-task picoruby-machine
+sleep-sleep_test	sleep would not accept negative float value	mruby-task picoruby-machine
+sleep-sleep_test	usleep works	mruby-task
+sleep-sleep_test	usleep would not accept negative value	mruby-task
 standarderror	StandardError	-
+strftime-strftime	Time#strftime	picoruby-time
+strftime-strftime	Time#strftime with basic formats	picoruby-time
+strftime-strftime	Time#strftime with combined formats	picoruby-time
+strftime-strftime	Time#strftime with weekday formats	picoruby-time
+strftime-strftime	Time#strftime with month formats	picoruby-time
+strftime-strftime	Time#strftime with literal percent	picoruby-time
+strftime-strftime	Time#strftime with empty format	picoruby-time
+strftime-strftime	Time#strftime with no format specifiers	picoruby-time
+strftime-strftime	Time#strftime with NUL byte	picoruby-time
+strftime-strftime	Time#strftime with NUL and format specifiers	picoruby-time
+strftime-strftime	Time#strftime with multiple NULs	picoruby-time
+strftime-strftime	Time#strftime with NUL at beginning	picoruby-time
+strftime-strftime	Time#strftime with NUL at end	picoruby-time
+strftime-strftime	Time#strftime preserves timezone	picoruby-time
+strftime-strftime	Time#strftime with various time components	picoruby-time
+strftime-strftime	Time#strftime argument type error	picoruby-time
+strftime-strftime	Time#strftime argument count error	picoruby-time
 string	String	-
 string	RSTRING_CSTR with a non-terminated static string	-
 string	String#<=>	-
@@ -800,6 +946,96 @@ string	String#byteslice	-
 string	String#bytesplice	-
 string	String#bytesplice on a shared buffer	-
 string	String.allocate is an empty String	-
+string-ext-numeric	Integer#chr	mruby-string-ext
+string-ext-range	Range#max	-
+string-ext-range	Range#max given a block	-
+string-ext-range	Range#min	-
+string-ext-range	Range#min given a block	-
+string-ext-string	String#dump	mruby-string-ext picoruby-json picoruby-marshal picoruby-yaml
+string-ext-string	String#strip	mruby-string-ext
+string-ext-string	String#lstrip	mruby-string-ext
+string-ext-string	String#rstrip	mruby-string-ext
+string-ext-string	String#strip, #lstrip and #rstrip around a multibyte character	mruby-string-ext
+string-ext-string	String#strip!	mruby-string-ext
+string-ext-string	String#lstrip!	mruby-string-ext
+string-ext-string	String#rstrip!	mruby-string-ext
+string-ext-string	String#strip! family on a shared buffer	mruby-string-ext
+string-ext-string	String#swapcase	mruby-string-ext
+string-ext-string	String#swapcase!	mruby-string-ext
+string-ext-string	String#swapcase - Unicode	mruby-string-ext
+string-ext-string	String#swapcase - ASCII only	mruby-string-ext
+string-ext-string	String#swapcase! - a frozen receiver	mruby-string-ext
+string-ext-string	String#concat	-
+string-ext-string	String#concat - a frozen receiver with nothing to append	mruby-string-ext
+string-ext-string	String#prepend - a frozen receiver with nothing to prepend	-
+string-ext-string	String#concat on a shared buffer	-
+string-ext-string	String growth on a shared buffer	mruby-array-ext mruby-string-ext
+string-ext-string	String#casecmp	mruby-string-ext
+string-ext-string	String#casecmp?	mruby-string-ext
+string-ext-string	String#casecmp? - Unicode	mruby-string-ext
+string-ext-string	String#casecmp? - ASCII only	mruby-string-ext
+string-ext-string	String#count	mruby-enum-ext mruby-string-ext
+string-ext-string	String#tr	mruby-string-ext
+string-ext-string	String#tr!	mruby-string-ext
+string-ext-string	String#tr_s	mruby-string-ext
+string-ext-string	String#tr_s!	mruby-string-ext
+string-ext-string	String#squeeze	mruby-string-ext
+string-ext-string	String#squeeze!	mruby-string-ext
+string-ext-string	String#delete	-
+string-ext-string	String#delete!	mruby-string-ext
+string-ext-string	String character patterns include range endpoints and escapes	mruby-enum-ext mruby-string-ext
+string-ext-string	String character ranges treat a backslash endpoint literally	mruby-enum-ext mruby-string-ext
+string-ext-string	String character patterns handle long offsets and receiver aliases	mruby-string-ext
+string-ext-string	String character patterns with binary bytes	mruby-enum-ext mruby-string-ext
+string-ext-string	String#start_with?	mruby-string-ext picoruby-regexp
+string-ext-string	String#end_with?	mruby-string-ext
+string-ext-string	String#partition	-
+string-ext-string	String#rpartition	mruby-string-ext picoruby-regexp
+string-ext-string	String#hex	mruby-string-ext picoruby-random
+string-ext-string	String#oct	mruby-string-ext
+string-ext-string	String#lines	mruby-string-ext
+string-ext-string	String#clear	-
+string-ext-string	String#slice! of String.allocate	mruby-array-ext mruby-hash-ext mruby-string-ext picoruby-regexp
+string-ext-string	String#slice!	mruby-array-ext mruby-hash-ext mruby-string-ext picoruby-regexp
+string-ext-string	String#slice! with a length near mrb_int max	mruby-array-ext mruby-hash-ext mruby-string-ext picoruby-regexp
+string-ext-string	String#succ	mruby-string-ext
+string-ext-string	String#next	mruby-string-ext
+string-ext-string	String#succ steps a string with no alphanumeric by character	mruby-string-ext
+string-ext-string	String#insert	mruby-array-ext mruby-string-ext
+string-ext-string	String#prepend	-
+string-ext-string	String#ljust	mruby-string-ext
+string-ext-string	String#rjust	mruby-string-ext
+string-ext-string	String#center	mruby-string-ext
+string-ext-string	String#ljust should not change string	mruby-string-ext
+string-ext-string	String#rjust should not change string	mruby-string-ext
+string-ext-string	String#ljust should raise on zero width padding	mruby-string-ext
+string-ext-string	String#rjust should raise on zero width padding	mruby-string-ext
+string-ext-string	String#upto	mruby-string-ext
+string-ext-string	String#ord	mruby-string-ext
+string-ext-string	String#chr	mruby-string-ext
+string-ext-string	String#chars	mruby-string-ext
+string-ext-string	String#each_char	mruby-io mruby-string-ext
+string-ext-string	String#codepoints	mruby-string-ext
+string-ext-string	String#each_codepoint	mruby-string-ext
+string-ext-string	String#delete_prefix	mruby-string-ext
+string-ext-string	String#delete_suffix	mruby-string-ext
+string-ext-string	String#delete_prefix and #delete_suffix around a multibyte character	mruby-string-ext
+string-ext-string	String#+@	-
+string-ext-string	String#-@	-
+string-ext-string	String#+@ and String#-@ keep the class of the receiver	-
+string-ext-string	String#+@ and String#-@ copy without the singleton class	-
+string-ext-string	String#scrub default replacement (U+FFFD)	mruby-string-ext
+string-ext-string	String#scrub rejects malformed sequences	mruby-string-ext
+string-ext-string	String#scrub replaces each maximal subpart	mruby-string-ext
+string-ext-string	String#scrub with replacement string	mruby-string-ext
+string-ext-string	String#scrub raises on invalid replacement	mruby-string-ext
+string-ext-string	String#scrub with block	mruby-string-ext
+string-ext-string	String#scrub!	mruby-string-ext
+string-ext-string	String#scrub no-op on non-UTF-8 build	mruby-string-ext
+string-ext-string	String#chars of a receiver longer than the GC arena	mruby-string-ext
+string-ext-string	String#dedup	mruby-string-ext
+string-ext-string	String.try_convert	mruby-array-ext mruby-hash-ext mruby-string-ext
+string-ext-string	String#ljust, #rjust, #center - padding of any length	mruby-string-ext
 symbol	Symbol	-
 symbol	Symbol	-
 symbol	Symbol#===	-
@@ -1016,6 +1252,7 @@ task	Task.__raise_mode never holds a Task#raise past a wait	mruby-task picoruby-
 task	Task#raise on the current task held by its raise mode	mruby-fiber mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
 task	Task.__raise_mode on the root context and its range	mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
 task	Task#raise on a task the exception's #initialize closes	mruby-dir mruby-io mruby-task picoruby-dfu picoruby-logger picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg picoruby-sandbox
+toplevel-ext-toplevel	Toplevel#include	-
 true	TrueClass	-
 true	TrueClass true	-
 true	TrueClass#&	-

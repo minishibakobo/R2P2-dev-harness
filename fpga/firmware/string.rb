@@ -2129,7 +2129,7 @@ class String
   # C: mrbgems/mruby-string-ext/src/string.c str_casecmp_p
   def casecmp?(other)
     return nil unless __fpga_tag(other) == 7 && __fpga_tt(__fpga_addr(other)) == 18 # L:TAG_OBJ L:TT_STRING
-    if !__fpga_str_single_byte_p(self) || !__fpga_str_single_byte_p(other)
+    if __fpga_str_single_byte_p(self) == false || __fpga_str_single_byte_p(other) == false
       a = __fpga_str_dup(self)
       b = __fpga_str_dup(other)
       __fpga_str_fold_ascii(a) if __fpga_str_case_convert_unicode(a, 4) < 0
@@ -2178,7 +2178,7 @@ class String
     ai = __fpga_gc_arena_save
     while p < e
       t = p
-      p += 1 while p < e && __fpga_ld8(p) != 10
+      p += 1 until p >= e || __fpga_ld8(p) == 10
       p += 1 if p < e && __fpga_ld8(p) == 10
       line = __fpga_str_new(t, p - t)
       __fpga_str_enc_copy(line, self)
@@ -2644,7 +2644,7 @@ class Object
     slen = __fpga_ld32(s + 8) # L:S_LEN
     __fpga_str_modify(s)
     return str if slen == 0
-    chars = !__fpga_str_binary_p(str)
+    chars = __fpga_str_binary_p(str) == false
     sbeg = __fpga_ld32(s + 16) # L:S_PTR
     e = sbeg + slen
     last_alnum = 0
@@ -2657,7 +2657,7 @@ class Object
     p = e
     while p > sbeg
       p = __fpga_succ_prev_char(sbeg, p, e, chars)
-      if step == 0 && last_alnum != 0
+      if step == 0 && last_alnum > 0
         la = __fpga_ld8(last_alnum)
         pc = __fpga_ld8(p)
         if __fpga_isalpha(la)
@@ -2747,8 +2747,8 @@ class Object
   # C: mrbgems/mruby-string-ext/src/string.c tr_matches
   def __fpga_tr_matches(pat, ch)
     if ch < 256
-      found = __fpga_and(__fpga_ld8(__fpga_aref(pat, 1) + __fpga_shr(ch, 3)), __fpga_shl(1, __fpga_and(ch, 7))) != 0
-      return found != __fpga_aref(pat, 2)
+      found = __fpga_and(__fpga_ld8(__fpga_aref(pat, 1) + __fpga_shr(ch, 3)), __fpga_shl(1, __fpga_and(ch, 7))) > 0
+      return found == (__fpga_aref(pat, 2) == false)
     end
     __fpga_tr_find_character(pat, ch) >= 0
   end
@@ -2771,8 +2771,8 @@ class Object
       r = __fpga_tr_next(p, e, __fpga_str_binary_p(str))
       ch = __fpga_aref(r, 0)
       p = __fpga_aref(r, 1)
-      matches = !has_pattern || __fpga_tr_matches(pat, ch)
-      if matches && (!squeeze || ch == last)
+      matches = has_pattern == false || __fpga_tr_matches(pat, ch)
+      if matches && (squeeze == false || ch == last)
         changed = true
       else
         __fpga_str_cat(result, start, p - start)
