@@ -86,8 +86,8 @@ accept[,0,small] (889)、stress[inc]、regexp の gem の test のうち RegexpB
    上限まで回し、同じクラスの後の test が Absent になるので、D116 の行の test は host と ref の両方で走らせない (`NOT_RUN`)。
    乖離表の D116 にこの test を書いた。`rake fpga:v2:gem_accept[picoruby-regexp]` は 26 class、範囲内 280 test が全部 host と同じ
    (RegexpBackrefTest は 9 test、RegexpTest 116、RegexpStringTest 43。627.74 秒)
-2. その後 `rake fpga:v2:gem_accept` (全 gem) を通し、`gem_same_min.txt` を上げる (225 + regexp の範囲内の数。範囲内 270 なら 495 の見込み、
-   S7-8 の gem と合わせる時は数え直す)
+2. 済 (cloud、2026-12-20、70c360d の上で)。`rake fpga:v2:gem_accept` (全 gem) は 44 class、範囲内 633 test が全部 host と同じ
+   (762.37 秒。前は後戻りの上限の test が ref の上限まで回って 2,932 秒)。`gem_same_min.txt` を 632 → 633
 3. 済 (cloud、2026-12-20、55da063 の上で)。`rake fpga:v2:stress` (確保ごとに full GC) を通した: 起動 2,304,413,948 命令、gc 8,837、
    freed 12,133 (2,467 秒)。programs 9 本が全部 host と同じ (args 2.29 億命令、exceptions 7.37 億命令が一番長い)。全体 4,000.08 秒
    (前は 4,285 秒)。1 回目は container の再起動で途中で消えたので、2 回目の数
