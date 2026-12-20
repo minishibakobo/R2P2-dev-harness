@@ -122,7 +122,9 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 - accept の全数は約 26 分。
 
 build の仕方 (`tools/cloud/setup_yjit.sh`):
-- `/opt/rubies/3.3.6-yjit` に入れ、`/usr/local/bin` の ruby・rake・gem などをそこへ向ける。
+- 版は repo の `.ruby-version`。`tools/cloud/ruby-build/<版>` の定義で `/opt/rubies/<版>-yjit` に入れ、`/usr/local/bin` の ruby・rake・gem などをそこへ向ける。
+- cloud の ruby-build (20260902) の定義は 4.0.6 までなので、定義は repo に置く (upstream の ruby-build の file をそのまま写す)。
 - ruby-build が `cache.ruby-lang.org` から source を落とすので、環境の許可 host にそれが要る。github の archive (codeload) は proxy に拒まれた。
-- 環境の setup script にこの script を入れれば、新しい session で使える。
-- 効いているかは `rake fpga:doctor` の `yjit  on (3.3.6)` で確かめる。
+- 環境の setup script からこの script を repo の path で呼べば、新しい session で使える。
+- 効いているかは `rake fpga:doctor` の `yjit  on (<版>)` で確かめる。
+- 上の時間は 3.3.6 で測った。

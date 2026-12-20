@@ -13,7 +13,7 @@ module FpgaParallel
   module_function
 
   # 参照インタプリタ (CRuby) を速くする YJIT。Ruby が YJIT 付きで build されていれば有効にする (fork した子にも効く)。
-  # 子の ruby (test:fpga の 1 file ずつ) には yjit_opts を付ける。無い Ruby (この cloud の 3.3.6 など) では何もしない
+  # 子の ruby (test:fpga の 1 file ずつ) には yjit_opts を付ける。YJIT 無しで build した Ruby では何もしない
   def enable_yjit
     RubyVM::YJIT.enable if defined?(RubyVM::YJIT) && RubyVM::YJIT.respond_to?(:enable) && !RubyVM::YJIT.enabled?
   end
