@@ -2188,6 +2188,110 @@ class String
     result
   end
 
+  # C: mrbgems/mruby-string-ext/src/string.c str_append_as_bytes
+  def append_as_bytes(str)
+    if __fpga_tag(str) == 3 || __fpga_tag(str) == 5 # L:TAG_INT L:TAG_FLOAT
+      str = __fpga_int_chr_binary(str)
+    else
+      __fpga_ensure_string_type(str)
+    end
+    __fpga_str_cat(self, __fpga_ld32(__fpga_addr(str) + 16), __fpga_ld32(__fpga_addr(str) + 8)) # L:S_PTR L:S_LEN
+    self
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_hex
+  def hex
+    __fpga_str_len_to_integer(__fpga_ld32(__fpga_addr(self) + 16), __fpga_ld32(__fpga_addr(self) + 8), 16, false) # L:S_PTR L:S_LEN
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_oct
+  def oct
+    __fpga_str_len_to_integer(__fpga_ld32(__fpga_addr(self) + 16), __fpga_ld32(__fpga_addr(self) + 8), -8, false) # L:S_PTR L:S_LEN
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_chr
+  def chr
+    __fpga_str_substr(self, 0, 1)
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_clear
+  def clear
+    s = __fpga_addr(self)
+    __fpga_str_modify(s)
+    __fpga_st32(s + 8, 0) # L:S_LEN
+    __fpga_st8(__fpga_ld32(s + 16), 0) # L:S_PTR
+    self
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_insert
+  def insert(idx, str_to_insert)
+    idx = __fpga_as_int(idx)
+    __fpga_ensure_string_type(str_to_insert)
+    s = __fpga_addr(self)
+    self_len = __fpga_ld32(s + 8) # L:S_LEN
+    insert_len = __fpga_ld32(__fpga_addr(str_to_insert) + 8) # L:S_LEN
+    __fpga_check_frozen(s)
+    idx = self_len + idx + 1 if idx < 0
+    __fpga_raisef(IndexError, "index %S out of string", [idx]) if idx < 0 || idx > self_len
+    if idx == self_len
+      __fpga_str_cat(self, __fpga_ld32(__fpga_addr(str_to_insert) + 16), insert_len) # L:S_PTR
+      __fpga_str_mark_spliced_binary(self, str_to_insert)
+      return self
+    end
+    __fpga_str_modify(s)
+    __fpga_str_resize(self, self_len + insert_len)
+    p = __fpga_ld32(s + 16) # L:S_PTR
+    __fpga_move(p + idx + insert_len, p + idx, self_len - idx)
+    __fpga_move(p + idx, __fpga_ld32(__fpga_addr(str_to_insert) + 16), insert_len) # L:S_PTR
+    __fpga_str_mark_spliced_binary(self, str_to_insert)
+    self
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_prepend
+  def prepend(*argv)
+    s = __fpga_addr(self)
+    __fpga_check_frozen(s)
+    argc = __fpga_alen(argv)
+    return self if argc == 0
+    total = 0
+    i = 0
+    while i < argc
+      __fpga_ensure_string_type(__fpga_aref(argv, i))
+      total += __fpga_ld32(__fpga_addr(__fpga_aref(argv, i)) + 8) # L:S_LEN
+      i += 1
+    end
+    return self if total == 0
+    self_len = __fpga_ld32(s + 8) # L:S_LEN
+    __fpga_str_modify(s)
+    __fpga_str_resize(self, self_len + total)
+    p = __fpga_ld32(s + 16) # L:S_PTR
+    __fpga_move(p + total, p, self_len)
+    offset = 0
+    i = 0
+    while i < argc
+      arg = __fpga_aref(argv, i)
+      if __fpga_addr(arg) == s
+        src = p + total
+        arg_len = self_len
+      else
+        src = __fpga_ld32(__fpga_addr(arg) + 16) # L:S_PTR
+        arg_len = __fpga_ld32(__fpga_addr(arg) + 8) # L:S_LEN
+      end
+      if arg_len > 0
+        __fpga_copy(p + offset, src, arg_len)
+        offset += arg_len
+      end
+      __fpga_str_mark_spliced_binary(self, arg)
+      i += 1
+    end
+    self
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_s_try_convert
+  def self.try_convert(obj)
+    __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 18 ? obj : nil # L:TAG_OBJ L:TT_STRING
+  end
+
   # C: mrbgems/mruby-string-ext/src/string.c str_del_prefix_bang
   def delete_prefix!(prefix)
     __fpga_ensure_string_type(prefix)
