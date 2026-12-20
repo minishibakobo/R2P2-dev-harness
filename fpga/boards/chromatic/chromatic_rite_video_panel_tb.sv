@@ -1,6 +1,5 @@
 `timescale 1ns / 1ps
 /* verilator lint_off UNUSEDSIGNAL */
-/* verilator lint_off PROCASSINIT */
 /* verilator lint_off BLKSEQ */
 module chromatic_rite_video_panel_tb;
   logic pclk = 1'b0;

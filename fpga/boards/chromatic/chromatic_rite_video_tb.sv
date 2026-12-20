@@ -1,6 +1,5 @@
 `timescale 1ns / 1ps
 /* verilator lint_off UNUSEDSIGNAL */
-/* verilator lint_off PROCASSINIT */
 /* verilator lint_off BLKSEQ */
 module chromatic_rite_video_tb;
   localparam int DOT_HCLK     = 4;
@@ -38,14 +37,15 @@ module chromatic_rite_video_tb;
     endcase
   endfunction
 
+  // negedge で置き、次の posedge で DUT が取る (initial の中の <= は古い Verilator で blocking になり DUT と競る)
   task automatic put(input int px, input int py, input logic [7:0] code, input logic enable);
-    @(posedge pclk);
-    x <= 5'(px);
-    y <= 4'(py);
-    c <= code;
-    we <= enable;
-    @(posedge pclk);
-    we <= 1'b0;
+    @(negedge pclk);
+    x = 5'(px);
+    y = 4'(py);
+    c = code;
+    we = enable;
+    @(negedge pclk);
+    we = 1'b0;
   endtask
 
   logic bad = 1'b0;

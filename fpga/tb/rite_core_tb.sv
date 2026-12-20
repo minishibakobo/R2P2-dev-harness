@@ -1,15 +1,15 @@
 // rite_core を ROM の .mrb で走らせ、ピンの変化を `pin <ms> <pin> <水準>` の行で、LCD.put を `lcd <ms> <x> <y> <c>` の行で、
-// 同じ順に出す (host の板のモデルの stderr と同じ形)。
+// PSG の操作を `psg <ms> <init|reg|mute> <a> <v>` の行で、同じ順に出す (host の板のモデルの stderr と同じ形)。
 // UNTIL_MS を超える時刻の前で止め、`end halted=<0|1> error=<0|1> op=<> pc=<>` を出す。
 //
 // +ROM=<file> (1 行 1 バイトの hex、既定 fpga/rite/blink.hex)、+UNTIL_MS=<ms> (既定 2000)。
 // +EXPECT=<file> (既定 fpga/rite/blink.pins、host の picoruby が出したピンの列。rake fpga:rite:hex が作る) があれば、
-// pin と lcd の列がそれと同じで error が立たなければ PASS。+EXPECT=none で比べない (rake fpga:rite:check が host と比べる)。
+// pin、lcd、psg の列がそれと同じで error が立たなければ PASS。+EXPECT=none で比べない (rake fpga:rite:check が host と比べる)。
 // +TRACE で、実行した命令を `insn <cycle> <ms> <pc> <op>` の行で出す (rake fpga:rite:view)
 `timescale 1ns / 1ps
 module rite_core_tb;
-  // 1 ms は Chromatic の pClk (33.554432 MHz) と同じ 33,554 cycle。起動 (起動の像、mrblib と .rb を読んで実行し、ループの最初の sleep_ms まで)
-  // が 1 ms に収まり、host の板のモデルと同じ ms にピンが変わる (PERIDOT-Air の 50 MHz なら 50,000)
+  // 1 ms は Chromatic の pClk (33.554432 MHz) と同じ 33,554 cycle (PERIDOT-Air の 50 MHz なら 50,000)。rite_core の ms は app を
+  // 実行し始めた時が 0 (起動の像と mrblib を読む間は数えない) なので、host の板のモデルと同じ ms にピンが変わる
   localparam int MS_CYCLES = 33_554;
   logic clk;
   initial clk = 1'b0;
@@ -24,18 +24,28 @@ module rite_core_tb;
   logic [4:0]  lcd_x;
   logic [3:0]  lcd_y;
   logic [7:0]  lcd_c;
+  logic        psg_we;
+  logic [1:0]  psg_op;
+  logic [7:0]  psg_a, psg_v;
   logic        halted, error;
   logic [7:0]  error_op;
   logic [15:0] error_pc;
   logic [31:0] ext_drive = '0, ext_level = '0;
-  rite_core #(.ROM_BYTES(8192), .MS_CYCLES(MS_CYCLES)) dut (
-    .clk, .rst_n, .ext_drive, .ext_level, .pins, .ms_now, .lcd_we, .lcd_x, .lcd_y, .lcd_c, .halted, .error, .error_op, .error_pc
+  logic [31:0] io_addr, io_wdata, io_rdata;
+  logic        io_we;
+  rite_core #(.ROM_BYTES(16384), .MS_CYCLES(MS_CYCLES)) dut (
+    .clk, .rst_n, .io_addr, .io_wdata, .io_we, .io_rdata, .ms_now, .halted, .error, .error_op, .error_pc
+  );
+  // 装置は Chromatic の wrapper と同じ rite_mmio が番地で振る
+  rite_mmio mmio (
+    .clk, .rst_n, .io_addr, .io_wdata, .io_we, .io_rdata, .ext_drive, .ext_level, .pins,
+    .lcd_we, .lcd_x, .lcd_y, .lcd_c, .psg_we, .psg_op, .psg_a, .psg_v
   );
 
   string  rom_file, expect_file, stim_file;
   localparam int NSEEN = 4096;
-  integer until_ms, fd, n_seen, n_expect, ems, ea, eb, ec;
-  logic [31:0] ekind;
+  integer until_ms, fd, n_seen, n_expect, ems, ea, eb, ec, ek;
+  logic [31:0] ekind, esub;
   integer n_stim, next_stim, sms, spin, slv;
   integer stim_ms [0:255], stim_pin [0:255], stim_lv [0:255];
   logic   bad;
@@ -60,6 +70,18 @@ module rite_core_tb;
     if (lcd_we) begin
       $display("lcd %0d %0d %0d %0d", ms_now, lcd_x, lcd_y, lcd_c);
       if (n_seen < NSEEN) begin seen_kind[n_seen] = 1; seen_ms[n_seen] = ms_now; seen_a[n_seen] = 32'(lcd_x); seen_b[n_seen] = 32'(lcd_y); seen_c[n_seen] = 32'(lcd_c); end
+      n_seen++;
+    end
+  endtask
+
+  task automatic log_psg();
+    if (psg_we) begin
+      case (psg_op)
+        2'd0:    $display("psg %0d init %0d %0d", ms_now, psg_a, psg_v);
+        2'd1:    $display("psg %0d reg %0d %0d", ms_now, psg_a, psg_v);
+        default: $display("psg %0d mute %0d %0d", ms_now, psg_a, psg_v);
+      endcase
+      if (n_seen < NSEEN) begin seen_kind[n_seen] = 2 + 32'(psg_op); seen_ms[n_seen] = ms_now; seen_a[n_seen] = 32'(psg_a); seen_b[n_seen] = 32'(psg_v); seen_c[n_seen] = 0; end
       n_seen++;
     end
   endtask
@@ -101,6 +123,7 @@ module rite_core_tb;
         log_pins();
       end
       log_lcd();
+      log_psg();
     end
     $display("end halted=%0d error=%0d op=%0d pc=%0d", halted, error, error_op, error_pc);
     // $finish の後も続ける simulator (Verilator) があるので、比べる所は if の中に置く
@@ -111,12 +134,17 @@ module rite_core_tb;
       if (fd == 0) $fatal(1, "no %s", expect_file);
       while ($fscanf(fd, "%s", ekind) == 1) begin
         ec = 0;
+        ek = 0;
         if (ekind == "pin") begin
           if ($fscanf(fd, "%d %d %d", ems, ea, eb) != 3) bad = 1;
         end else if (ekind == "lcd") begin
+          ek = 1;
           if ($fscanf(fd, "%d %d %d %d", ems, ea, eb, ec) != 4) bad = 1;
+        end else if (ekind == "psg") begin
+          if ($fscanf(fd, "%d %s %d %d", ems, esub, ea, eb) != 4) bad = 1;
+          ek = (esub == "init") ? 2 : (esub == "reg") ? 3 : 4;
         end else bad = 1;
-        if (n_expect >= n_seen || seen_kind[n_expect] != ((ekind == "lcd") ? 1 : 0) || seen_ms[n_expect] != ems ||
+        if (n_expect >= n_seen || seen_kind[n_expect] != ek || seen_ms[n_expect] != ems ||
             seen_a[n_expect] != ea || seen_b[n_expect] != eb || seen_c[n_expect] != ec) begin
           $display("expected [%0d] %0s %0d %0d %0d %0d", n_expect, ekind, ems, ea, eb, ec);
           bad = 1;

@@ -1,9 +1,10 @@
 `timescale 1ns / 1ps
 module chromatic_rite_emu #(
-  parameter int ROM_BYTES = 8192,
+  parameter int ROM_BYTES = 16384,
   parameter     ROM_FILE  = "src/rite/rom.hex",
   parameter     FONT_FILE = "src/rite/font8x16.hex",
   parameter int MS_CYCLES = 33_554,
+  parameter int PCLK_HZ   = 33_554_432,   // pClk (exclk = 33.554432 MHz、evt1_x2.sdc)。音源の 22,050 Hz の標本の時計
   parameter int LED_PIN   = 28
 ) (
   input  wire        hclk,
@@ -85,18 +86,34 @@ module chromatic_rite_emu #(
     btn_q    <= btn_meta;
   end
 
-  logic [31:0] pins, ms_now;
+  logic [31:0] pins, ms_now, io_addr, io_wdata, io_rdata;
+  logic        io_we;
   logic        halted, error;
   logic [7:0]  error_op;
   logic [15:0] error_pc;
-  logic        lcd_we;
+  rite_core #(.ROM_BYTES(ROM_BYTES), .ROM_FILE(ROM_FILE), .MS_CYCLES(MS_CYCLES)) core (
+    .clk(pclk), .rst_n(rst_sync[1]), .io_addr, .io_wdata, .io_we, .io_rdata,
+    .ms_now, .halted, .error, .error_op, .error_pc
+  );
+
+  // 装置の番地 (docs/spec.md §10「Chromatic の装置の番地」) で GPIO・文字の表・音源に振る
+  logic        lcd_we, psg_we;
   logic [4:0]  lcd_x;
   logic [3:0]  lcd_y;
-  logic [7:0]  lcd_c;
-  rite_core #(.ROM_BYTES(ROM_BYTES), .ROM_FILE(ROM_FILE), .MS_CYCLES(MS_CYCLES)) core (
-    .clk(pclk), .rst_n(rst_sync[1]), .ext_drive(32'h0000_01ff), .ext_level({23'd0, btn_q}),
-    .pins, .ms_now, .halted, .error, .error_op, .error_pc,
-    .lcd_we, .lcd_x, .lcd_y, .lcd_c
+  logic [7:0]  lcd_c, psg_a, psg_v;
+  logic [1:0]  psg_op;
+  rite_mmio mmio (
+    .clk(pclk), .rst_n(rst_sync[1]), .io_addr, .io_wdata, .io_we, .io_rdata,
+    .ext_drive(32'h0000_01ff), .ext_level({23'd0, btn_q}), .pins,
+    .lcd_we, .lcd_x, .lcd_y, .lcd_c, .psg_we, .psg_op, .psg_a, .psg_v
+  );
+
+  // 音源: picoruby-psg の PSG_calc_sample を 22,050 Hz で同じ値に計算し、12 bit を 3 bit 上げて EMU の left / right (16 bit) に出す。
+  // left / right は pClk の register で、公式の aud_system_top が gClk で標本にする (値は 22,050 Hz でしか変わらない)
+  logic [11:0] sample_l, sample_r;
+  chromatic_rite_psg #(.CLK_HZ(PCLK_HZ)) psg (
+    .clk(pclk), .rst_n(rst_sync[1]), .we(psg_we), .op(psg_op), .a(psg_a), .v(psg_v),
+    .sample_l, .sample_r, .left, .right
   );
 
   chromatic_rite_video #(.FONT_FILE(FONT_FILE)) video (
@@ -120,8 +137,6 @@ module chromatic_rite_emu #(
   assign LINK_CLK          = 1'bz;
   assign LINK_CLK_DIR_LV   = 1'b0;
   assign LINK_OUT          = 1'b0;
-  assign left              = 16'd0;
-  assign right             = 16'd0;
   assign lcd_on_int        = 1'b0;
   assign lcd_off_overwrite = 1'b0;
   assign o_emulator_reset  = ~rst_sync[1];
@@ -129,6 +144,6 @@ module chromatic_rite_emu #(
   /* verilator lint_off UNUSEDSIGNAL */
   wire unused = &{1'b0, fclk, xclk, reset_n, customPaletteEna, paletteBGIn, paletteOBJ0In, paletteOBJ1In, gbc_color_temp,
                   paletteOff, BTN_NODIAGONAL, MENU_CLOSED, CART_D_IN, IR_RX, LINK_IN, LCD_INIT_DONE, latched_cart_rst_n,
-                  ms_now, halted, error_op, error_pc};
+                  ms_now, halted, error_op, error_pc, sample_l, sample_r};
   /* verilator lint_on UNUSEDSIGNAL */
 endmodule

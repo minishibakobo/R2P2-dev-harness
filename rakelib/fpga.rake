@@ -1054,11 +1054,13 @@ end
 # mruby のバイトコードを直接実行する回路 (fpga/rtl/rite_core.sv、反復 R2: Lチカと mrblib の Kernel#loop)
 namespace :fpga do
   namespace :rite do
-    desc "Write fpga/rite/*.hex (mrblib kernel.rb and the .rb as .mrb, the ROM) and *.pins (host PicoRuby's pin and lcd lines up to 2000 ms) for rite_core_tb"
+    desc "Write fpga/rite/*.hex (mrblib kernel.rb and the .rb as .mrb, the ROM) and *.pins (host PicoRuby's pin, lcd and psg lines up to 2000 ms) for rite_core_tb"
     task hex: "fpga:picoruby" do
       require_relative "../tools/fpga/rite_rtl"
       File.write(FpgaRiteImage::PKG, FpgaRiteImage.pkg)
       puts "wrote #{fpga_rel(FpgaRiteImage::PKG)}"
+      File.write(FpgaMmio::PKG, FpgaMmio.pkg)
+      puts "wrote #{fpga_rel(FpgaMmio::PKG)}"
       FpgaRite.programs.each do |rb|
         base = rb.sub(/\.rb\z/, "")
         File.write("#{base}.hex", FpgaRite.rom_hex(rb))
@@ -1067,13 +1069,13 @@ namespace :fpga do
       end
     end
 
-    desc "Run fpga/rite/*.rb on rite_core (Verilator) and on host PicoRuby with the board model, and compare the pin and lcd lines up to <ms> (default 2000)"
+    desc "Run fpga/rite/*.rb on rite_core (Verilator) and on host PicoRuby with the board model, and compare the pin, lcd and psg lines up to <ms> (default 2000)"
     task :check, [:ms] => "fpga:picoruby" do |_t, args|
       require_relative "../tools/fpga/rite_rtl"
       ms = (args[:ms] || FpgaRite::UNTIL_MS).to_i
       bad = FpgaRite.programs.reject do |rb|
         r = FpgaRite.check(rb, until_ms: ms)
-        status = r.sim.error ? "error op=#{r.sim.op} pc=#{r.sim.pc}" : "#{r.sim.events.size} pin/lcd line(s)"
+        status = r.sim.error ? "error op=#{r.sim.op} pc=#{r.sim.pc}" : "#{r.sim.events.size} pin/lcd/psg line(s)"
         puts format("%-4s %-12s %s up to %d ms", r.ok? ? "ok" : "DIFF", r.name, status, ms)
         unless r.ok?
           puts "  #{FpgaRite.first_difference(r.host_events, r.sim.events)}"
@@ -1089,7 +1091,7 @@ namespace :fpga do
       src = args[:src] || File.join(FpgaRite::DIR, "blink.rb")
       # PERIDOT-Air は R3 で凍結した板。載せる前だけ、そのコアの割り当て (LE 4,000) を見る
       fpga_synth_gate(["rite_core"], :cycloneiv) if FpgaSynth.available?
-      fpga_quartus_compile(FpgaQuartus.write_rite_project(FPGA_BOARD_BUILD, FpgaRite.rom_hex(src)))
+      fpga_quartus_compile(FpgaQuartus.write_rite_project(FPGA_BOARD_BUILD, FpgaRite.rom_hex(src, rom_bytes: FpgaRite::PERIDOT_ROM_BYTES)))
     end
   end
 end
