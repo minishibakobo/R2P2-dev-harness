@@ -13,7 +13,14 @@ module FpgaV2
     MRUBY_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems", "picoruby-mruby", "lib", "mruby")
     TEST_DIR = File.join(MRUBY_DIR, "test", "t")
     # test/t の外の gem の test (mruby-test が gem ごとに走らせる test/*.rb)。名前 → file。名前は test/t のものと重ならない
-    GEM_TESTS = %w[task queue gc_task].to_h { |n| [n, File.join(MRUBY_DIR, "mrbgems", "mruby-task", "test", "#{n}.rb")] }.freeze
+    GEM_TESTS = %w[task queue gc_task].to_h { |n| [n, File.join(MRUBY_DIR, "mrbgems", "mruby-task", "test", "#{n}.rb")] }.merge(
+      %w[mruby-random/random mruby-random-urandom/urandom mruby-sleep/sleep_test mruby-strftime/strftime
+         mruby-toplevel-ext/toplevel mruby-encoding/encoding mruby-encoding/symbol mruby-string-ext/numeric
+         mruby-string-ext/range].to_h do |gf|
+        gem, file = gf.split("/")
+        ["#{gem.delete_prefix('mruby-')}-#{file}", File.join(MRUBY_DIR, "mrbgems", gem, "test", "#{file}.rb")]
+      end
+    ).freeze
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "scope.tsv")
     IN_SCOPE_MIN = File.join(ACCEPT_DIR, "in_scope_min.txt")

@@ -31,13 +31,13 @@ FPGA v2 (#4) の目標は「mruby 4.1 相当」。この doc は、参照 v2 (`t
 | 物差し | 数 |
 |---|---|
 | 命令 (vm.c の OP_*) | 119 / 119 が ref.rb にある |
-| mruby の test/t と mruby-task の test (accept) | 範囲内 976 / 全 1,143 assert。範囲内は全部 host と同じ。範囲外は 167 |
+| mruby の test/t と mruby の gem の test (accept) | 範囲内 1,030 / 全 1,195 assert (63 file、2026-12-21)。範囲内は全部 host と同じ。範囲外は 165 |
 | 名前 (host の 3,073 行) | y 1,268、n 357、noowner 1,282、err 166 (private) |
 | 名前、mruby-core | 420 / 428 |
 | 名前、mruby の gem を含めた mruby 全体 | 675 / 1,298 (52%) |
 | 名前、PicoRuby の gem | 593 / 1,311 (45%) |
 
-test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*/test`、70 dir) は、まだ accept に入っていない。
+test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*/test`、70 dir) は、accept に入っているのは mruby-task の 3 file と、下の「段 2 の測定」の 9 file だけ。
 
 ## 1. 像に入っていない mruby の gem
 
@@ -129,9 +129,10 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 - **すぐ accept に入れられそうな file:** host で OK の assert が全部 host と同じ。random (16 OK)、random-urandom、sleep_test、strftime (host の build には無いが 16 OK)、toplevel-ext、encoding の encoding と symbol、string-ext の numeric と range。hash-ext (OK 38、同じ 32) と array-ext (OK 61、同じ 57) は、少し直せば入る
 
 次の一手:
-1. 「すぐ入れられそう」な file を `Accept::GEM_TESTS` に足す。名前は test/t と重ならないように付け、範囲外は scope.tsv に理由つきで書き、下限を上げる
-2. string-ext/string が上限で止まる理由を見る
-3. 段 3 の順 (math → enum-ext → ...) で gem を写す
+1. (済、2026-12-21) 「すぐ入れられそう」な 9 file を `Accept::GEM_TESTS` に足した。名前は `<gem から mruby- を除いた物>-<file>` (`random-random`、`string-ext-range` ほか)。範囲外は無し。Mac (Ruby 4.0.10、YJIT) で 9 file だけは 52 assert が全部 host と同じ (347.53 秒)、全 63 file は範囲内 1,030 が全部 host と同じ (1,821.01 秒)。下限を 978 → 1,030 に上げた。小さいヒープの下限は測っていないので変えていない
+2. hash-ext (OK 38、同じ 32) と array-ext (OK 61、同じ 57) の違う所を直して入れる
+3. string-ext/string が上限で止まる理由を見る
+4. 段 3 の順 (math → enum-ext → ...) で gem を写す
 
 ## cloud の Ruby (YJIT)
 
