@@ -118,10 +118,11 @@ module chromatic_rite_emu_tb;
     if (dut.mmio.pins[31:9] !== '1) fail("pins above the buttons are not undriven inputs (1)");
 
     @(posedge pclk) power_good = 1'b1;
-    while (!dut.core.ms_run) begin
+    while (!dut.core.ms_run && !dut.core.error) begin
       @(posedge pclk);
       boot++;
     end
+    if (dut.core.error) fail("rite_core stopped before the app started");
     @(posedge pclk) power_good = 1'b0;
     repeat (4) @(posedge pclk);
     @(posedge gb_lcd_vsync);
