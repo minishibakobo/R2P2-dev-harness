@@ -1422,6 +1422,32 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 - **rite_core の画面 (反復 C3、`rake chromatic:build:rite` の既定、版 18.12。板で文字と数え上げが出て、A と START で表示が変わるのを確かめた、2026-12-20):** mruby から `LCD.put(x, y, c)` (x は 0〜19、y は 0〜8、c は下位 8 bit の文字の番号。範囲の外は何もしない) が 20×9 の文字の表に書く。表は `fpga/boards/chromatic/chromatic_rite_video.sv` の BSRAM で、pClk で書き hClk で読む。文字は Shinonome の 8×16 の ASCII (0x20〜0x7e、Public Domain) で、`rake chromatic:font` が `vendor/picoruby` の BDF から `fpga/boards/chromatic/font8x16.hex` に生成し、`chromatic:build:rite` が `src/rite/` に写して `$readmemh` で読む。wrapper は EMU と同じ `gb_lcd_*` を出す (hClk 16.777 MHz の 4 clock に 1 dot、1 行 456 dot で 154 行、うち 160 dot × 144 行が画素で、vsync は 0 行目の dot 5 で立つ)。これを公式の ST7785 の経路 (暗号化 IP を通らない) がそのまま LCD に出す。画面を出すため `o_emulator_reset` は rite_core の reset 中だけ 1 (top.v の `appear_off` が LCD を黒にして backlight を消す。pClk の `rst_sync[1]` の反転で、変わるのは reset が解ける時だけ)、`boot_rom_enabled` は 0 (1 だと backlight の PWM が 0 のまま、top.v 811 行)。ROM は 8 KB (`ROM_BYTES` = 8192)。ROM は `fpga/rite/lcd.rb` (「RITE CORE」と 16 進の数え上げ、ボタンの状態を出し、A を押す間は緑が消える)。`chromatic_rite_emu_tb` が wrapper の出力から 1 フレームを取り、Ruby で描いた期待の画像と画素ごとに合うのを `rake test:chromatic` で見る
 - **暗号化 IP:** `pragma protect` の file は 6 本 (USB の softphy と device controller、fifo_video、color_space_convertor、`fifo1k`、BSP の UART の `fixed_point_divider`)。bitstream は配布しない。BSP には VHDL もあり、Verilator / Icarus で BSP 全体は回らない
 
+### Chromatic の装置の番地 (rite_core と v2 の約束)
+
+rite_core と v2 は、Chromatic の装置を同じ番地の表で触る。mruby から見た装置の意味を 2 つの core で 1 つにし、host の板のモデルと比べ方の行を共有するため。表は v2 の板のモデル ([S7 の計画の「板のモデル」](superpowers/plans/2026-09-28-fpga-v2-s7-gems.md)、`tools/fpga/v2/layout.rb` の `MMIO_*`) の番地をそのまま使い、画面と音を足したもの。
+
+| 番地 | 名前 | 読む | 書く |
+|---|---|---|---|
+| 0x0400_0000 | `MMIO_GPIO_OUT` | 出力の latch (bit n = pin n) | latch |
+| 0x0400_0004 | `MMIO_GPIO_DIR` | 向き (1 = 出力) | 向き |
+| 0x0400_0008 | `MMIO_GPIO_IN` | ピンの値 | — |
+| 0x0400_000C | `MMIO_GPIO_PULL_UP` | pull up の bit | pull up |
+| 0x0400_0010 | `MMIO_GPIO_PULL_DOWN` | pull down の bit | pull down |
+| 0x0400_0020 | `MMIO_TIMER_TICKS` | 電源投入からの tick の数 (下 32 bit。1 tick は `MRB_TICK_UNIT` の 4 ms) | — |
+| 0x0400_0024 | `MMIO_WFI` | — | 次の tick まで待ち、tick の割り込みを立てる |
+| 0x0400_0028 | `MMIO_IRQ` | 立っている割り込み (bit 0 = tick) | 1 を書いた bit を下ろす |
+| 0x0400_002C | `MMIO_RNG` | 読むたびに次の 32 bit の乱数 | — |
+| 0x0400_0100 | `MMIO_LCD_PUT` | — | `LCD.put(x, y, c)`: bit 0〜7 が x、8〜15 が y、16〜23 が c。x が 0〜19、y が 0〜8 の外は何もしない |
+| 0x0400_0200 | `MMIO_PSG_SELECT` | — | `PSG::Driver.select_pwm(left, right)`: bit 0〜7 が left、8〜15 が right。音源を `reset_psg` の状態から始める |
+| 0x0400_0204 | `MMIO_PSG_REG` | — | `PSG::Driver#send_reg(reg, val)`: bit 0〜7 が reg、8〜15 が val |
+| 0x0400_0208 | `MMIO_PSG_MUTE` | — | `PSG::Driver#mute(tr, flag)`: bit 0〜7 が tr、8〜15 が flag |
+
+- **ピン:** pin 0〜8 はボタン (A、B、SEL、START、UP、DOWN、LEFT、RIGHT、MENU。押すと 1、板がいつも駆動する)、pin 28 は底面の緑の LED (1 で点く)。MENU は公式の firmware のもので、program の入力に数えない
+- **音:** `send_reg` と `mute` の 3 つ目の引数 (tick の遅れ) は 0 だけで、書いた時に音源に効く
+- **比べ方の行:** host の板のモデルは、書き込みを `pin <ms> <pin> <0|1>`、`lcd <ms> <x> <y> <c>`、`psg <ms> init <left> <right>`、`psg <ms> reg <reg> <val>`、`psg <ms> mute <tr> <flag>` の行にして出た順に並べる。rite_core と v2 は同じ行で host と比べる
+- **変え方:** 表は約束で、変えるのはそれだけの PR (CLAUDE.md の「並行開発」)。番地は空いた所に足し、在る番地の意味は変えない
+- **使う所:** v2 は GPIO・時計・乱数をこの番地で触る (firmware の mruby ソースコードが `__fpga_ld32` / `__fpga_st32` で)。rite_core は C の関数を回路で持ち、反復 C3b で装置への口を 1 本の bus (番地、書く値、書く、読む値) にして、wrapper が番地で装置に振る ([Chromatic の計画](superpowers/plans/2026-12-16-chromatic-rite.md))。rite_core の `sleep_ms` の時計は回路の中にあり、番地には出さない
+
 ### ボードエミュレーター
 
 実機が届くまでの代役。`fpga/sim/board_emu_tb.sv` が実機の top (`peridot_air_top.sv`) をそのまま置き、
