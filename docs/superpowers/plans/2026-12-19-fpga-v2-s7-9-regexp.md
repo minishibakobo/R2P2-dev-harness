@@ -61,10 +61,41 @@ engine の C は約 2,500 行。計画の決まり (C の関数は firmware の 
 - gc_calls.tsv の「足りない」列に 5 行増えた (`__fpga_gv_define_virtual`、`__fpga_exec_ruby_loop`、`__fpga_sub_loop`、
   `__fpga_init_regexp`、`__fpga_partition_result`)。C の側の stack_extend と mrb_proc_new の確保を、firmware は回路の primitive と
   ARRAY の命令でしているため。`__fpga_op_SETGV` の行は無くなった
-- 1 回目の `rake fpga:v2:gem_accept` (全 gem、ほかの作業と CPU を分けていた時) は picoruby-regexp の所で FrozenError で止まった。
-  gem_accept.rb の parse が、区切り (`----`) の無い出力の `nil.to_s` (凍った "") に force_encoding するため。区切りが無いのは host か ref
-  が結果を出さずに止まった時だが、同じ test を file ごとに 2 回 (scratchpad の固定の path と、check と同じ Dir.mktmpdir の path) 走らせ
-  直すと全部同じで、止まった class は分からなかった。parse を `json.to_s.dup` にして、止まれば ref_stopped に出るようにした
+- `fpga:v2:accept[,0,small]` (2029 KB): 978 件のうち 889 件が host と同じ (886 → 889、`same_min_small.txt` = 889)。届かない 89 件は
+  task 59 (halted before report) と queue 27 (step limit 6 億、pool が足りず GC が回り続ける) と array 1、basicobject 1、range 1 (NoMemoryError
+  の類。S7-7 の 5 件のうち string 1 と range 1 が戻った)
+- `fpga:v2:stress[inc]`: 起動 23,557,334 命令、gc 2378、31 秒、programs 9 本が host と同じ
+- 1 回目の `rake fpga:v2:gem_accept` (全 gem) は picoruby-regexp の所で FrozenError で止まった。原因は 2 つ:
+  (1) `RegexpBackrefTest#test_backtracking_limit_raises` (`(x+x+)+y` を "x" * 40 に 3 回) が、後戻りの道の上限 RX_BT_MAX_STEPS
+  (1,000 万 step) まで回るので、ref の命令の上限 (gem_accept は 20 億) に届いて結果を出さずに止まる。前の 8 test は host と同じ。
+  (2) gem_accept.rb の parse が、区切り (`----`) の無い出力の `nil.to_s` (凍った "") に force_encoding した。(2) は `json.to_s.dup` に直した
+  (止まれば ref_stopped に出る)。(1) は未決 (下の「残り」)
+
+## 状態 (2026-12-20 に session を区切った所。続きはこの節から)
+
+写したもの: 上の「写すもの」の表の全部 (engine、src/regexp.c、mruby の binding、mrblib、svar、仮想の大域変数、`String#slice!`、
+回路の `__fpga_exec_irep`)。commit は d9cd609 (本体)、4638907 (下限と計画)、と WIP の commit。
+
+確かめた (green): tools/fpga/v2/*_test.rb と tools/fpga/*_test.rb、check、check[small]、fuzz[100,1]、accept (978/978)、
+accept[,0,small] (889)、stress[inc]、regexp の gem の test のうち RegexpBackrefTest#test_backtracking_limit_raises を除く 270 件
+(file ごとに `tmp/work/s79_ga.rb` で。全 gem の gem_accept は 上の (1) で通していない)。
+
+残り:
+1. `RegexpBackrefTest#test_backtracking_limit_raises` をどうするか決める。案: (a) gem_scope.tsv で範囲外にし、D116 と同じ形の行
+   (参照 v2 の命令の数の上限に収まらない、本文に `(x+x+)+y` か `backtracking limit` がある) を足す (gem_accept.rb の REASONS も)。
+   (b) gem_accept の max_steps を上げる (3 回 × 1,000 万 step × 1 step 数百命令で数十億、時間が掛かりすぎる)。(a) が筋
+2. その後 `rake fpga:v2:gem_accept` (全 gem) を通し、`gem_same_min.txt` を上げる (225 + regexp の範囲内の数。範囲内 270 なら 495 の見込み、
+   S7-8 の gem と合わせる時は数え直す)
+3. `rake fpga:v2:stress` (確保ごとに full GC) は途中で止めた (前は 4285 秒)。通して記録する
+4. 未確定: gc_calls.tsv の「足りない」の 5 行 (上)。`__fpga_exec_irep` の C から呼ばれた def の道 (`mrb_exec_irep` の cipush の道) は
+   invoke で代えたが、それを通る test は無い。svar_owner_adopt の確保の失敗 (D172) を通る test も無い
+5. 測った起動の命令の数が 30 万減った理由は推測 (ROM のシンボルが増えて実行時の intern が減った)。確かめていない
+
+判断した所: engine は回路の primitive にせず firmware に写した (上の「判断」)。gem の C の init は全部の mrblib の後 (D174)。
+String の版の置き換えは string.rb の後の file (string_regexp.rb) の alias。annotations.rb は同じ持ち主と名前の def を file の順で照らす。
+
+作業の file: `tmp/work/` (worktree の中、管理外) に s79_ga.rb (regexp の test を file ごとに host と ref で比べる)、s79_run.rb
+(1 本のプログラムを ref で走らせる)、各 rake の log (s79_fpga_v2_*.log)、s79_ga/ (class ごとの host と ref の出力)。
 
 ## 後の段
 
