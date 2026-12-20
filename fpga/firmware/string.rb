@@ -229,6 +229,23 @@ end
     str
   end
 
+  # C: mrbgems/mruby-string-ext/src/string.c str_uplus
+  def +@
+    __fpga_frozen_p(__fpga_addr(self)) ? __fpga_str_copy_with_class(self) : self
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_uminus
+  def -@
+    return self if __fpga_frozen_p(__fpga_addr(self))
+    __fpga_obj_freeze(__fpga_str_copy_with_class(self))
+  end
+
+  # C: mrbgems/mruby-string-ext/src/string.c str_uminus
+  def dedup
+    return self if __fpga_frozen_p(__fpga_addr(self))
+    __fpga_obj_freeze(__fpga_str_copy_with_class(self))
+  end
+
   # C: mrbgems/mruby-string-ext/src/string.c str_start_with
   def start_with?(*argv)
     s = __fpga_addr(self)
@@ -1233,6 +1250,14 @@ class Object
     dup = __fpga_str_new(__fpga_ld32(__fpga_addr(str) + 16), __fpga_ld32(__fpga_addr(str) + 8)) # L:S_PTR L:S_LEN
     __fpga_str_enc_copy(dup, str) # mrb_str_replace_str の RSTR_ENC_CR_COPY
     dup
+  end
+
+  # mrb_str_dup で、受け手のクラス (特異クラスでなく) を写す。initialize_copy は呼ばない。新しい object なので write barrier は要らない
+  # C: mrbgems/mruby-string-ext/src/string.c str_copy_with_class
+  def __fpga_str_copy_with_class(str)
+    copy = __fpga_str_dup(str)
+    __fpga_st32(__fpga_addr(copy) + 0, __fpga_addr(__fpga_obj_class(str))) # L:H_CLASS
+    copy
   end
 
   # 中身を s2 の中身にする (mruby は短ければ埋め込み、長ければ共有するが、見える意味は同じ)
