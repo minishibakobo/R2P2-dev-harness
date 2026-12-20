@@ -23,7 +23,7 @@ module chromatic_rite_emu_tb;
   wire [1:0]  gb_lcd_mode;
   wire [2:0]  rite_led;
 
-  chromatic_rite_emu #(.ROM_BYTES(8192), .ROM_FILE("fpga/rite/lcd.hex"), .FONT_FILE("fpga/boards/chromatic/font8x16.hex"), .MS_CYCLES(MS_CYCLES)) dut (
+  chromatic_rite_emu #(.ROM_BYTES(16384), .ROM_FILE("fpga/rite/lcd.hex"), .FONT_FILE("fpga/boards/chromatic/font8x16.hex"), .MS_CYCLES(MS_CYCLES)) dut (
     .hclk, .pclk, .fclk(1'b0), .xclk(1'b0), .reset_n(1'b1), .POWER_GOOD(power_good),
     .customPaletteEna(1'b0), .paletteBGIn(64'd0), .paletteOBJ0In(64'd0), .paletteOBJ1In(64'd0), .gbc_color_temp(3'd0),
     .paletteOff(1'b0), .gbc_mode, .gpd,

@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 module chromatic_rite_emu #(
-  parameter int ROM_BYTES = 8192,
+  parameter int ROM_BYTES = 16384,
   parameter     ROM_FILE  = "src/rite/rom.hex",
   parameter     FONT_FILE = "src/rite/font8x16.hex",
   parameter int MS_CYCLES = 33_554,
@@ -93,10 +93,14 @@ module chromatic_rite_emu #(
   logic [4:0]  lcd_x;
   logic [3:0]  lcd_y;
   logic [7:0]  lcd_c;
+  logic        psg_we;
+  logic [1:0]  psg_op;
+  logic [7:0]  psg_a, psg_v;
   rite_core #(.ROM_BYTES(ROM_BYTES), .ROM_FILE(ROM_FILE), .MS_CYCLES(MS_CYCLES)) core (
     .clk(pclk), .rst_n(rst_sync[1]), .ext_drive(32'h0000_01ff), .ext_level({23'd0, btn_q}),
     .pins, .ms_now, .halted, .error, .error_op, .error_pc,
-    .lcd_we, .lcd_x, .lcd_y, .lcd_c
+    .lcd_we, .lcd_x, .lcd_y, .lcd_c,
+    .psg_we, .psg_op, .psg_a, .psg_v
   );
 
   chromatic_rite_video #(.FONT_FILE(FONT_FILE)) video (
@@ -129,6 +133,6 @@ module chromatic_rite_emu #(
   /* verilator lint_off UNUSEDSIGNAL */
   wire unused = &{1'b0, fclk, xclk, reset_n, customPaletteEna, paletteBGIn, paletteOBJ0In, paletteOBJ1In, gbc_color_temp,
                   paletteOff, BTN_NODIAGONAL, MENU_CLOSED, CART_D_IN, IR_RX, LINK_IN, LCD_INIT_DONE, latched_cart_rst_n,
-                  ms_now, halted, error_op, error_pc};
+                  ms_now, halted, error_op, error_pc, psg_we, psg_op, psg_a, psg_v};
   /* verilator lint_on UNUSEDSIGNAL */
 endmodule

@@ -1,0 +1,69 @@
+diff --git a/mrbgems/picoruby-psg/ports/common/psg.c b/mrbgems/picoruby-psg/ports/common/psg.c
+index b5026cd..21c9cf2 100644
+--- a/mrbgems/picoruby-psg/ports/common/psg.c
++++ b/mrbgems/picoruby-psg/ports/common/psg.c
+@@ -222,6 +222,10 @@ PSG_process_packet(const psg_packet_t *pkt)
+   }
+ }
+ 
++#ifdef PICORB_PLATFORM_POSIX
++void PSG_board_packet(const psg_packet_t *p);
++#endif
++
+ /* producer (core-0) ------------------------------------------------- */
+ bool
+ PSG_rb_push(const psg_packet_t *p)
+@@ -239,6 +243,9 @@ PSG_rb_push(const psg_packet_t *p)
+   rb.buf[rb.head] = *p;
+   PSG_COMPILER_BARRIER();
+   rb.head = next;
++#ifdef PICORB_PLATFORM_POSIX
++  PSG_board_packet(p);
++#endif
+   PSG_exit_critical(t);
+   return true;
+ }
+diff --git a/mrbgems/picoruby-psg/ports/posix/psg_port.c b/mrbgems/picoruby-psg/ports/posix/psg_port.c
+index 0b5765d..2d3bbb3 100644
+--- a/mrbgems/picoruby-psg/ports/posix/psg_port.c
++++ b/mrbgems/picoruby-psg/ports/posix/psg_port.c
+@@ -1,5 +1,28 @@
+ #include "../../include/psg.h"
+ 
++#include <stdio.h>
++
++uint32_t fpga_board_ms(void);
++int fpga_board_logging(void);
++void fpga_board_stim_sync(void);
++
++void
++PSG_board_packet(const psg_packet_t *p)
++{
++  const psg_packet_t pkt = *p;
++  fpga_board_stim_sync();
++  if (fpga_board_logging()) {
++    if (pkt.op == PSG_PKT_REG_WRITE) {
++      fprintf(stderr, "psg %u reg %u %u\n", (unsigned)fpga_board_ms(), (unsigned)pkt.reg, (unsigned)pkt.val);
++    }
++    else if (pkt.op == PSG_PKT_CH_MUTE) {
++      fprintf(stderr, "psg %u mute %u %u\n", (unsigned)fpga_board_ms(), (unsigned)pkt.reg, (unsigned)pkt.val);
++    }
++  }
++  PSG_process_packet(&pkt);
++  PSG_rb_pop();
++}
++
+ static void
+ noop_init(uint8_t p1, uint8_t p2)
+ {
+@@ -50,6 +73,10 @@ PSG_exit_critical(psg_cs_token_t token)
+ void
+ PSG_tick_start_core1(uint8_t p1, uint8_t p2)
+ {
++  fpga_board_stim_sync();
++  if (fpga_board_logging()) {
++    fprintf(stderr, "psg %u init %u %u\n", (unsigned)fpga_board_ms(), (unsigned)p1, (unsigned)p2);
++  }
+   if (psg_drv) {
+     psg_drv->init(p1, p2);
+     psg_drv->start();

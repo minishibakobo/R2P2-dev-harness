@@ -1,10 +1,11 @@
 // mruby のバイトコード (.mrb、RITE0400) を ROM から直接読んで実行する CPU (issue #4、反復 R3)。
-// 範囲は Lチカ (fpga/rite/blink.rb、loop 版) と、それが使う mruby の mrblib (kernel.rb の Kernel#loop) と
-// picoruby-gpio の mrblib (gpio.rb の GPIO#initialize ほか) に出る命令とメソッドだけ。範囲の外に当たると error を立てて止まる。
+// 範囲は fpga/rite/*.rb (Lチカ、ボタン、画面、音) と、それが使う mruby の mrblib (kernel.rb の Kernel#loop)、picoruby-gpio の mrblib
+// (gpio.rb の GPIO#initialize ほか)、picoruby-psg の mrblib (driver.rb の PSG::Driver#initialize ほか) に出る命令とメソッドだけ。
+// 範囲の外に当たると error を立てて止まる。
 //
 // ROM (rake fpga:rite:hex が作る):
 // - 起動の像 (tools/fpga/rite_image.rb): mrb_open の C の init が作る状態 (presym、クラス、定数、C の関数のメソッド、main)
-// - .mrb を並べたもの (kernel.rb、gpio.rb、blink.rb)。mrb_open が mrblib を読んでから app を読むのと同じく、
+// - .mrb を並べたもの (kernel.rb、gpio.rb、driver.rb、プログラム)。mrb_open が mrblib を読んでから app を読むのと同じく、
 //   先頭から 1 つずつ読んで (load.c の read_irep) 実行する。見出しの最初のバイトが 0 なら止まる (halted)
 //
 // - sym: .mrb の名前を sym の表 (presym + 読んだ名前) と照らして番号を付ける (symbol.c の mrb_intern)。名前は ROM に置いたまま
@@ -13,9 +14,16 @@
 // - 定数 (variable.c の mrb_vm_const_get): 外側のクラスを辿り、次に superclass を辿る。object の ivar は (object、sym) の表
 // - 呼び出し: vm.c の cipush / OP_RETURN の形。呼ばれた側の R0 は呼んだ側の R[a] (レジスタの窓)。枠は 8 段 (M9K)
 // - C の関数 (rite_image_pkg の F_*): Class#new (mrb_instance_new: object を作り initialize を呼ぶ)、gpio.c の _init / set_dir_at /
-//   write / read、picoruby-lcd の lcd.c の put、Kernel#sleep_ms、Module#module_function / attr_reader、Integer#& | >>、Kernel#===、BasicObject#!
+//   write / read、picoruby-lcd の lcd.c の put、picoruby-psg の psg.c の Driver.select_pwm / #send_reg / #mute (tick の遅れは 0 だけ)、
+//   Kernel#sleep_ms、Module#module_function / attr_reader、Integer#& | >>、Kernel#===、BasicObject#!、Kernel#nil? / NilClass#nil?
 // - 値: nil、false、true、Integer (32bit。mruby の 64bit でない)、Symbol、クラス、object、Proc (irep、env の窓、target class)。
 //   env は枠が生きている間だけ (枠の外へ出た Proc は範囲外)
+// - Hash: class Hash の object。中身は ivar の表に (object、鍵の sym) -> 値で置く。鍵は Symbol だけ、無い鍵は nil。作るのは keyword 引数の
+//   SEND (1..14 組、鍵は Symbol) と ENTER の kdict (**opt) だけで、引くのは OP_GETIDX (Hash と Symbol) だけ
+// - keyword 引数: SEND の組を Hash にして R[a+n+1] に置く (vm.c の hash_new_from_regs)。受ける側は ENTER の kdict (d=1、k=0) だけ。
+//   keyword 引数の名前 (k>0、KEY_P / KARG / KEYEND) と、kdict の無い方法への keyword 引数は範囲の外
+// - 音: psg_we の 1 cycle の pulse が psg_op (0 select_pwm、1 レジスタ書き込み、2 mute)、psg_a、psg_v (どちらも下位 8 bit) を運ぶ。
+//   rp2040 の port は tick 0 の packet を次の 1 ms の tick で反映し、回路はすぐ反映する
 // - ピンの水準は host の板のモデル (firmware-patches/posix-board-gpio.patch) と同じ式で、pull_down は無い:
 //   (dir & out) | (~dir & ((ext_drive & ext_level) | ~ext_drive))
 // - 時刻: MS_CYCLES の cycle ごとに ms を 1 進める。sleep_ms(n) は呼んだ時の ms + n まで待つ
@@ -25,7 +33,7 @@
 module rite_core
   import rite_image_pkg::*;
 #(
-  parameter int ROM_BYTES = 8192,
+  parameter int ROM_BYTES = 16384,
   parameter     ROM_FILE  = "",     // $readmemh の file (1 行 1 バイト)。型を付けると Icarus が渡せない
   parameter int MS_CYCLES = 50_000  // 1 ms の cycle 数 (CLOCK_50 なら 50,000)
 ) (
@@ -39,6 +47,10 @@ module rite_core
   output logic [4:0]  lcd_x,
   output logic [3:0]  lcd_y,
   output logic [7:0]  lcd_c,
+  output logic        psg_we,
+  output logic [1:0]  psg_op,
+  output logic [7:0]  psg_a,
+  output logic [7:0]  psg_v,
   output logic        halted,     // 正しく終わった (最後の .mrb の RETURN / STOP)
   output logic        error,      // 範囲の外に当たって止まった
   output logic [7:0]  error_op,   // その時の命令
@@ -165,7 +177,7 @@ module rite_core
   rite_ram #(.W($bits(iv_t)), .D(NIV)) ivtab (.clk, .we(iv_we), .wa(iv_wa), .wd(iv_wd), .ra(iv_ra), .q(iv_q));
   // 呼び出しの枠 (mrb_callinfo の要る所)
   typedef struct packed {
-    logic [IW-1:0] irep; logic [AW-1:0] pc; logic [RW-1:0] base, env; logic [CW-1:0] tc; logic [3:0] argc; logic isblk, retself;
+    logic [IW-1:0] irep; logic [AW-1:0] pc; logic [RW-1:0] base, env; logic [CW-1:0] tc; logic [3:0] argc; logic isblk, retself, kw;
   } ci_t;
   logic          ci_we;  logic [DW-1:0] ci_wa, ci_ra;  ci_t ci_wd, ci_q;
   rite_ram #(.W($bits(ci_t)), .D(NCI)) citab (.clk, .we(ci_we), .wa(ci_wa), .wd(ci_wd), .ra(ci_ra), .q(ci_q));
@@ -203,7 +215,7 @@ module rite_core
   localparam logic [7:0] OP_NOP = 8'd0, OP_MOVE = 8'd1, OP_LOADI8 = 8'd3, OP_LOADINEG = 8'd4, OP_LOADI16 = 8'd14,
                          OP_LOADSYM = 8'd16, OP_LOADNIL = 8'd17, OP_LOADSELF = 8'd18, OP_LOADTRUE = 8'd19,
                          OP_LOADFALSE = 8'd20, OP_GETIV = 8'd25, OP_SETIV = 8'd26, OP_GETCONST = 8'd29,
-                         OP_SETCONST = 8'd30, OP_GETMCNST = 8'd31, OP_GETUPVAR = 8'd33, OP_JMP = 8'd38, OP_JMPIF = 8'd39,
+                         OP_SETCONST = 8'd30, OP_GETMCNST = 8'd31, OP_GETUPVAR = 8'd33, OP_GETIDX = 8'd35, OP_JMP = 8'd38, OP_JMPIF = 8'd39,
                          OP_JMPNOT = 8'd40, OP_SSEND = 8'd47, OP_SSENDB = 8'd49, OP_SEND = 8'd50, OP_SEND0 = 8'd51,
                          OP_BLKCALL = 8'd54, OP_ENTER = 8'd57, OP_RETURN = 8'd61, OP_RETNIL = 8'd64, OP_BLKPUSH = 8'd68,
                          OP_ADD = 8'd69, OP_EQ = 8'd77, OP_LT = 8'd78, OP_BLOCK = 8'd98, OP_CLASS = 8'd103,
@@ -218,6 +230,8 @@ module rite_core
   localparam logic [7:0] PT_STR = 8'd0, PT_INT32 = 8'd1, PT_SSTR = 8'd2, PT_INT64 = 8'd3, PT_FLOAT = 8'd5;
   localparam int POOL_INT32_BYTES = 5, POOL_INT64_BYTES = 9;
   localparam int CATCH_BYTES = 13;   // catch handler 1 つ (type 1、begin 4、end 4、target 4)
+  // psg_op: 0 select_pwm (reset_psg)、1 レジスタ書き込み、2 mute
+  localparam logic [1:0] PSG_INIT = 2'd0, PSG_REG = 2'd1, PSG_MUTE = 2'd2;
   // c_self: 呼ばれた側の R0 に何を書くか
   localparam logic [1:0] CS_KEEP = 2'd0, CS_SELF = 2'd1, CS_ENV = 2'd2;   // そのまま / cself / env の R0 (ブロックの self)
   // cm_mode: 定数の探し方
@@ -232,7 +246,7 @@ module rite_core
     case (o)
       OP_NOP, OP_RETNIL, OP_STOP:                                                        return 3'd0;
       OP_LOADI_M1, OP_LOADI_0, OP_LOADI_1, OP_LOADI_2, OP_LOADI_3, OP_LOADI_4, OP_LOADI_5, OP_LOADI_6, OP_LOADI_7,
-      OP_LOADNIL, OP_LOADSELF, OP_LOADTRUE, OP_LOADFALSE, OP_RETURN, OP_ADD, OP_EQ, OP_LT: return 3'd1;
+      OP_LOADNIL, OP_LOADSELF, OP_LOADTRUE, OP_LOADFALSE, OP_RETURN, OP_ADD, OP_EQ, OP_LT, OP_GETIDX: return 3'd1;
       OP_MOVE, OP_LOADI8, OP_LOADINEG, OP_LOADSYM, OP_GETIV, OP_SETIV, OP_GETCONST, OP_SETCONST, OP_GETMCNST, OP_JMP,
       OP_SEND0, OP_BLKCALL, OP_BLOCK, OP_CLASS, OP_MODULE, OP_EXEC:                        return 3'd2;
       OP_LOADI16, OP_GETUPVAR, OP_JMPIF, OP_JMPNOT, OP_SSEND, OP_SSENDB, OP_SEND,
@@ -266,7 +280,7 @@ module rite_core
     S_OP, S_OPND, S_RD0, S_RD1, S_RD2, S_RD3, S_RD4, S_EXEC,
     S_SEND, S_SCLS_O, S_SCLS_C, S_SENDD, S_NEW2, S_WRITE2, S_READ2, S_LCD2, S_MF2, S_MF3, S_MF4, S_SYMRET,
     S_CLS2, S_CLS3, S_CLS4, S_CLS5, S_CLS6, S_MOD2, S_SDEF2, S_CGET2, S_IVGET2,
-    S_ENT2, S_CALL, S_CALL2, S_PRS0, S_PRS2, S_PWS, S_PWN, S_FRAME, S_FRAME2, S_RET2,
+    S_ENT2, S_ENT3, S_ENT4, S_ENT5, S_KW0, S_KW1, S_KW2, S_KW3, S_KW4, S_GIDX2, S_PSG2, S_CALL, S_CALL2, S_PRS0, S_PRS2, S_PWS, S_PWN, S_FRAME, S_FRAME2, S_RET2,
     S_ML0, S_ML1, S_ML2, S_MD0, S_MD1, S_CL0, S_CL1, S_CL2, S_IVS0, S_IVS1,
     S_SHR, S_SLEEP, S_HALT, S_ERR
   } state_t;
@@ -304,7 +318,7 @@ module rite_core
   logic [RW-1:0] cur_base, cur_env;
   logic [CW-1:0] cur_tc;
   logic [3:0]    cur_argc;
-  logic          cur_isblk, cur_retself;
+  logic          cur_isblk, cur_retself, cur_kw;
   value_t        cur_self;
   logic [MPW-1:0] cur_symb;
   logic [7:0]    cur_nsym;
@@ -355,14 +369,16 @@ module rite_core
   logic [RW-1:0] c_env;
   logic [CW-1:0] c_tc;
   logic [3:0]    c_argc;
-  logic          c_isblk, c_nil, c_retself, c_top;
+  logic          c_isblk, c_nil, c_retself, c_top, c_kw;
   logic [1:0]    c_self;     // 0: そのまま、1: cself を R0 に書く、2: env の R0 を読んで R0 に書く (ブロックの self)
   logic [4:0]    c_clr;      // 窓のここから nregs までを nil で埋める (stack_clear)
   value_t        cself;
   logic [RCW-1:0]  clr_i, clr_end;
   logic          clr_boot;
   logic [RW-1:0] nil_idx;
-  logic [OW-1:0]   newobj;
+  logic [OW-1:0]   newobj;   // 作った object (Class#new の object、keyword 引数と kdict の Hash)
+  logic [3:0]    kw_i;       // S_KW*: 何組目か
+  logic [SW-1:0] kw_key;     // S_KW*: 読んだ鍵の sym
   logic [4:0]    shn;        // 残りのずらす数
 
   // operand: 最初のバイトは a_q、残りは acc に詰める。B: a / BB: a b / S: {a_q, acc} / BS: a S / BBB: a b c / W: {a_q, acc}
@@ -373,15 +389,29 @@ module rite_core
   assign abs_a = RCW'(cur_base) + RCW'(a_q[4:0]);
   logic [3:0] n_args;       // SEND の引数の数 (c = n | kw<<4)。SEND0 は 0
   assign n_args = (op == OP_SEND0) ? 4'd0 : oc[3:0];
+  logic [3:0] n_kw;         // SEND の keyword 引数の組の数
+  assign n_kw = (op == OP_SEND0) ? 4'd0 : oc[7:4];
+  logic kwf;                // keyword 引数がある
+  assign kwf = (n_kw != 4'd0);
+  logic [RW-1:0] kw_base;   // 組の最初 (R[a+n+1])。S_KW* は kw_base + 2 * kw_i を鍵、その次を値として読む
+  assign kw_base = abs_a[RW-1:0] + RW'(n_args) + RW'(1);
+  logic [5:0] send_span;    // SEND が R[a+1] から使うレジスタの数 (引数 + keyword の組 または ブロック)
+  assign send_span = 6'(n_args) + (kwf ? 6'({n_kw, 1'b0}) : 6'd1);
   logic [5:0] blk_off;      // BLKPUSH: m1+r+m2+kd (16=m5:r1:m5:d1:lv4)
   assign blk_off = 6'(acc[15:11]) + 6'(acc[10]) + 6'(acc[9:5]) + 6'(acc[4]);
   logic [23:0] aspec;       // ENTER (24=n1:m5:o5:r1:m5:k5:d1:b1)
   assign aspec = {a_q, acc[15:0]};
   logic [4:0] as_m1, as_o;
+  logic       as_d;
   assign as_m1 = aspec[22:18];
   assign as_o  = aspec[17:13];
+  assign as_d  = aspec[1];
   logic [4:0] opt_given;    // 渡された省略できる引数の数
   assign opt_given = 5'(cur_argc) - as_m1;
+  logic ent_partial;        // 省略できる引数に渡されなかったものがある
+  assign ent_partial = 6'(cur_argc) < 6'(as_m1) + 6'(as_o);
+  logic [RW-1:0] ent_kpos;  // kdict を置くレジスタ R[m1+o+1] (ブロックはその次)
+  assign ent_kpos = cur_base + RW'(as_m1) + RW'(as_o) + RW'(1);
 
   logic uses_sym, is_ssend, is_send, uses_rep, regop, bad_opnd;
   assign uses_sym = (op == OP_GETCONST || op == OP_GETMCNST || op == OP_SETCONST || op == OP_GETIV || op == OP_SETIV ||
@@ -394,7 +424,8 @@ module rite_core
   assign bad_opnd = (regop && (a_q[7:5] != 3'd0 || abs_a + RCW'(2) > R_LAST)) ||
                     (uses_sym && ob >= cur_nsym) ||
                     (op == OP_MOVE && (ob[7:5] != 3'd0 || RCW'(cur_base) + RCW'(ob[4:0]) > R_LAST)) ||
-                    (is_send && ((op != OP_SEND0 && (oc[7:4] != 4'd0 || n_args == 4'd15)) || abs_a + RCW'(n_args) + RCW'(1) > R_LAST)) ||
+                    (is_send && ((op != OP_SEND0 && (n_kw == 4'd15 || n_args == 4'd15)) || (op == OP_SSENDB && kwf) ||
+                               abs_a + RCW'(send_span) > R_LAST)) ||
                     (op == OP_GETUPVAR && (oc != 8'd0 || !cur_isblk || ob[7:5] != 3'd0 ||
                                            RCW'(cur_env) + RCW'(ob[4:0]) > R_LAST)) ||
                     (op == OP_BLKPUSH && (acc[3:0] != 4'd0 || RCW'(cur_base) + RCW'(blk_off) + RCW'(1) > R_LAST)) ||
@@ -431,7 +462,7 @@ module rite_core
 
   // 命令の飛び先: JMP は S、JMPIF / JMPNOT は BS の S、ENTER は省略できる引数の飛び (渡された数 * 3、全部なら o * 3)
   logic [AW-1:0] joff, jmp_to, enter_n;
-  assign enter_n = AW'(5'((st == S_ENT2) ? opt_given : as_o));
+  assign enter_n = AW'(5'(ent_partial ? opt_given : as_o));
   assign joff = (op == OP_JMP) ? AW'({a_q, acc[7:0]}) :
                 (op == OP_ENTER) ? (enter_n << 1) + enter_n : AW'(acc[15:0]);   // ENTER は数 * 3 (命令の長さ)
   assign jmp_to = ptr + joff;
@@ -472,11 +503,11 @@ module rite_core
 // レジスタに書く (今の枠の R0 なら、書き口で self も変わる)
 `define RITE_WREG(i, v) begin r_we <= 1'b1; r_wa <= (i); r_wd <= (v); end
 `define RITE_WA(v) `RITE_WREG(abs_a[RW-1:0], v)
-// irep のメソッドの呼び出しを置き、S_CALL へ (S_SENDD と S_NEW2 で共通)。nil なら R[a+n+1] を nil にする
+// irep のメソッドの呼び出しを置き、S_CALL へ (S_SENDD と S_NEW2 で共通)。nil ならブロックのレジスタ (keyword 引数があれば R[a+n+2]、無ければ R[a+n+1]) を nil にする
 `define RITE_GOTO_CALL_IREP(selfm, selfv, nil, retself) begin \
-  c_irep <= lk_tgt[IW-1:0]; c_base <= abs_a; c_tc <= lk_owner; c_env <= '0; c_isblk <= 1'b0; c_argc <= n_args; \
+  c_irep <= lk_tgt[IW-1:0]; c_base <= abs_a; c_tc <= lk_owner; c_env <= '0; c_isblk <= 1'b0; c_argc <= n_args; c_kw <= kwf; \
   c_self <= (selfm); cself <= (selfv); c_nil <= (nil); c_retself <= (retself); c_top <= 1'b0; \
-  nil_idx <= abs_a[RW-1:0] + RW'(n_args) + RW'(1); c_clr <= 5'(n_args) + 5'd2; st <= S_CALL; end
+  nil_idx <= kw_base + RW'(kwf); c_clr <= 5'(n_args) + 5'd2 + 5'(kwf); st <= S_CALL; end
 // 表を探す副の手順を呼ぶ (戻り先 r は呼んだ後の状態)
 `define RITE_CALL_MLOOK(c, m, r) begin lk_c <= (c); lk_mid <= (m); lk_ret <= (r); st <= S_ML0; end
 `define RITE_CALL_MDEF(c, m, k, t, p, r) begin md <= {(c), (m), (p), (k), (t)}; md_ret <= (r); st <= S_MD0; end
@@ -494,7 +525,7 @@ module rite_core
       ck <= '0; sj <= '0;
       for (int i = 0; i < NPD; i++) begin pslot[i] <= '0; prem[i] <= '0; end
       cur_irep <= '0; cur_base <= '0; cur_env <= '0; cur_tc <= C_OBJECT; cur_argc <= '0; cur_isblk <= 1'b0;
-      cur_retself <= 1'b0; cur_self <= {T_OBJ, 32'd0}; cur_symb <= '0; cur_nsym <= '0; cur_repb <= '0; cur_rlen <= '0;
+      cur_retself <= 1'b0; cur_kw <= 1'b0; cur_self <= {T_OBJ, 32'd0}; cur_symb <= '0; cur_nsym <= '0; cur_repb <= '0; cur_rlen <= '0;
       op <= '0; a_q <= '0; nopnd <= '0; op_pc <= '0; wake_ms <= '0;
       v0 <= NIL_V; v1 <= NIL_V; v2 <= NIL_V;  bsym <= '0; rpid <= '0;
       lk_c <= '0; lk_mtc <= '0; lk_sup <= '0; lk_owner <= '0; lk_mid <= '0; lk_found <= 1'b0; lk_priv <= 1'b0;
@@ -505,7 +536,8 @@ module rite_core
       iv_o <= '0; iv_s <= '0; iv_set <= 1'b0; vj <= '0; iv_ret <= S_ERR;
       nc_base <= '0; nc_sup <= '0;
       c_irep <= '0; c_base <= '0; c_env <= '0; c_tc <= '0; c_argc <= '0; c_isblk <= 1'b0; c_nil <= 1'b0;
-      c_retself <= 1'b0; c_top <= 1'b0; c_self <= '0; c_clr <= '0; cself <= NIL_V; nil_idx <= '0; newobj <= '0; shn <= '0;
+      c_retself <= 1'b0; c_top <= 1'b0; c_kw <= 1'b0; c_self <= '0; c_clr <= '0; cself <= NIL_V; nil_idx <= '0; newobj <= '0; shn <= '0;
+      kw_i <= '0; kw_key <= '0;
       r_we <= 1'b0; r_wa <= '0; r_ra <= '0; r_wd <= NIL_V;
       sy_we <= 1'b0; sy_wa <= '0; sy_ra <= '0; sy_wd <= '0;
       sm_we <= 1'b0; sm_wa <= '0; sm_ra <= '0; sm_wd <= '0;
@@ -521,12 +553,14 @@ module rite_core
       sp <= '0;
       gpio_we <= 1'b0; gpio_set_dir <= 1'b0; gpio_set_out <= 1'b0; gpio_out_v <= 1'b0; gpio_dir_v <= 1'b0; gpio_pin <= '0;
       lcd_we <= 1'b0; lcd_x <= '0; lcd_y <= '0; lcd_c <= '0;
+      psg_we <= 1'b0; psg_op <= '0; psg_a <= '0; psg_v <= '0;
       halted <= 1'b0; error <= 1'b0; error_op <= '0; error_pc <= '0;
     end else begin
       r_we <= 1'b0; sy_we <= 1'b0; sm_we <= 1'b0; ir_we <= 1'b0; rp_we <= 1'b0; cl_we <= 1'b0; mt_we <= 1'b0;
       co_we <= 1'b0; ob_we <= 1'b0; iv_we <= 1'b0; ci_we <= 1'b0;
       gpio_we <= 1'b0;
       lcd_we <= 1'b0;
+      psg_we <= 1'b0;
       // 今の枠の R0 に書いたら self も変える (下の状態の代入が後に勝つ)
       if (r_we && r_wa == cur_base) cur_self <= r_wd;
       if (rd_wait) begin
@@ -760,9 +794,9 @@ module rite_core
           // 一番上の枠: self は main、target class は Object
           S_START: begin
             sp <= '0; cur_irep <= file_top; cur_base <= '0; cur_env <= '0; cur_tc <= C_OBJECT; cur_argc <= '0;
-            cur_isblk <= 1'b0; cur_retself <= 1'b0;
+            cur_isblk <= 1'b0; cur_retself <= 1'b0; cur_kw <= 1'b0;
             c_irep <= file_top; c_base <= '0; c_tc <= C_OBJECT; c_env <= '0; c_isblk <= 1'b0; c_argc <= '0;
-            c_retself <= 1'b0; c_top <= 1'b1; c_self <= CS_SELF; cself <= {T_OBJ, 32'd0}; c_nil <= 1'b0; c_clr <= 5'd1;
+            c_retself <= 1'b0; c_top <= 1'b1; c_kw <= 1'b0; c_self <= CS_SELF; cself <= {T_OBJ, 32'd0}; c_nil <= 1'b0; c_clr <= 5'd1;
             ir_ra <= file_top; rd_wait <= 1'b1; clr_boot <= 1'b0;
             st <= S_CALL2;
           end
@@ -802,7 +836,7 @@ module rite_core
           S_RD3: begin v1 <= r_q; bsym <= sm_q; rpid <= rp_q; st <= S_RD4; end
           S_RD4: begin
             v2 <= r_q;
-            st <= state_t'(is_send ? S_SEND : S_EXEC);
+            st <= state_t'(is_send ? (kwf ? S_KW0 : S_SEND) : S_EXEC);
           end
           S_EXEC: begin
             st <= S_OP;   // 次の命令は ptr から
@@ -840,6 +874,10 @@ module rite_core
               // ivar: self は object だけ
               OP_GETIV: if (cur_self.tag != T_OBJ) `RITE_GOTO_ERR else `RITE_CALL_IV(cur_self.val[OW-1:0], bsym, 1'b0, NIL_V, S_IVGET2)
               OP_SETIV: if (cur_self.tag != T_OBJ) `RITE_GOTO_ERR else `RITE_CALL_IV(cur_self.val[OW-1:0], bsym, 1'b1, v0, S_OP)
+              // R[a] = R[a][R[a+1]]: Hash (object) と Symbol の鍵だけ。無い鍵は nil
+              OP_GETIDX:
+                if (v0.tag == T_OBJ && v1.tag == T_SYM) begin ob_ra <= v0.val[OW-1:0]; rd_wait <= 1'b1; st <= S_GIDX2; end
+                else `RITE_GOTO_ERR
               OP_GETCONST: `RITE_CALL_CLOOK(CMODE_LEX, cur_tc, bsym, S_CGET2)
               OP_GETMCNST: if (v0.tag != T_CLASS) `RITE_GOTO_ERR else `RITE_CALL_CLOOK(CMODE_SUP, v0.val[CW-1:0], bsym, S_CGET2)
               OP_SETCONST: `RITE_CALL_CSET(cur_tc, bsym, v0, S_OP)
@@ -857,12 +895,14 @@ module rite_core
                 if (v0.tag != T_NIL && v0.tag != T_CLASS) `RITE_GOTO_ERR
                 else `RITE_CALL_CLOOK(CMODE_ONLY, v0_or_tc, bsym, S_MOD2)
               end
-              // 引数の形は必須、省略できるもの、ブロック。ブロックの枠は必須だけで数が同じ時だけ
+              // 引数の形は必須、省略できるもの、kdict (**opt)、ブロック。ブロックの枠は必須だけで数が同じ時だけ。keyword 引数を渡されて kdict が無いのは範囲の外
               OP_ENTER: begin
-                if ((aspec & 24'h801FFE) != 24'd0) `RITE_GOTO_ERR
+                if ((aspec & 24'h801FFC) != 24'd0 || (as_d && cur_isblk) || (!as_d && cur_kw)) `RITE_GOTO_ERR
                 else if (cur_isblk ? (as_o != 5'd0 || 5'(cur_argc) != as_m1)
                                    : (5'(cur_argc) < as_m1 || 6'(cur_argc) > 6'(as_m1) + 6'(as_o))) `RITE_GOTO_ERR
-                else if (6'(cur_argc) == 6'(as_m1) + 6'(as_o)) begin
+                else if (as_d) begin
+                  r_ra <= cur_base + RW'(cur_argc) + RW'(1) + RW'(cur_kw); rd_wait <= 1'b1; st <= S_ENT3;
+                end else if (6'(cur_argc) == 6'(as_m1) + 6'(as_o)) begin
                   if (as_o != 5'd0) `RITE_NEXT(jmp_to)
                 end else begin
                   // 省略された引数がある: ブロックを R[m1+o+1] へ移し、(argc-m1)*3 だけ進む
@@ -878,7 +918,7 @@ module rite_core
               OP_EXEC: begin
                 if (v0.tag != T_CLASS) `RITE_GOTO_ERR
                 else begin
-                  c_irep <= rpid; c_base <= abs_a; c_tc <= v0.val[CW-1:0]; c_env <= '0; c_isblk <= 1'b0; c_argc <= '0;
+                  c_irep <= rpid; c_base <= abs_a; c_tc <= v0.val[CW-1:0]; c_env <= '0; c_isblk <= 1'b0; c_argc <= '0; c_kw <= 1'b0;
                   c_self <= CS_KEEP; c_nil <= 1'b0; c_retself <= 1'b0; c_top <= 1'b0; c_clr <= 5'd1; st <= S_CALL;
                 end
               end
@@ -887,7 +927,7 @@ module rite_core
                 if (v0.tag != T_PROC) `RITE_GOTO_ERR
                 else begin
                   c_irep <= pr0.irep; c_base <= abs_a; c_tc <= pr0.tc; c_env <= pr0.env;
-                  c_isblk <= 1'b1; c_argc <= ob[3:0]; c_self <= CS_ENV; c_nil <= 1'b0; c_retself <= 1'b0; c_top <= 1'b0;
+                  c_isblk <= 1'b1; c_argc <= ob[3:0]; c_kw <= 1'b0; c_self <= CS_ENV; c_nil <= 1'b0; c_retself <= 1'b0; c_top <= 1'b0;
                   c_clr <= 5'(ob[3:0]) + 5'd1; st <= S_CALL;
                 end
               end
@@ -924,6 +964,7 @@ module rite_core
               // SSEND は R[a] を self にする。ブロックの無い SEND は R[a+n+1] を nil にする
               `RITE_GOTO_CALL_IREP(is_ssend ? CS_SELF : CS_KEEP, recv, op != OP_SSENDB, 1'b0)
             end else if (lk_kind != K_CFUNC) `RITE_GOTO_ERR               // attr_reader の読み手は R4 で
+            else if (kwf && FW'(lk_tgt) != F_NEW) `RITE_GOTO_ERR          // keyword 引数を受ける C の関数は Class#new だけ
             else case (FW'(lk_tgt))
               // mrb_instance_new: object を作り、initialize を探す
               F_NEW: begin
@@ -960,6 +1001,18 @@ module rite_core
                 if (n_args == 4'd3 && v1.tag == T_INT && v2.tag == T_INT) begin
                   r_ra <= abs_a[RW-1:0] + RW'(3); rd_wait <= 1'b1; st <= S_LCD2;
                 end else `RITE_GOTO_ERR
+              F_SELECT_PWM:
+                if (n_args == 4'd2 && v1.tag == T_INT && v2.tag == T_INT) begin
+                  psg_we <= 1'b1; psg_op <= PSG_INIT; psg_a <= v1.val[7:0]; psg_v <= v2.val[7:0];
+                  `RITE_WA(NIL_V)
+                end else `RITE_GOTO_ERR
+              // tick の遅れ (3 つ目) は 0 だけ。R[a+3] を読んで確かめる (S_PSG2)
+              F_SEND_REG, F_MUTE:
+                if ((n_args == 4'd2 || n_args == 4'd3) && v1.tag == T_INT && v2.tag == T_INT) begin
+                  r_ra <= abs_a[RW-1:0] + RW'(3); rd_wait <= 1'b1; st <= S_PSG2;
+                end else `RITE_GOTO_ERR
+              F_NIL_P_FALSE: if (n_args == 4'd0) `RITE_WA(bool_v(1'b0)) else `RITE_GOTO_ERR
+              F_NIL_P_TRUE:  if (n_args == 4'd0) `RITE_WA(bool_v(1'b1)) else `RITE_GOTO_ERR
               F_SLEEP_MS:
                 if (n_args == 4'd1 && v1.tag == T_INT && !v1.val[31]) begin
                   wake_ms <= ms_now + v1.val;
@@ -1019,6 +1072,14 @@ module rite_core
               `RITE_WA(NIL_V)
             end
           end
+          S_PSG2: begin
+            st <= S_OP;
+            if (n_args == 4'd3 && (r_q.tag != T_INT || r_q.val != 32'd0)) `RITE_GOTO_ERR
+            else begin
+              psg_we <= 1'b1; psg_op <= (FW'(lk_tgt) == F_SEND_REG) ? PSG_REG : PSG_MUTE; psg_a <= v1.val[7:0]; psg_v <= v2.val[7:0];
+              `RITE_WA(bool_v(1'b1))
+            end
+          end
           S_MF2: begin
             if (!lk_found) `RITE_GOTO_ERR
             else begin
@@ -1061,9 +1122,48 @@ module rite_core
           S_IVGET2: begin st <= S_OP; `RITE_WA(tv) end
           // ENTER: ブロックを移し、省略された引数の分だけ飛ばす
           S_ENT2: begin
-            `RITE_WREG(cur_base + RW'(as_m1) + RW'(as_o) + RW'(1), r_q)
+            `RITE_WREG(ent_kpos, r_q)
             if (5'(cur_argc) > as_m1) `RITE_NEXT(jmp_to)
             st <= S_OP;
+          end
+          // kdict の ENTER (vm_op_enter の kd): ブロックを R[m1+o+2] へ、kdict (渡されなければ空の Hash) を R[m1+o+1] へ移す
+          S_ENT3: begin tv <= r_q; r_ra <= cur_base + RW'(cur_argc) + RW'(1); rd_wait <= 1'b1; st <= S_ENT4; end
+          S_ENT4: begin
+            st <= S_ENT5;
+            if (cur_kw) begin `RITE_WREG(ent_kpos, r_q) end
+            else if (ob_n == OCW'(NOBJ)) `RITE_GOTO_ERR
+            else begin
+              ob_we <= 1'b1; ob_wa <= ob_n[OW-1:0]; ob_wd <= C_HASH; ob_n <= ob_n + OCW'(1);
+              `RITE_WREG(ent_kpos, value_t'({T_OBJ, 32'(ob_n[OW-1:0])}))
+            end
+          end
+          S_ENT5: begin
+            `RITE_WREG(ent_kpos + RW'(1), tv)
+            if (5'(cur_argc) > as_m1) `RITE_NEXT(jmp_to)
+            st <= S_OP;
+          end
+          // keyword 引数の SEND (vm.c の hash_new_from_regs): R[a+n+1+2i] の鍵 (Symbol) と次の値を新しい Hash の ivar にし、
+          // Hash を R[a+n+1] に、nil を R[a+n+2] (ブロック) に置く
+          S_KW0: begin
+            if (ob_n == OCW'(NOBJ)) `RITE_GOTO_ERR
+            else begin
+              ob_we <= 1'b1; ob_wa <= ob_n[OW-1:0]; ob_wd <= C_HASH; newobj <= ob_n[OW-1:0]; ob_n <= ob_n + OCW'(1);
+              kw_i <= '0; r_ra <= kw_base; rd_wait <= 1'b1; st <= S_KW1;
+            end
+          end
+          S_KW1: begin
+            if (r_q.tag != T_SYM) `RITE_GOTO_ERR
+            else begin kw_key <= r_q.val[SW-1:0]; r_ra <= kw_base + RW'({kw_i, 1'b0}) + RW'(1); rd_wait <= 1'b1; st <= S_KW2; end
+          end
+          S_KW2: `RITE_CALL_IV(newobj, kw_key, 1'b1, r_q, S_KW3)
+          S_KW3: begin
+            if (kw_i + 4'd1 == n_kw) begin `RITE_WREG(kw_base, value_t'({T_OBJ, 32'(newobj)})) st <= S_KW4; end
+            else begin kw_i <= kw_i + 4'd1; r_ra <= kw_base + RW'({kw_i + 4'd1, 1'b0}); rd_wait <= 1'b1; st <= S_KW1; end
+          end
+          S_KW4: begin `RITE_WREG(kw_base + RW'(1), NIL_V) st <= S_SEND; end
+          S_GIDX2: begin
+            if (ob_q != C_HASH) `RITE_GOTO_ERR
+            else `RITE_CALL_IV(v0.val[OW-1:0], v1.val[SW-1:0], 1'b0, NIL_V, S_IVGET2)
           end
 
           // cipush: 今の枠を積み、呼ぶ irep の窓へ移る。窓が 64 本を超えるか、枠が 8 段を超えると範囲の外
@@ -1073,10 +1173,10 @@ module rite_core
             else begin
               // S_START (一番上の枠) は積まない
               ci_we <= !c_top; ci_wa <= sp[DW-1:0];
-              ci_wd <= {cur_irep, ptr, cur_base, cur_env, cur_tc, cur_argc, cur_isblk, cur_retself};
+              ci_wd <= {cur_irep, ptr, cur_base, cur_env, cur_tc, cur_argc, cur_isblk, cur_retself, cur_kw};
               if (!c_top) sp <= sp + DCW'(1);
               cur_irep <= c_irep; cur_base <= c_base[RW-1:0]; cur_env <= c_env; cur_tc <= c_tc; cur_argc <= c_argc;
-              cur_isblk <= c_isblk; cur_retself <= c_retself;
+              cur_isblk <= c_isblk; cur_retself <= c_retself; cur_kw <= c_kw;
               `RITE_NEXT(ir_q.iseq)
               clr_i <= c_base + RCW'(c_clr); clr_end <= c_base + RCW'(ir_q.nregs);
               st <= state_t'((c_self == CS_ENV) ? S_PRS0 : (c_self == CS_SELF) ? S_PWS : c_nil ? S_PWN : S_CLR);
@@ -1099,7 +1199,7 @@ module rite_core
           S_RET2: begin
             sp <= sp - DCW'(1);
             cur_irep <= ci_q.irep; cur_base <= ci_q.base; cur_env <= ci_q.env; cur_tc <= ci_q.tc; cur_argc <= ci_q.argc;
-            cur_isblk <= ci_q.isblk; cur_retself <= ci_q.retself;
+            cur_isblk <= ci_q.isblk; cur_retself <= ci_q.retself; cur_kw <= ci_q.kw;
             ptr <= ci_q.pc;
             st <= S_FRAME;
           end
