@@ -88,9 +88,12 @@ accept[,0,small] (889)、stress[inc]、regexp の gem の test のうち RegexpB
    (RegexpBackrefTest は 9 test、RegexpTest 116、RegexpStringTest 43。627.74 秒)
 2. その後 `rake fpga:v2:gem_accept` (全 gem) を通し、`gem_same_min.txt` を上げる (225 + regexp の範囲内の数。範囲内 270 なら 495 の見込み、
    S7-8 の gem と合わせる時は数え直す)
-3. `rake fpga:v2:stress` (確保ごとに full GC) は途中で止めた (前は 4285 秒)。通して記録する
+3. 済 (cloud、2026-12-20、55da063 の上で)。`rake fpga:v2:stress` (確保ごとに full GC) を通した: 起動 2,304,413,948 命令、gc 8,837、
+   freed 12,133 (2,467 秒)。programs 9 本が全部 host と同じ (args 2.29 億命令、exceptions 7.37 億命令が一番長い)。全体 4,000.08 秒
+   (前は 4,285 秒)。1 回目は container の再起動で途中で消えたので、2 回目の数
 4. 未確定: gc_calls.tsv の「足りない」の 5 行 (上)。`__fpga_exec_irep` の C から呼ばれた def の道 (`mrb_exec_irep` の cipush の道) は
-   invoke で代えたが、それを通る test は無い。svar_owner_adopt の確保の失敗 (D172) を通る test も無い
+   invoke で代えた。その道は `fpga/v2/programs/regexp_c_frame.rb` (`send` / `public_send` で gsub、sub、scan、gsub! を呼ぶ) が通る
+   (cloud、2026-12-20。`send` 経由では ref の stats の exec_irep が 0 で、直に呼ぶと 2。出力は host と同じ)。svar_owner_adopt の確保の失敗 (D172) を通る test は無い
 5. 測った起動の命令の数が 30 万減った理由は推測 (ROM のシンボルが増えて実行時の intern が減った)。確かめていない
 
 判断した所: engine は回路の primitive にせず firmware に写した (上の「判断」)。gem の C の init は全部の mrblib の後 (D174)。
