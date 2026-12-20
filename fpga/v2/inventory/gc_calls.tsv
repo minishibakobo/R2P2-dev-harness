@@ -857,6 +857,7 @@ string.rb Object#__fpga_str_chomp_bang	src/string.c mrb_str_chomp_bang	free	aren
 string.rb Object#__fpga_str_chop_bang	src/string.c mrb_str_chop_bang	free	arena_restore arena_save barrier free realloc	
 string.rb Object#__fpga_str_concat	mrbgems/mruby-string-ext/src/string.c str_concat	free realloc	arena_restore arena_save barrier free realloc	
 string.rb Object#__fpga_str_convert_range	src/string.c str_convert_range		arena_restore arena_save barrier free realloc	
+string.rb Object#__fpga_str_copy_with_class	mrbgems/mruby-string-ext/src/string.c str_copy_with_class	free		free
 string.rb Object#__fpga_str_downcase_bang	src/string.c mrb_str_downcase_bang	free realloc	arena_restore arena_save barrier free realloc	
 string.rb Object#__fpga_str_dup	src/string.c mrb_str_dup	free		free
 string.rb Object#__fpga_str_escape	src/string.c str_escape	free realloc	arena_restore arena_save barrier free realloc	
@@ -879,6 +880,8 @@ string.rb Object#__fpga_tr_parse_pattern	mrbgems/mruby-string-ext/src/string.c t
 string.rb Object#__fpga_tr_validate	mrbgems/mruby-string-ext/src/string.c tr_validate		arena_restore arena_save barrier free realloc	
 string.rb String#*	src/string.c mrb_str_times		arena_restore arena_save barrier free realloc	
 string.rb String#+	src/string.c mrb_str_plus_m		arena_restore arena_save barrier free realloc	
+string.rb String#+@	mrbgems/mruby-string-ext/src/string.c str_uplus	free		free
+string.rb String#-@	mrbgems/mruby-string-ext/src/string.c str_uminus	free		free
 string.rb String#<<	mrbgems/mruby-string-ext/src/string.c str_concat_m	free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#[]	src/string.c mrb_str_aref_m	free	arena_restore arena_save barrier free realloc	
 string.rb String#[]=	src/string.c mrb_str_aset_m	free realloc	arena_restore arena_save barrier free realloc	
@@ -897,6 +900,7 @@ string.rb String#chomp!	src/string.c mrb_str_chomp_bang	free	arena_restore arena
 string.rb String#chop	src/string.c mrb_str_chop	free	arena_restore arena_save barrier free realloc	
 string.rb String#chop!	src/string.c mrb_str_chop_bang	free	arena_restore arena_save barrier free realloc	
 string.rb String#concat	mrbgems/mruby-string-ext/src/string.c str_concat_m	free realloc	arena_restore arena_save barrier free realloc	
+string.rb String#dedup	mrbgems/mruby-string-ext/src/string.c str_uminus	free		free
 string.rb String#downcase	src/string.c mrb_str_downcase	free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#downcase!	src/string.c mrb_str_downcase_bang	free realloc	arena_restore arena_save barrier free realloc	
 string.rb String#end_with?	mrbgems/mruby-string-ext/src/string.c str_end_with	arena_restore arena_save	arena_restore arena_save barrier free realloc	

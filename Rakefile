@@ -2,6 +2,13 @@ require "fileutils"
 require "digest"
 require "shellwords"
 
+# 文字の符号は UTF-8 (tools と test の file は日本語を含む)。cloud の container は LANG が無く、Ruby が US-ASCII で読んで
+# rake test:fpga の 7 file が落ちた。UTF-8 の locale が無い時だけ、この rake と子 (ruby、test) を UTF-8 にする
+unless [ENV["LC_ALL"], ENV["LC_CTYPE"], ENV["LANG"]].compact.find { |v| !v.empty? }.to_s.match?(/utf-?8/i)
+  ENV["LC_ALL"] = "C.UTF-8"
+  Encoding.default_external = Encoding::UTF_8
+end
+
 HARNESS_ROOT  = __dir__
 VENDOR_DIR    = File.join(HARNESS_ROOT, "vendor")
 PICORUBY_SRC  = File.join(VENDOR_DIR, "picoruby")
