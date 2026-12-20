@@ -174,6 +174,11 @@ class Array
     ary
   end
 
+  # C: mrbgems/mruby-array-ext/src/array.c ary_s_try_convert
+  def self.try_convert(obj)
+    __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 17 ? obj : nil # L:TAG_OBJ L:TT_ARRAY
+  end
+
   # C: src/array.c mrb_ary_concat_m
   def concat(other)
     args = [other] # MRB_ARGS_REQ(1) で数を見てから mrb_get_args の *!
@@ -778,50 +783,23 @@ class Array
     arg1 = argc > 1 ? __fpga_aref(args, 1) : nil
     arg2 = argc > 2 ? __fpga_aref(args, 2) : nil
     ary_len = __fpga_alen(self)
-    start = 0
-    length = 0
-    if __fpga_tag(block) > 0 # L:TAG_NIL
-      if argc == 0 || __fpga_tag(arg0) == 0 # L:TAG_NIL
-        start = 0
-        length = ary_len
-      elsif __fpga_tag(arg0) == 7 && __fpga_tt(__fpga_addr(arg0)) == 19 # L:TAG_OBJ L:TT_RANGE
-        bl = __fpga_range_beg_len(arg0, ary_len, true)
-        if bl # MRB_RANGE_OK (MRB_RANGE_OUT の時 C は初期化していない値を読む。ここは 0 のまま)
-          start = __fpga_aref(bl, 0)
-          length = __fpga_aref(bl, 1)
-        end
-      else
-        start = __fpga_as_int(arg0) # mrb_int
-        start += ary_len if start < 0
-        start = 0 if start < 0
-        if argc == 1 || __fpga_tag(arg1) == 0 # L:TAG_NIL
-          length = ary_len - start
-        else
-          length = __fpga_as_int(arg1)
-          length = 0 if length < 0
-        end
-      end
-    elsif argc >= 1 && __fpga_tag(arg0) > 0 # L:TAG_NIL
-      if argc == 1 || (__fpga_tag(arg1) == 0 && __fpga_tag(arg2) == 0) # L:TAG_NIL
-        start = 0
-        length = ary_len
-      elsif __fpga_tag(arg1) == 7 && __fpga_tt(__fpga_addr(arg1)) == 19 # L:TAG_OBJ L:TT_RANGE
-        bl = __fpga_range_beg_len(arg1, ary_len, true)
-        if bl
-          start = __fpga_aref(bl, 0)
-          length = __fpga_aref(bl, 1)
-        end
-      elsif __fpga_tag(arg1) > 0 # L:TAG_NIL
-        start = __fpga_as_int(arg1)
-        start += ary_len if start < 0
-        start = 0 if start < 0
-        if argc == 2 || __fpga_tag(arg2) == 0 # L:TAG_NIL
-          length = ary_len - start
-        else
-          length = __fpga_as_int(arg2)
-          length = 0 if length < 0
-        end
-      end
+    no_block = __fpga_tag(block) == 0 # L:TAG_NIL
+    n = argc > 0 && no_block ? argc - 1 : argc
+    first = no_block ? arg1 : arg0
+    second = no_block ? arg2 : arg1
+    if n == 0
+      start = 0
+      length = ary_len
+    elsif __fpga_tag(first) == 7 && __fpga_tt(__fpga_addr(first)) == 19 # L:TAG_OBJ L:TT_RANGE
+      bl = __fpga_range_beg_len(first, ary_len, false)
+      __fpga_raisef(RangeError, "%v out of range", [first]) unless bl
+      start = __fpga_aref(bl, 0)
+      length = __fpga_aref(bl, 1)
+    else
+      start = __fpga_tag(first) == 0 ? 0 : __fpga_as_int(first) # L:TAG_NIL
+      start += ary_len if start < 0
+      start = 0 if start < 0
+      length = n == 1 || __fpga_tag(second) == 0 ? ary_len - start : __fpga_as_int(second) # L:TAG_NIL
     end
     [start, length]
   end
@@ -831,8 +809,11 @@ class Array
     start = __fpga_as_int(start) # mrb_get_args の iio
     length = __fpga_as_int(length)
     __fpga_raise(ArgumentError, "negative start index") if start < 0
-    __fpga_raise(ArgumentError, "negative length") if length < 0
     a = __fpga_addr(self)
+    if length < 0
+      __fpga_check_frozen(a)
+      return self
+    end
     en = start + length
     __fpga_ary_resize(self, en) if en > __fpga_ld32(a + 8) # L:A_LEN
     if start >= __fpga_ld32(a + 8) || length <= 0 # L:A_LEN

@@ -116,8 +116,8 @@ module FpgaV2
 
     CONT_OF = { advance: CONT_ADVANCE, send: CONT_SEND, value: CONT_VALUE, kwsend: CONT_KWSEND, blksend: CONT_BLKSEND }.freeze
     # 呼び出しの引数の数 n の中の印: CALL_KW はキーワードの Hash が引数の後ろにある (ci->kw)。窓は受け手、引数、kdict、ブロック
-    CALL_ARGS = 0xFF
-    CALL_KW = 0x100
+    CALL_KW = 1 << 24
+    CALL_ARGS = CALL_KW - 1
 
     attr_reader :console, :stats, :steps, :stbase, :heap_start, :ai
     attr_writer :board

@@ -10,7 +10,8 @@ $t_budget = [
   "character indexing of a string already read as UTF-8",
   "a long chain of Strings through instance variables survives GC",
   "Hash#replace keeps the entries of an old receiver alive",
-  "GC.malloc_threshold - does not mark through stale realloc buffers"
+  "GC.malloc_threshold - does not mark through stale realloc buffers",
+  "String character patterns handle long offsets and receiver aliases"
 ]
 
 # 本文を host でも参照でも走らせない assert (結果は "NoRun")。名前は scope.tsv の D142 と D143 の行と同じ (accept_test が確かめる)。

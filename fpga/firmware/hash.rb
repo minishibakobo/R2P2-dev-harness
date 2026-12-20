@@ -1040,6 +1040,13 @@ class Object
     hash.default(key)
   end
 
+  # 新しい Hash dst (まだ空) が src と同じに鍵を見分ける
+  # C: mrbgems/mruby-hash-ext/src/hash_ext.c copy_identity
+  def __fpga_copy_identity(dst, src)
+    d = __fpga_addr(dst)
+    __fpga_h_set_flags(d, __fpga_or(__fpga_h_flags(d), __fpga_and(__fpga_h_flags(__fpga_addr(src)), 8192))) # L:MRB_HASH_COMPARE_BY_IDENTITY
+  end
+
   # C: src/hash.c mrb_hash_fetch
   def __fpga_hash_fetch(hash, key, default)
     val = __fpga_h_get(__fpga_addr(hash), key)
@@ -1670,13 +1677,6 @@ class Hash
     result
   end
 
-  # 新しい Hash dst (まだ空) が src と同じに鍵を見分ける
-  # C: mrbgems/mruby-hash-ext/src/hash_ext.c copy_identity
-  def __fpga_copy_identity(dst, src)
-    d = __fpga_addr(dst)
-    __fpga_h_set_flags(d, __fpga_or(__fpga_h_flags(d), __fpga_and(__fpga_h_flags(__fpga_addr(src)), 8192))) # L:MRB_HASH_COMPARE_BY_IDENTITY
-  end
-
   # C: mrbgems/mruby-hash-ext/src/hash_ext.c hash_slice
   def slice(*args)
     argc = __fpga_alen(args)
@@ -1855,5 +1855,10 @@ class Hash
     end
     __fpga_st32(__fpga_addr(hash) + 0, klass) unless klass == __fpga_image(11) # L:H_CLASS L:IMG_hash_class
     hash
+  end
+
+  # C: mrbgems/mruby-hash-ext/src/hash_ext.c hash_s_try_convert
+  def self.try_convert(obj)
+    __fpga_hash_p(obj) ? obj : nil
   end
 end

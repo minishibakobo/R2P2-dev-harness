@@ -16,7 +16,7 @@ module FpgaV2
     GEM_TESTS = %w[task queue gc_task].to_h { |n| [n, File.join(MRUBY_DIR, "mrbgems", "mruby-task", "test", "#{n}.rb")] }.merge(
       %w[mruby-random/random mruby-random-urandom/urandom mruby-sleep/sleep_test mruby-strftime/strftime
          mruby-toplevel-ext/toplevel mruby-encoding/encoding mruby-encoding/symbol mruby-string-ext/numeric
-         mruby-string-ext/range].to_h do |gf|
+         mruby-string-ext/range mruby-string-ext/string mruby-hash-ext/hash mruby-array-ext/array].to_h do |gf|
         gem, file = gf.split("/")
         ["#{gem.delete_prefix('mruby-')}-#{file}", File.join(MRUBY_DIR, "mrbgems", gem, "test", "#{file}.rb")]
       end
@@ -39,9 +39,10 @@ module FpgaV2
       "D32" => /`/,
       "D33" => /GC\.stat\b|GC\.(generational_mode|step_limit|interval_ratio|step_ratio)/,
       "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/,
-      "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$/,
+      "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$|'a' \* 65534/,
       "D142" => /TaskTest|Fiber/,
-      "D143" => /while true/
+      "D143" => /while true/,
+      "D175" => /ObjectSpace|Fiber/
     }.freeze
 
     Row = Struct.new(:key, :name, :host, :ref, :scope, keyword_init: true)

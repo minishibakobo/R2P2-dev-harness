@@ -45,6 +45,13 @@ class FpgaV2RefTest < Minitest::Test
     assert_operator ref.stats[:array_alloc] + ref.stats[:op_ARRAY], :>, 0 # 空の配列は回路 (速い道) か firmware の ary_new_capa(0) が作る
   end
 
+  def test_splat_passes_more_than_255_arguments
+    src = "def f(*a, **k)\n  [a.size, k.size]\nend\nx = []\ni = 0\nwhile i < 300\n  x << i\n  i += 1\nend\n" \
+          "puts f(*x).inspect, f(*x, z: 1).inspect, [].push(*x).size, x.values_at(*x).last\n"
+    out, = FpgaV2::Build.run_source(src, max_steps: 50_000_000)
+    assert_equal "[300, 0]\n[300, 1]\n300\n299\n", out
+  end
+
   # 計画 S6-3 の R2: 命令の restore は ops.tsv の「restore の時点」の case の列から (手で表を書かない)
   def test_restore_ops_come_from_the_case_column
     r = FpgaV2::Ref::RESTORE_OPS
