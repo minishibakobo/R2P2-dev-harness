@@ -6,14 +6,23 @@
 # 数百 MB と数分を見込む。
 name: test
 
-# wip ブランチの push では回さない。main への push と draft でない PR だけで回す
-# (draft を外した時点は ready_for_review で拾う)。
+# Actions の時間を節約する (2026-12-20、user の指示: 使いすぎの通知が来た)。branch への push ごとには回さない:
+# - main への push (merge した時)
+# - PR を draft から ready for review にした時 (opened / synchronize では回さない。PR に push を重ねても回らない)
+# - 手で回す時 (Actions の画面か `gh workflow run test.yml --ref <branch>`)
+# 文書だけの変更 (*.md、docs/) は回さない。同じ branch の新しい run が来たら古い run は止める
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [ready_for_review]
+    paths-ignore: ["**/*.md", "docs/**"]
   workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   host:
