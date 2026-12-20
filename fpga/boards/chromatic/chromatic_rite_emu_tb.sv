@@ -43,6 +43,7 @@ module chromatic_rite_emu_tb;
   logic led_bad = 1'b0;
   logic quiet_bad = 1'b0;
   integer n_green = 0;
+  integer boot = 0;
   logic [2:0] last_led = 3'b111;
   logic reset_bad = 1'b0;
 
@@ -116,8 +117,15 @@ module chromatic_rite_emu_tb;
     if (dut.mmio.pins[8:0] !== 9'd0) fail("released buttons do not read 0");
     if (dut.mmio.pins[31:9] !== '1) fail("pins above the buttons are not undriven inputs (1)");
 
+    @(posedge pclk) power_good = 1'b1;
+    while (!dut.core.ms_run) begin
+      @(posedge pclk);
+      boot++;
+    end
+    @(posedge pclk) power_good = 1'b0;
+    repeat (4) @(posedge pclk);
     @(posedge gb_lcd_vsync);
-    repeat (FRAME_PCLK - 40_000) @(posedge pclk);
+    repeat (FRAME_PCLK - boot - 40_000) @(posedge pclk);
     @(posedge pclk) power_good = 1'b1;
     @(posedge gb_lcd_vsync);
     cap_start = hcyc;
