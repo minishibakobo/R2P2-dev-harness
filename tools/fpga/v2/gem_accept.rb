@@ -97,7 +97,7 @@ module FpgaV2
         marks[m[1]] = m[2].gsub(/\e\[\d+m/n, "")
       end
       result = begin
-        JSON.parse(json.to_s.force_encoding(Encoding::UTF_8).lines.first.to_s)
+        JSON.parse(json.to_s.dup.force_encoding(Encoding::UTF_8).lines.first.to_s)
       rescue JSON::ParserError
         {}
       end
