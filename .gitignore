@@ -2,5 +2,6 @@
 /build/
 /tmp/
 /.claude/worktrees/
+/.bundle/
 # Lean (fpga/lean) の build の生成物
 .lake/

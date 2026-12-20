@@ -273,7 +273,7 @@ Mac でクリックが効くことの目視。mouse インタフェースは app
 取り込み済みのもの: `tools/pico2w/` の device helper と board 上に置く script、
 `firmware-patches/machine-usb-boot.patch`。
 BLE 検証に依る `stages/` は持ってきていない (あちらの repo のもの)。
-`rake rp2040:upload` / `run` / `reboot` / `flash` がこれらを呼ぶ。macOS の `ioreg` と `serialport` gem が要る。
+`rake rp2040:upload` / `run` / `reboot` / `flash` がこれらを呼ぶ。macOS の `ioreg` と `serialport` gem (Gemfile、`bundle exec rake` で回す) が要る。
 本 repo から Pico 2 W 実機で `rp2040:build` / `flash` / `upload` / `run` / `reboot` を通した。
 
 ### いま人間にしか頼めない3つ
