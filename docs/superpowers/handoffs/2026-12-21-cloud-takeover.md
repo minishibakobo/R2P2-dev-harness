@@ -32,10 +32,12 @@ branch `claude/r2p2-dev-harness-handoff-yc5np8`。数と所要時間はカバー
 | 次にやること | どうなったか |
 |---|---|
 | 1. 小さいヒープと stress | main (347e4eb) で `accept[,0,small]` が 889 → 1,204 (1,204.1 秒)、下限を 1,204 に。届かない 89 件は queue と task (D140) と NoMemoryError の 3 件。`stress[inc]` は boot と 11 本が全部 ok (124.7 秒) |
-| 2. 段 3 | math (D176、musl の libm の写し)、kernel-ext、objectspace、errno (D178、musl の表)、data (D179) を入れた。test の範囲内は全部 host と同じ。objectspace のために、作りかけの物を ObjectSpace から隠す今の C を写した (D177 は `*args`)。残りは fiber、enumerator / enum-lazy (VM の context の切り替えが要る) |
+| 2. 段 3 | math (D176、musl の libm の写し)、kernel-ext、objectspace、errno (D178、musl の表)、data (D179) を入れた。test の範囲内は全部 host と同じ。objectspace のために、作りかけの物を ObjectSpace から隠す今の C を写した (D177 は `*args`)。Fiber (D182〜D184、参照に primitive `__fpga_ctx_switch` を足した)、Enumerator、enum-lazy も入れ、段 3 の gem は全部入った |
 | 3. metaprog の C | 残りを全部写した (D180、D181)。metaprog の test は範囲内 44 が全部 host と同じ。`public_send` の protected と `remove_method` の印 (MT_REMOVED) も直した |
 | 4. 段 2 の残り | object-ext (C を写した)、sprintf (`%f %e %g` の有限の値を写した、D162 の一部を消した)、metaprog を accept に。proc-ext は C を写したが `Proc#parameters` は lv が要る (D181)。ほかは host の build に無い gem か、mruby-regexp (像は picoruby-regexp) |
 | 5. synth_test | cloud (Yosys 0.33) では `tools/fpga/synth_test.rb` の 6 件が全部通る (61 秒)。Mac だけ落ちるので、Mac の yosys の版の違いと見ている (Mac では未調査) |
+
+Mac に頼むこと: 回路 (rite_core) に primitive `__fpga_ctx_switch(v, mode)` が要る (カバー率の計画の 18.〜19.)。中身は `vm_exec_leave` の戻り先を c->prev でなく mrb->c にした形と、作ったばかりの fiber の cibase を頭から走らせる形と、そこで例外を上げる形。fiber の context は mrb_context の後ろに根の context と base_level を持つ (layout.rb の FIBER_CTX_*)。
 
 途中で見つけた firmware の不具合 (直した): `__fpga_intern` に heap の String の中の番地を渡していた 3 か所 (`__fpga_intern_copy` を足した)、`__fpga_ary_set` が受け手に send していた所。
 
