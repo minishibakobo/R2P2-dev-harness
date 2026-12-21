@@ -143,6 +143,12 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 頼る C も今の版に写し直した: `mrb_str_len_to_integer` と `mrb_str_len_to_dbl` の badcheck の道 (firmware は止まっていた。sprintf の `%d` に文字列を渡す道も同じ)、MRB_INT_MIN の後の数字の見方、`mrb_exc_backtrace` (packed の backtrace は残し、文字列の配列は `__backtrace__` に置く)、`mrb_type_convert` と `mrb_type_convert_check` の一般の形
    - 像: Thread、Thread::Backtrace、Thread::Backtrace::Location を CORE に (Location は MRB_UNDEF_ALLOCATOR、`new` は init で undef)。firmware のトップレベルの `class A::B::C` (GETMCNST) を読めるようにした
    - kernel-ext の test (`kernel-ext-kernel`): 24 が全部 host と同じ (72.9 秒)。頼る file (string、float、kernel、math-math、exception、string-ext-numeric) も全部同じ (7 file で 7 分 14 秒)
+   - 全数 (cloud、1387f78、Ruby 4.0.10 YJIT、4 並列で同時に回した時間):
+     - accept 全 70 file: 範囲内 1,344 が全部 host と同じ (参照 3,951,314,211 命令、14 分 55 秒)。下限 1,293 → 1,344
+     - 小さいヒープ: 1,255 (1,204 → 1,255、18 分 5 秒)
+     - gem_accept: 44 class、範囲内 633 が全部 host と同じ (12 分 44 秒、下限 633 のまま)
+     - stress[inc]: boot と 11 本が ok (2 分 2 秒)
+     - `tools/fpga/v2/*_test.rb` 13 本: ref_test の `test_arena_is_restored_around_activations` が命令の上限 3,000 万を越えた (3,059 万。main で boot は 1,650 万 → 1,662 万命令、test はもともと上限の手前にあった)。上限を 5,000 万にした。ほかは通った (重い物は softfloat 18 分、ref 12 分、gc 10 分、math 4 分 51 秒)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
