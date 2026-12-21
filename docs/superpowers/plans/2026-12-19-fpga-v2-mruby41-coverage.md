@@ -198,6 +198,12 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - fiber の終わり: cibase から戻る (参照の `ret_base`) と、C の L_RETURN の fiber の道のとおり TERMINATED にして `mrb->c = c->prev`、prev の一番上の ci (resume の firmware のフレーム) から値で戻る。例外が cibase を越える時も prev で上げ直す
    - context は task と同じ mrb_context の形 (layout.rb の CTX_*)。stack と ci の並びは task と同じく固定の大きさで確保し、伸ばさない (D140 と同じ形の乖離。大きさは fiber 用に小さく決める)。GC は MRB_TT_FIBER の物から `mark_context` (prev の鎖も) を辿る
    - C の関数の中からの resume (`ci->cci > 0`、C の vmexec の道) は後で写す。それまでは FiberError ではなく止める (参照の Error) ので、test が通らないことで見える
+19. (2026-12-21、cloud) Fiber を像に入れた (`fpga/firmware/fiber.rb`、18. の設計のとおり)。参照に primitive `__fpga_ctx_switch(v, mode)` を足した (0: mrb->c の一番上の ci が待つ SEND へ v を返して続ける、1: 作ったばかりの fiber の cibase を頭から走らせる、2: 一番上の ci で v を上げる)。fiber の終わりは参照の `ret_base` (L_RETURN)、cibase を越えた例外は firmware の `__fpga_throw` (L_RAISE) が prev の context へ移す
+   - 回路 (rite_core) にもこの primitive が要る (Mac の作業)。中身は `vm_exec_leave` の、戻り先を c->prev でなく mrb->c にした形
+   - 途中で決めたこと: 引数は 15 個以上も窓に広げて置き、`CI_ARGC` に数を (D12)。fiber の根 (C の root_c) は作った時の task の context (D183): host の accept は test を `-r` で root の context で走らせ、firmware は main の task で走らせるため。`fiber_check_cfunc` は `__fpga_run` のフレーム (C では VM の外の mrb_load) から下を見ない (D183)。`mrb_vm_context_nest` の base_level は fiber の context の後ろに持ち、参照の呼び出しの深さの検査に足す
+   - stack と ci の並びは固定 (4,096 値と 256 フレーム)、終わった fiber の stack は GC が返す、C の関数の中からの resume は NotImplementedError (D182)
+   - fiber の test: fiber 26、fiber2 6 が全部 host と同じ (2 本並べて 1 分 2 秒)。D175 の印から Fiber を外し、Fiber だけを使う 3 件 (hash-ext、enum-ext、math) を範囲に戻した: 全部 host と同じ (2 分 26 秒)
+   - 残り: Enumerator と enum-lazy (mrblib だけ、Fiber に依る)。D142 の task の中の fiber の 5 件 (時間切れで譲る task の中の fiber、`$t_norun`) はまだ走らせない
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

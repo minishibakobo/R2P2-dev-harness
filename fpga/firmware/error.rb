@@ -420,6 +420,7 @@ class Object
       return __fpga_unwind_ret(ci, nil) if __fpga_ld8(ci + 3) == 5 # L:CI_CONT L:CONT_RUN
       if ci == base
         __fpga_halt if __fpga_image(0) == __fpga_image(1) # L:IMG_c L:IMG_root_c 起動のフレームまで捕まらない
+        return __fpga_fiber_raise_out(__fpga_image(0), __fpga_obj(__fpga_ld32(3 * 4))) if __fpga_fiber_ctx_p(__fpga_image(0)) # L:IMG_c L:IMG_exc L:WORD fiber の context は prev で上げ直す (計画の 18.)
         __fpga_halt if __fpga_image(1118) == 0 # L:IMG_task_exception_as_result TASK_RETURN_EXCEPTION_AS_VALUE でない task の context (firmware には無い)
         __fpga_st32(__fpga_image(0) + 28, 5) # L:IMG_c L:CTX_STATUS L:TASK_STOPPED fiber_terminate
         return __fpga_unwind_ret(ci, __fpga_obj(__fpga_ld32(3 * 4))) # L:IMG_exc L:WORD

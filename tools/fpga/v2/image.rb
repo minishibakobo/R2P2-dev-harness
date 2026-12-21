@@ -62,6 +62,8 @@ module FpgaV2
       ["ObjectSpace", nil, :module],
       # mruby-math の mrb_mruby_math_gem_init (Math と Math::DomainError)
       ["Math", nil, :module], ["Math::DomainError", "StandardError", :class],
+      # mruby-fiber の mrb_mruby_fiber_gem_init (Fiber、MRB_SET_INSTANCE_TT は MRB_TT_FIBER、FiberError)
+      ["Fiber", "Object", :class], ["FiberError", "StandardError", :class],
       # mruby-kernel-ext の mrb_mruby_kernel_ext_gem_init (Thread、Thread::Backtrace、Thread::Backtrace::Location)
       ["Thread", "Object", :class], ["Thread::Backtrace", "Object", :class], ["Thread::Backtrace::Location", "Object", :class]
     ].freeze
@@ -77,6 +79,7 @@ module FpgaV2
       "Random" => :ISTRUCT, # mruby-random の mrb_mruby_random_gem_init
       "Regexp" => :CDATA, "MatchData" => :CDATA, # picoruby-regexp の mrb_picoruby_regexp_gem_init
       "Thread::Backtrace::Location" => :UNDEF, # mruby-kernel-ext の MRB_UNDEF_ALLOCATOR(location)
+      "Fiber" => :FIBER, # mruby-fiber の MRB_SET_INSTANCE_TT(c, MRB_TT_FIBER)
       "Data" => :UNDEF # mruby-data の MRB_UNDEF_ALLOCATOR(d) (Data.define のクラスは MRB_TT_STRUCT と MRB_DEFINE_ALLOCATOR)
     }.freeze
     # Object は Kernel を include する (mruby の mrb_init_kernel)
@@ -93,7 +96,7 @@ module FpgaV2
       __fpga_int __fpga_hi __fpga_lo __fpga_image __fpga_reg __fpga_setreg __fpga_irep __fpga_tclass __fpga_and __fpga_or
       __fpga_xor __fpga_shl __fpga_shr __fpga_copy __fpga_core __fpga_rem __fpga_proc
       __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id __fpga_fill __fpga_vm_exec
-      __fpga_exec_irep
+      __fpga_exec_irep __fpga_ctx_switch
     ].freeze
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)
