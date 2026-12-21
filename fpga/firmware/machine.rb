@@ -33,3 +33,52 @@ module Machine
     false
   end
 end
+
+# Machine.sleep (mrblib) の C の半分。FPGA の板には低電力の待ちの装置が無いので、port は host の posix の形:
+# timer は止まって待つ sleep (板のモデルの時計を進める。deep は受けて使わない)、GPIO の起床は対応しない (D110)
+module Machine
+  # C: picoruby-machine/src/mruby/machine.c mrb_s__sleep_timer
+  def self._sleep_timer(deep, msv)
+    ms = __fpga_as_int(msv) # mrb_as_int64 (MRB_INT64 では mrb_as_int と同じ)
+    __fpga_raise(ArgumentError, "ms out of range") if ms < 1 || 4294967295 < ms
+    __fpga_machine_sleep_raise_unless_ok(__fpga_machine_sleep_timer(deep ? true : false, ms))
+    nil
+  end
+
+  # C: picoruby-machine/src/mruby/machine.c mrb_s__sleep_gpio
+  def self._sleep_gpio(deep, pinv, edge, high)
+    pin = __fpga_as_int(pinv)
+    __fpga_raise(ArgumentError, "pin out of range") if pin < 0 || 2147483647 < pin
+    __fpga_machine_sleep_raise_unless_ok(__fpga_machine_sleep_gpio(deep ? true : false, pin, edge ? true : false, high ? true : false))
+    nil
+  end
+end
+
+class Object
+  # C: picoruby-machine/src/mruby/machine.c machine_sleep_raise_unless_ok
+  def __fpga_machine_sleep_raise_unless_ok(res)
+    if res == 1 # MACHINE_SLEEP_EINVAL
+      __fpga_raise(ArgumentError, "invalid sleep argument")
+    elsif res == 2 # MACHINE_SLEEP_EUNSUPPORTED
+      __fpga_raise(NotImplementedError, "this sleep mode is not supported on this platform")
+    elsif res == 3 # MACHINE_SLEEP_ERESOURCE
+      __fpga_raise(RuntimeError, "sleep: hardware resource unavailable")
+    elsif res == 4 # MACHINE_SLEEP_ESTATE
+      __fpga_raise(RuntimeError, "sleep: machine state does not allow sleeping")
+    end
+    nil
+  end
+
+  # 止まって待つ sleep (posix の nanosleep の形)。板のモデルの時計で ms だけ待つ
+  # C: picoruby-machine/ports/posix/machine.c Machine_sleep_timer (D110)
+  def __fpga_machine_sleep_timer(deep, ms)
+    return 1 if ms < 1 # MACHINE_SLEEP_EINVAL
+    __fpga_hal_task_sleep_us(ms * 1000)
+    0 # MACHINE_SLEEP_OK
+  end
+
+  # C: picoruby-machine/ports/posix/machine.c Machine_sleep_gpio (D110)
+  def __fpga_machine_sleep_gpio(deep, pin, edge, high)
+    2 # MACHINE_SLEEP_EUNSUPPORTED
+  end
+end
