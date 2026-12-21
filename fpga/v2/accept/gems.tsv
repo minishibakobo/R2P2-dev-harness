@@ -656,6 +656,30 @@ kernel	Kernel#respond_to_missing?	-
 kernel	stack extend	-
 kernel	Kernel module functions	-
 kernel	an instance variable read on true, false or nil	-
+kernel-ext-kernel	Kernel#fail	mruby-kernel-ext
+kernel-ext-kernel	Kernel.caller, Kernel#caller	mruby-kernel-ext picoruby-midibase
+kernel-ext-kernel	Kernel.caller_locations, Kernel#caller_locations	mruby-io mruby-kernel-ext picoruby-benchmark picoruby-midibase picoruby-require picoruby-uri
+kernel-ext-kernel	Thread.each_caller_location	mruby-kernel-ext mruby-method picoruby-benchmark picoruby-midibase
+kernel-ext-kernel	caller, caller_locations and Thread.each_caller_location with a length near mrb_int max	mruby-kernel-ext
+kernel-ext-kernel	Thread.each_caller_location keeps the class of its locations	mruby-kernel-ext
+kernel-ext-kernel	Exception#backtrace_locations	mruby-kernel-ext
+kernel-ext-kernel	Kernel#__method__	mruby-kernel-ext
+kernel-ext-kernel	Kernel#__callee__	mruby-kernel-ext
+kernel-ext-kernel	Kernel#Integer	-
+kernel-ext-kernel	Kernel#Integer with a number too big for mrb_int	-
+kernel-ext-kernel	Kernel#Integer with the smallest mrb_int	-
+kernel-ext-kernel	Kernel#Float	-
+kernel-ext-kernel	Kernel#Float with long digit strings	-
+kernel-ext-kernel	Kernel#Float on a shared substring	-
+kernel-ext-kernel	Kernel#Float with a hexadecimal number too big for mrb_int	-
+kernel-ext-kernel	Kernel#String	-
+kernel-ext-kernel	Kernel#Array	-
+kernel-ext-kernel	Kernel#Hash	-
+kernel-ext-kernel	Kernel.<conversion> module functions	mruby-kernel-ext
+kernel-ext-kernel	Kernel#Integer with exception: false	-
+kernel-ext-kernel	Kernel#Integer with exception: false still raises on an illegal radix	-
+kernel-ext-kernel	Kernel#Float with exception: false	-
+kernel-ext-kernel	Kernel#Float preserves Float identity from Numeric#to_f	-
 lang	and	-
 lang	or	-
 literals	Literals Numerical	-
