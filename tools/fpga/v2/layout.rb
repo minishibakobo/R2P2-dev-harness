@@ -478,7 +478,11 @@ module FpgaV2
       [:svar_used, 1],
       # vm.c の svar_owner_from の出力の引数 (*cip、*ocp、*envp)。GC の印の途中でも呼ぶので確保しない置き場 (D171)
       # C: none (D171)
-      [:svar_owner, 3]
+      [:svar_owner, 3],
+      # task.c の task_gone_context (Fiber.current の物が task より長く生きた時に指す、終わった context)。status だけ MRB_TASK_STOPPED。
+      # 像だけの欄 (D18)、mrb_context の 9 語
+      # C: mrbgems/mruby-task/src/task.c task_gone_context
+      [:task_gone_context, 9]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze

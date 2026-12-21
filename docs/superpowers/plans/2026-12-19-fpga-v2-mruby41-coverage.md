@@ -247,6 +247,32 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      - 対応: 44 件を `scope_small.tsv` に足した (135 行)。止まった理由が NoMemoryError なら、accept の記録に「halted by NoMemoryError」と書くようにした
      - 小さいヒープの表はヒープの並びで揺れる。揺れた時は、増えた行が NoMemoryError によるものかを確かめてから足す (mspec の `--add-tags` に当たる手順)
    - gem_accept: 45 class、範囲内 637 が全部 host と同じ (gpio を含む、15 分 47 秒)
+27. (2026-12-21、cloud) picoruby-machine を gem_accept に入れた
+   - firmware に `Machine._sleep_timer` と `_sleep_gpio` (machine.c) を写した。port は host の posix の形 (D110):
+     - timer: 止まって待つ sleep で、板のモデルの時計を進める
+     - GPIO の起床: 対応しない (NotImplementedError)
+   - MachineTest 14 件が全部 host と同じになった
+   - SignalTest のうち SIGINT を捕まえる process が要る 5 件は、D110 で範囲外 (板に捕まえる物が無い)
+   - gcov: 写し元の C に届かない def は 65 個。gpio を除くと、上流の mruby の test が呼ばない所が大半:
+     - autoload、expm1、log1p、Task.list、Data#eql?、Hash#default_proc=、Integer#remainder など
+     - `Float#-` と `Float#*` は VM の命令 (OP_SUB、OP_MUL) が数を直接計算するので、host でもメソッドとしては呼ばれない
+     - accept の元の test が持たない穴なので、埋めるなら harness で assert を書くことになる (未決)
+28. (2026-12-21、cloud) task の中の Fiber (D142 の 17 件) を範囲に戻した
+   - firmware の task.rb は fiber を知らない前の task.c の形だった。fiber の中で `Task.current` を呼ぶと、今の context (fiber) から `c - 72` で task を求めて壊れた
+   - 今の task.c の形を写した:
+     - `mrb_task_running`: resumer を辿る。resumer の無い fiber は ready の RUNNING の task
+     - `execute_task`: `t->parked` から再開し、slice が fiber の中で終わったら覚える。`t->c.prev` に scheduler の context
+     - `task_abandon_fibers` (cleanup、terminate、execute_task の止まり)
+     - `task_release_fiber` (mrb_task_free)。指す先の `task_gone_context` は像の見出しの末尾の新しい欄 (9 語、status は STOPPED)
+     - `mrb_task_mark_all`: parked の fiber を mark
+     - `mrb_task_across_c_boundary`: resumer を辿る。各 context の一番上の firmware のフレーム (呼んでいる C の写しか Fiber#resume の写し) は数えない
+   - 参照 (回路の振る舞い) も 2 か所変えた。rite_core にも同じ変更が要る:
+     - `vm_exec_leave`: 戻り先を、今の context の prev ではなく、fiber の鎖を辿った task の context の prev にした (C は C の stack で execute_task へ戻る)
+     - `across_c_boundary?`: firmware と同じく resumer を辿る
+   - task の file: 範囲内 59 → 76 件、全部 host と同じ (100 秒)。fiber 26、fiber2 6、enumerator 52、queue 27 も全部同じ
+   - 記憶が足りなかった: task 1 つの固定 stack と ci は約 320 KB (D140) で、task の file 全体で 30.1 MB。pool (約 30 MB) を超え、後半の assert が NoMemoryError で落ちた
+     - 参照の記憶 (MEM_SIZE) を 32 MB → 48 MB にした。回路とも約束の表とも共有しない参照だけの値で、装置の番地 (64 MB) より下
+     - 板の記憶はまだ決まっていない。D140 (task の stack を伸ばさない) の重さは、板の記憶を決める時の課題
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

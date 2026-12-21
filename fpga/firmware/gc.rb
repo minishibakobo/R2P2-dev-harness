@@ -582,8 +582,8 @@ class Object
   end
 
   # 4 つの queue の task の stack (生きている所の上は nil で埋める)、ci の proc と target_class、self、result、raise、name。
-  # Fiber (c->fib、parked) は無い (D132)
-  # C: mrbgems/mruby-task/src/task.c mrb_task_mark_all (D132)
+  # task の Fiber.current の物 (c->fib) と、slice が止まった fiber (parked、その resumer は fiber の mark が辿る)
+  # C: mrbgems/mruby-task/src/task.c mrb_task_mark_all
   def __fpga_task_mark_all
     mt = __fpga_image(1104) # L:IMG_task_main_task
     if mt > 0
@@ -628,6 +628,8 @@ class Object
           end
         end
         __fpga_gc_mark(__fpga_ld32(c + 32)) # L:CTX_FIB
+        parked = __fpga_ld32(t + 108) # L:TK_PARKED
+        __fpga_gc_mark(__fpga_ld32(parked + 32)) if parked > 0 # L:CTX_FIB
         __fpga_gc_mark_value(__fpga_ldv(t + 40)) # L:TK_SELF
         __fpga_gc_mark_value(__fpga_ldv(t + 56)) # L:TK_RESULT
         __fpga_gc_mark(__fpga_ld32(t + 112)) if __fpga_ld32(t + 112) > 0 # L:TK_RAISE L:TK_RAISE

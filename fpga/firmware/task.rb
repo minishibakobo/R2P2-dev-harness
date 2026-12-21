@@ -57,23 +57,29 @@ class Object
     nil
   end
 
-  # C の関数の中か (vm.c の mrb_task_across_c_boundary: 今の context の cibase より上に cci > 0 の ci があるか。Fiber は無い、D132)。
-  # firmware のフレーム (像の中の Proc) は C の関数の写し。呼んだ C の関数そのもの (上に続く firmware のフレームの並び) は数えず、
-  # その下に cci > 0 のフレームか firmware のフレームがあれば真。命令の罠のフレーム (D11 の続きの種類が 1〜3、6、7) は
-  # vm.c の中の道 (OP_SUPER ほか) なので数えない (D105)
+  # task の stack を越えて C の関数 (firmware の写し) の中にいるか。mrb->c から resumer を辿って task の context まで、各 context の
+  # 今の ci から cibase の上までに、cci > 0 のフレームか firmware のフレームがあれば真。各 context の一番上の firmware のフレームは
+  # 呼んでいる C の関数 (今の context) か Fiber#resume の写し (resumer) なので数えない。命令の罠のフレーム (D11 の続きの種類が
+  # 1〜3、6、7) は vm.c の中の道 (OP_SUPER ほか) なので数えない (D105)。借りた物でない fiber で resumer の無い物 (transfer) は真。
+  # c->vmexec (mrb_fiber_resume の fiber) は firmware に無い (D182)
   # C: src/vm.c mrb_task_across_c_boundary (D105)
   def __fpga_task_across_c_boundary
     heap = __fpga_image(1085) # L:IMG_heap_start
-    ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI
-    base = __fpga_ld32(__fpga_image(0) + 16) # L:IMG_c L:CTX_CIBASE
-    ci -= 64 while ci > base && __fpga_ld32(ci + 8) < heap # L:CI_SIZE L:CI_PROC
-    while ci > base
-      trap = __fpga_task_trap_frame_p(ci)
-      by_trap = __fpga_task_trap_frame_p(ci - 64) # L:CI_SIZE 罠が呼んだフレームの cci (CINFO_SKIP) も数えない
-      return true if trap == false && ((__fpga_ld8(ci + 1) > 0 && by_trap == false) || __fpga_ld32(ci + 8) < heap) # L:CI_CCI L:CI_PROC
-      ci -= 64 # L:CI_SIZE
+    c = __fpga_image(0) # L:IMG_c
+    while true
+      ci = __fpga_ld32(c + 12) # L:CTX_CI
+      base = __fpga_ld32(c + 16) # L:CTX_CIBASE
+      ci -= 64 while ci > base && __fpga_ld32(ci + 8) < heap # L:CI_SIZE L:CI_PROC
+      while ci > base
+        trap = __fpga_task_trap_frame_p(ci)
+        by_trap = __fpga_task_trap_frame_p(ci - 64) # L:CI_SIZE 罠が呼んだフレームの cci (CINFO_SKIP) も数えない
+        return true if trap == false && ((__fpga_ld8(ci + 1) > 0 && by_trap == false) || __fpga_ld32(ci + 8) < heap) # L:CI_CCI L:CI_PROC
+        ci -= 64 # L:CI_SIZE
+      end
+      return c == __fpga_image(1) && (c == __fpga_image(0)) == false unless __fpga_fiber_ctx_p(c) # L:IMG_root_c L:IMG_c 借りた物は root か task の c
+      return true if __fpga_ld32(c + 0) == 0 # L:CTX_PREV
+      c = __fpga_ld32(c + 0) # L:CTX_PREV
     end
-    false
   end
 
   # 命令の罠のフレームか (D11 の続きの種類が CONT_ADVANCE、CONT_SEND、CONT_VALUE、CONT_KWSEND、CONT_BLKSEND)
@@ -83,12 +89,55 @@ class Object
     k == 1 || k == 2 || k == 3 || k == 6 || k == 7 # L:CONT_ADVANCE L:CONT_SEND L:CONT_VALUE L:CONT_KWSEND L:CONT_BLKSEND
   end
 
-  # 走っている task (mrb->c の task、root の context なら 0)。mrb->c は task の mrb_task の中の c (MRB2TASK_C)。Fiber は無い (D132)
-  # C: mrbgems/mruby-task/src/task.c mrb_task_running (D132)
+  # 走っている task (root の context なら 0)。mrb->c は task の mrb_task の中の c か、task が走らせている fiber。fiber の context は
+  # resumer を辿って task の c (MRB2TASK_C) へ。resumer の無い fiber (transfer) は ready の queue の RUNNING の task
+  # C: mrbgems/mruby-task/src/task.c mrb_task_running
   def __fpga_task_running
     c = __fpga_image(0) # L:IMG_c
+    while __fpga_fiber_ctx_p(c)
+      prev = __fpga_ld32(c + 0) # L:CTX_PREV
+      if prev == 0
+        t = __fpga_image(1098) # L:IMG_task_q_ready
+        while t > 0
+          return t if __fpga_ld8(t + 5) == 3 # L:TK_STATUS L:TASK_STATUS_RUNNING
+          t = __fpga_ld32(t + 0) # L:TK_NEXT
+        end
+        return 0
+      end
+      c = prev
+    end
     return 0 if c == __fpga_image(1) # L:IMG_root_c
     c - 72 # L:TK_C MRB2TASK_C
+  end
+
+  # C: mrbgems/mruby-task/src/task.c task_release_fiber
+  def __fpga_task_release_fiber(c)
+    f = __fpga_ld32(c + 32) # L:CTX_FIB
+    if f > 0
+      __fpga_st32(f + 8, 1127 * 4) # L:FB_CXT L:IMG_task_gone_context L:WORD
+      __fpga_st32(c + 32, 0) # L:CTX_FIB
+    end
+    nil
+  end
+
+  # 止まった task の終わっていない fiber を終わらせる。env を先に閉じる (GC が t->parked から全部に届くうちに)
+  # C: mrbgems/mruby-task/src/task.c task_abandon_fibers
+  def __fpga_task_abandon_fibers(t)
+    c = __fpga_ld32(t + 108) # L:TK_PARKED
+    while (c == t + 72) == false # L:TK_C
+      return nil if c == 0
+      __fpga_env_detach_all(c)
+      c = __fpga_ld32(c + 0) # L:CTX_PREV
+    end
+    c = __fpga_ld32(t + 108) # L:TK_PARKED
+    while (c == t + 72) == false # L:TK_C
+      prev = __fpga_ld32(c + 0) # L:CTX_PREV
+      __fpga_st32(c + 28, 5) # L:CTX_STATUS L:FIBER_TERMINATED
+      __fpga_st32(c + 0, 0) # L:CTX_PREV
+      c = prev
+    end
+    __fpga_st32(t + 108, 0) # L:TK_PARKED
+    nil
   end
 
   # C: mrbgems/mruby-task/src/task.c mrb_task_raise_at_wait
@@ -164,6 +213,7 @@ class Object
   # C: mrbgems/mruby-task/src/task.c task_cleanup_if_stopped
   def __fpga_task_cleanup_if_stopped(t)
     if __fpga_ld8(t + 5) == 0 || __fpga_ld32(t + 72 + 28) == 5 # L:TK_STATUS L:TASK_STATUS_DORMANT L:TK_C L:CTX_STATUS L:TASK_STOPPED
+      __fpga_task_abandon_fibers(t)
       __fpga_task_q_delete(t)
       unless __fpga_ld8(t + 5) == 0 # L:TK_STATUS L:TASK_STATUS_DORMANT
         __fpga_st8(t + 5, 0) # L:TK_STATUS L:TASK_STATUS_DORMANT
@@ -267,17 +317,20 @@ class Object
     __fpga_ldv(t + 56) # L:TK_RESULT
   end
 
-  # task を 1 つ走らせる: mrb->c を task の context にして mrb_vm_exec し、戻ったら元の context に戻す。止まった task は dormant へ。
+  # task を 1 つ走らせる: mrb->c を task の context (前の slice が fiber の中で止まったならその fiber、t->parked) にして mrb_vm_exec し、
+  # 戻ったら元の context に戻す。slice が task から resume した fiber の中で終わったら t->parked に覚える。止まった task は dormant へ。
   # mrb_protect_error は無い (task の中の例外は exception_as_result で値になり、scheduler の firmware のフレームまで来ない、D141)。
-  # Fiber は無いので parked と vmexec は無い (D132)
+  # vmexec (fiber_terminate を止める印) は無い (D182)
   # C: mrbgems/mruby-task/src/task.c execute_task (D141)
   def __fpga_execute_task(t)
-    c = t + 72 # L:TK_C
+    c = __fpga_ld32(t + 108) # L:TK_PARKED
+    c = t + 72 if c == 0 # L:TK_C
     ci = __fpga_ld32(c + 12) # L:CTX_CI
     if ci == 0 || __fpga_ld32(ci + 8) == 0 # L:CI_PROC
+      __fpga_task_abandon_fibers(t)
       __fpga_task_q_delete(t)
       __fpga_st8(t + 5, 0) # L:TK_STATUS L:TASK_STATUS_DORMANT
-      __fpga_st32(c + 28, 5) # L:CTX_STATUS L:TASK_STOPPED
+      __fpga_st32(t + 72 + 28, 5) # L:TK_C L:CTX_STATUS L:TASK_STOPPED
       __fpga_task_q_insert(t)
       return nil
     end
@@ -286,7 +339,7 @@ class Object
     prev_c = __fpga_image(0) # L:IMG_c
     prev_ci = __fpga_ld32(prev_c + 12) # L:CTX_CI
     prev_cci = __fpga_ld8(prev_ci + 1) # L:CI_CCI
-    __fpga_st32(c + 0, prev_c) # L:CTX_PREV
+    __fpga_st32(t + 72 + 0, prev_c) # L:TK_C L:CTX_PREV t->c.prev = mrb->c
     __fpga_st32(0 * 4, c) # L:IMG_c L:WORD mrb->c = c
     __fpga_st32(t + 108, 0) # L:TK_PARKED
     __fpga_st32(1103 * 4, 0) # L:IMG_task_switching L:WORD
@@ -297,12 +350,24 @@ class Object
     __fpga_gc_arena_restore(ai)
     __fpga_st32(1118 * 4, 0) # L:IMG_task_exception_as_result L:WORD
     __fpga_st32(1103 * 4, 0) # L:IMG_task_switching L:WORD
+    x = __fpga_image(0) # L:IMG_c
+    while x > 0
+      if x == t + 72 # L:TK_C
+        unless __fpga_image(0) == t + 72 # L:IMG_c L:TK_C
+          __fpga_st32(t + 108, __fpga_image(0)) # L:TK_PARKED L:IMG_c
+          __fpga_write_barrier(__fpga_ld32(__fpga_image(0) + 32)) # L:IMG_c L:CTX_FIB
+        end
+        break
+      end
+      x = __fpga_ld32(x + 0) # L:CTX_PREV
+    end
     __fpga_st32(0 * 4, prev_c) # L:IMG_c L:WORD
-    __fpga_st32(c + 0, 0) # L:CTX_PREV
+    __fpga_st32(t + 72 + 0, 0) # L:TK_C L:CTX_PREV
     __fpga_st32(prev_c + 12, prev_ci) # L:CTX_CI
     __fpga_st8(prev_ci + 1, prev_cci) # L:CI_CCI
-    if __fpga_ld32(c + 28) == 5 # L:CTX_STATUS L:TASK_STOPPED
+    if __fpga_ld32(t + 72 + 28) == 5 # L:TK_C L:CTX_STATUS L:TASK_STOPPED
       __fpga_st32(1103 * 4, 0) # L:IMG_task_switching L:WORD
+      __fpga_task_abandon_fibers(t)
       __fpga_task_q_delete(t)
       __fpga_st8(t + 5, 0) # L:TK_STATUS L:TASK_STATUS_DORMANT
       __fpga_task_q_insert(t)
@@ -838,11 +903,11 @@ class Object
     nil
   end
 
-  # Fiber は無い (task_abandon_fibers、D132)
-  # C: mrbgems/mruby-task/src/task.c terminate_task_internal (D132)
+  # C: mrbgems/mruby-task/src/task.c terminate_task_internal
   def __fpga_terminate_task_internal(t)
     return nil if __fpga_ld8(t + 5) == 0 # L:TK_STATUS L:TASK_STATUS_DORMANT
     was_running = __fpga_ld8(t + 5) == 3 # L:TK_STATUS L:TASK_STATUS_RUNNING
+    __fpga_task_abandon_fibers(t)
     __fpga_task_q_delete(t)
     __fpga_st8(t + 5, 0) # L:TK_STATUS L:TASK_STATUS_DORMANT
     __fpga_st32(t + 72 + 28, 5) # L:TK_C L:CTX_STATUS L:TASK_STOPPED
@@ -900,6 +965,7 @@ end
   def __fpga_task_free(t)
     return nil if t == 0
     __fpga_gc_unregister(__fpga_ldv(t + 40)) unless t == __fpga_image(1104) # L:TK_SELF L:IMG_task_main_task
+    __fpga_task_release_fiber(t + 72) # L:TK_C
     __fpga_free(__fpga_ld32(t + 72 + 4)) # L:TK_C L:CTX_STBASE
     __fpga_free(__fpga_ld32(t + 72 + 16)) # L:TK_C L:CTX_CIBASE
     __fpga_free(__fpga_ld32(t + 72 + 24)) # L:TK_C L:CTX_SVARS

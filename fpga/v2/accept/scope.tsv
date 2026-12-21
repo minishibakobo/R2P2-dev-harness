@@ -33,9 +33,6 @@ task	a fiber resumed with a switch pending runs to its end	D142
 task	a fiber resumed under a C frame with a switch pending runs to its end	D142
 task	Fiber.yield and a second resume across pending switches	D142
 task	a switch pending inside a fiber is honored once the fiber returns	D142
-task	sleep inside a fiber parks the task and lets the others run	D142
-task	Task.current inside a fiber resumed outside any task is the main task	D142
-task	Task.current and Task.pass inside a fiber	D142
 task	a task that resumed a fiber runs a new body after reset_context	D142
 task	exception raised from C after blocking is not leaked into Task#value	D142
 task	scheduler hook fires at every scheduler entry	D142
@@ -52,28 +49,14 @@ task	an exception in a synchronously executed proc comes back as its value	D142
 task	sleep inside a synchronously executed proc fails instead of stalling	D142
 task	a pending task switch does not stall a synchronous execution	D142
 task	a block run by instance_eval on an immediate does not end the task	D142
-task	Fiber.current in a task	D142
-task	a Fiber from Fiber.current outlives its closed task	D142
 task	a Fiber from Fiber.current outlives a synchronous execution	D142
-task	a fiber transfers back to Fiber.current of its own task	D142
-task	a task cannot switch to Fiber.current of another task	D142
-task	a task cannot resume Fiber.current of the root context	D142
 task	a task frees its special variables	D142
 task	a task that asked for Fiber.current is still preempted	D142
-task	Task.current and Task.pass after Fiber.current in a task	D142
-task	Task.current after Fiber.current on the root context	D142
-task	Task#join and Queue#pop inside a fiber	D142
-task	a task parked in nested fibers comes back through them	D142
-task	an exception raised after a fiber was parked reaches its resumer	D142
-task	what a parked fiber holds survives a GC	D142
-task	a fiber left parked by a closed task is over	D142
-task	a task that terminates itself inside a fiber stops	D142
 task	a fiber under a C frame or entered by transfer stays unswitchable	D142
 task	a slice of reductions ends at the same place every time	D142
 task	a task spinning inside a fiber gives way when its slice ends	D142
 task	a task that asked for Fiber.current gives way when its slice ends	D142
 task	a task that only calls methods gives way when its slice ends	D142
-task	Task#raise reaches a task where it waits	D142
 task	Task#raise reaches a task that only computes	D143
 string-ext-string	String character patterns handle long offsets and receiver aliases	D116
 array-ext-array	Array set operations keep keys reachable from #hash alive	D116
