@@ -237,6 +237,16 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - picoruby-gpio: 4 test が全部 host と同じ (21 秒)。`GemAccept::GEMS` に入れた。届かない def は 71 → 67 個 (gpio の残り 11 個は read、write、high? などで、test が呼ばない)
    - picoruby-machine: 22 test のうち 12 が host と違う (51 秒)。signal (SIGINT を捕まえる POSIX の道)、timer の sleep、pin の範囲など。1 件ずつ乖離か不具合かを決めてから入れる
    - gcov の数は回ごとに少し揺れる (mruby 本体の分岐が 11,393 → 11,392)。GC の時機などで C の通る道が変わるため。比べる時は数件の差を誤差と見る
+26. 全数 (cloud、40820bf と 2bed77b。firmware は 775fc34 と同じ。Ruby 4.0.10 YJIT。pack と gpio を同時に試したので時間は前より長い):
+   - accept 全 83 file: 範囲内 1,630 が全部 host と同じ (参照 5,462,737,485 命令、26 分 23 秒)
+   - 小さいヒープ: 範囲内 1,630 のうち 1,495 が host と同じ。新しい合否が metaprog の 44 件で落とした
+     - 原因: metaprog の assert は 45 個とも走り終えた後、次の file (report.rb) の task の stack (ci 64 KB と値の stack) が取れずに NoMemoryError になった
+     - 例外が起動のフレームまで捕まらず、印字なしで止まっていた
+     - 確保の失敗で GC してやり直す道 (`__fpga_realloc_simple`、gc.c の mrb_realloc_simple) は C のとおりで、使用中は約 1.05 MB。連続した領域が取れなかった
+     - きっかけ: tally.rb の `$t_budget` に名前を 1 つ足し、ヒープの並びがずれた。件数の下限 (1,511) でも落ちていた
+     - 対応: 44 件を `scope_small.tsv` に足した (135 行)。止まった理由が NoMemoryError なら、accept の記録に「halted by NoMemoryError」と書くようにした
+     - 小さいヒープの表はヒープの並びで揺れる。揺れた時は、増えた行が NoMemoryError によるものかを確かめてから足す (mspec の `--add-tags` に当たる手順)
+   - gem_accept: 45 class、範囲内 637 が全部 host と同じ (gpio を含む、15 分 47 秒)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
