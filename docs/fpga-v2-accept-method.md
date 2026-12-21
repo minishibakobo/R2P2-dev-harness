@@ -58,11 +58,30 @@ mspec から借りたのは tag の考え方だけで、それは scope.tsv の�
 | 参照インタプリタ `tools/fpga/v2/ref.rb` | Ruby コード (CRuby) | 標準添付の `Coverage` |
 | firmware `fpga/firmware/*.rb` | mruby ソースコード | 既製の道具は見当たらない |
 
-- **gcov の使い方:**
-  - accept の host 側を、`--coverage` を付けて build した host の PicoRuby で走らせる
-  - mruby の C の行と分岐のどこに届いたかを lcov でまとめる
-  - firmware の各 def の `# C: <file> <func>` 注記から、テストが C に届かない firmware の def が分かる
-  - 前の結果より行と分岐の率が下がっていないかを見る。Codecov や Coveralls の「project coverage が下がったら知らせる」と同じ型
+- **gcov の使い方 (`rake fpga:v2:gcov`):**
+  - `rake fpga:v2:gcov_picoruby` が `build_config/fpga-tools.rb` の VM を `CFLAGS="-g -O0 -Wall --coverage"` で `build/picoruby-gcov` に build する。cloud で約 6 分
+  - accept と gem_accept の host 側だけを、その VM で走らせる (cloud で約 10 秒)
+  - `gcov --json-format --stdout` の出力を C の file と関数ごとに足し、`build/fpga/v2gcov/functions.tsv` に書く
+  - firmware の各 def の `# C: <file> <関数>` 注記と突き合わせ、`build/fpga/v2gcov/firmware.tsv` に書く。テストが写し元の C に届かない def が分かる
+  - lcov は使わない。gcov の JSON は gcov 自身の出力の形で、足すだけなら追加の道具は要らない (Mac は gcov も container の中で回す)
+  - 率は合否にしない。率と届かない def の数を計画に書き、前の回と比べる。Codecov や Coveralls の「project coverage が下がったら知らせる」と同じ型
+- **最初の測定 (2026-12-21、926bb09、cloud):**
+
+  | 測ったもの | 到達 / 全体 | 率 |
+  |---|---|---|
+  | vendor/picoruby の C の関数 | 3,254 / 4,354 | |
+  | vendor/picoruby の C の行 | 36,031 / 52,664 | 68.4% |
+  | vendor/picoruby の C の分岐 | 19,454 / 36,383 | 53.5% |
+  | mruby 本体 (`picoruby-mruby/lib/mruby`) の行 | 18,196 / 24,950 | 72.9% |
+  | mruby 本体の分岐 | 10,917 / 19,533 | 55.9% |
+
+  `# C:` に C の名前を持つ firmware の def は 2,096 個あった:
+  - 写し元の C にテストが届く: 1,722 個
+  - 届かない: 113 個。多いのは次の 3 つ:
+    - mruby-pack の C が 43 個。mruby-pack の test (`mrbgems/mruby-pack/test/pack.rb`) が accept に無い
+    - picoruby-gpio が 15 個
+    - numeric が 6 個
+  - host の build で関数として測れない: 261 個。内訳は vm.c の `OP_` の case (79)、macro と static inline、struct、rp2040 の port
 - **限界:**
   - gcov が測るのは host の C の実行で、firmware の実行ではない
   - 乖離表の箇所では C と firmware の分岐の形がずれ、C の分岐を通っても firmware の対応する分岐を通ったとは限らない

@@ -905,6 +905,56 @@ namespace :fpga do
       puts "  wrote #{fpga_rel(inv::OUT)} and #{fpga_rel(inv::UNMATCHED)}"
     end
 
+    desc "Build the host picoruby with gcov counters (build_config/fpga-tools.rb, --coverage -O0) into build/picoruby-gcov"
+    task :gcov_picoruby do
+      require_relative "../tools/fpga/v2/host_gcov"
+      dir = FpgaV2::HostGcov::DIR
+      with_firmware_patches do
+        vendor_rake({ "MRUBY_CONFIG" => File.join(HARNESS_ROOT, "build_config", "fpga-tools.rb"), "MRUBY_BUILD_DIR" => dir,
+                      "INSTALL_DIR" => File.join(dir, "bin"), "PICORB_DEBUG" => nil,
+                      "CFLAGS" => "-g -O0 -Wall --coverage", "LDFLAGS" => "--coverage" }, "all")
+      end
+    end
+
+    desc "Test reach on host C: run the accept and gem_accept host side on the gcov picoruby and sum gcov per C function (docs/fpga-v2-accept-method.md)"
+    task gcov: :gcov_picoruby do
+      require_relative "../tools/fpga/v2/host_gcov"
+      hg = FpgaV2::HostGcov
+      hg.reset
+      FpgaParallel.map(FpgaV2::Accept.names, timing: "gcov") { |n| hg.run_accept(n) }
+      FpgaParallel.map(FpgaV2::GemAccept::GEMS, timing: "gcov_gem") { |g| hg.run_gem(g) }
+      fns = hg.functions
+      FileUtils.mkdir_p hg::OUT
+      rel = ->(p) { p.delete_prefix("#{FpgaV2::Inventory::VENDOR}/") }
+      File.write(File.join(hg::OUT, "functions.tsv"),
+                 (["file\tfunction\tline\tcalls\tlines_hit\tlines\tbranches_hit\tbranches"] +
+                  fns.sort_by { |f| [f.file, f.line.to_i] }.map { |f| [rel.(f.file), f.name, f.line, f.count, f.lines_hit, f.lines, f.branches_hit, f.branches].join("\t") }).join("\n") + "\n")
+      defs = hg.firmware_defs(fns)
+      File.write(File.join(hg::OUT, "firmware.tsv"),
+                 (["firmware\tdef\tc_file\tc_function\tc_calls\tc_lines_hit\tc_lines"] +
+                  defs.map do |d, f|
+                    [d.file + ":#{d.line}", "#{d.owner}#{d.sing ? '.' : '#'}#{d.name}", *d.ann.split[0, 2], f&.count, f&.lines_hit, f&.lines].join("\t")
+                  end).join("\n") + "\n")
+      lh = fns.sum(&:lines_hit)
+      ln = fns.sum(&:lines)
+      bh = fns.sum(&:branches_hit)
+      bn = fns.sum(&:branches)
+      pct = ->(a, b) { b.zero? ? "-" : format("%.1f%%", 100.0 * a / b) }
+      mruby = fns.select { |f| f.file.include?("/picoruby-mruby/lib/mruby/") }
+      puts "host C (vendor/picoruby): #{fns.count { |f| f.count.to_i.positive? }} / #{fns.size} functions called, " \
+           "lines #{lh} / #{ln} (#{pct.(lh, ln)}), branches #{bh} / #{bn} (#{pct.(bh, bn)})"
+      ml = mruby.sum(&:lines_hit)
+      mn = mruby.sum(&:lines)
+      mb = mruby.sum(&:branches_hit)
+      mbn = mruby.sum(&:branches)
+      puts "  of which mruby (picoruby-mruby/lib/mruby): lines #{ml} / #{mn} (#{pct.(ml, mn)}), branches #{mb} / #{mbn} (#{pct.(mb, mbn)})"
+      reached = defs.count { |_, f| f&.count.to_i.positive? }
+      unreached = defs.count { |_, f| f && f.count.to_i.zero? }
+      unbuilt = defs.count { |_, f| f.nil? }
+      puts "firmware defs with a C function: #{defs.size}; C reached by the tests #{reached}, not reached #{unreached}, " \
+           "not in the host build #{unbuilt}. details in #{fpga_rel(hg::OUT)}"
+    end
+
     desc "Coverage: look up every host method and constant (fpga/v2/inventory.tsv) by name on the v2 reference, per gem (issue #30)"
     task coverage: "fpga:picoruby" do
       require_relative "../tools/fpga/v2/coverage"
