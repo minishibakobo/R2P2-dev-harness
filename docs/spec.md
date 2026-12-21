@@ -1395,6 +1395,61 @@ L <step>                    命令数の上限 (fpga:check は 20000)
   - `compile_script`は`.svf`に加えて`.rbf`も作る (`quartus_cpf`)
 - **yosys は使えなかった。** Ubuntu 24.04 の yosys 0.33 は `import pkg::*` を読めず、LE の見積もりに使えない
 
+### rite_coreの層と用語
+
+rite_coreでappが板で動くまでに通る層と、各層の用語。上がアプリケーションで、下ほどhardwareに近い。rite_coreは[v2の計画](superpowers/plans/2026-09-27-fpga-v2.md)の反復 (R1〜) と[Chromaticの計画](superpowers/plans/2026-12-16-chromatic-rite.md)の反復で育てている回路で、この節は今の反復の形を書く。[v2の設計](superpowers/specs/2026-09-27-fpga-v2-core-design.md)の形との違いは末尾の「今の形と設計の形」。
+
+| 層 | 用語 | 何か | 実体 |
+|---|---|---|---|
+| アプリケーション | mruby ソースコード | 板で動かすprogram | `fpga/rite/*.rb` |
+| ライブラリ | mrblib | gemのうちmruby ソースコードで書かれた部分。appより先に読んで実行する | `tools/fpga/rite_rtl.rb`の`MRBLIB` (mrubyの`kernel.rb`、picoruby-gpioの`gpio.rb`、picoruby-psgの`driver.rb`) |
+| コンパイラ | mrbc | mruby ソースコードを`.mrb`に変換する。hostで走る | `build/picoruby-fpga/host/bin/mrbc` |
+| 実行形式 | `.mrb` (RITE0400)、irep | mrubyのbytecodeのfile。中身はtop-levelのirepを根とするirepの木 | mrbcの出力 |
+| ROMの像 | 起動の像、`.mrb`の列 | 起動の像は、mrb_openのCのinitが作る状態 (presym、クラス、定数、Cの関数のメソッド、main) の写し。その後ろにmrblibとappの`.mrb`を並べ、`ROM_BYTES`まで0で埋める | `tools/fpga/rite_image.rb`、`tools/fpga/rite_rtl.rb`の`rom_hex` |
+| CPU | rite_core | mruby VM (vm.c) の役をする回路。Cの関数 (GPIO、`LCD.put`、PSG) も回路で持ち、装置へは番地のbusで読み書きする | RTLは`fpga/rtl/rite_core.sv` (SystemVerilog) |
+| 周辺回路 | MMIO、wrapper | busの番地をGPIOのlatch、文字の表、音源に振り分け、公式のEMUと同じ口で板につなぐ | `fpga/rtl/rite_mmio.sv`、`fpga/boards/chromatic/chromatic_rite_emu.sv`、`chromatic_rite_video.sv`、`chromatic_rite_psg.sv` |
+| FPGA | GW5A-25 | 回路を書き込むチップ。LUT、FF、BSRAM (18 Kbitの記憶の塊)、DSPで回路を作る | `GW5A-EV25UG256CC1/I0` |
+| 板 | ModRetro Chromatic | FPGAと、公式のESP32 firmware (電源、充電、メニュー) と、公式のBSP (`top.v`)。差し替えるのは`top.v`のEMU (`u_emu_system_top`) だけ | 実機 |
+
+Pico 2 WのPicoRubyとはCPUの層が違う。Pico 2 WではARMのCPUの上でmruby VMがCのprogramとして走り、heapは本体のSRAMにある。rite_coreはVMそのものを回路にしたもの。
+
+**板で動くまで:**
+1. mrbcがmrblibとappを`.mrb`にする
+2. `rom_hex`が起動の像と`.mrb`の列から`.hex`を作る
+3. 合成 (`rake chromatic:build:rite[<app>.rb]`) がRTLと`.hex`からbitstreamを作る。ROMの中身は合成の時にbitstreamに入るので、appを変えると合成し直す
+4. `rake chromatic:flash:sram`がbitstreamをFPGAの設定用SRAMに書く。電源を切ると消え、外部flashの公式の像に戻る
+5. rite_coreはROMを先頭から読み、irepを表に登録しながら`.mrb`を1つずつ実行する。最後の`.mrb`がapp
+
+**irep:** mrubyの`struct mrb_irep` (`mruby/include/mruby/irep.h`)。コンパイル済みのスコープ1つ (top-level、`def`の本体、ブロック) で、命令列 (`iseq`)、その命令が番号で指す名前の一覧 (`syms`)、レジスタと局所変数の数 (`nregs`、`nlocals`)、literal (`pool`)、子のirep (`reps`) を持つ。top-levelの`TDEF`が、子のirepをメソッドとしてクラスのメソッド表に登録する。
+
+**表と上限:** mrubyは、load.cの`read_irep`がirepや名前の表をheapに`mrb_malloc`で作る。どの種類のデータも1つのheapを分け合うので、上限はheapの空きの合計で決まる。今のrite_coreにはheapもallocatorも無く、種類ごとに専用の`rite_ram`を持つ。行数は`rite_core.sv`の`localparam` (`NIREP`、`NSMAP`、`NSYM`、`NCLS`、`NMT`、`NCONST`、`NOBJ`、`NIV`、`NREG`ほか) で決まり、ある種類の表が満ちると、ROMやほかの表が空いていても止まる。
+- irepの表 (`irtab`、`NIREP`行): irep 1つに1行。ROMの中の`iseq`の番地、`nregs`、名前の対応表の位置と長さ、子irepの位置と数を持つ。命令列はROMに置いたまま。メソッドを呼ぶと、メソッド表、irepの番号、この表の行、ROMの`iseq`の順に辿る
+- 名前の対応表 (`symmap`、`NSMAP`行): 各irepの`syms`の番号を、名前の表 (`symtab`、`NSYM`行) の番号に写す。全irepの分をつなげて持つので、同じ名前でもirepごとに1行ずつ使う
+- レジスタ (`regs`、`NREG`本): 呼び出しの枠が窓として分け合う。1つのirepの`nregs`は`NREGS_MAX` (`NREG`の半分) まで
+- objectの表 (`NOBJ`行) とivarの表 (`NIV`行) は実行中に増える。GCが無いので、作ったobject (`Class#new`、keyword引数のHash) の行は空かない
+- 読み込む順は起動の像、mrblib、app。表はmrblibが先に使い、残りをappが使う。`.mrb`を読む所で表が足りないと`RITE_GOTO_PERR`で止まり、`error`が立つ
+
+**合成:** FPGAのvendorのtool (ChromaticはGowin EDAの`gw_sh`) が行う3つの工程。
+1. 論理合成 (logic synthesis): RTLをFPGAの基本要素 (LUT、FF、BSRAM、DSP) のnetlistにする。`rite_ram`の表はBSRAMなどに割り当てられる
+2. 配置配線 (place and route): netlistをFPGAの上の場所に置いて配線し、各クロックに間に合うか (Fmax) を確かめる
+3. bitstreamの生成: FPGAの設定データを出す。報告に資源の使用量とFmaxが出る (数は[Chromaticの計画](superpowers/plans/2026-12-16-chromatic-rite.md)の記録)
+
+`fpga:synth[rite_core]`はyosysでrite_core単体を論理合成して資源を数える検査で、bitstreamは作らない。
+
+**カートリッジ:** wrapperはカートリッジのbus (`CART_A`、`CART_D_IN`、`CART_RD`ほか) を使わない値に固定していて、rite_coreはカートリッジを読まない。
+
+**今の形と設計の形:** 固定の表、回路のCの関数、ROMに焼いたappは、program (Lチカ、ボタン、画面、音) を短い道で動かすための今の反復の形で、設計の形ではない。
+
+| 項目 | 今の形 | 設計の形 |
+|---|---|---|
+| irep、名前、クラス、メソッド、object | 種類ごとの固定の表 (`rite_ram`)。表ごとの行数が上限 | heapと起動の像 ([v2の設計](superpowers/specs/2026-09-27-fpga-v2-core-design.md)の記憶の表、§6)。上限はRAMの大きさ |
+| allocatorとGC | 無い | firmware (estallocの写し、`fpga/firmware/gc.rb`) |
+| Cの関数 | 回路 | 速い道とprimitive (`__fpga_*`) は回路、残りはfirmware (mruby ソースコード) |
+| 記憶の置き場 (Chromatic) | BSRAM | 参照v2の起動とheapはBSRAMに入らず、PSRAMのどこに置くかは未定 (Chromaticの計画の「資源の予算」、反復C6) |
+| appの渡し方 (Chromatic) | ROMに焼き、合成し直す | 計画の候補はESP32から`.mrb`を渡す (反復C5) と、外部flashから起動 (反復C6) |
+
+今の形から設計の形への移り方 (時期、順、PSRAMの置き場) は、どの計画にもまだ書かれていない。
+
 ### ModRetro Chromatic (Codex Edition、2026-12-16〜)
 
 **実機で確かめたのは、公式の像の合成と SRAM の往復 (反復 C0) と、rite_core の Lチカ (反復 C1)、ボタン (反復 C2)、文字の画面 (反復 C3) を SRAM に載せたものまで。** 計画は [plans/2026-12-16-chromatic-rite.md](superpowers/plans/2026-12-16-chromatic-rite.md)、回し方は skill `r2p2-chromatic`。
