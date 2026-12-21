@@ -80,6 +80,7 @@ array.rb Object#__fpga_ary_new_capa	src/array.c ary_new_capa		arena_restore aren
 array.rb Object#__fpga_ary_new_from_regs	src/vm.c ary_new_from_regs		arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_pop	src/array.c mrb_ary_pop		arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_product_fetch	mrbgems/mruby-array-ext/src/array.c ary_product_fetch	barrier free realloc	arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_push	src/array.c mrb_ary_push	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_replace	src/array.c ary_replace	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_replace_v	src/array.c mrb_ary_replace	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_resize	src/array.c mrb_ary_resize	free realloc	arena_restore arena_save barrier free realloc	
@@ -748,6 +749,10 @@ object.rb Object#__fpga_init_main	src/class.c mrb_init_class	barrier free reallo
 object.rb Object#__fpga_inspect_ivs	src/kernel.c inspect_i (D06)	barrier free realloc	arena_restore arena_save barrier free realloc	
 object.rb Object#__fpga_iv_copy	src/variable.c mrb_iv_copy (D06)	barrier free realloc	arena_restore arena_save barrier free realloc	
 object.rb Object#__fpga_ptr_to_str	src/string.c mrb_ptr_to_str		arena_restore arena_save barrier free realloc	
+objectspace.rb Object#__fpga_os_each_object_p	mrbgems/mruby-objectspace/src/mruby_objectspace.c os_each_object_cb		arena_restore arena_save barrier free realloc	
+objectspace.rb Object#__fpga_os_type_key	mrbgems/mruby-objectspace/src/mruby_objectspace.c os_count_objects	barrier	arena_restore arena_save barrier free realloc	
+objectspace.rb ObjectSpace.count_objects	mrbgems/mruby-objectspace/src/mruby_objectspace.c os_count_objects	barrier	arena_restore arena_save barrier free realloc	
+objectspace.rb ObjectSpace.each_object	mrbgems/mruby-objectspace/src/mruby_objectspace.c os_each_object		arena_restore arena_save barrier free realloc	
 pack.rb Array#pack	mrbgems/mruby-pack/src/pack.c mrb_pack_pack	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 pack.rb Object#__fpga_pack_BER	mrbgems/mruby-pack/src/pack.c pack_BER	free realloc	arena_restore arena_save barrier free realloc	
 pack.rb Object#__fpga_pack_base64	mrbgems/mruby-pack/src/pack.c pack_base64	free realloc	arena_restore arena_save barrier free realloc	

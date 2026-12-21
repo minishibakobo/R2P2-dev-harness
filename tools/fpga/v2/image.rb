@@ -55,7 +55,7 @@ module FpgaV2
       # picoruby-regexp の mrb_picoruby_regexp_gem_init (Regexp と MatchData、MRB_SET_INSTANCE_TT は MRB_TT_DATA)
       ["Regexp", "Object", :class], ["MatchData", "Object", :class],
       # mruby-math の mrb_mruby_math_gem_init (Math と Math::DomainError)
-      ["Math", nil, :module], ["Math::DomainError", "StandardError", :class],
+      ["ObjectSpace", nil, :module], ["Math", nil, :module], ["Math::DomainError", "StandardError", :class],
       # mruby-kernel-ext の mrb_mruby_kernel_ext_gem_init (Thread、Thread::Backtrace、Thread::Backtrace::Location)
       ["Thread", "Object", :class], ["Thread::Backtrace", "Object", :class], ["Thread::Backtrace::Location", "Object", :class]
     ].freeze

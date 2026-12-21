@@ -50,11 +50,11 @@ module FpgaV2
     # gem の require の名前 (mrbgem.rake の spec.require_name。無い gem は名前から picoruby- を除いたもの)
     REQUIRE_NAMES = { "picoruby-io-console" => "io/console" }.freeze
     # C を (一部でも) firmware に写した mruby の gem で、mrblib の無いもの
-    C_GEMS = %w[mruby-pack mruby-random mruby-random-urandom mruby-encoding mruby-metaprog mruby-math].freeze
+    C_GEMS = %w[mruby-pack mruby-random mruby-random-urandom mruby-encoding mruby-objectspace mruby-metaprog mruby-math].freeze
     # require が見る gem の表 (picoruby-require の mrbgem.rake の collect_gems と templates/mruby/picogem_init.c.erb)。
     # picoruby- の gem の後に mruby- の gem、それぞれ host の build の順。firmware の __fpga_prebuilt_gems と同じであること
     HOST_GEM_ORDER = %w[mruby-task mruby-proc-ext mruby-pack mruby-random mruby-random-urandom mruby-toplevel-ext mruby-object-ext mruby-numeric-ext mruby-kernel-ext
-                        mruby-string-ext mruby-encoding mruby-array-ext mruby-hash-ext mruby-sprintf mruby-metaprog mruby-math mruby-enum-ext].freeze
+                        mruby-string-ext mruby-encoding mruby-array-ext mruby-hash-ext mruby-sprintf mruby-objectspace mruby-metaprog mruby-math mruby-enum-ext].freeze
     def prebuilt_gems
       mgems = HOST_GEM_ORDER & (MRBLIB_GEMS + C_GEMS)
       MRBLIB_BOARD_GEMS.map { |g| REQUIRE_NAMES.fetch(g) { g.delete_prefix("picoruby-") } } + mgems.map { |g| g.delete_prefix("mruby-") }

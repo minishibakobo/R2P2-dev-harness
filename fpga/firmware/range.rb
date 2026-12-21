@@ -273,7 +273,11 @@ class Range
       s = __fpga_str_new(__fpga_ld32(__fpga_addr(str) + 16), __fpga_ld32(__fpga_addr(str) + 8)) # L:S_PTR L:S_LEN mrb_str_dup
       __fpga_str_cat_str(s, __fpga_range_excl(self) ? "..." : "..")
     end
-    __fpga_str_cat_str(s, __fpga_inspect(en)) unless __fpga_tag(en) == 0 # L:TAG_NIL
+    unless __fpga_tag(en) == 0 # L:TAG_NIL
+      __fpga_st32(__fpga_addr(s) + 0, 0) # L:H_CLASS the end's inspect must not reach the string under construction
+      __fpga_str_cat_str(s, __fpga_inspect(en))
+      __fpga_st32(__fpga_addr(s) + 0, __fpga_image(9)) # L:H_CLASS L:IMG_string_class
+    end
     s
   end
 end

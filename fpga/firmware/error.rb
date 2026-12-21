@@ -261,6 +261,7 @@ class Object
     len = __fpga_ld32(__fpga_addr(fmt) + 8) # L:S_LEN
     result = __fpga_str_new(p, 0)
     ai = __fpga_gc_arena_save
+    __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object (%v の to_s が result に届かない)
     b = 0
     k = 0
     n = 0
@@ -301,6 +302,7 @@ class Object
       b = k
     end
     __fpga_str_cat(result, p + b, len - b)
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(9)) # L:H_CLASS L:IMG_string_class
     result
   end
 
@@ -347,7 +349,13 @@ class Object
       v = __fpga_ld32(c + 28) # L:C_OUTER __attached__
       str = "#<Class:"
       att = __fpga_obj(v)
-      __fpga_str_cat_str(str, __fpga_class_p(v) ? __fpga_inspect(att) : __fpga_any_to_s(att)) # class_ptr_p
+      if __fpga_class_p(v) # class_ptr_p
+        __fpga_st32(__fpga_addr(str) + 0, 0) # L:H_CLASS the class's inspect must not reach the string under construction
+        __fpga_str_cat_str(str, __fpga_inspect(att))
+        __fpga_st32(__fpga_addr(str) + 0, __fpga_image(9)) # L:H_CLASS L:IMG_string_class
+      else
+        __fpga_str_cat_str(str, __fpga_any_to_s(att))
+      end
       return __fpga_str_cat_str(str, ">")
     end
     __fpga_class_name_str(c)

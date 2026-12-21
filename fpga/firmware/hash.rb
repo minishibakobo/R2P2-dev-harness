@@ -1456,6 +1456,7 @@ class Hash
       __fpga_str_cat_str(ret, "...}")
       return ret
     end
+    __fpga_st32(__fpga_addr(ret) + 0, 0) # L:H_CLASS a key's or value's inspect must not reach the string under construction
     h = __fpga_addr(self)
     i = 0
     n = __fpga_h_size(h)
@@ -1489,6 +1490,7 @@ class Hash
       i += 1
     end
     __fpga_str_cat_str(ret, "}")
+    __fpga_st32(__fpga_addr(ret) + 0, __fpga_image(9)) # L:H_CLASS L:IMG_string_class
     ret
   end
 
@@ -1623,6 +1625,7 @@ class Hash
     result = __fpga_hash_new
     h = __fpga_addr(self)
     ai = __fpga_gc_arena_save
+    __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS the keys' #==, #hash and #eql? must not reach the result being filled
     n = __fpga_h_size(h)
     e = __fpga_h_ea(h)
     en = e + __fpga_h_ea_capa(h) * 32 # L:HASH_ENTRY H_EACH
@@ -1659,6 +1662,7 @@ class Hash
       e += 32 # L:HASH_ENTRY
       n -= 1
     end
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(11)) # L:H_CLASS L:IMG_hash_class
     result
   end
 
@@ -1667,13 +1671,15 @@ class Hash
   def values_at(*args)
     result = []
     return result if __fpga_alen(args) == 0
+    __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object (key の #hash と #eql? が result に届かない)
     ai = __fpga_gc_arena_save
     i = 0
     while i < __fpga_alen(args)
-      result.__fpga_push1(__fpga_hash_get(self, __fpga_aref(args, i)))
+      __fpga_ary_push(result, __fpga_hash_get(self, __fpga_aref(args, i)))
       __fpga_gc_arena_restore(ai)
       i += 1
     end
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(10)) # L:H_CLASS L:IMG_array_class
     result
   end
 
@@ -1683,6 +1689,7 @@ class Hash
     result = __fpga_hash_new_capa(argc)
     __fpga_copy_identity(result, self)
     return result if argc == 0
+    __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object (key の #hash と #eql? が result に届かない)
     ai = __fpga_gc_arena_save
     i = 0
     while i < argc
@@ -1695,6 +1702,7 @@ class Hash
       __fpga_gc_arena_restore(ai)
       i += 1
     end
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(11)) # L:H_CLASS L:IMG_hash_class
     result
   end
 
@@ -1703,12 +1711,14 @@ class Hash
   def slice!(*args)
     argc = __fpga_alen(args)
     keep_keys = __fpga_hash_new_capa(argc)
+    __fpga_st32(__fpga_addr(keep_keys) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object (key の #hash と #eql? が作る物に届かない)
     i = 0
     while i < argc
       __fpga_hash_set(keep_keys, __fpga_aref(args, i), true)
       i += 1
     end
     keys_to_remove = []
+    __fpga_st32(__fpga_addr(keys_to_remove) + 0, 0) # L:H_CLASS
     h = __fpga_addr(self)
     n = __fpga_h_size(h)
     e = __fpga_h_ea(h)
@@ -1719,7 +1729,7 @@ class Hash
         key = __fpga_ldv(e + 0) # L:HE_KEY
         ai = __fpga_gc_arena_save # slice_bang_i
         __fpga_gc_protect_value(key) # 検索は key の hash と eql? を聞き、Ruby がその間に この対を消せる。push は確保するので、配列が持つまで key は arena が守る
-        keys_to_remove.__fpga_push1(key) unless __fpga_hash_key_p(keep_keys, key)
+        __fpga_ary_push(keys_to_remove, key) unless __fpga_hash_key_p(keep_keys, key)
         __fpga_gc_arena_restore(ai)
         __fpga_h_check_modified_validate(c, h)
       end
@@ -1728,6 +1738,7 @@ class Hash
     end
     len = __fpga_alen(keys_to_remove)
     removed_hash = __fpga_hash_new_capa(len)
+    __fpga_st32(__fpga_addr(removed_hash) + 0, 0) # L:H_CLASS
     ai = __fpga_gc_arena_save
     i = 0
     while i < len
@@ -1738,6 +1749,7 @@ class Hash
       __fpga_gc_arena_restore(ai)
       i += 1
     end
+    __fpga_st32(__fpga_addr(removed_hash) + 0, __fpga_image(11)) # L:H_CLASS L:IMG_hash_class
     removed_hash
   end
 
@@ -1746,12 +1758,14 @@ class Hash
     # 受け手のクラスと default は引き継がない (CRuby と同じ)。鍵の見分け方は同じ
     result = __fpga_hash_new_capa(__fpga_h_size(__fpga_addr(self)))
     __fpga_copy_identity(result, self)
+    __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object (key の #hash と #eql? が result に届かない)
     __fpga_hash_merge(result, self)
     i = 0
     while i < __fpga_alen(args)
       __fpga_hash_delete_key(result, __fpga_aref(args, i))
       i += 1
     end
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(11)) # L:H_CLASS L:IMG_hash_class
     result
   end
 
@@ -1812,13 +1826,15 @@ class Hash
       if __fpga_hash_p(obj)
         hash = __fpga_hash_new
         __fpga_copy_identity(hash, obj)
+        __fpga_st32(__fpga_addr(hash) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object
         __fpga_hash_merge(hash, obj)
-        __fpga_st32(__fpga_addr(hash) + 0, klass) unless klass == __fpga_image(11) # L:H_CLASS L:IMG_hash_class
+        __fpga_st32(__fpga_addr(hash) + 0, klass) # L:H_CLASS the class is set here, a subclass's included
         return hash
       end
       if __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 17 # L:TAG_OBJ L:TT_ARRAY
         ary_len = __fpga_alen(obj)
         hash = __fpga_hash_new_capa(ary_len)
+        __fpga_st32(__fpga_addr(hash) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object
         ai = __fpga_gc_arena_save
         i = 0
         while i < ary_len
@@ -1842,18 +1858,19 @@ class Hash
           __fpga_gc_arena_restore(ai)
           i += 1
         end
-        __fpga_st32(__fpga_addr(hash) + 0, klass) unless klass == __fpga_image(11) # L:H_CLASS L:IMG_hash_class
+        __fpga_st32(__fpga_addr(hash) + 0, klass) # L:H_CLASS the class is set here, a subclass's included
         return hash
       end
     end
     __fpga_raise(ArgumentError, "odd number of arguments for Hash") unless __fpga_rem(argc, 2) == 0
     hash = __fpga_hash_new_capa(argc / 2)
+    __fpga_st32(__fpga_addr(hash) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object (key の #hash と #eql? が hash に届かない)
     i = 0
     while i < argc
       __fpga_hash_set(hash, __fpga_aref(args, i), __fpga_aref(args, i + 1))
       i += 2
     end
-    __fpga_st32(__fpga_addr(hash) + 0, klass) unless klass == __fpga_image(11) # L:H_CLASS L:IMG_hash_class
+    __fpga_st32(__fpga_addr(hash) + 0, klass) # L:H_CLASS the class is set here, a subclass's included
     hash
   end
 
