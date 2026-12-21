@@ -327,6 +327,11 @@ end
             elsif e == s
               pr = __fpga_ld32(rows + i * 8 + 4)
               return nil if pr == 0 # undef: 親をたどらずに無い
+              if pr == 4 # L:MT_REMOVED remove_method の印: この class の ROM の表は引かずに親へ
+                n = capa
+                off = 16 # L:C_ROM 下の off += 4 で 20 になり、内の輪を抜ける
+                next
+              end
               __fpga_mcache_fill(__fpga_addr(cls), s, pr, c) # c は見つかったクラス (mrb_vm_find_method の *cp)
               return pr
             else

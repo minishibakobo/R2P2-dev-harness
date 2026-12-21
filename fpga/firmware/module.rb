@@ -403,7 +403,9 @@ class Module
     e = __fpga_search(c, id) # mrb_mod_method_visibility
     return false if e == 0
     unless inherit
-      return false unless __fpga_mt_get(__fpga_ld32(c + 12), id) > 0 || __fpga_mt_get(__fpga_ld32(c + 16), id) > 0 # L:C_MT L:C_ROM found == c
+      e = __fpga_mt_get(__fpga_ld32(c + 12), id) # L:C_MT
+      e = __fpga_mt_get(__fpga_ld32(c + 16), id) if e < 0 # L:C_ROM
+      return false unless e > 0 && (e == 4) == false # L:MT_REMOVED found == c
     end
     vis = __fpga_and(e, 3) # L:VIS_MASK
     vis == 0 || vis == 2 # L:VIS_PUBLIC L:VIS_PROTECTED

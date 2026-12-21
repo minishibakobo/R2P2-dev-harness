@@ -17,7 +17,7 @@ module FpgaV2
       %w[mruby-random/random mruby-random-urandom/urandom mruby-sleep/sleep_test mruby-strftime/strftime
          mruby-toplevel-ext/toplevel mruby-encoding/encoding mruby-encoding/symbol mruby-string-ext/numeric
          mruby-string-ext/range mruby-string-ext/string mruby-hash-ext/hash mruby-array-ext/array mruby-enum-ext/enum
-         mruby-numeric-ext/numeric mruby-math/math mruby-kernel-ext/kernel mruby-objectspace/objectspace mruby-errno/errno mruby-data/data mruby-object-ext/nil mruby-object-ext/object mruby-sprintf/sprintf].to_h do |gf|
+         mruby-numeric-ext/numeric mruby-math/math mruby-kernel-ext/kernel mruby-objectspace/objectspace mruby-errno/errno mruby-data/data mruby-object-ext/nil mruby-object-ext/object mruby-sprintf/sprintf mruby-metaprog/metaprog].to_h do |gf|
         gem, file = gf.split("/")
         ["#{gem.delete_prefix('mruby-')}-#{file}", File.join(MRUBY_DIR, "mrbgems", gem, "test", "#{file}.rb")]
       end
@@ -44,6 +44,7 @@ module FpgaV2
       "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$|'a' \* 65534|n = 4096$|\[2, 20\]\.each do \|n\|/,
       "D142" => /TaskTest|Fiber/,
       "D143" => /while true/,
+      "D181" => /local_variables/,
       "D175" => /Fiber|Enumerator|each_with_index\./
     }.freeze
 

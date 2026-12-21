@@ -758,6 +758,51 @@ math-math	Math.ldexp	mruby-math
 math-math	Math.frexp	mruby-math
 math-math	Math functions take a Numeric that converts with to_f	mruby-math mruby-numeric-ext
 math-math	Math functions read every argument after a to_f that grows the stack	mruby-fiber mruby-math mruby-task picoruby-midibase-mml picoruby-sandbox
+metaprog-metaprog	Kernel#send	mruby-metaprog
+metaprog-metaprog	Kernel#instance_variable_defined?	mruby-metaprog
+metaprog-metaprog	Kernel#instance_variable_get	mruby-metaprog
+metaprog-metaprog	Kernel#instance_variable_set	mruby-metaprog
+metaprog-metaprog	Kernel#instance_variables	mruby-metaprog
+metaprog-metaprog	Kernel#methods	mruby-metaprog
+metaprog-metaprog	Kernel#private_methods	mruby-metaprog
+metaprog-metaprog	Kernel#protected_methods	mruby-metaprog
+metaprog-metaprog	Kernel#public_methods	mruby-metaprog
+metaprog-metaprog	Kernel#public_methods and #private_methods take the nearest definition	mruby-metaprog
+metaprog-metaprog	Kernel#singleton_methods	mruby-metaprog
+metaprog-metaprog	Kernel#global_variables	mruby-metaprog
+metaprog-metaprog	Kernel#local_variables	mruby-binding mruby-metaprog
+metaprog-metaprog	Kernel#define_singleton_method	mruby-metaprog
+metaprog-metaprog	Kernel#singleton_class	mruby-metaprog
+metaprog-metaprog	Module#class_variable_defined?	mruby-metaprog
+metaprog-metaprog	Module#class_variable_get	mruby-metaprog
+metaprog-metaprog	Module#class_variable_set	mruby-metaprog
+metaprog-metaprog	Module#class_variables	mruby-metaprog
+metaprog-metaprog	Module#const_source_location	mruby-metaprog
+metaprog-metaprog	Module#constants	mruby-errno mruby-metaprog
+metaprog-metaprog	Module#included_modules	mruby-metaprog
+metaprog-metaprog	Module#instance_methods	mruby-metaprog
+metaprog-metaprog	Module#public_instance_methods and #private_instance_methods take the nearest definition	mruby-metaprog
+metaprog-metaprog	Module#instance_methods lists a method that is unimplemented here	mruby-metaprog
+metaprog-metaprog	Module#prepend #instance_methods(false)	mruby-metaprog
+metaprog-metaprog	Module#public_method_defined?, #private_method_defined?, #protected_method_defined?	mruby-metaprog
+metaprog-metaprog	Module#remove_class_variable	mruby-metaprog
+metaprog-metaprog	Module#remove_method	mruby-metaprog
+metaprog-metaprog	Module.nesting	mruby-metaprog
+metaprog-metaprog	Moduler#prepend + #instance_methods	mruby-metaprog
+metaprog-metaprog	Module#prepend + #singleton_methods	mruby-metaprog
+metaprog-metaprog	Module#prepend + #remove_method	mruby-metaprog
+metaprog-metaprog	Module#prepend + #included_modules	mruby-metaprog
+metaprog-metaprog	remove_method doesn't segfault if the passed in argument isn't a symbol	mruby-metaprog
+metaprog-metaprog	alias_method and remove_method	mruby-metaprog
+metaprog-metaprog	Object#public_send visibility	mruby-metaprog
+metaprog-metaprog	Kernel#send and #public_send to method_missing pass keywords	mruby-metaprog
+metaprog-metaprog	Module#remove_method on a module prepended to Integer restores the builtin operator	mruby-metaprog
+metaprog-metaprog	Module.nesting from a method with a receiver	mruby-metaprog
+metaprog-metaprog	Module#define_method - the visibility it takes from the scope	mruby-metaprog
+metaprog-metaprog	Module#attr_* - the visibility they take from the scope	mruby-metaprog
+metaprog-metaprog	Module#define_method - where a def in the block lands	mruby-metaprog
+metaprog-metaprog	Module.nesting from a block given a class to run under	mruby-metaprog
+metaprog-metaprog	Module.nesting and Module.constants from a method written in a block given a class	mruby-errno mruby-metaprog
 methods	The alias statement	-
 methods	The alias statement (overwrite original)	-
 methods	The alias statement	-
