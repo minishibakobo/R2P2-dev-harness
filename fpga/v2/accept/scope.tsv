@@ -85,3 +85,4 @@ enum-ext-enum	Array#sort_by!	D175
 enum-ext-enum	Enumerable#to_h with a multi-value yield	D175
 enum-ext-enum	Enumerable#count sends a `==` written in Ruby in the VM it runs in	D175
 enum-ext-enum	Array#minmax keeps the pair it returns out of reach	D175
+math-math	Math functions read every argument after a to_f that grows the stack	D175

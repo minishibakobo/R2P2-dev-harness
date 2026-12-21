@@ -53,7 +53,9 @@ module FpgaV2
       # mruby-task の mrb_mruby_task_gem_init (Task、Task::Error、mrb_init_task_queue の Task::Queue)
       ["Task", "Object", :class], ["Task::Error", "StandardError", :class], ["Task::Queue", "Object", :class],
       # picoruby-regexp の mrb_picoruby_regexp_gem_init (Regexp と MatchData、MRB_SET_INSTANCE_TT は MRB_TT_DATA)
-      ["Regexp", "Object", :class], ["MatchData", "Object", :class]
+      ["Regexp", "Object", :class], ["MatchData", "Object", :class],
+      # mruby-math の mrb_mruby_math_gem_init (Math と Math::DomainError)
+      ["Math", nil, :module], ["Math::DomainError", "StandardError", :class]
     ].freeze
     # インスタンスの tt (boot_defclass と MRB_SET_INSTANCE_TT をする所: class.c、error.c、string.c、array.c、hash.c、range.c、proc.c、symbol.c、numeric.c、object.c)。
     # ほかのクラスは親から継ぐ (class.c の boot_defclass)
