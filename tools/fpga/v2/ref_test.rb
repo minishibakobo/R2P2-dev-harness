@@ -70,7 +70,7 @@ class FpgaV2RefTest < Minitest::Test
   def test_arena_is_restored_around_activations
     src = "a = [3, 1, 2]\n40.times { a = a.sort { |x, y| y <=> x }.map { |x| x.to_s }.map { |x| x.to_i } }\n" \
           "puts a.inspect, [[1, :a], [2, :b]].assoc(2).inspect, \"a b\".split.inspect\n"
-    out, ref = FpgaV2::Build.run_source(src, max_steps: 30_000_000)
+    out, ref = FpgaV2::Build.run_source(src, max_steps: 50_000_000) # 30.59M 命令 (2026-12-21、boot の 16.62M を含む)
     assert_equal "[3, 2, 1]\n[2, :b]\n[\"a\", \"b\"]\n", out
     assert_operator ref.stats[:arena_max], :<, 100 # 40 回の繰り返しで伸びない (1 回ごとに 3 つ以上の物を作る)
   end
