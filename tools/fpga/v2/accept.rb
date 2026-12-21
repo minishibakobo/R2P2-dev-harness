@@ -24,13 +24,9 @@ module FpgaV2
     ).freeze
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "scope.tsv")
-    IN_SCOPE_MIN = File.join(ACCEPT_DIR, "in_scope_min.txt")
-    # host と同じ結果の assert の数の下限。範囲内の数だけを見ていると、ref が途中で止まって file ごと落ちても気づかない
-    # (2026-12-16 に picoruby master へ上げた時、hash・kernel・string が 0 になっていた)
-    SAME_MIN = File.join(ACCEPT_DIR, "same_min.txt")
-    # 小さいヒープ (Image::SMALL_HEAP) の下限。届かない assert は、生きている物が pool に収まらない NoMemoryError
-    # (352 KB の pool では array・basicobject・hash・module・range・string の 97 件。1〜4 MB の pool では全部が host と同じ、2026-12-19)
-    SAME_MIN_SMALL = File.join(ACCEPT_DIR, "same_min_small.txt")
+    # 小さいヒープ (Image::SMALL_HEAP) で host と違ってよい assert (file<TAB>key<TAB>その時の ref の結果)。
+    # 範囲内でも、生きている物が pool に収まらない NoMemoryError で結果が変わる (docs/fpga-v2-accept-method.md)
+    SCOPE_SMALL = File.join(ACCEPT_DIR, "scope_small.tsv")
     DEVIATIONS = File.join(ROOT, "docs", "fpga-v2-deviations.md")
 
     # 範囲外の理由 (乖離表の範囲の行) と、assert の本文に無ければならないもの
@@ -51,6 +47,7 @@ module FpgaV2
     Result = Struct.new(:file, :rows, :host_out, :ref_out, :ref_error, :ref_stats, keyword_init: true) do
       def in_scope = rows.reject(&:scope)
       def same = in_scope.count { |r| r.host == r.ref }
+      def differ = in_scope.reject { |r| r.host == r.ref }
     end
 
     module_function
@@ -120,6 +117,38 @@ module FpgaV2
         file, name, code = l.split("\t")
         { file: file, name: name, code: code }
       end
+    end
+
+    def scope_small
+      File.readlines(SCOPE_SMALL, chomp: true, encoding: "UTF-8").reject { |l| l.empty? || l.start_with?("#") }.map do |l|
+        file, key, ref = l.split("\t")
+        { file: file, key: key, ref: ref }
+      end
+    end
+
+    # 合否 (docs/fpga-v2-accept-method.md)。範囲内の assert はどれも host と同じでなければならない。
+    # differ: 範囲内で host と違う行 (小さいヒープは scope_small.tsv に無いもの)。
+    # fixed: 範囲外 (scope.tsv) なのに両方 OK になった行と、scope_small.tsv にあるのに host と同じになった行 (外せる印)。
+    # stale: scope_small.tsv にあるのに assert が無い行 (全 file を回した時だけ意味がある)
+    # tags: 小さいヒープの時の scope_small の行
+    def verdict(results, tags: [])
+      tagged = ->(r, row) { tags.any? { |t| t[:file] == r.file && t[:key] == row.key } }
+      differ = []
+      fixed = []
+      results.each do |r|
+        r.rows.each do |row|
+          if row.scope
+            fixed << [r.file, row.key] if row.host == "OK" && row.ref == "OK"
+          elsif tagged.(r, row)
+            fixed << [r.file, row.key] if row.host == row.ref
+          elsif row.host != row.ref
+            differ << [r.file, row.key, row.host, row.ref]
+          end
+        end
+      end
+      keys = results.flat_map { |r| r.rows.map { |row| [r.file, row.key] } }
+      stale = tags.map { |t| [t[:file], t[:key]] } - keys
+      { differ: differ, fixed: fixed, stale: stale }
     end
 
     # assert の本文 (assert(...) の行から、同じ字下げの end まで)

@@ -15,7 +15,6 @@ module FpgaV2
     GEMS_DIR = Build::BOARD_GEMS_DIR
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "gem_scope.tsv")
-    SAME_MIN = File.join(ACCEPT_DIR, "gem_same_min.txt")
     # 対象の gem (計画 S7-2: C を写した require と env、mrblib だけの json・uri・picooptparse。S7-3: Machine の時間を写した midibase と midibase-mml。S7-4: base64 の C。S7-5: mruby-pack の C と、それを使う yaml と marshal。
     # S7-8: picoruby-time の C、mruby-random の C と picoruby-random、picotest の Double の C を使う logger。S7-9: picoruby-regexp の C)
     GEMS = %w[picoruby-require picoruby-env picoruby-time picoruby-yaml picoruby-random picoruby-base64 picoruby-json picoruby-marshal picoruby-logger picoruby-regexp picoruby-midibase

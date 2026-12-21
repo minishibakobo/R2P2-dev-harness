@@ -963,22 +963,20 @@ namespace :fpga do
         low = stress.zero? ? [] : results.reject { |r| FpgaV2::Build.stress_gc_ok?(r.ref_stats, stress) }.map(&:file)
         raise "stress did not run enough GCs (plan S6 section 9.2): #{low.join(', ')}" unless low.empty?
       end
-      next unless args[:names].to_s.empty? && stress.zero?
+      next unless stress.zero?
 
-      if heap
-        small_min = File.read(acc::SAME_MIN_SMALL).to_i
-        raise "assert(s) same as host on the small heap went down: #{same} < #{small_min} (#{fpga_rel(acc::SAME_MIN_SMALL)})" if same < small_min
-        puts "  same as host on the small heap went up (#{small_min} -> #{same}): raise #{fpga_rel(acc::SAME_MIN_SMALL)}" if same > small_min
-        next
+      # 合否 (docs/fpga-v2-accept-method.md): 範囲内の assert はどれも host と同じ。外せる範囲外の行は知らせる
+      v = acc.verdict(results, tags: heap ? acc.scope_small : [])
+      list = heap ? fpga_rel(acc::SCOPE_SMALL) : fpga_rel(acc::SCOPE)
+      v[:fixed].each { |f, k| puts "  passes now, take it out of #{list}: #{f}\t#{k}" }
+      if args[:names].to_s.empty?
+        v[:stale].each { |f, k| puts "  no such assert, take it out of #{list}: #{f}\t#{k}" }
+        raise "#{list} names assert(s) that are gone" unless v[:stale].empty?
       end
+      next if v[:differ].empty?
 
-      # 範囲内の assert の数は減らない (scope.tsv で落ちたものを外せないように)
-      min = File.read(acc::IN_SCOPE_MIN).to_i
-      raise "assert(s) in scope went down: #{in_scope} < #{min} (#{fpga_rel(acc::IN_SCOPE_MIN)})" if in_scope < min
-      puts "  in scope went up (#{min} -> #{in_scope}): raise #{fpga_rel(acc::IN_SCOPE_MIN)}" if in_scope > min
-      same_min = File.read(acc::SAME_MIN).to_i
-      raise "assert(s) same as host went down: #{same} < #{same_min} (#{fpga_rel(acc::SAME_MIN)})" if same < same_min
-      puts "  same as host went up (#{same_min} -> #{same}): raise #{fpga_rel(acc::SAME_MIN)}" if same > same_min
+      v[:differ].each { |f, k, h, r| puts "  differs: #{f}\t#{k}\thost #{h}\tref #{r}" }
+      raise "#{v[:differ].size} assert(s) in scope differ from host#{heap ? " on the small heap (not in #{list})" : ''}"
     end
 
     desc "Acceptance: board gem tests (picotest) per test method on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:gem_accept, rake fpga:v2:gem_accept[picoruby-json])"
@@ -1007,9 +1005,9 @@ namespace :fpga do
       puts "v2 gem accept: #{results.size} test class(es), #{in_scope} test(s) in scope, #{same} same as host. details in #{fpga_rel(dir)}"
       next unless args[:names].to_s.empty?
 
-      same_min = File.read(ga::SAME_MIN).to_i
-      raise "test(s) same as host went down: #{same} < #{same_min} (#{fpga_rel(ga::SAME_MIN)})" if same < same_min
-      puts "  same as host went up (#{same_min} -> #{same}): raise #{fpga_rel(ga::SAME_MIN)}" if same > same_min
+      # 合否 (docs/fpga-v2-accept-method.md): 範囲内の test はどれも host と同じ (違うものは上に differs で出ている)
+      results.each { |r| r.rows.select(&:scope).select { |x| x.host == x.ref }.each { |x| puts "  same as host now, take it out of #{fpga_rel(ga::SCOPE)}: #{r.gem}\t#{x.key}" } }
+      raise "#{in_scope - same} test(s) in scope differ from host" if same < in_scope
     end
   end
 end
