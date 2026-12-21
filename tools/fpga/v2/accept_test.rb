@@ -34,14 +34,33 @@ class FpgaV2AcceptTest < Minitest::Test
     assert_equal A.scope.select { |r| %w[D142 D143].include?(r[:code]) }.map { |r| r[:name] }.sort, names.sort
   end
 
-  def test_in_scope_minimum_is_recorded
-    assert_operator File.read(A::IN_SCOPE_MIN).to_i, :>, 0
+  def verdict_results
+    rows = [A::Row.new(key: "a", name: "a", host: "OK", ref: "OK", scope: false),
+            A::Row.new(key: "b", name: "b", host: "OK", ref: "KO", scope: false),
+            A::Row.new(key: "c", name: "c", host: "OK", ref: "OK", scope: true),
+            A::Row.new(key: "d", name: "d", host: "Crash", ref: "Crash", scope: true)]
+    [A::Result.new(file: "f", rows: rows)]
   end
 
-  def test_same_minimum_is_recorded_and_not_above_in_scope
-    same = File.read(A::SAME_MIN).to_i
-    assert_operator same, :>, 0
-    assert_operator same, :<=, File.read(A::IN_SCOPE_MIN).to_i
+  # 範囲内で host と違う assert は落とす。範囲外で両方 OK になったものは外せる印 (同じ Crash は印にしない)
+  def test_verdict_lists_differences_and_passing_tags
+    v = A.verdict(verdict_results)
+    assert_equal [["f", "b", "OK", "KO"]], v[:differ]
+    assert_equal [["f", "c"]], v[:fixed]
+    assert_empty v[:stale]
+  end
+
+  # scope_small.tsv の行は、Image::SMALL_HEAP で範囲内の assert が host と違ってよい印。無い assert の行は stale
+  def test_verdict_on_the_small_heap_reads_scope_small
+    tags = [{ file: "f", key: "b", ref: "KO" }, { file: "f", key: "a", ref: "Crash" }, { file: "g", key: "x", ref: "Crash" }]
+    v = A.verdict(verdict_results, tags: tags)
+    assert_empty v[:differ]
+    assert_equal [["f", "a"], ["f", "c"]], v[:fixed].sort
+    assert_equal [["g", "x"]], v[:stale]
+  end
+
+  def test_scope_small_rows_name_files_that_exist
+    A.scope_small.each { |t| assert_includes A.names, t[:file] }
   end
 
   def test_parse_numbers_repeated_names

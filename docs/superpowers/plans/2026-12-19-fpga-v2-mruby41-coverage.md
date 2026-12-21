@@ -212,7 +212,15 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 小さいヒープ: 1,511 (1,367 → 1,511、25 分 27 秒)
    - gem_accept: 44 class、範囲内 633 が全部 host と同じ (11 分 32 秒、下限 633 のまま)
    - stress[inc]: boot と 11 本が ok (2 分 24 秒)
-   - `tools/fpga/v2/*_test.rb`: softfloat の前の 12 本は全部通った (ref 13 分 32 秒、gc 12 分 4 秒、math 5 分 16 秒)
+   - `tools/fpga/v2/*_test.rb`: 13 本全部通った (softfloat 19 分 49 秒、ref 13 分 32 秒、gc 12 分 4 秒、math 5 分 16 秒)
+22. (2026-12-21、cloud) accept の合否を件数の下限から「範囲内はどれも host と同じ、範囲外は tag の表」に変えた。理由と先行事例は [accept の方法](../../fpga-v2-accept-method.md)
+   - 下限の 4 file (`in_scope_min.txt`、`same_min.txt`、`same_min_small.txt`、`gem_same_min.txt`) を消した
+   - 小さいヒープで host と違う範囲内の 91 件 (775fc34 の出力) は、どれも NoMemoryError か pool が尽きての停止だった。それらを `scope_small.tsv` に写した
+     - queue 27 件と task 59 件: 停止
+     - range 2 件、array・basicobject 各 1 件: NoMemoryError
+     - fiber 1 件: SystemStackError の前に NoMemoryError
+   - 範囲外で両方 OK になる assert は 1 件 (array-ext の「Array#intersection result shrunk from an element #hash」、D42)。rake が外せる印を出す
+   - 次: gcov で host の mruby の C の行と分岐の範囲を測る
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

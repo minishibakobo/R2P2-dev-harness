@@ -38,10 +38,6 @@ class FpgaV2GemAcceptTest < Minitest::Test
     assert GA.not_run?(GA.scope, "picoruby-regexp", "RegexpBackrefTest#test_backtracking_limit_raises")
   end
 
-  def test_same_minimum_is_recorded
-    assert_operator File.read(GA::SAME_MIN).to_i, :>, 0
-  end
-
   def test_classes_lists_tests_in_file_order
     src = "class ATest < Picotest::Test\n  def setup; end\n  def test_b; end\n  def test_a; end\nend\nclass BTest < Picotest::Test\n  def test_c; end\nend\n"
     assert_equal [["ATest", %w[test_b test_a]], ["BTest", %w[test_c]]], GA.classes(src)

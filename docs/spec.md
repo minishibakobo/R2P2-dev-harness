@@ -653,7 +653,7 @@ mruby のバイトコード (`.mrb`、RITE0400) を、ソフト VM ではなく�
 作りはその表を正本に計画し直した: [v2 の計画](superpowers/plans/2026-09-27-fpga-v2.md)、[v2 の設計](superpowers/specs/2026-09-27-fpga-v2-core-design.md)
 (速い道は回路、残りは mruby ソースコードの firmware、mrblib はそのまま、100 MHz をねらう)。
 **完成形** (mruby ネイティブのマイコンボード: R2P2 と同じ使い方、代表の動作の Lチカ、完成の条件 M1〜M5) は [v2 の計画の §1〜§5](superpowers/plans/2026-09-27-fpga-v2.md)、
-mruby との違いの一覧は [乖離表](fpga-v2-deviations.md)。以下は v1 の記述で、v1 のコードを消す時に消す。
+mruby との違いの一覧は [乖離表](fpga-v2-deviations.md)、accept の合否とテストの範囲の測り方 (先行事例ごと) は [accept の方法](fpga-v2-accept-method.md)。以下は v1 の記述で、v1 のコードを消す時に消す。
 
 ```
 fpga/corpus/*.rb --mrbc--> .mrb --mrb2rom.rb (PicoRuby)--> ROM (48bit/命令, $readmemh)

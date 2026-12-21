@@ -76,7 +76,6 @@ task	a task that only calls methods gives way when its slice ends	D142
 task	Task#raise reaches a task where it waits	D142
 task	Task#raise reaches a task that only computes	D143
 string-ext-string	String character patterns handle long offsets and receiver aliases	D116
-array-ext-array	Array#intersection result shrunk from an element #hash	D42
 array-ext-array	Array set operations keep keys reachable from #hash alive	D116
 array-ext-array	Array set operations keep their results out of reach of ObjectSpace	D116
 metaprog-metaprog	Kernel#local_variables	D181
