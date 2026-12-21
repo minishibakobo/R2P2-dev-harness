@@ -1397,7 +1397,7 @@ L <step>                    命令数の上限 (fpga:check は 20000)
 
 ### rite_coreの層と用語
 
-rite_coreでappが板で動くまでに通る層と、各層の用語。上がアプリケーションで、下ほどhardwareに近い。
+rite_coreでappが板で動くまでに通る層と、各層の用語。上がアプリケーションで、下ほどhardwareに近い。rite_coreは[v2の計画](superpowers/plans/2026-09-27-fpga-v2.md)の反復 (R1〜) と[Chromaticの計画](superpowers/plans/2026-12-16-chromatic-rite.md)の反復で育てている回路で、この節は今の反復の形を書く。[v2の設計](superpowers/specs/2026-09-27-fpga-v2-core-design.md)の形との違いは末尾の「今の形と設計の形」。
 
 | 層 | 用語 | 何か | 実体 |
 |---|---|---|---|
@@ -1422,13 +1422,12 @@ Pico 2 WのPicoRubyとはCPUの層が違う。Pico 2 WではARMのCPUの上でmr
 
 **irep:** mrubyの`struct mrb_irep` (`mruby/include/mruby/irep.h`)。コンパイル済みのスコープ1つ (top-level、`def`の本体、ブロック) で、命令列 (`iseq`)、その命令が番号で指す名前の一覧 (`syms`)、レジスタと局所変数の数 (`nregs`、`nlocals`)、literal (`pool`)、子のirep (`reps`) を持つ。top-levelの`TDEF`が、子のirepをメソッドとしてクラスのメソッド表に登録する。
 
-**表と上限:** mrubyは、load.cの`read_irep`がirepや名前の表をheapに`mrb_malloc`で作る。どの種類のデータも1つのheapを分け合うので、上限はheapの空きの合計で決まる。rite_coreにはheapもallocatorも無く、種類ごとに専用の`rite_ram`を持つ。行数は`rite_core.sv`の`localparam` (`NIREP`、`NSMAP`、`NSYM`、`NCLS`、`NMT`、`NCONST`、`NOBJ`、`NIV`、`NREG`ほか) で決まり、ある種類の表が満ちると、ROMやほかの表が空いていても止まる。
+**表と上限:** mrubyは、load.cの`read_irep`がirepや名前の表をheapに`mrb_malloc`で作る。どの種類のデータも1つのheapを分け合うので、上限はheapの空きの合計で決まる。今のrite_coreにはheapもallocatorも無く、種類ごとに専用の`rite_ram`を持つ。行数は`rite_core.sv`の`localparam` (`NIREP`、`NSMAP`、`NSYM`、`NCLS`、`NMT`、`NCONST`、`NOBJ`、`NIV`、`NREG`ほか) で決まり、ある種類の表が満ちると、ROMやほかの表が空いていても止まる。
 - irepの表 (`irtab`、`NIREP`行): irep 1つに1行。ROMの中の`iseq`の番地、`nregs`、名前の対応表の位置と長さ、子irepの位置と数を持つ。命令列はROMに置いたまま。メソッドを呼ぶと、メソッド表、irepの番号、この表の行、ROMの`iseq`の順に辿る
 - 名前の対応表 (`symmap`、`NSMAP`行): 各irepの`syms`の番号を、名前の表 (`symtab`、`NSYM`行) の番号に写す。全irepの分をつなげて持つので、同じ名前でもirepごとに1行ずつ使う
 - レジスタ (`regs`、`NREG`本): 呼び出しの枠が窓として分け合う。1つのirepの`nregs`は`NREGS_MAX` (`NREG`の半分) まで
 - objectの表 (`NOBJ`行) とivarの表 (`NIV`行) は実行中に増える。GCが無いので、作ったobject (`Class#new`、keyword引数のHash) の行は空かない
 - 読み込む順は起動の像、mrblib、app。表はmrblibが先に使い、残りをappが使う。`.mrb`を読む所で表が足りないと`RITE_GOTO_PERR`で止まり、`error`が立つ
-- [v2の設計](superpowers/specs/2026-09-27-fpga-v2-core-design.md)は、クラス、メソッド表、シンボル表を種類ごとの固定の表でなく、外部のRAMのheapと起動の像に置き、allocatorとGCをfirmwareに持つ
 
 **合成:** FPGAのvendorのtool (ChromaticはGowin EDAの`gw_sh`) が行う3つの工程。
 1. 論理合成 (logic synthesis): RTLをFPGAの基本要素 (LUT、FF、BSRAM、DSP) のnetlistにする。`rite_ram`の表はBSRAMなどに割り当てられる
@@ -1438,6 +1437,16 @@ Pico 2 WのPicoRubyとはCPUの層が違う。Pico 2 WではARMのCPUの上でmr
 `fpga:synth[rite_core]`はyosysでrite_core単体を論理合成して資源を数える検査で、bitstreamは作らない。
 
 **カートリッジ:** wrapperはカートリッジのbus (`CART_A`、`CART_D_IN`、`CART_RD`ほか) を使わない値に固定していて、rite_coreはカートリッジを読まない。
+
+**今の形と設計の形:** 固定の表、回路のCの関数、ROMに焼いたappは、program (Lチカ、ボタン、画面、音) を短い道で動かすための今の反復の形で、設計の形ではない。
+
+| 項目 | 今の形 | 設計の形 |
+|---|---|---|
+| irep、名前、クラス、メソッド、object | 種類ごとの固定の表 (`rite_ram`)。表ごとの行数が上限 | heapと起動の像 ([v2の設計](superpowers/specs/2026-09-27-fpga-v2-core-design.md)の記憶の表、§6)。上限はRAMの大きさ |
+| allocatorとGC | 無い | firmware (estallocの写し、`fpga/firmware/gc.rb`) |
+| Cの関数 | 回路 | 速い道とprimitive (`__fpga_*`) は回路、残りはfirmware (mruby ソースコード) |
+| 記憶の置き場 (Chromatic) | BSRAM | 参照v2の起動とheapはBSRAMに入らず、PSRAMのどこに置くかは未定 (Chromaticの計画の「資源の予算」、反復C6) |
+| appの渡し方 (Chromatic) | ROMに焼き、合成し直す | 計画の候補はESP32から`.mrb`を渡す (反復C5) と、外部flashから起動 (反復C6) |
 
 ### ModRetro Chromatic (Codex Edition、2026-12-16〜)
 
