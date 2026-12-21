@@ -1028,6 +1028,42 @@ sleep-sleep_test	sleep would not accept negative integer value	mruby-task picoru
 sleep-sleep_test	sleep would not accept negative float value	mruby-task picoruby-machine
 sleep-sleep_test	usleep works	mruby-task
 sleep-sleep_test	usleep would not accept negative value	mruby-task
+sprintf-sprintf	sprintf invalid	mruby-sprintf
+sprintf-sprintf	String#%	-
+sprintf-sprintf	String#% with the 0 flag and a sign	-
+sprintf-sprintf	String#% with the 0 flag and a leading 9	-
+sprintf-sprintf	String#% %#g of zero keeps the decimal point	-
+sprintf-sprintf	String#% with inf	-
+sprintf-sprintf	String#% with nan	-
+sprintf-sprintf	String#% %b	-
+sprintf-sprintf	String#% %x, %o and %b of a negative number and with a sign flag	-
+sprintf-sprintf	String#% pads the two's complement of a negative number	-
+sprintf-sprintf	String#% %o keeps a leading 1 or 3 digit of a negative number	-
+sprintf-sprintf	String#% %o keeps other leading digits of a negative big integer	-
+sprintf-sprintf	String#% %o keeps the sign digits of a big integer's two's complement	-
+sprintf-sprintf	String#% %d of a big integer with a sign	-
+sprintf-sprintf	String#% %d	-
+sprintf-sprintf	String#% invalid format	-
+sprintf-sprintf	sprintf %g with high precision	-
+sprintf-sprintf	sprintf %g/%G/%f magnitude buffer sizing	-
+sprintf-sprintf	sprintf with a prefix and an integer precision near INT_MAX	mruby-sprintf
+sprintf-sprintf	sprintf %s of String.allocate	mruby-sprintf
+sprintf-sprintf	sprintf rejects an oversized float precision/width	mruby-sprintf
+sprintf-sprintf	sprintf with to_s mutating format string	mruby-sprintf
+sprintf-sprintf	sprintf("%c") with an integer that has no UTF-8 encoding	mruby-sprintf
+sprintf-sprintf	sprintf("%c") with a UTF-16 surrogate	mruby-sprintf
+sprintf-sprintf	sprintf("%s") counts its precision and width in characters	mruby-encoding mruby-sprintf
+sprintf-sprintf	sprintf("%c") takes a character of more than one byte	mruby-sprintf
+sprintf-sprintf	sprintf("%c") takes the first character of a string	mruby-sprintf
+sprintf-sprintf	what the string sprintf builds claims	mruby-encoding mruby-sprintf mruby-string-ext
+sprintf-sprintf	sprintf - a width near mrb_int is refused, not wrapped	mruby-sprintf
+sprintf-sprintf	sprintf - the widths a buffer can still be asked for keep working	mruby-sprintf
+sprintf-sprintf	sprintf("%*") takes a width or precision only as an int	mruby-sprintf
+sprintf-sprintf	sprintf("%.*") ignores the smallest negative precision	mruby-sprintf
+sprintf-sprintf	sprintf keeps the result it builds out of a callback's reach	mruby-objectspace mruby-sprintf
+sprintf-sprintf	sprintf stack buffer boundaries and heap spill	mruby-sprintf
+sprintf-sprintf	sprintf preserves heap result across GC during %s callbacks	mruby-sprintf
+sprintf-sprintf	sprintf encoding across stack and heap spill	mruby-encoding mruby-sprintf mruby-string-ext
 standarderror	StandardError	-
 strftime-strftime	Time#strftime	picoruby-time
 strftime-strftime	Time#strftime with basic formats	picoruby-time
