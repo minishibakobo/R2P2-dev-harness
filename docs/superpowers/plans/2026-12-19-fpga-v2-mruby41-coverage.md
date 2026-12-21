@@ -273,6 +273,14 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 記憶が足りなかった: task 1 つの固定 stack と ci は約 320 KB (D140) で、task の file 全体で 30.1 MB。pool (約 30 MB) を超え、後半の assert が NoMemoryError で落ちた
      - 参照の記憶 (MEM_SIZE) を 32 MB → 48 MB にした。回路とも約束の表とも共有しない参照だけの値で、装置の番地 (64 MB) より下
      - 板の記憶はまだ決まっていない。D140 (task の stack を伸ばさない) の重さは、板の記憶を決める時の課題
+29. 全数 (cloud、27. と 28. の後の e63257e。Ruby 4.0.10 YJIT):
+   - accept 全 83 file: 範囲内 1,647 が全部 host と同じ (参照 5,340,367,073 命令、26 分 0 秒)
+   - gem_accept: 47 class、範囲内 654 が全部 host と同じ (machine を含む、14 分 34 秒)
+   - 小さいヒープ: 1,647 のうち 1,495 が同じ (30 分 24 秒)
+     - rake は、28. で範囲に戻した task の 17 件で落ちた。task の file は小さいヒープで「halted by NoMemoryError」で止まる (metaprog と queue も同じ理由で止まると、新しい記録が示した)
+     - 17 件を `scope_small.tsv` に足した (152 行)。同じ回の出力から合否を計算し直し、違いが 0 件になることを確かめた
+   - stress[inc]: boot と 11 本が ok (2 分 45 秒)
+   - `tools/fpga/v2/*_test.rb`: 14 本全部通った (softfloat 20 分 26 秒、ref 15 分 41 秒、gc 13 分 14 秒)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
