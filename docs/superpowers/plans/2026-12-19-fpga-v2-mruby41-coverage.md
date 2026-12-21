@@ -233,6 +233,10 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      - 本文を探す `Accept.body` を Prism の木で探す形にした。それまでは行の正規表現で、括弧の無い `assert 'name' do` を見つけられなかった
      - accept_test は tally.rb の名前の一覧を Prism で読む。それまでは正規表現で、`"` を含む名前で割れた
    - gcov の測り直し: 写し元の C に届かない def が 113 → 71 個、C の行 68.4% → 70.0%、分岐 53.5% → 54.8% (mruby 本体は 76.2%、58.3%)。残りで多いのは picoruby-gpio の 15 個
+25. (2026-12-21、cloud) firmware に写しがあり test のある板の gem で、gem_accept に無かった 2 つを試した
+   - picoruby-gpio: 4 test が全部 host と同じ (21 秒)。`GemAccept::GEMS` に入れた。届かない def は 71 → 67 個 (gpio の残り 11 個は read、write、high? などで、test が呼ばない)
+   - picoruby-machine: 22 test のうち 12 が host と違う (51 秒)。signal (SIGINT を捕まえる POSIX の道)、timer の sleep、pin の範囲など。1 件ずつ乖離か不具合かを決めてから入れる
+   - gcov の数は回ごとに少し揺れる (mruby 本体の分岐が 11,393 → 11,392)。GC の時機などで C の通る道が変わるため。比べる時は数件の差を誤差と見る
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
