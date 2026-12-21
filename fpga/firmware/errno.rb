@@ -164,6 +164,14 @@ class Object
     "EQFULL\x00\xff\x00"
   end
 
+  # 表 (__fpga_errno_tab の文字列の literal) の irep の pool の値 (lo が番地、hi が長さ)。pool は像の中で動かないので、名前の番地を
+  # そのまま intern してよい (C の MRB_SYM と同じく静的な名前)。String を作らない
+  # C: none (D178)
+  def __fpga_errno_pool
+    pr = __fpga_and(__fpga_search(__fpga_image(5), __fpga_addr(:__fpga_errno_tab)), -4) # L:IMG_object_class 可視性の bit を除く
+    __fpga_ldv(__fpga_ld32(__fpga_ld32(pr + 8) + 12)) # L:P_BODY L:I_POOL pool[0]
+  end
+
   # 表の次の行。[名前の番地, 名前の長さ, 番号 (無ければ -1), 文の番地, 文の長さ, 次の行の番地]
   # C: none (D178)
   def __fpga_errno_row(p)
@@ -179,9 +187,9 @@ class Object
   # name の行の [番号 (無ければ -1)] か、表に無ければ nil。e2c を先に、次に noe2c を見る (同じ表に混ぜてあるので 1 回で)
   # C: none (D178)
   def __fpga_errno_lookup(name)
-    t = __fpga_errno_tab
-    p = __fpga_ld32(__fpga_addr(t) + 16) # L:S_PTR
-    e = p + __fpga_ld32(__fpga_addr(t) + 8) # L:S_LEN
+    v = __fpga_errno_pool
+    p = __fpga_lo(v)
+    e = p + __fpga_hi(v)
     while p < e
       r = __fpga_errno_row(p)
       return __fpga_aref(r, 2) if __fpga_intern(__fpga_aref(r, 0), __fpga_aref(r, 1)) == name
@@ -235,9 +243,9 @@ class Object
       no_n = __fpga_as_int(no)
       __fpga_raisef(RangeError, "errno out of range: %i", [no_n]) if no_n < -2147483648 || no_n > 2147483647 # INT_MIN INT_MAX
       str = nil
-      t = __fpga_errno_tab
-      p = __fpga_ld32(__fpga_addr(t) + 16) # L:S_PTR
-      e = p + __fpga_ld32(__fpga_addr(t) + 8) # L:S_LEN
+      v = __fpga_errno_pool
+      p = __fpga_lo(v)
+      e = p + __fpga_hi(v)
       while p < e
         r = __fpga_errno_row(p)
         if __fpga_aref(r, 2) == no_n
@@ -326,11 +334,11 @@ module Errno
     __fpga_ensure_array_type(list) # mrb_get_args の A
     __fpga_check_frozen(__fpga_addr(list)) # mrb_ary_modify
     head = __fpga_alen(list)
-    t = __fpga_errno_tab
+    v = __fpga_errno_pool
     pass = 0
     while pass < 2 # e2c、次に noe2c
-      p = __fpga_ld32(__fpga_addr(t) + 16) # L:S_PTR
-      e = p + __fpga_ld32(__fpga_addr(t) + 8) # L:S_LEN
+      p = __fpga_lo(v)
+      e = p + __fpga_hi(v)
       while p < e
         r = __fpga_errno_row(p)
         if (__fpga_aref(r, 2) < 0) == (pass == 1)

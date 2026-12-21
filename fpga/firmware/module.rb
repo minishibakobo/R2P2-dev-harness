@@ -315,7 +315,7 @@ class Module
     while true
       en = __fpga_str_index(path, __fpga_ld32(__fpga_addr("::") + 16), 2, off) # L:S_PTR mrb_str_index_lit
       en = len if en == -1
-      id = __fpga_intern(ptr + off, en - off)
+      id = __fpga_intern_copy(ptr + off, en - off) # mrb_intern (path は heap の String)
       __fpga_name_error(id, "wrong constant name '%v'", [path]) if (en == len) == false && en + 2 == len # trailing "::"
       return false unless __fpga_const_defined_sym(mod, id, inherit, off == 0)
       return true if en == len
@@ -351,7 +351,7 @@ class Module
     while off < len
       en = __fpga_str_index(path, __fpga_ld32(__fpga_addr("::") + 16), 2, off) # L:S_PTR mrb_str_index_lit
       en = len if en == -1
-      id = __fpga_intern(ptr + off, en - off)
+      id = __fpga_intern_copy(ptr + off, en - off) # mrb_intern (path は heap の String)
       mod = __fpga_const_get_sym(mod, id, inherit, off == 0)
       __fpga_gc_arena_restore(ai)
       __fpga_gc_protect_value(mod)
