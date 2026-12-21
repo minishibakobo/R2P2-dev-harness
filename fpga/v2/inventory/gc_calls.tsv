@@ -543,6 +543,71 @@ kwargs.rb Object#__fpga_op_KEYEND	src/vm.c OP_KEYEND		arena_restore arena_save b
 kwargs.rb Object#__fpga_op_KEY_P	src/vm.c OP_KEY_P		arena_restore arena_save barrier free realloc	
 kwargs.rb Object#__fpga_op_enter_kw	src/vm.c vm_op_enter	barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 kwargs.rb Object#__fpga_op_kwpack	src/vm.c hash_new_from_regs	barrier realloc	arena_restore arena_save barrier free realloc	
+math.rb Math#acos	mrbgems/mruby-math/src/math.c math_acos	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#acosh	mrbgems/mruby-math/src/math.c math_acosh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#asin	mrbgems/mruby-math/src/math.c math_asin	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#asinh	mrbgems/mruby-math/src/math.c math_asinh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#atan	mrbgems/mruby-math/src/math.c math_atan	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#atan2	mrbgems/mruby-math/src/math.c math_atan2		arena_restore arena_save barrier free realloc	
+math.rb Math#atanh	mrbgems/mruby-math/src/math.c math_atanh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#cbrt	mrbgems/mruby-math/src/math.c math_cbrt	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#cos	mrbgems/mruby-math/src/math.c math_cos	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#cosh	mrbgems/mruby-math/src/math.c math_cosh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#erf	mrbgems/mruby-math/src/math.c math_erf	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#erfc	mrbgems/mruby-math/src/math.c math_erfc	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#exp	mrbgems/mruby-math/src/math.c math_exp	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#expm1	mrbgems/mruby-math/src/math.c math_expm1	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#frexp	mrbgems/mruby-math/src/math.c math_frexp	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#hypot	mrbgems/mruby-math/src/math.c math_hypot		arena_restore arena_save barrier free realloc	
+math.rb Math#ldexp	mrbgems/mruby-math/src/math.c math_ldexp		arena_restore arena_save barrier free realloc	
+math.rb Math#log	mrbgems/mruby-math/src/math.c math_log	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#log10	mrbgems/mruby-math/src/math.c math_log10	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#log1p	mrbgems/mruby-math/src/math.c math_log1p	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#log2	mrbgems/mruby-math/src/math.c math_log2	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#sin	mrbgems/mruby-math/src/math.c math_sin	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#sinh	mrbgems/mruby-math/src/math.c math_sinh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#sqrt	mrbgems/mruby-math/src/math.c math_sqrt	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#tan	mrbgems/mruby-math/src/math.c math_tan	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math#tanh	mrbgems/mruby-math/src/math.c math_tanh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.acos	mrbgems/mruby-math/src/math.c math_acos	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.acosh	mrbgems/mruby-math/src/math.c math_acosh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.asin	mrbgems/mruby-math/src/math.c math_asin	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.asinh	mrbgems/mruby-math/src/math.c math_asinh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.atan	mrbgems/mruby-math/src/math.c math_atan	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.atan2	mrbgems/mruby-math/src/math.c math_atan2		arena_restore arena_save barrier free realloc	
+math.rb Math.atanh	mrbgems/mruby-math/src/math.c math_atanh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.cbrt	mrbgems/mruby-math/src/math.c math_cbrt	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.cos	mrbgems/mruby-math/src/math.c math_cos	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.cosh	mrbgems/mruby-math/src/math.c math_cosh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.erf	mrbgems/mruby-math/src/math.c math_erf	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.erfc	mrbgems/mruby-math/src/math.c math_erfc	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.exp	mrbgems/mruby-math/src/math.c math_exp	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.expm1	mrbgems/mruby-math/src/math.c math_expm1	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.frexp	mrbgems/mruby-math/src/math.c math_frexp	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.hypot	mrbgems/mruby-math/src/math.c math_hypot		arena_restore arena_save barrier free realloc	
+math.rb Math.ldexp	mrbgems/mruby-math/src/math.c math_ldexp		arena_restore arena_save barrier free realloc	
+math.rb Math.log	mrbgems/mruby-math/src/math.c math_log	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.log10	mrbgems/mruby-math/src/math.c math_log10	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.log1p	mrbgems/mruby-math/src/math.c math_log1p	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.log2	mrbgems/mruby-math/src/math.c math_log2	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.sin	mrbgems/mruby-math/src/math.c math_sin	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.sinh	mrbgems/mruby-math/src/math.c math_sinh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.sqrt	mrbgems/mruby-math/src/math.c math_sqrt	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.tan	mrbgems/mruby-math/src/math.c math_tan	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Math.tanh	mrbgems/mruby-math/src/math.c math_tanh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_init_math	mrbgems/mruby-math/src/math.c mrb_mruby_math_gem_init	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_acos	mrbgems/mruby-math/src/math.c math_acos	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_acosh	mrbgems/mruby-math/src/math.c math_acosh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_asin	mrbgems/mruby-math/src/math.c math_asin	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_atanh	mrbgems/mruby-math/src/math.c math_atanh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_domain_error	mrbgems/mruby-math/src/math.c domain_error	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_frexp	mrbgems/mruby-math/src/math.c math_frexp	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_ldexp	mrbgems/mruby-math/src/math.c math_ldexp		arena_restore arena_save barrier free realloc	
+math.rb Object#__fpga_math_log	mrbgems/mruby-math/src/math.c math_log	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_log10	mrbgems/mruby-math/src/math.c math_log10	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_log1p	mrbgems/mruby-math/src/math.c math_log1p	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_log2	mrbgems/mruby-math/src/math.c math_log2	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+math.rb Object#__fpga_math_sqrt	mrbgems/mruby-math/src/math.c math_sqrt	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 module.rb BasicObject#instance_eval	src/vm.c mrb_obj_instance_eval	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Kernel#lambda	src/proc.c proc_lambda		arena_restore arena_save barrier free realloc	
 module.rb Module#__fpga_const_defined_sym	src/class.c const_defined_sym	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	

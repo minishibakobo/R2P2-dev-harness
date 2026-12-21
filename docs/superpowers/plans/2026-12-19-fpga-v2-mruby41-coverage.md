@@ -45,7 +45,7 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 
 | gem | 数 | メモ |
 |---|---|---|
-| mruby-math | 0 / 56 | Math が丸ごと無い |
+| mruby-math | 0 / 56 | 2026-12-21 に像に入れた (D176、数は測り直していない) |
 | mruby-enum-ext | 0 / 36 | 2026-12-21 に MRBLIB_GEMS に入れた (数は測り直していない) |
 | mruby-enumerator、mruby-enum-lazy | 0 / 26、0 / 24 | Enumerator は Fiber に依る |
 | mruby-fiber | 0 / 15 | D132 |
@@ -135,6 +135,10 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - accept の全 66 file: 範囲内 1,236 / 全 1,407 が全部 host と同じ (Mac、Ruby 4.0.10、YJIT。2,024.65 秒)。下限を 1,030 → 1,236 に上げた。小さいヒープの下限は測っていないので変えていない
 4. 段 3 の順 (math → enum-ext → ...) で gem を写す。(2026-12-21) enum-ext を先に像に入れた (mrblib と C の `__minmax` / `__count`、require の表は host の順で metaprog の後)。enum-ext の test は 44 のうち 40 が host と同じで、残る 4 は Enumerator、Fiber、ObjectSpace を使うので D175 (Enumerator を足した)。その test が頼る numeric-ext の C (段 4) も写した (`even?`、`odd?`、`gcd`、`lcm`、`pow` の剰余の形、`digits`、`bit_length`、`size`、`remainder`、`Integer.sqrt`、`modulo`、Float の定数)。numeric-ext の test は 17 が全部 host と同じ。途中で見つけた違いを 2 つ直した: `Integer#div` と `Float#div` が Float の引数を整数にしていた (今の C は `flo_floor_div`)、64 bit を越える整数の literal (pool の IREP_TT_BIGINT) で firmware が読み込みの所で止まっていた (host は読み込み、`OP_LOADL` で RangeError)
    - accept の全 68 file: 範囲内 1,293 / 全 1,468 が全部 host と同じ (Mac、2,304.27 秒)。下限を 1,236 → 1,293 に上げた。gem_accept は 44 class、範囲内 633 が全部 host と同じ (1,814.98 秒、下限 633 のまま)
+   - 小さいヒープ (cloud、a30329c の後の main): `accept[,0,small]` は範囲内 1,293 のうち 1,204 が host と同じ (889 → 1,204、1,204.1 秒)。届かない 89 件は queue 27 と task 59 (task 1 つの約 320 KB で止まる、D140)、array・basicobject・range の 1 件ずつ (NoMemoryError)
+5. (2026-12-21、cloud) math を像に入れた (`fpga/firmware/math.rb`、D176)。libm は mruby の正本の外なので、musl 1.2.5 の src/math を写した (exp、log、log2 は glibc と同じ表の版、ほかは fdlibm 系、sqrt は整数の開平で正しく丸める)。表と係数は D51 と同じ文字列の literal の pool、C の double の配列は temp_alloc (D84)
+   - mruby-math の test (`math-math`) を accept に入れた: 28 assert のうち、Fiber を使う 1 件は D175、範囲内 27 が全部 host と同じ (38.9 秒)
+   - `tools/fpga/v2/math_test.rb`: 22 関数の 1,267 件を CRuby (glibc) とビットで比べ、同じは 1,238、1 ulp は 28 (cbrt が 18)、2 ulp は tanh(0.7) の 1 件 (277 秒)。2 ulp までを確かめる
 
 ## cloud の Ruby (YJIT)
 

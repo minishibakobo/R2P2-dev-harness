@@ -672,6 +672,34 @@ literals	Literals Symbol	-
 literals	operator override with negative integer literal	-
 localjumperror	LocalJumpError	-
 localjumperror	return in a block returns from the define_method body or lambda around it	-
+math-math	Math.sin	mruby-math
+math-math	Math.cos	mruby-math
+math-math	Math.tan	mruby-math
+math-math	Fundamental trig identities	mruby-math
+math-math	Math.exp	mruby-math
+math-math	Math.log	mruby-math picoruby-logger
+math-math	Math.log of an Integer too big for a Float	mruby-math picoruby-logger
+math-math	Math.log2	mruby-math
+math-math	Math.log10	mruby-math
+math-math	Math.sqrt	mruby-math mruby-numeric-ext
+math-math	Math.cbrt	mruby-math
+math-math	Math.hypot	mruby-math
+math-math	Math.erf	mruby-math
+math-math	Math.erfc	mruby-math
+math-math	Math.acos	mruby-math mruby-numeric-ext
+math-math	Math.asin	mruby-math mruby-numeric-ext
+math-math	Math.atan	mruby-math
+math-math	Math.cosh	mruby-math
+math-math	Math.sinh	mruby-math
+math-math	Math.tanh	mruby-math
+math-math	Math.acosh	mruby-math
+math-math	Math.asinh	mruby-math
+math-math	Math.atanh	mruby-math
+math-math	Math.atan2	mruby-math
+math-math	Math.ldexp	mruby-math
+math-math	Math.frexp	mruby-math
+math-math	Math functions take a Numeric that converts with to_f	mruby-math mruby-numeric-ext
+math-math	Math functions read every argument after a to_f that grows the stack	mruby-fiber mruby-math mruby-task picoruby-midibase-mml picoruby-sandbox
 methods	The alias statement	-
 methods	The alias statement (overwrite original)	-
 methods	The alias statement	-
