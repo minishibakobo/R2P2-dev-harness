@@ -167,6 +167,13 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 11. (2026-12-21、cloud) data を像に入れた (`fpga/firmware/data.rb`、mrblib の data.rb)。Data.define のクラスの new、members、読み出しは C の関数の値として firmware の def を写して置く (D10)。5 番目からの読み出しは C が添字を env に持つ cfunc の Proc なので、呼ばれた名前から添字を引く (D179)。キーワードの受け方 (mrb_get_args の `:`) は `__fpga_data_get_kwargs`
    - `__fpga_ary_set` が伸ばす所で受け手に `__fpga_push1` を送っていて、Data の struct (Array でない) で止まった。関数の形 `__fpga_ary_push` にした
    - data の test (`data-data`): 21 が全部 host と同じ (45.2 秒)
+12. 全数 (cloud、fb574d9 = objectspace、errno、intern の直し、data の後。Ruby 4.0.10 YJIT):
+   - accept 全 73 file: 範囲内 1,394 が全部 host と同じ (参照 4,257,529,830 命令、16 分 6 秒)。下限 1,344 → 1,394
+   - 小さいヒープ: 1,305 (1,255 → 1,305、19 分 21 秒)
+   - gem_accept: 44 class、範囲内 633 が全部 host と同じ (11 分 15 秒、下限 633 のまま)
+   - stress[inc]: boot と 11 本が ok (2 分 11 秒)
+   - `tools/fpga/v2/*_test.rb` 13 本: 全部通った (重い物は softfloat 19 分 20 秒、ref 12 分 18 秒、gc 10 分 24 秒、math 5 分 13 秒)
+   - 途中の b9f8e96 (objectspace だけ) の accept は範囲内 1,360 が全部同じ (19 分 51 秒、ほかの検査と同時に回した時間)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
