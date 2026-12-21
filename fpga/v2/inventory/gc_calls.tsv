@@ -127,7 +127,7 @@ base64.rb Base64.strict_encode64	picoruby-base64/src/mruby/base64.c mrb_base64_s
 base64.rb Object#__fpga_base64_decode_value	picoruby-base64/src/mruby/base64.c base64_decode_value	free realloc	arena_restore arena_save barrier free realloc	
 base64.rb Object#__fpga_base64_encode_value	picoruby-base64/src/mruby/base64.c base64_encode_value	free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_ary_splat	src/array.c mrb_ary_splat	barrier free realloc	arena_restore arena_save barrier free realloc	
-boot.rb Object#__fpga_boot	src/load.c mrb_load_irep	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc register	
+boot.rb Object#__fpga_boot	src/load.c mrb_load_irep	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free protect realloc register	
 boot.rb Object#__fpga_gv_define_virtual	src/variable.c mrb_gv_define_virtual (D173)	realloc	free	realloc
 boot.rb Object#__fpga_gv_set	src/variable.c mrb_gv_set	realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_gv_virtual_call_set	none (D173)		arena_restore arena_save barrier free realloc	
@@ -260,6 +260,17 @@ env.rb ENVClass#_hash	picoruby-env/src/mruby/env.c mrb_env__hash	barrier free re
 env.rb ENVClass#delete	picoruby-env/src/mruby/env.c mrb_env_delete	barrier free realloc	arena_restore arena_save barrier free realloc	
 env.rb ENVClass.new	picoruby-env/src/mruby/env.c mrb_env_s_new	arena_restore arena_save barrier realloc register	arena_restore arena_save barrier free realloc register	
 env.rb Object#__fpga_env_free	picoruby-env/src/mruby/env.c mrb_env_free	free register	free register	
+errno.rb Errno.__errno_define	mrbgems/mruby-errno/src/errno.c mrb_errno_define	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+errno.rb Errno.__errno_defined?	mrbgems/mruby-errno/src/errno.c mrb_errno_defined_p		arena_restore arena_save barrier free realloc	
+errno.rb Errno.__errno_list	mrbgems/mruby-errno/src/errno.c mrb_errno_list	barrier free realloc	arena_restore arena_save barrier free realloc	
+errno.rb Object#__fpga_define_class_body	src/class.c define_class	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+errno.rb Object#__fpga_define_class_under	src/class.c mrb_define_class_under_id	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+errno.rb Object#__fpga_errno_define_exxx	mrbgems/mruby-errno/src/errno.c mrb_errno_define_exxx	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+errno.rb Object#__fpga_init_errno	mrbgems/mruby-errno/src/errno.c mrb_mruby_errno_gem_init	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+errno.rb Object#__fpga_sce_init	mrbgems/mruby-errno/src/errno.c mrb_sce_init	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+errno.rb SystemCallError#errno	mrbgems/mruby-errno/src/errno.c mrb_sce_errno	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+errno.rb SystemCallError#initialize	mrbgems/mruby-errno/src/errno.c mrb_sce_init_m	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+errno.rb SystemCallError._sys_fail	mrbgems/mruby-errno/src/errno.c mrb_sce_sys_fail	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 error.rb Exception#backtrace	src/backtrace.c mrb_exc_backtrace	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 error.rb Exception#cause	src/error.c exc_cause	free	free	
 error.rb Exception#exception	src/error.c exc_exception	barrier free realloc	arena_restore arena_save barrier free realloc	

@@ -389,6 +389,19 @@ env	REnv, the first write grows a slotless env into the slot	-
 env	REnv, a grown env is the one scope both its procs see	-
 env	REnv, the shutdown detach keeps the top-level container	-
 env	REnv, MRB_ENV_SET_BIDX() evaluates its index exactly once	-
+errno-errno	Errno	-
+errno-errno	SystemCallError	-
+errno-errno	SystemCallError superclass	-
+errno-errno	SystemCallError#initialize	-
+errno-errno	SystemCallError#errno	mruby-errno
+errno-errno	SystemCallError#initialize with an errno past int	-
+errno-errno	SystemCallError#inspect	-
+errno-errno	Errno::NOERROR	-
+errno-errno	Errno::EPERM	-
+errno-errno	Errno::EPERM superclass	-
+errno-errno	Errno::EPERM::Errno	-
+errno-errno	Errno::EPERM#message	-
+errno-errno	Errno::EPERM#inspect	-
 exception	Exception	-
 exception	Exception.exception	-
 exception	Exception#exception	-

@@ -1648,9 +1648,10 @@ class String
 end
 
 class Object
-  # mrb_init_numeric の Float::INFINITY と Float::NAN (NaN は mrb_float_value で通し番号 0 を取る)
+  # mrb_init_numeric の Fixnum (Integer の別名) と Float::INFINITY と Float::NAN (NaN は mrb_float_value で通し番号 0 を取る)
   # C: src/numeric.c mrb_init_numeric
   def __fpga_init_numeric
+    __fpga_tbl_set(__fpga_iv_tbl(__fpga_image(5)), __fpga_addr(:Fixnum), __fpga_obj(__fpga_image(14))) # L:IMG_object_class L:IMG_integer_class Fixnum Class for compatibility
     fl = __fpga_iv_tbl(__fpga_image(13)) # L:IMG_float_class mrb_define_const_id の定数の表
     __fpga_tbl_set(fl, __fpga_addr(:INFINITY), __fpga_float_value(9218868437227405312))
     __fpga_tbl_set(fl, __fpga_addr(:NAN), __fpga_float_value(9221120237041090560))

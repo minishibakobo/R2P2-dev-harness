@@ -50,12 +50,16 @@ module FpgaV2
       # picoruby-time、mruby-random、picoruby-picotest の gem_init
       ["Time", "Object", :class], ["Time::TimeMethods", "Object", :class], ["Random", "Object", :class],
       ["Picotest", nil, :module], ["Picotest::Double", "BasicObject", :class],
+      # mruby-errno の mrb_mruby_errno_gem_init (SystemCallError と Errno。NOERROR と ENOMEM は firmware の init)
+      ["SystemCallError", "StandardError", :class], ["Errno", nil, :module],
       # mruby-task の mrb_mruby_task_gem_init (Task、Task::Error、mrb_init_task_queue の Task::Queue)
       ["Task", "Object", :class], ["Task::Error", "StandardError", :class], ["Task::Queue", "Object", :class],
       # picoruby-regexp の mrb_picoruby_regexp_gem_init (Regexp と MatchData、MRB_SET_INSTANCE_TT は MRB_TT_DATA)
       ["Regexp", "Object", :class], ["MatchData", "Object", :class],
+      # mruby-objectspace の mrb_mruby_objectspace_gem_init (ObjectSpace)
+      ["ObjectSpace", nil, :module],
       # mruby-math の mrb_mruby_math_gem_init (Math と Math::DomainError)
-      ["ObjectSpace", nil, :module], ["Math", nil, :module], ["Math::DomainError", "StandardError", :class],
+      ["Math", nil, :module], ["Math::DomainError", "StandardError", :class],
       # mruby-kernel-ext の mrb_mruby_kernel_ext_gem_init (Thread、Thread::Backtrace、Thread::Backtrace::Location)
       ["Thread", "Object", :class], ["Thread::Backtrace", "Object", :class], ["Thread::Backtrace::Location", "Object", :class]
     ].freeze
