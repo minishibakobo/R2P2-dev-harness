@@ -1448,6 +1448,8 @@ Pico 2 WのPicoRubyとはCPUの層が違う。Pico 2 WではARMのCPUの上でmr
 | 記憶の置き場 (Chromatic) | BSRAM | 参照v2の起動とheapはBSRAMに入らず、PSRAMのどこに置くかは未定 (Chromaticの計画の「資源の予算」、反復C6) |
 | appの渡し方 (Chromatic) | ROMに焼き、合成し直す | 計画の候補はESP32から`.mrb`を渡す (反復C5) と、外部flashから起動 (反復C6) |
 
+今の形から設計の形への移り方 (時期、順、PSRAMの置き場) は、どの計画にもまだ書かれていない。
+
 ### ModRetro Chromatic (Codex Edition、2026-12-16〜)
 
 **実機で確かめたのは、公式の像の合成と SRAM の往復 (反復 C0) と、rite_core の Lチカ (反復 C1)、ボタン (反復 C2)、文字の画面 (反復 C3) を SRAM に載せたものまで。** 計画は [plans/2026-12-16-chromatic-rite.md](superpowers/plans/2026-12-16-chromatic-rite.md)、回し方は skill `r2p2-chromatic`。
