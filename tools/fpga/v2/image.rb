@@ -14,7 +14,10 @@ module FpgaV2
     include Layout
     class Error < StandardError; end
 
-    MEM_SIZE = 32 * 1024 * 1024
+    # 参照の記憶の大きさ (像と pool)。板の記憶は回路の形を決める時に決める (Chromatic の計画)。装置の番地 (MMIO_BASE、64 MB) より下。
+    # task 1 つの stack と ci は固定の約 320 KB (D140) で、mruby-task の test の file は task を 100 個ほど作るので、32 MB では
+    # 足りない (Fiber を task の中で走らせる D142 の 17 件を入れて 30.1 MB、2026-12-21)。48 MB にした
+    MEM_SIZE = 48 * 1024 * 1024
     SYM_CAPA = 65_536
     STACK_VALUES = 65_536 # VM のスタック (値の並び)
     CI_FRAMES = 4096 # mrb_context の ci の並びの数 (1 つは layout.rb の CI_SIZE バイト)
@@ -562,6 +565,7 @@ end
     # --- 全体
     def build
       w32(IMG[:magic] * WORD, IMG_MAGIC.unpack1("N"))
+      w32(IMG[:task_gone_context] * WORD + CTX_STATUS, TASK_STOPPED) # task.c の task_gone_context (status だけ STOPPED)
       init_pool
       gc_init
       @sym_table = alloc(SYM_CAPA * 8, 8)

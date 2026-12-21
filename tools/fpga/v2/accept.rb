@@ -39,7 +39,7 @@ module FpgaV2
       "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/,
       "D42" => /define_method\(:hash\)|def hash/,
       "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$|'a' \* 65534|n = 4096$|\[2, 20\]\.each do \|n\|/,
-      "D142" => /TaskTest|Fiber/,
+      "D142" => /TaskTest/,
       "D143" => /while true/,
       "D181" => /local_variables|parameters/
     }.freeze

@@ -1132,10 +1132,16 @@ end
       task_check unless @f.fw # INIT_DISPATCH の RETURN_IF_TASK_STOPPED
     end
 
-    # mrb_vm_exec から C の呼んだ側へ戻る: 回路の context を c->prev (execute_task が置いた scheduler の context) に戻し、
-    # __fpga_vm_exec の SEND の R[a] に v を置いて次の命令へ。mrb->c は呼んだ firmware が戻す
+    # mrb_vm_exec から C の呼んだ側へ戻る: 回路の context を task の c->prev (execute_task が置いた scheduler の context) に戻し、
+    # __fpga_vm_exec の SEND の R[a] に v を置いて次の命令へ。mrb->c は呼んだ firmware が戻す。slice が task から resume した
+    # fiber の中で終わる時は、今の context は fiber なので、resumer (無ければ fiber の根、D183) を辿って task の context へ
     def vm_exec_leave(v)
-      prev = r32(@ctx + CTX_PREV)
+      c = @ctx
+      while fiber_ctx?(c)
+        prev = r32(c + CTX_PREV)
+        c = prev.zero? ? r32(c + FIBER_CTX_ROOT) : prev
+      end
+      prev = r32(c + CTX_PREV)
       raise Error, "leaving mrb_vm_exec of a context with no prev" if prev.zero?
 
       continue_ctx(prev, v)
@@ -1254,16 +1260,28 @@ end
     # 命令の罠のフレーム (D11 の続きの種類が CONT_ADVANCE ほか) は vm.c の中の道なので数えない (D105)
     TRAP_CONTS = [CONT_ADVANCE, CONT_SEND, CONT_VALUE, CONT_KWSEND, CONT_BLKSEND].freeze
     def across_c_boundary?
-      base = r32(@ctx + CTX_CIBASE)
+      c = @ctx
       ci = @f.addr
-      while ci > base
-        trap = TRAP_CONTS.include?(r8(ci + CI_CONT))
-        by_trap = TRAP_CONTS.include?(r8(ci - CI_SIZE + CI_CONT)) # 罠が呼んだフレームの cci (CINFO_SKIP) も
-        return true if !trap && ((r8(ci + CI_CCI) > 0 && !by_trap) || r32(r32(ci + CI_PROC) + P_BODY) < @heap_start)
+      loop do
+        base = r32(c + CTX_CIBASE)
+        # resumer の context の一番上の firmware のフレーム (Fiber#resume の写し) は数えない
+        ci -= CI_SIZE while c != @ctx && ci > base && r32(r32(ci + CI_PROC) + P_BODY) < @heap_start
+        while ci > base
+          trap = TRAP_CONTS.include?(r8(ci + CI_CONT))
+          by_trap = TRAP_CONTS.include?(r8(ci - CI_SIZE + CI_CONT)) # 罠が呼んだフレームの cci (CINFO_SKIP) も
+          return true if !trap && ((r8(ci + CI_CCI) > 0 && !by_trap) || r32(r32(ci + CI_PROC) + P_BODY) < @heap_start)
 
-        ci -= CI_SIZE
+          ci -= CI_SIZE
+        end
+        # 借りた物 (Fiber.current) は root か task の context。resumer の無い fiber (transfer) は越えると見る (vm.c と同じ)
+        return c == r32(ROOT_C_AT) && c != @ctx unless fiber_ctx?(c)
+
+        prev = r32(c + CTX_PREV)
+        return true if prev.zero?
+
+        c = prev
+        ci = r32(c + CTX_CI)
       end
-      false
     end
 
     # --- 回路が持たない命令: __fpga_op_<名前>(a, b, c)
