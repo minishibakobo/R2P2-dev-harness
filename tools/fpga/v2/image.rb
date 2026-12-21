@@ -56,6 +56,8 @@ module FpgaV2
       ["Task", "Object", :class], ["Task::Error", "StandardError", :class], ["Task::Queue", "Object", :class],
       # picoruby-regexp の mrb_picoruby_regexp_gem_init (Regexp と MatchData、MRB_SET_INSTANCE_TT は MRB_TT_DATA)
       ["Regexp", "Object", :class], ["MatchData", "Object", :class],
+      # mruby-data の mrb_mruby_data_gem_init (Data、MRB_SET_INSTANCE_TT は MRB_TT_STRUCT、MRB_UNDEF_ALLOCATOR)
+      ["Data", "Object", :class],
       # mruby-objectspace の mrb_mruby_objectspace_gem_init (ObjectSpace)
       ["ObjectSpace", nil, :module],
       # mruby-math の mrb_mruby_math_gem_init (Math と Math::DomainError)
@@ -74,7 +76,8 @@ module FpgaV2
       "Time" => :CDATA, "Time::TimeMethods" => :CDATA, # picoruby-time の mrb_picoruby_time_gem_init
       "Random" => :ISTRUCT, # mruby-random の mrb_mruby_random_gem_init
       "Regexp" => :CDATA, "MatchData" => :CDATA, # picoruby-regexp の mrb_picoruby_regexp_gem_init
-      "Thread::Backtrace::Location" => :UNDEF # mruby-kernel-ext の MRB_UNDEF_ALLOCATOR(location)
+      "Thread::Backtrace::Location" => :UNDEF, # mruby-kernel-ext の MRB_UNDEF_ALLOCATOR(location)
+      "Data" => :UNDEF # mruby-data の MRB_UNDEF_ALLOCATOR(d) (Data.define のクラスは MRB_TT_STRUCT と MRB_DEFINE_ALLOCATOR)
     }.freeze
     # Object は Kernel を include する (mruby の mrb_init_kernel)
     CORE_INCLUDES = { "Object" => "Kernel" }.freeze

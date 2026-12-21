@@ -245,6 +245,30 @@ class.rb Object#__fpga_vm_const_base	src/variable.c mrb_vm_const_get	arena_resto
 class.rb Object#__fpga_vm_const_get_noraise	src/variable.c mrb_vm_const_get_noraise	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
 class.rb Object#__fpga_vm_const_get_path	src/variable.c mrb_vm_const_get_path	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 class.rb Object#__fpga_vm_define_method	src/vm.c vm_define_method	barrier free realloc	arena_restore arena_save barrier free realloc	
+data.rb Data#==	mrbgems/mruby-data/src/data.c mrb_data_equal	arena_restore arena_save	arena_restore arena_save	
+data.rb Data#__to_h	mrbgems/mruby-data/src/data.c mrb_data_to_h	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Data#deconstruct	mrbgems/mruby-data/src/data.c mrb_data_deconstruct		arena_restore arena_save barrier free realloc	
+data.rb Data#deconstruct_keys	mrbgems/mruby-data/src/data.c mrb_data_deconstruct_keys	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Data#initialize	mrbgems/mruby-data/src/data.c mrb_data_initialize	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Data#initialize_copy	mrbgems/mruby-data/src/data.c mrb_data_init_copy	barrier free realloc	arena_restore arena_save barrier free realloc	
+data.rb Data#members	mrbgems/mruby-data/src/data.c mrb_data_members	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Data#to_s	mrbgems/mruby-data/src/data.c mrb_data_to_s	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Data#with	mrbgems/mruby-data/src/data.c mrb_data_with	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Data.define	mrbgems/mruby-data/src/data.c mrb_data_s_def	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
+data.rb Object#__fpga_data_alloc	mrbgems/mruby-data/src/data.c data_alloc	barrier free realloc	arena_restore arena_save barrier free realloc	
+data.rb Object#__fpga_data_corrupted	mrbgems/mruby-data/src/data.c data_corrupted		arena_restore arena_save barrier free realloc	
+data.rb Object#__fpga_data_define_accessors	mrbgems/mruby-data/src/data.c make_data_define_accessors	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
+data.rb Object#__fpga_data_get_kwargs	src/class.c mrb_get_args		arena_restore arena_save barrier free realloc	
+data.rb Object#__fpga_data_members	mrbgems/mruby-data/src/data.c data_members	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Object#__fpga_data_pos	mrbgems/mruby-data/src/data.c data_pos	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Object#__fpga_data_ref_mid	mrbgems/mruby-data/src/data.c mrb_data_ref (D179)		arena_restore arena_save barrier free realloc	
+data.rb Object#__fpga_data_s_members	mrbgems/mruby-data/src/data.c data_s_members	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Object#__fpga_data_s_members_m	mrbgems/mruby-data/src/data.c mrb_data_s_members	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Object#__fpga_data_s_new	mrbgems/mruby-data/src/data.c mrb_data_new	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+data.rb Object#__fpga_data_store	mrbgems/mruby-data/src/data.c data_store	barrier free realloc	arena_restore arena_save barrier free realloc	
+data.rb Object#__fpga_data_to_h	mrbgems/mruby-data/src/data.c mrb_data_to_h	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Object#__fpga_init_data	mrbgems/mruby-data/src/data.c mrb_mruby_data_gem_init	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+data.rb Object#__fpga_make_data_class	mrbgems/mruby-data/src/data.c make_data_class	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 encoding.rb Encoding#find	mrbgems/mruby-encoding/src/encoding.c enc_s_find	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 encoding.rb Encoding.find	mrbgems/mruby-encoding/src/encoding.c enc_s_find	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 encoding.rb Object#__fpga_enc_get	mrbgems/mruby-encoding/src/encoding.c get_encoding	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	

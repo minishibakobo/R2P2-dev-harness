@@ -18,6 +18,7 @@ class Object
     __fpga_init_task # mruby-task の mrb_mruby_task_gem_init (gem の C の init)
     __fpga_init_require # picoruby-require の mrb_picoruby_require_gem_init (gem の C の init、host の build の gem の順)
     __fpga_init_random # mruby-random の mrb_mruby_random_gem_init (gem の C の init)
+    __fpga_init_data # mruby-data の mrb_mruby_data_gem_init (gem の C の init)
     __fpga_init_numeric_ext
     __fpga_init_kernel_ext # mruby-kernel-ext の mrb_mruby_kernel_ext_gem_init (gem の C の init)
     __fpga_init_encoding # mruby-encoding の mrb_mruby_encoding_gem_init (gem の C の init)

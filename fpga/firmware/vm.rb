@@ -34,7 +34,7 @@ class Object
       __fpga_raisef(IndexError, "index %i out of array", [n - len]) if n < 0
     end
     while __fpga_alen(ary) <= n # ary_expand_capa と ary_fill_with_nil
-      ary.__fpga_push1(nil)
+      __fpga_ary_push(ary, nil) # 関数の形 (Data の struct と隠した配列にも使える)
     end
     __fpga_stv(__fpga_ld32(__fpga_addr(ary) + 16) + n * 16, val) # L:A_PTR L:VALUE
     __fpga_field_write_barrier_value(__fpga_addr(ary), val)
