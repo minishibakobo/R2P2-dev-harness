@@ -92,7 +92,12 @@ module FpgaV2
         err = "#{e.class}: #{e.message}"
       end
       sec = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t
-      err ||= "halted before report" unless r.console.include?("  Total: ")
+      # 起動のフレームまで捕まらない例外は印字されずに止まる (error.rb の __fpga_throw)。NoMemoryError ならそう書く
+      # (小さいヒープで、次の file の task の stack が取れない時、2026-12-21)
+      unless r.console.include?("  Total: ")
+        exc = r.r32(Layout::IMG[:exc] * Layout::WORD)
+        err ||= exc != 0 && exc == r.r32(Layout::IMG[:nomem_err] * Layout::WORD) ? "halted by NoMemoryError" : "halted before report"
+      end
       [r.console.dup, err, { sec: sec, insn: r.steps, trap: r.stats[:trap], heap: r.heap_used, gc: r.stats[:gc], stress_alloc: r.stats[:stress_alloc] }]
     end
 

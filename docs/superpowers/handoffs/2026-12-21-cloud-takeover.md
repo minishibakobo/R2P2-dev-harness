@@ -39,6 +39,11 @@ branch `claude/r2p2-dev-harness-handoff-yc5np8`。数と所要時間はカバー
 
 Mac に頼むこと: 回路 (rite_core) に primitive `__fpga_ctx_switch(v, mode)` が要る (カバー率の計画の 18.〜19.)。中身は `vm_exec_leave` の戻り先を c->prev でなく mrb->c にした形と、作ったばかりの fiber の cibase を頭から走らせる形と、そこで例外を上げる形。fiber の context は mrb_context の後ろに根の context と base_level を持つ (layout.rb の FIBER_CTX_*)。
 
+accept の合否とテストの範囲 (user と決めた、2026-12-21):
+- 件数の下限 (`*_min.txt`) をやめ、mspec の tag や test262 の期待の表と同じ「表に無い assert はどれも host と同じ」にした
+- テストが host の C のどこに届くかは `rake fpga:v2:gcov` で測る (gcov、率は合否にしない)。理由と先行事例は [accept の方法](../../fpga-v2-accept-method.md)
+- gcov で見つけた穴から、mruby-pack の test を accept に、picoruby-gpio の test を gem_accept に入れた
+
 途中で見つけた firmware の不具合 (直した): `__fpga_intern` に heap の String の中の番地を渡していた 3 か所 (`__fpga_intern_copy` を足した)、`__fpga_ary_set` が受け手に send していた所。
 
 cloud の環境で要ったこと:
@@ -49,6 +54,6 @@ cloud の環境で要ったこと:
 ## 守ること
 
 - 説明は日本語で。CI は手で回す時だけ
-- merge は確かめてから。下限 (`fpga/v2/accept/*_min.txt`) は上げるだけ
+- merge は確かめてから。accept の合否は「範囲内の assert はどれも host と同じ」(2026-12-21 に件数の下限から変えた。[accept の方法](../../fpga-v2-accept-method.md))。範囲外にするなら scope.tsv (小さいヒープは scope_small.tsv) に理由ごと書き、rake が「passes now」と出した行は外す
 - 長い検査の数と所要時間は、計画と commit message に残す
 - `fpga/v2/inventory.tsv` と `fpga/v2/inventory/unmatched.tsv` は cloud で作る。Mac で作ると macOS の `Errno` の定数と `cc -E` の違いで中身が変わるので、Mac の版は commit していない
