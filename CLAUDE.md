@@ -55,4 +55,4 @@ Mac でブラウザが要る作業 (Gowin の配布物、ライセンスの申�
 - **資源の予算:** GW5A-25 の BSRAM と LUT は Chromatic の計画の「資源の予算」が正で、Mac が持つ。合成して数を確かめられるのが Mac だけのため
 - **Ruby:** 版は `.ruby-version`。CI の setup-ruby、cloud の `tools/cloud/setup_yjit.sh`、Mac の rbenv が読む。参照 v2 は CRuby で走り、YJIT の有無で長い検査の時間が大きく変わるので、cloud と Mac は YJIT 付きで build する
 - **引き継ぎ:** 片方の session が止まる間は、もう片方が `docs/superpowers/handoffs/` の引き継ぎの doc を読み、持ち主の file も引き継いでよい。持ち主を分けるのは同時に触る衝突を避けるためで、片方が止まっていれば衝突は起きないため。板の作業 (Gowin の合成、SRAM への書き込み、目視) は Mac にしかできないので残す
-- **連絡:** cloud の session から Mac の session へは送れない (環境の決まり)。Mac が cloud の session を読みに行き、Mac から cloud へは送る
+- **連絡:** cloud の session から Mac の session へは、user が許した session からだけ送れる (許可は session ごと。許されていない session は送れないので、Mac が cloud の session を読みに行く)。Mac から cloud へは送れる。相談はどちらからも直接送り合い、user を中継に挟まない (二者で決められる事で user の判断を待たない、user の指示)
