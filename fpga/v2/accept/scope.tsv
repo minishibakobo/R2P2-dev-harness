@@ -84,3 +84,4 @@ math-math	Math functions read every argument after a to_f that grows the stack	D
 array-ext-array	Array#intersection result shrunk from an element #hash	D42
 array-ext-array	Array set operations keep keys reachable from #hash alive	D116
 array-ext-array	Array set operations keep their results out of reach of ObjectSpace	D116
+metaprog-metaprog	Kernel#local_variables	D181

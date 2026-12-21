@@ -979,6 +979,10 @@ class Object
   def __fpga_search(c, sym)
     while c > 0
       e = __fpga_mt_get(__fpga_ld32(c + 12), sym) # L:C_MT
+      if e == 4 # L:MT_REMOVED ROM の表を引かずに親へ
+        c = __fpga_ld32(c + 8) # L:C_SUPER
+        next
+      end
       return e if e >= 0
       e = __fpga_mt_get(__fpga_ld32(c + 16), sym) # L:C_ROM
       return e if e >= 0
@@ -993,7 +997,7 @@ class Object
     while c > 0
       e = __fpga_mt_get(__fpga_ld32(c + 12), sym) # L:C_MT
       e = __fpga_mt_get(__fpga_ld32(c + 16), sym) if e < 0 # L:C_ROM
-      return e == 0 ? 0 : c if e >= 0
+      return e == 0 ? 0 : c if e >= 0 && (e == 4) == false # L:MT_REMOVED
       c = __fpga_ld32(c + 8) # L:C_SUPER
     end
     0
@@ -1181,7 +1185,12 @@ module Kernel
 
   # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_f_public_send
   def public_send(name, *args, **kw, &blk)
-    __fpga_send_missing_check(self, __fpga_obj_to_sym(name))
+    sym = __fpga_obj_to_sym(name)
+    __fpga_send_missing_check(self, sym)
+    vis = __fpga_and(__fpga_search(__fpga_addr(__fpga_class_of(self)), sym), 3) # L:VIS_MASK send_method の pub (無いメソッドは 0 で method_missing へ)
+    unless vis == 0 # L:VIS_PUBLIC `public_send` rejects private and protected methods unconditionally (vis_error)
+      __fpga_no_method_error_recv(sym, self, args, "%s method '%n' called for %T", [vis == 1 ? "private" : "protected", __fpga_mkval(4, sym), self]) # L:VIS_PRIVATE L:TAG_SYM
+    end
     __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, false, __fpga_h_size(__fpga_addr(kw)) > 0 ? kw : nil) # L:TAG_SYM send_method の mrb_obj_to_sym
   end
 
@@ -1674,7 +1683,7 @@ class Object
         h = __fpga_mt_new
         __fpga_st32(c + 12, h) # L:C_MT
       end
-      __fpga_mt_set(h, mid, 0) # tombstone.func = NULL
+      __fpga_mt_set(h, mid, 4) # L:MT_REMOVED tombstone.func = NULL (MRB_MT_REMOVED_P)
     end
     __fpga_name_error(mid, "method '%n' not defined in %C", [__fpga_mkval(4, mid), __fpga_obj(c)]) unless found # L:TAG_SYM
     __fpga_mcache_clear_id(mid) # mc_clear_by_id

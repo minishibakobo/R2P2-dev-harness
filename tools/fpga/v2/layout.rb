@@ -355,6 +355,10 @@ module FpgaV2
     MT_HEAD  = 12
     MT_ENTRY = 8
     MT_EMPTY = 0xFFFF_FFFF
+    # remove_method が実行時の表に置く印 (MRB_MT_REMOVED_P: ROM の表を引かず、親へ進む)。undef は値 0 (MRB_METHOD_UNDEF_P: 親もたどらない)。
+    # Proc の番地は 8 の倍数なので 4 は Proc と重ならない
+    # C: include/mruby/class.h MRB_MT_REMOVED_P
+    MT_REMOVED = 4
     # メソッド表の値の下位 2bit は可視性 (Proc の番地は 8 の倍数)。mruby の MRB_METHOD_VISIBILITY
     # C: src/class.c MRB_METHOD_PRIVATE_FL (D05)
     VIS_PUBLIC = 0
