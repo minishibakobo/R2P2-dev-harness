@@ -220,7 +220,13 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      - range 2 件、array・basicobject 各 1 件: NoMemoryError
      - fiber 1 件: SystemStackError の前に NoMemoryError
    - 範囲外で両方 OK になる assert は 1 件 (array-ext の「Array#intersection result shrunk from an element #hash」、D42)。rake が外せる印を出す
-   - 次: gcov で host の mruby の C の行と分岐の範囲を測る
+   - 合否を変えた 926bb09 で accept_test と gem_accept_test が通った
+23. (2026-12-21、cloud) `rake fpga:v2:gcov` を足した。host の C にテストが届いた範囲を gcov で測る
+   - 結果: C の行 68.4%、分岐 53.5% (mruby 本体は 72.9%、55.9%)
+   - 写し元の C にテストが届かない firmware の def が 113 個ある
+   - 数の内訳は [accept の方法](../../fpga-v2-accept-method.md) の「最初の測定」
+   - 所要時間: gcov 付きの VM の build が約 6 分、測定が 9.5 秒
+   - 次: mruby-pack の test を accept に入れる (届かない def の 43 個が pack.c)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
