@@ -204,6 +204,9 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - stack と ci の並びは固定 (4,096 値と 256 フレーム)、終わった fiber の stack は GC が返す、C の関数の中からの resume は NotImplementedError (D182)
    - fiber の test: fiber 26、fiber2 6 が全部 host と同じ (2 本並べて 1 分 2 秒)。D175 の印から Fiber を外し、Fiber だけを使う 3 件 (hash-ext、enum-ext、math) を範囲に戻した: 全部 host と同じ (2 分 26 秒)
    - 残り: Enumerator と enum-lazy (mrblib だけ、Fiber に依る)。D142 の task の中の fiber の 5 件 (時間切れで譲る task の中の fiber、`$t_norun`) はまだ走らせない
+20. (2026-12-21、cloud) Enumerator と enum-lazy を像に入れた (mrblib だけ)。段 3 の gem はこれで全部入った
+   - Enumerator#next の fiber の中で、`__send__` が呼んだ each のフレームに cci が付き、Fiber.yield が "can't cross C function boundary" で止まった。C の send と instance_eval の類は VM の中で呼ぶので境目が無い。`fiber_check_cfunc` はこれらの firmware の def が呼んだフレームの cci を数えない (D184。C と同じく ci を置き換える send の道は後で)
+   - enumerator 52、enum-lazy 13、enum-ext 44 が全部 host と同じ (3 本並べて 1 分 29 秒、enum-ext だけで 1 分 19 秒)。D175 (像に無い gem) は無くなったので、範囲外の理由と scope.tsv の行を消した
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
