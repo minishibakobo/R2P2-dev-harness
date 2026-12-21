@@ -690,6 +690,7 @@ math.rb Object#__fpga_math_log1p	mrbgems/mruby-math/src/math.c math_log1p	arena_
 math.rb Object#__fpga_math_log2	mrbgems/mruby-math/src/math.c math_log2	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 math.rb Object#__fpga_math_sqrt	mrbgems/mruby-math/src/math.c math_sqrt	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 module.rb BasicObject#instance_eval	src/vm.c mrb_obj_instance_eval	barrier free realloc	arena_restore arena_save barrier free realloc	
+module.rb BasicObject#instance_exec	mrbgems/mruby-object-ext/src/object.c obj_instance_exec	barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 module.rb Kernel#lambda	src/proc.c proc_lambda		arena_restore arena_save barrier free realloc	
 module.rb Module#__fpga_const_defined_sym	src/class.c const_defined_sym	arena_restore arena_save protect	arena_restore arena_save barrier free protect realloc	
 module.rb Module#__fpga_const_get_sym	src/class.c const_get_sym	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	

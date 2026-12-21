@@ -903,6 +903,17 @@ numeric-ext-numeric	Integer.sqrt	mruby-math mruby-numeric-ext
 numeric-ext-numeric	Integer#bit_length	mruby-numeric-ext
 object	Object	-
 object	Object superclass	-
+object-ext-nil	NilClass#to_a	-
+object-ext-nil	NilClass#to_f	-
+object-ext-nil	NilClass#to_h	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
+object-ext-nil	NilClass#to_i	-
+object-ext-object	Object#instance_exec	mruby-object-ext
+object-ext-object	Object#tap	mruby-object-ext
+object-ext-object	instance_exec on primitives with class and module definition	mruby-object-ext
+object-ext-object	argument forwarding via instance_exec	mruby-object-ext
+object-ext-object	argument forwarding via instance_exec from c	-
+object-ext-object	a `def` in a block given to instance_exec adds to the receiver	picoruby-irq picoruby-picooptparse
+object-ext-object	a `def` in a method written in a block given to instance_exec adds to the receiver	picoruby-irq picoruby-picooptparse
 objectspace-objectspace	ObjectSpace.count_objects	mruby-objectspace
 objectspace-objectspace	ObjectSpace.each_object	mruby-objectspace
 objectspace-objectspace	Check class pointer of ObjectSpace.each_object.	mruby-objectspace

@@ -174,6 +174,9 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - stress[inc]: boot と 11 本が ok (2 分 11 秒)
    - `tools/fpga/v2/*_test.rb` 13 本: 全部通った (重い物は softfloat 19 分 20 秒、ref 12 分 18 秒、gc 10 分 24 秒、math 5 分 13 秒)
    - 途中の b9f8e96 (objectspace だけ) の accept は範囲内 1,360 が全部同じ (19 分 51 秒、ほかの検査と同時に回した時間)
+13. (2026-12-21、cloud) 段 2 の残り (handoff の 4.): host で OK のある gem の test のうち accept に無い物を回した (2 本並べて 2 分 14 秒)。metaprog 13 / 45、object-ext の nil 1 / 4 と object 2 / 7、proc-ext 9 / 16、sprintf 27 / 36 が host と同じ
+   - object-ext の C (NilClass#to_f、to_h、to_i、BasicObject#instance_exec) を写して accept に入れた (nil 4 / 4、object 7 / 7)。instance_exec はキーワードもブロックへ渡す (`__fpga_invoke` の kdict)
+   - proc-ext の Proc#parameters は irep の lv (局所変数の名前) を読むが、像の irep は lv を持たない (layout.rb の I_*)。入れるには像の形を変える
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

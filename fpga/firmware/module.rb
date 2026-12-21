@@ -188,6 +188,17 @@ class BasicObject
     c = __fpga_singleton_class_ptr(self)
     __fpga_eval_under(self, blk, c)
   end
+
+  # 引数をそのままブロックへ渡す instance_eval (mrb_object_exec は ci の target_class を特異クラスにして、ブロックを self で回す)
+  # キーワードもそのまま渡す (C は ci の窓をそのまま mrb_exec_irep へ)。受けた **kw が空なら渡さない
+  # C: mrbgems/mruby-object-ext/src/object.c obj_instance_exec
+  def instance_exec(*args, **kw, &blk)
+    __fpga_raise(ArgumentError, "no block given") if __fpga_tag(blk) == 0 # L:TAG_NIL mrb_object_exec
+    p = __fpga_addr(blk)
+    e = __fpga_proc_env(p)
+    mid = e > 0 ? __fpga_mkval(4, __fpga_ld32(e + 16)) : nil # L:TAG_SYM L:E_MID yield_with_attr と同じ
+    __fpga_invoke(self, p, args, nil, mid, __fpga_obj(__fpga_singleton_class_ptr(self)), __fpga_h_size(__fpga_addr(kw)) > 0 ? kw : nil, true)
+  end
 end
 
 module Kernel

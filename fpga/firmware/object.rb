@@ -412,6 +412,21 @@ class NilClass
     []
   end
 
+  # C: mrbgems/mruby-object-ext/src/object.c nil_to_h
+  def to_h
+    __fpga_hash_new
+  end
+
+  # C: mrbgems/mruby-object-ext/src/object.c nil_to_i
+  def to_i
+    0
+  end
+
+  # C: mrbgems/mruby-object-ext/src/object.c nil_to_f
+  def to_f
+    0.0
+  end
+
   # frozen の空文字列 (mrb_str_new_frozen)。MRB_STR_CODERANGE の印は持たない (string.rb の utf8 の検査は毎回歩く)
   # C: src/object.c mrb_nil_to_s
   def to_s
