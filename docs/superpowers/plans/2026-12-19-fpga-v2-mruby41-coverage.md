@@ -191,6 +191,13 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - stress[inc]: boot と 11 本が ok (2 分 18 秒)
    - `tools/fpga/v2/*_test.rb` 13 本: 全部通った (softfloat 20 分 17 秒、ref 13 分 50 秒、gc 10 分 49 秒、math 5 分 37 秒)
    - 途中の 7a7a910 (object-ext と sprintf だけ) の accept は範囲内 1,441 が全部同じ、小さいヒープは 1,352 (ほかの検査と同時に回した時間で 21 分 33 秒と 27 分 23 秒)
+18. (2026-12-21、cloud) Fiber の設計 (写す前に決めたこと):
+   - C の VM の道 (`fiber_switch` の vmexec が偽) をそのまま写す。resume、transfer、Fiber.yield は firmware の def (C の関数の写し)。C ではこれらが `mrb->c` を差し替えて戻り、VM の OP_SEND の C の関数の後 (`!ci->u.keep_context`) が新しい context の一番上の ci へ値を置いて cipop する。新しい context の一番上の ci は、その context が前に切り替えた時の C の関数 (resume か yield) の ci
+   - 参照 (と回路) に primitive を 1 つ足す: `__fpga_ctx_return(v)`。回路の context を `mrb->c` (firmware が `fiber_switch_context` で置く) に移し、その context の一番上の ci から v で戻る (OP_RETURN と同じ)。呼んだ firmware のフレームは元の context の一番上に残り、次にその context へ切り替わった時に同じ primitive で v を返して戻る
+   - 作ったばかりの fiber は C と同じく cibase の上に dummy の ci を積む (`init_fiber` の `ci[1] = ci[0]`)。dummy から戻ると cibase (ブロックの頭) から走る
+   - fiber の終わり: cibase から戻る (参照の `ret_base`) と、C の L_RETURN の fiber の道のとおり TERMINATED にして `mrb->c = c->prev`、prev の一番上の ci (resume の firmware のフレーム) から値で戻る。例外が cibase を越える時も prev で上げ直す
+   - context は task と同じ mrb_context の形 (layout.rb の CTX_*)。stack と ci の並びは task と同じく固定の大きさで確保し、伸ばさない (D140 と同じ形の乖離。大きさは fiber 用に小さく決める)。GC は MRB_TT_FIBER の物から `mark_context` (prev の鎖も) を辿る
+   - C の関数の中からの resume (`ci->cci > 0`、C の vmexec の道) は後で写す。それまでは FiberError ではなく止める (参照の Error) ので、test が通らないことで見える
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
