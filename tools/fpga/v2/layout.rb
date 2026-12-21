@@ -582,6 +582,31 @@ module FpgaV2
     TASK_CREATED = 0
     # C: include/mruby.h MRB_TASK_STOPPED
     TASK_STOPPED = 5
+    # mrb_context の status の Fiber の値 (mruby.h の enum mrb_fiber_state)
+    # C: include/mruby.h mrb_fiber_state
+    FIBER_CREATED     = 0
+    FIBER_RUNNING     = 1
+    FIBER_RESUMED     = 2
+    FIBER_SUSPENDED   = 3
+    FIBER_TRANSFERRED = 4
+    FIBER_TERMINATED  = 5
+    # RFiber (object.h): 見出しの後に context の番地。Fiber.current が持ち主でない context (root か task) に作った物の印
+    # C: include/mruby/object.h RFiber
+    FB_CXT = 8
+    # MRB_FL_FIBER_BORROWED (1 << 0) を見出しの語の H_FLAGS_SHIFT の上に
+    # C: include/mruby/object.h MRB_FL_FIBER_BORROWED
+    FIBER_BORROWED = 4096
+    # fiber の context は mrb_context の後ろに、その fiber の根の context (作った時に走っていた task か root の context、D183) を持つ
+    # C: none (D183)
+    FIBER_CTX_ROOT = 36
+    # mrb_context の base_level (fiber を重ねた呼び出しの深さ、mrb_vm_context_nest)。task の context は持たない (0)
+    # C: include/mruby.h mrb_context
+    FIBER_CTX_BASE_LEVEL = 40
+    FIBER_CTX_SIZE = 44
+    # fiber の context の stack (値の数) と ci の並び (数) は固定の大きさで確保し、伸ばさない (D182)
+    # C: none (D182)
+    FIBER_STACK_VALUES = 4096
+    FIBER_CI_FRAMES    = 256
     # C: mrbgems/mruby-task/include/task.h MRB_TASK_STATUS_DORMANT
     TASK_STATUS_DORMANT   = 0
     TASK_STATUS_READY     = 2

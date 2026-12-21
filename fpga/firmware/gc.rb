@@ -478,6 +478,13 @@ class Object
       len = __fpga_ld32(obj + 8) # L:A_LEN
       __fpga_gc_mark_values(__fpga_ld32(obj + 16), len) # L:A_PTR
       children += len
+    elsif tt == 21 # L:TT_FIBER
+      c = __fpga_ld32(obj + 8) # L:FB_CXT
+      if c > 0 && (__fpga_ld32(c + 28) == 5) == false # L:CTX_STATUS L:FIBER_TERMINATED
+        __fpga_mark_context(c)
+        ci = __fpga_ld32(c + 12) # L:CTX_CI
+        children += __fpga_shr(ci - __fpga_ld32(c + 16), 6) + 1 if __fpga_ld32(c + 16) > 0 # L:CTX_CIBASE mark closure (CI_SIZE の 64 は 6 bit)
+      end
     elsif tt == 12 # L:TT_HASH
       children += __fpga_gc_mark_iv(obj)
       children += __fpga_gc_mark_hash(obj)
@@ -995,6 +1002,8 @@ class Object
       __fpga_free(__fpga_ld32(obj + 12)) # L:BT_LOCATIONS (irep は参照の数を数えない、D130)
     elsif tt == 30 # L:TT_SVAR
       __fpga_free(__fpga_ld32(obj + 8)) # L:SV_SLOTS
+    elsif tt == 21 # L:TT_FIBER
+      __fpga_fiber_free(obj)
     end
     if __fpga_image(1111) > 0 # L:IMG_gc_stress MRB_GC_STRESS && MRB_DEBUG (D87)
       __fpga_fill(obj, 255, 64) # L:SLOT memset(obj, -1, sizeof(RVALUE))

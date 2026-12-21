@@ -479,6 +479,12 @@ false	FalseClass#&	-
 false	FalseClass#^	-
 false	FalseClass#to_s	-
 false	FalseClass#|	-
+fiber-fiber	symbol GC keeps the symbols a suspended fiber holds	mruby-enumerator mruby-fiber mruby-proc-ext mruby-task picoruby-midibase-mml picoruby-sandbox
+fiber-fiber	Fiber instance variables	mruby-enumerator mruby-fiber mruby-proc-ext mruby-task picoruby-midibase-mml picoruby-sandbox
+fiber-fiber	Fiber[] and Fiber[]=	mruby-fiber mruby-task picoruby-midibase-mml picoruby-sandbox
+fiber-fiber	Fiber.new(storage:)	mruby-fiber mruby-task picoruby-midibase-mml picoruby-sandbox
+fiber-fiber	Fiber#storage and Fiber#storage=	mruby-fiber mruby-task
+fiber-fiber	call level limit counts nested fibers	mruby-enumerator mruby-fiber mruby-proc-ext mruby-task picoruby-midibase-mml picoruby-sandbox
 gc	GC.enable	-
 gc	GC.disable	-
 gc	GC heap region smaller than the alignment padding	-

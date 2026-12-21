@@ -692,11 +692,16 @@ module FpgaV2
     # フレームを積む。呼んだ側は ret_pc から続ける。dst は結果を置く呼んだ側のレジスタ (nil は呼ばれた側の R0 = 呼んだ側の R[a])
     # vis は def の既定の可視性 (一番外は private、ほかは public。mruby の MRB_CI_VISIBILITY)
     # via: :send (名前で呼んだ、C の mrb_funcall に当たる)、:yield (ブロック、mrb_yield)、:run (mrb_vm_run)。R1 の protect を決める
+    # vm.c の CI_LEVEL: context の ci の数と、fiber の context の base_level (重ねた fiber の深さ)
+    def ci_level(ci)
+      (ci - r32(@ctx + CTX_CIBASE)) / CI_SIZE + (fiber_ctx?(@ctx) ? r32(@ctx + FIBER_CTX_BASE_LEVEL) : 0)
+    end
+
     def push_frame(pr, a, n, kind:, mid:, ret_pc:, resume: nil, dst: nil, tclass: nil, via: :send)
       ci = @f.addr + CI_SIZE
       # vm.c の cipush: ci の数が MRB_CALL_LEVEL_MAX に届いたら mrb->stack_err を上げる (罠は上げるための余りの枠を使う)
       # firmware (像の中の Proc) のフレームからの呼び出しは数えない (上げる途中の firmware が同じ罠に入らないため)
-      if kind != :trap && (ci - r32(@ctx + CTX_CIBASE)) / CI_SIZE >= MRB_CALL_LEVEL_MAX && @f.proc >= @heap_start
+      if kind != :trap && ci_level(ci) >= MRB_CALL_LEVEL_MAX && @f.proc >= @heap_start
         @pc_next = ret_pc
         return trap_call("__fpga_op_stack_err", [], above: a + wlen(n) + 2)
       end
@@ -1038,6 +1043,10 @@ end
     # TASK_STOP、arena を mrb_vm_exec の ai に戻し、__fpga_vm_exec を呼んだ firmware のフレームへ値を返す
     def ret_base(v)
       raise Halt if @ctx == r32(ROOT_C_AT)
+      if fiber_ctx?(@ctx) # vm.c の L_RETURN の fiber_terminate (task の context は下)
+        arena_restore(activation_ai(@f.addr))
+        return fiber_end(v)
+      end
 
       w32(@ctx + CTX_STATUS, TASK_STOPPED)
       arena_restore(activation_ai(@f.addr))
@@ -1129,6 +1138,11 @@ end
       prev = r32(@ctx + CTX_PREV)
       raise Error, "leaving mrb_vm_exec of a context with no prev" if prev.zero?
 
+      continue_ctx(prev, v)
+    end
+
+    # context c の一番上の ci (SEND で待っている firmware のフレーム) の R[a] に v を置いて、次の命令から続ける
+    def continue_ctx(prev, v)
       @ctx = prev
       @stbase = r32(prev + CTX_STBASE)
       @stend = r32(prev + CTX_STEND)
@@ -1138,6 +1152,55 @@ end
       @f.pc = i.next_pc
       @jumped = true
       @ai = activation_ai(@f.addr)
+    end
+
+    # Fiber の切り替え (計画の 18.): firmware の resume / transfer / yield が fiber_switch_context で mrb->c を置いてから呼ぶ。
+    # C は C の関数が mrb->c を差し替えて戻り、OP_SEND の C の関数の後 (!ci->u.keep_context) が新しい context の一番上の ci から値で戻る。
+    # ここはその一番上の ci (前に切り替えた firmware のフレーム、__fpga_ctx_switch の SEND で待つ) の R[a] に v を置いて続ける。
+    # 呼んだ firmware のフレームは元の context の一番上で SEND のまま待つ。mode 0: 続ける、1: 作ったばかりの fiber の ci を頭から走らせる、
+    # 2: 一番上の ci の所で v (例外) を上げる (cibase を越えた例外を prev で上げ直す、vm.c の L_RAISE の fiber の道)
+    def ctx_switch(v, mode)
+      c = r32(IMG_C_AT)
+      raise Error, "__fpga_ctx_switch to the context it already runs" if c == @ctx
+
+      @stats[:ctx_switch] += 1
+      return continue_ctx(c, v) if mode.zero?
+
+      @ctx = c
+      @stbase = r32(c + CTX_STBASE)
+      @stend = r32(c + CTX_STEND)
+      @f = Ci.new(self, r32(c + CTX_CI))
+      @jumped = true
+      if mode == 1
+        @ai = arena_idx
+        w32(r32(c + CTX_CIBASE) + CI_AI, @ai + 1)
+        return
+      end
+      @ai = activation_ai(@f.addr)
+      @pc_next = @f.pc
+      trap_call("__fpga_exc_raise", [v])
+    end
+
+    # fiber の context (RFiber を持ち、Fiber.current が借りた物でない)。task の context は持たないか借りた物
+    def fiber_ctx?(c)
+      fib = r32(c + CTX_FIB)
+      !fib.zero? && (r32(fib + H_FLAGS) & FIBER_BORROWED).zero?
+    end
+
+    # vm.c の fiber_terminate (stack と ci の解放は GC が Fiber の物を返す時、D182) と、その後の L_RETURN: prev の context の一番上の
+    # ci (resume の firmware のフレーム) へ値を返す
+    def fiber_end(v)
+      c = @ctx
+      w32(c + CTX_STATUS, FIBER_TERMINATED)
+      prev = r32(c + CTX_PREV)
+      if prev.zero?
+        prev = r32(c + FIBER_CTX_ROOT) # mrb->root_c の代わりに fiber の根 (D183)
+      else
+        w32(c + CTX_PREV, 0)
+      end
+      w32(IMG_C_AT, prev)
+      w32(prev + CTX_STATUS, FIBER_RUNNING)
+      continue_ctx(prev, v)
     end
 
     # RETURN_IF_TASK_STOPPED の条件: task の context で、(switching かつ例外が飛んでおらず ObjectSpace を回しておらず C の関数の中でない)
@@ -1259,6 +1322,7 @@ end
             return unwind_ret(args[0][1], args[1])
           when "__fpga_run" then return run_irep(args[0][1], args[1], a) # (proc, self): Proc は firmware が作る (load.c の mrb_load_exec)
           when "__fpga_vm_exec" then return vm_exec(args[0][1], args[1][1]) # (proc, pc): 今の mrb->c の ci から (vm.c の mrb_vm_exec)
+          when "__fpga_ctx_switch" then return ctx_switch(args[0], args[1][1]) # (v, mode): mrb->c の context へ (Fiber、計画の 18.)
           when "__fpga_exec_irep" then return exec_irep(args[0], args[1][1], args[2], args[3], a) # (self, proc, args の配列, blk): vm.c の mrb_exec_irep
           when "__fpga_obj_alloc" # (tt, cls): 枠を 1 つ。速い道に乗らなければ primitive ごと firmware の mrb_obj_alloc_core へ
             no_alloc_while_collecting!
