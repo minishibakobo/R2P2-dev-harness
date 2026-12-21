@@ -143,6 +143,15 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 頼る C も今の版に写し直した: `mrb_str_len_to_integer` と `mrb_str_len_to_dbl` の badcheck の道 (firmware は止まっていた。sprintf の `%d` に文字列を渡す道も同じ)、MRB_INT_MIN の後の数字の見方、`mrb_exc_backtrace` (packed の backtrace は残し、文字列の配列は `__backtrace__` に置く)、`mrb_type_convert` と `mrb_type_convert_check` の一般の形
    - 像: Thread、Thread::Backtrace、Thread::Backtrace::Location を CORE に (Location は MRB_UNDEF_ALLOCATOR、`new` は init で undef)。firmware のトップレベルの `class A::B::C` (GETMCNST) を読めるようにした
    - kernel-ext の test (`kernel-ext-kernel`): 24 が全部 host と同じ (72.9 秒)。頼る file (string、float、kernel、math-math、exception、string-ext-numeric) も全部同じ (7 file で 7 分 14 秒)
+7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
+
+   | gem | C | mrblib | test | host で OK | メモ |
+   |---|---|---|---|---|---|
+   | mruby-objectspace | 187 | 0 | 270 | 12 | heap を辿る (`each_object`、`count_objects`)。GC の firmware の上に書ける |
+   | mruby-errno | 340 | 50 | 75 | 13 | Errno の定数は host の OS で変わる (inventory は cloud で作る、handoff の「守ること」) |
+   | mruby-data | 727 | 35 | 276 | 21 | |
+   | mruby-fiber | 740 | 0 | 523 | 25 | D132。Fiber の context は task の context (D140) と同じ形。入れば D175 と D142 の一部を範囲に戻せる |
+   | mruby-enumerator、mruby-enum-lazy | 0 | 861、433 | 664、114 | 52、13 | mrblib だけ。Fiber に依る |
 
 ## cloud の Ruby (YJIT)
 

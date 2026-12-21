@@ -25,6 +25,21 @@
 4. **段 2 の測定の残りの file:** `fpga/v2/inventory/mruby_gem_tests.tsv` のうち、まだ accept に無い file (encoding/string、pack、kernel-ext ほか)。gem を写した後に足す
 5. **synth_test:** `tools/fpga/synth_test.rb` の `test_adder_depth_is_the_depth_unit` が Mac で落ちる (FF が 0)。変更の前の main でも落ちるので今日の変更とは関係ない。cloud の yosys で通るかを見る
 
+## cloud の session でしたこと (2026-12-21)
+
+branch `claude/r2p2-dev-harness-handoff-yc5np8`。数と所要時間はカバー率の計画の「次の一手」の 4.〜6. と commit message にある。
+
+| 次にやること | どうなったか |
+|---|---|
+| 1. 小さいヒープと stress | main (347e4eb) で `accept[,0,small]` が 889 → 1,204 (1,204.1 秒)、下限を 1,204 に。届かない 89 件は queue と task (D140) と NoMemoryError の 3 件。`stress[inc]` は boot と 11 本が全部 ok (124.7 秒) |
+| 2. 段 3 | math (D176、musl の libm の写し) と kernel-ext を入れた。どちらの test も範囲内が全部 host と同じ。残りは data / errno / objectspace、fiber、enumerator / enum-lazy |
+| 5. synth_test | cloud (Yosys 0.33) では `tools/fpga/synth_test.rb` の 6 件が全部通る (61 秒)。Mac だけ落ちるので、Mac の yosys の版の違いと見ている (Mac では未調査) |
+
+cloud の環境で要ったこと:
+- Ruby は `bash tools/cloud/setup_yjit.sh` で 4.0.10 (YJIT) を入れる (この session では約 2 分)。この session の環境 (Default) の setup script は 3.3.6 を入れる古い物で、環境「R2P2-dev-harness」の setup script は見えなかった
+- `LANG=C.UTF-8` が無いと、firmware_test ほか日本語の注釈を読む道具が US-ASCII で落ちる
+- 長い検査は別の git worktree (vendor と build を main checkout への symlink で共有) で `ruby tools/fpga/rake_built.rb` で回す。作業中の checkout で回すと、途中で書き換えた firmware を読んで止まる (一度そうなった)
+
 ## 守ること
 
 - 説明は日本語で。CI は手で回す時だけ
