@@ -22,3 +22,8 @@ picoruby-yaml	YAMLPsychAPITest#*	D106
 picoruby-yaml	YAMLTest#test_load_file	D106
 picoruby-time	TimeTest#test_now_is_reasonably_recent	D160
 picoruby-regexp	RegexpBackrefTest#test_backtracking_limit_raises	D116
+picoruby-machine	SignalTest#test_sigint_is_caught_while_a_proc_is_trapped	D110
+picoruby-machine	SignalTest#test_trapped_sigint_runs_during_sleep	D110
+picoruby-machine	SignalTest#test_trapped_sigint_runs_during_a_busy_loop	D110
+picoruby-machine	SignalTest#test_exception_from_a_sigint_handler_reaches_the_main_program	D110
+picoruby-machine	SignalTest#test_main_program_waits_while_the_handler_runs	D110

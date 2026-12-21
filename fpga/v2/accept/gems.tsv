@@ -1044,6 +1044,34 @@ objectspace-objectspace	ObjectSpace.each_object does not reach the string Range#
 objectspace-objectspace	ObjectSpace.each_object does not change a constant path under its walk	mruby-objectspace
 objectspace-objectspace	mrb_gc_register counts its registrations	-
 objectspace-objectspace	ObjectSpace does not reach what refinements keep	mruby-objectspace mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+pack-pack	pack("m")	mruby-pack
+pack-pack	unpack("m") unpadded base64	mruby-pack
+pack-pack	pack("M")	mruby-pack
+pack-pack	pack("u")	mruby-pack
+pack-pack	pack("B/b")	-
+pack-pack	pack("H")	-
+pack-pack	pack("C")	-
+pack-pack	pack("a")	mruby-pack
+pack-pack	pack("A")	mruby-pack
+pack-pack	issue #1	mruby-pack
+pack-pack	pack float	-
+pack-pack	pack double	-
+pack-pack	unpack a NaN that signals	mruby-pack
+pack-pack	pack/unpack "i"	mruby-pack
+pack-pack	pack/unpack "I"	mruby-pack
+pack-pack	pack/unpack "w"	mruby-pack
+pack-pack	pack/unpack "U"	mruby-pack
+pack-pack	pack("U") with a value past U+10FFFF	mruby-pack
+pack-pack	pack("U") with a UTF-16 surrogate	mruby-pack
+pack-pack	unpack("U") over every lead byte	mruby-pack
+pack-pack	unpack("U") on either side of each bound on the second byte	mruby-pack
+pack-pack	unpack("U") of a sequence cut short	mruby-pack
+pack-pack	unpack1	mruby-pack
+pack-pack	unpack1 reads no further than its first value	mruby-pack
+pack-pack	unpack of a fixed size directive past the end	mruby-pack
+pack-pack	pack and unpack of an unsigned value past mrb_int	mruby-pack
+pack-pack	unpack gives bytes for a, A, Z, m, M and u	mruby-pack
+pack-pack	pack gives bytes unless only U, m, M and u are used	mruby-pack
 platform	MRUBY_PLATFORM	-
 platform	MRUBY_PLATFORM is a cpu-os pair	-
 proc	Proc	-

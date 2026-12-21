@@ -649,6 +649,9 @@ kwargs.rb Object#__fpga_op_KEYEND	src/vm.c OP_KEYEND		arena_restore arena_save b
 kwargs.rb Object#__fpga_op_KEY_P	src/vm.c OP_KEY_P		arena_restore arena_save barrier free realloc	
 kwargs.rb Object#__fpga_op_enter_kw	src/vm.c vm_op_enter	barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 kwargs.rb Object#__fpga_op_kwpack	src/vm.c hash_new_from_regs	barrier realloc	arena_restore arena_save barrier free realloc	
+machine.rb Machine._sleep_gpio	picoruby-machine/src/mruby/machine.c mrb_s__sleep_gpio		arena_restore arena_save barrier free realloc	
+machine.rb Machine._sleep_timer	picoruby-machine/src/mruby/machine.c mrb_s__sleep_timer		arena_restore arena_save barrier free realloc	
+machine.rb Object#__fpga_machine_sleep_raise_unless_ok	picoruby-machine/src/mruby/machine.c machine_sleep_raise_unless_ok		arena_restore arena_save barrier free realloc	
 math.rb Math#acos	mrbgems/mruby-math/src/math.c math_acos	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 math.rb Math#acosh	mrbgems/mruby-math/src/math.c math_acosh	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 math.rb Math#asin	mrbgems/mruby-math/src/math.c math_asin	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
