@@ -824,8 +824,85 @@ class Object
     k + 2
   end
 
-  # buf に書いた長さを返す。firmware が呼ぶのは mrb_float_to_str の 'g' と prec -2 (一番短い形) だけで、
-  # 桁の数を決める 'e' 'f' 'g' (fixed_width) の道は写していない (止まる)
+  # n 桁に丸めた d * 10^p。[d, p] を返す (d は 10^18 程度。途中の u は 2^63 を越え得るので符号無しで扱う)
+  # C: src/fp_uscale.c fixed_width
+  def __fpga_fixed_width(f, n)
+    m = __fpga_unpack64_m(f)
+    e = __fpga_unpack64_e(f)
+    p = n - 1 - __fpga_log10_pow2(e + 63)
+    u = __fpga_uscale(m, p, 0 - (e + __fpga_log2_pow10(p) + 3)) # prescale(e, *p, log2_pow10(*p))
+    d = __fpga_ur_round(u)
+    unless __fpga_u64_lt(d, __fpga_uint64_pow10(n)) # *d >= uint64_pow10[n]
+      q = __fpga_u64_shr(u, 1) / 5 # ur_div(u, 10) の u / 10
+      r = __fpga_u64_sub(u, q * 10)
+      d = __fpga_ur_round(__fpga_or(__fpga_or(q, __fpga_and(u, 1)), r == 0 ? 0 : 1))
+      p -= 1
+    end
+    [d, 0 - p]
+  end
+
+  # 固定の小数点の形 (整数の部分、'.'、prec 桁の小数)。書いた後の番地を返す
+  # C: src/fp_uscale.c emit_fixed
+  def __fpga_emit_fixed(s, digs, nd, exp, prec, alt_form)
+    if exp < 0
+      __fpga_st8(s, 48) # '0'
+      s += 1
+    else
+      i = 0
+      while i <= exp && i < nd
+        __fpga_st8(s, __fpga_ld8(digs + i))
+        s += 1
+        i += 1
+      end
+      while i <= exp
+        __fpga_st8(s, 48)
+        s += 1
+        i += 1
+      end
+    end
+    if prec > 0 || alt_form
+      __fpga_st8(s, 46) # '.'
+      s += 1
+      if exp < 0
+        zeros = 0 - (exp + 1)
+        i = 0
+        while i < zeros && i < prec
+          __fpga_st8(s, 48)
+          s += 1
+          i += 1
+        end
+        frac_avail = prec - zeros
+        i = 0
+        while i < frac_avail && i < nd
+          __fpga_st8(s, __fpga_ld8(digs + i))
+          s += 1
+          i += 1
+        end
+        while i < frac_avail
+          __fpga_st8(s, 48)
+          s += 1
+          i += 1
+        end
+      else
+        frac_avail = nd - exp - 1
+        frac_avail = 0 if frac_avail < 0
+        i = 0
+        while i < frac_avail && i < prec
+          __fpga_st8(s, __fpga_ld8(digs + exp + 1 + i))
+          s += 1
+          i += 1
+        end
+        while i < prec
+          __fpga_st8(s, 48)
+          s += 1
+          i += 1
+        end
+      end
+    end
+    s
+  end
+
+  # buf に書いた長さを返す。f は double のビットの並び (D50)
   # C: src/fp_uscale.c mrb_format_float
   def __fpga_format_float(f, buf, buf_size, fmt, prec, sign)
     s = buf
@@ -852,89 +929,258 @@ class Object
       s += 1
     end
     buf_remaining -= s - buf
-    uc = __fpga_and(fmt, 32)
-    if __fpga_f64_inf_p(f)
-      __fpga_st8(s, __fpga_xor(73, uc)) # 'I'
-      __fpga_st8(s + 1, __fpga_xor(78, uc)) # 'N'
-      __fpga_st8(s + 2, __fpga_xor(70, uc)) # 'F'
-      __fpga_st8(s + 3, 0)
-      return s + 3 - buf
-    end
-    if __fpga_f64_nan_p(f)
-      __fpga_st8(s, __fpga_xor(78, uc)) # 'N'
-      __fpga_st8(s + 1, __fpga_xor(65, uc)) # 'A'
-      __fpga_st8(s + 2, __fpga_xor(78, uc)) # 'N'
-      __fpga_st8(s + 3, 0)
+    if __fpga_f64_inf_p(f) || __fpga_f64_nan_p(f) # !isfinite(f)
+      uc = __fpga_and(fmt, 32)
+      inf = __fpga_f64_inf_p(f)
+      __fpga_st8(s, __fpga_xor(inf ? 73 : 78, uc)) # 'I' か 'N'
+      __fpga_st8(s + 1, __fpga_xor(inf ? 78 : 65, uc)) # 'N' か 'A'
+      __fpga_st8(s + 2, __fpga_xor(inf ? 70 : 78, uc)) # 'F' か 'N'
+      __fpga_st8(s + 3, 0) # done
       return s + 3 - buf
     end
     use_shortest = prec == -2
     prec = 6 if prec < 0
-    e_char = __fpga_or(69, __fpga_and(fmt, 32)) # 'E'
+    e_char = __fpga_or(69, __fpga_and(fmt, 32)) # 'E' | (fmt & 0x20)
     fmt = __fpga_or(fmt, 32)
     if fmt == 103 # 'g'
       if use_shortest
-        fmt = 83 # 'S'
+        fmt = 83 # 'S' shortest mode
       elsif prec == 0
         prec = 1
       end
     end
-    __fpga_halt unless fmt == 83 # 'e' 'f' 'g' の桁の数の道は写していない
-    if f == 0
-      __fpga_st8(s, 48) # '0' (g の 0。alt_form と prec > 1 の時の "." と 0 は 'S' に無い)
-      s += 1
-    else
-      dp = __fpga_shortest(f)
-      d = __fpga_aref(dp, 0)
-      p = __fpga_aref(dp, 1)
-      nd = __fpga_count_digits(d)
-      exp = p + nd - 1
-      digs = __fpga_temp_alloc(20) # char digs[17] (D84)
-      __fpga_format_base10(digs, nd, d)
-      if exp < -4 || exp >= 15
-        __fpga_st8(s, __fpga_ld8(digs)) # e の形
-        s += 1
-        if nd > 1
-          __fpga_st8(s, 46) # '.'
-          __fpga_copy(s + 1, digs + 1, nd - 1)
-          s += nd
-        end
-        s += __fpga_emit_exp(s, e_char, exp)
-      elsif exp < 0 # f の形
+    if f == 0 # zero
+      if fmt == 101 # 'e'
         __fpga_st8(s, 48)
-        __fpga_st8(s + 1, 46)
-        s += 2
-        i = 0
-        while i < 0 - (exp + 1)
-          __fpga_st8(s, 48)
-          s += 1
-          i += 1
-        end
-        __fpga_copy(s, digs, nd)
-        s += nd
-      else
-        i = 0
-        while i <= exp && i < nd
-          __fpga_st8(s, __fpga_ld8(digs + i))
-          s += 1
-          i += 1
-        end
-        while i <= exp
-          __fpga_st8(s, 48)
-          s += 1
-          i += 1
-        end
-        if nd > exp + 1
+        s += 1
+        if prec > 0 || alt_form
+          prec = buf_remaining - 5 if prec > buf_remaining - 5
           __fpga_st8(s, 46)
           s += 1
-          while i < nd
-            __fpga_st8(s, __fpga_ld8(digs + i))
+          i = 0
+          while i < prec
+            __fpga_st8(s, 48)
+            s += 1
+            i += 1
+          end
+        end
+        s += __fpga_emit_exp(s, e_char, 0)
+      elsif fmt == 102 # 'f'
+        prec = buf_remaining - 2 if prec > buf_remaining - 2
+        __fpga_st8(s, 48)
+        s += 1
+        if prec > 0 || alt_form
+          __fpga_st8(s, 46)
+          s += 1
+          i = 0
+          while i < prec
+            __fpga_st8(s, 48)
+            s += 1
+            i += 1
+          end
+        end
+      elsif fmt == 83 # 'S'
+        __fpga_st8(s, 48)
+        s += 1
+        if alt_form
+          __fpga_st8(s, 46)
+          __fpga_st8(s + 1, 48)
+          s += 2
+        end
+      else # g
+        __fpga_st8(s, 48)
+        s += 1
+        if alt_form
+          __fpga_st8(s, 46)
+          s += 1
+          i = 1
+          while i < prec
+            __fpga_st8(s, 48)
             s += 1
             i += 1
           end
         end
       end
+    else # nonzero finite
+      digs = __fpga_temp_alloc(20) # char digs[20] (D84)
+      if fmt == 83 # 'S' shortest representation for to_s
+        dp = __fpga_shortest(f)
+        d = __fpga_aref(dp, 0)
+        nd = __fpga_count_digits(d)
+        exp = __fpga_aref(dp, 1) + nd - 1
+        __fpga_format_base10(digs, nd, d)
+        if exp < -4 || exp >= 15 # e format
+          __fpga_st8(s, __fpga_ld8(digs))
+          s += 1
+          if nd > 1
+            __fpga_st8(s, 46)
+            __fpga_copy(s + 1, digs + 1, nd - 1)
+            s += nd
+          elsif alt_form
+            __fpga_st8(s, 46)
+            __fpga_st8(s + 1, 48)
+            s += 2
+          end
+          s += __fpga_emit_exp(s, e_char, exp)
+        elsif exp < 0 # f format
+          __fpga_st8(s, 48)
+          __fpga_st8(s + 1, 46)
+          s += 2
+          i = 0
+          while i < 0 - (exp + 1)
+            __fpga_st8(s, 48)
+            s += 1
+            i += 1
+          end
+          __fpga_copy(s, digs, nd)
+          s += nd
+        else
+          i = 0
+          while i <= exp && i < nd
+            __fpga_st8(s, __fpga_ld8(digs + i))
+            s += 1
+            i += 1
+          end
+          while i <= exp
+            __fpga_st8(s, 48)
+            s += 1
+            i += 1
+          end
+          if nd > exp + 1
+            __fpga_st8(s, 46)
+            s += 1
+            while i < nd
+              __fpga_st8(s, __fpga_ld8(digs + i))
+              s += 1
+              i += 1
+            end
+          elsif alt_form
+            __fpga_st8(s, 46)
+            __fpga_st8(s + 1, 48)
+            s += 2
+          end
+        end
+      elsif fmt == 103 # g/G format
+        n = prec
+        n = 18 if n > 18
+        n = 1 if n < 1
+        dp = __fpga_fixed_width(f, n)
+        d = __fpga_aref(dp, 0)
+        nd = __fpga_count_digits(d)
+        exp = __fpga_aref(dp, 1) + nd - 1
+        __fpga_format_base10(digs, nd, d)
+        if exp < -4 || exp >= prec # use e format with prec-1 fractional digits
+          fprec = prec - 1
+          __fpga_st8(s, __fpga_ld8(digs))
+          s += 1
+          if fprec > 0 || alt_form
+            en = fprec < nd - 1 ? fprec : nd - 1
+            __fpga_st8(s, 46)
+            s += 1
+            i = 0
+            while i < en
+              __fpga_st8(s, __fpga_ld8(digs + 1 + i))
+              s += 1
+              i += 1
+            end
+            while i < fprec
+              __fpga_st8(s, 48)
+              s += 1
+              i += 1
+            end
+          end
+          unless alt_form # strip trailing zeros
+            s -= 1 while s > buf && __fpga_ld8(s - 1) == 48
+            s -= 1 if s > buf && __fpga_ld8(s - 1) == 46
+          end
+          s += __fpga_emit_exp(s, e_char, exp)
+        else # use f format with prec-(exp+1) fractional digits
+          fprec = prec - (exp + 1)
+          s = __fpga_emit_fixed(s, digs, nd, exp, fprec, alt_form)
+          if alt_form == false && fprec > 0
+            s -= 1 while __fpga_ld8(s - 1) == 48
+            s -= 1 if __fpga_ld8(s - 1) == 46
+          end
+        end
+      else
+        exp_est = 0
+        unless fmt == 101 # 'e'
+          exp_est = __fpga_log10_pow2(__fpga_and(__fpga_shr(f, 52), 2047) - 1023)
+          fmt = 101 if exp_est >= buf_remaining # too big for f, fall back to e
+        end
+        if fmt == 101 # e/E format
+          n = prec + 1
+          n = 18 if n > 18
+          n = 1 if n < 1
+          dp = __fpga_fixed_width(f, n)
+          d = __fpga_aref(dp, 0)
+          nd = __fpga_count_digits(d)
+          exp = __fpga_aref(dp, 1) + nd - 1
+          __fpga_format_base10(digs, nd, d)
+          __fpga_st8(s, __fpga_ld8(digs))
+          s += 1
+          if prec > 0 || alt_form
+            __fpga_st8(s, 46)
+            s += 1
+            i = 1
+            while i < nd
+              __fpga_st8(s, __fpga_ld8(digs + i))
+              s += 1
+              i += 1
+            end
+            i = nd - 1
+            while i < prec
+              __fpga_st8(s, 48)
+              s += 1
+              i += 1
+            end
+          end
+          s += __fpga_emit_exp(s, e_char, exp)
+        else # f/F format
+          if exp_est + prec + 2 > buf_remaining
+            prec = buf_remaining - exp_est - 2
+            prec = 0 if prec < 0
+          end
+          m = __fpga_unpack64_m(f)
+          e = __fpga_unpack64_e(f)
+          if e + 63 >= 0 && e + 63 <= 52 # (unsigned)(e + 63) <= 52u
+            sh = 0 - e
+            if __fpga_shl(m, 64 - sh) == 0 # 整数: 小数の bit が無い
+              n = __fpga_u64_shr(m, sh)
+              nd = __fpga_count_digits(n)
+              __fpga_format_base10(s, nd, n)
+              s += nd
+              if prec > 0 || alt_form
+                __fpga_st8(s, 46)
+                s += 1
+                i = 0
+                while i < prec
+                  __fpga_st8(s, 48)
+                  s += 1
+                  i += 1
+                end
+              end
+              __fpga_st8(s, 0) # goto done
+              return s - buf
+            end
+          end
+          if exp_est + prec <= 17 # Direct uscale: compute round(f * 10^prec)
+            u = __fpga_uscale(m, prec, 0 - (e + __fpga_log2_pow10(prec) + 3)) # prescale(e, prec, lp)
+            d = __fpga_ur_round(u)
+            nd = __fpga_count_digits(d)
+            exp = nd - prec - 1
+          else # Large number: use fixed_width, pad with zeros
+            dp = __fpga_fixed_width(f, 18)
+            d = __fpga_aref(dp, 0)
+            nd = __fpga_count_digits(d)
+            exp = __fpga_aref(dp, 1) + nd - 1
+          end
+          __fpga_format_base10(digs, nd, d)
+          s = __fpga_emit_fixed(s, digs, nd, exp, prec, alt_form)
+        end
+      end
     end
-    __fpga_st8(s, 0)
+    __fpga_st8(s, 0) # done
     s - buf
   end
 

@@ -1,6 +1,5 @@
 # firmware: mruby-sprintf の C (mrbgems/mruby-sprintf/src/sprintf.c、Kernel#sprintf と format)。mrblib (String#%) はそのまま
-# 像に入る。結果は C の sbuf と sprintf_grow の伸ばす buffer でなく、firmware の String に足していく (D162)。%f %e %g の有限の値は
-# 桁を決める mrb_format_float の道を写していないので NotImplementedError (D162)
+# 像に入る。結果は C の sbuf と sprintf_grow の伸ばす buffer でなく、firmware の String に足していく (D162)
 module Kernel
   # C: mrbgems/mruby-sprintf/src/sprintf.c mrb_f_sprintf
   def sprintf(*args)
@@ -185,6 +184,42 @@ class Object
     e = p + __fpga_ld32(__fpga_addr(src) + 8) # L:S_LEN
     p += 1 while p < e && __fpga_and(__fpga_ld8(p), 128) == 0
     p < e
+  end
+
+  # buf に width まで詰めた浮動小数点の文字列 (mrb_format_float の後、左寄せと 0 埋め)。書いた長さを返す
+  # C: mrbgems/mruby-sprintf/src/sprintf.c fmt_float
+  def __fpga_fmt_float(buf, buf_size, fmt, flags, width, prec, f)
+    sign = 0
+    fmt = __fpga_or(fmt, 128) if __fpga_and(flags, 1) > 0 # FSHARP
+    sign = 43 if __fpga_and(flags, 4) > 0 # FPLUS '+'
+    left_align = __fpga_and(flags, 2) > 0 # FMINUS
+    zero_pad = __fpga_and(flags, 8) > 0 # FZERO
+    sign = 32 if __fpga_and(flags, 16) > 0 # FSPACE ' '
+    len = __fpga_format_float(f, buf, buf_size, fmt, prec, sign)
+    sign_len = 0
+    if __fpga_ld8(buf) < 48 && zero_pad # the sign stays in front, and the zeros go after it
+      buf += 1
+      width -= 1
+      len -= 1
+      sign_len = 1
+    end
+    return sign_len + len if len >= width
+    __fpga_st8(buf + width, 0)
+    if left_align
+      k = len
+      while k < width # memset(&buf[len], ' ', width - len)
+        __fpga_st8(buf + k, 32)
+        k += 1
+      end
+      return sign_len + width
+    end
+    __fpga_move(buf + width - len, buf, len)
+    k = 0
+    while k < width - len # memset(buf, zero_pad ? '0' : ' ', width - len)
+      __fpga_st8(buf + k, zero_pad ? 48 : 32)
+      k += 1
+    end
+    sign_len + width
   end
 
   # 書式の本体。args の 0 は書式、1 から引数 (C の argc++、argv--)
@@ -473,7 +508,21 @@ class Object
             __fpga_str_cat_str(result, expr)
           end
         else
-          __fpga_raise(NotImplementedError, "sprintf of a finite Float (%f %e %g) is not on this board") # fmt_float (D162)
+          need = 0
+          if c == 102 # 'f'
+            i = __fpga_and(__fpga_shr(fval, 52), 2047) - 1022 # (uf.u >> 52) & 0x7FF
+            need = (i * 146) / 485 + 1 if i > 0 # BIT_DIGITS(i)
+          end
+          fp = __fpga_and(flags, 64) > 0 ? prec : 6 # FPREC
+          __fpga_raise(ArgumentError, width > prec ? "width too big" : "prec too big") if need > 2147483647 - fp # INT_MAX (too_big_width_prec)
+          need += fp
+          need = width if __fpga_and(flags, 32) > 0 && need < width # FWIDTH
+          __fpga_raise(ArgumentError, width > prec ? "width too big" : "prec too big") if need > 2147483647 - 20
+          need += 20
+          fbuf = __fpga_temp_alloc(need) # CHECK(need) の buf[blen] (D162 の firmware の String に後で足す)
+          n = __fpga_fmt_float(fbuf, need, c, flags, width, prec, fval)
+          __fpga_raise(RuntimeError, "formatting error") if n < 0 || n >= need
+          __fpga_str_cat(result, fbuf, n)
         end
       else # FMT_INVALID
         __fpga_raisef(ArgumentError, "malformed format string - %%%c", [__fpga_str_new(p, 1)])
