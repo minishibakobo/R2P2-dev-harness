@@ -207,6 +207,12 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 20. (2026-12-21、cloud) Enumerator と enum-lazy を像に入れた (mrblib だけ)。段 3 の gem はこれで全部入った
    - Enumerator#next の fiber の中で、`__send__` が呼んだ each のフレームに cci が付き、Fiber.yield が "can't cross C function boundary" で止まった。C の send と instance_eval の類は VM の中で呼ぶので境目が無い。`fiber_check_cfunc` はこれらの firmware の def が呼んだフレームの cci を数えない (D184。C と同じく ci を置き換える send の道は後で)
    - enumerator 52、enum-lazy 13、enum-ext 44 が全部 host と同じ (3 本並べて 1 分 29 秒、enum-ext だけで 1 分 19 秒)。D175 (像に無い gem) は無くなったので、範囲外の理由と scope.tsv の行を消した
+21. 全数 (cloud、775fc34 = Fiber、Enumerator、enum-lazy の後。Ruby 4.0.10 YJIT):
+   - accept 全 82 file: 範囲内 1,602 が全部 host と同じ (参照 5,319,459,330 命令、20 分 46 秒)。下限 1,500 → 1,602
+   - 小さいヒープ: 1,511 (1,367 → 1,511、25 分 27 秒)
+   - gem_accept: 44 class、範囲内 633 が全部 host と同じ (11 分 32 秒、下限 633 のまま)
+   - stress[inc]: boot と 11 本が ok (2 分 24 秒)
+   - `tools/fpga/v2/*_test.rb`: softfloat の前の 12 本は全部通った (ref 13 分 32 秒、gc 12 分 4 秒、math 5 分 16 秒)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
