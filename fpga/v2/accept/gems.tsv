@@ -991,6 +991,13 @@ proc	#6345: dup of a block from method is treated as orphan	-
 proc	identity check for proc object	-
 proc	block parameter with trailing comma (implicit rest)	-
 proc	return leaves captured local variables alone	-
+proc-ext-proc	Proc#source_location	mruby-binding mruby-method mruby-proc-ext
+proc-ext-proc	Proc#inspect	-
+proc-ext-proc	Proc#lambda?	mruby-proc-ext
+proc-ext-proc	Proc#===	-
+proc-ext-proc	Proc#yield	mruby-enumerator mruby-fiber mruby-proc-ext
+proc-ext-proc	Proc#curry	mruby-proc-ext
+proc-ext-proc	Proc#parameters	mruby-method mruby-proc-ext
 queue	Task::Queue.new creates a queue	-
 queue	Task::Queue push and non-blocking pop return item in FIFO order	-
 queue	Task::Queue << alias works	-
