@@ -48,10 +48,10 @@ Mac でブラウザが要る作業 (Gowin の配布物、ライセンスの申�
 
 ## 並行開発 (Claude Code Web と Mac)
 
-- **受け持ち:** 開発は Claude Code Web が持つ: v2 (参照、firmware、gem の取り込み)、回路 (rite_core の HDL、primitive の追加、iverilog・verilator のテストベンチ、yosys の合成の検査)、長い検査 (`fpga:v2:accept`、`gem_accept`、`stress`、`fuzz`、`ref_test`)。Mac は実機の板が要る作業 (Gowin の合成、SRAM への書き込み、目視) と、Mac でしか再現しないもの (Mac の yosys でだけ落ちる `synth_test` など) に絞る。板は Mac にしかつながらないので、それ以外を cloud で進めれば Mac が板の作業に空くため
+- **受け持ち:** 分け目は板が要るか。Claude Code Webはマシンを作る: v2 (参照、firmware、gemの取り込み)、回路 (rite_coreのHDL、primitiveの追加、iverilog・verilatorのテストベンチ、yosysの合成の検査)、長い検査 (`fpga:v2:accept`、`gem_accept`、`stress`、`fuzz`、`ref_test`)。Macは板の上で動かす: ゲームなど板で動かすapp (`fpga/rite/`) を作り、Gowinの合成、SRAMへの書き込み、遊んで目視で確かめるまでを回す。Macでしか再現しないもの (Macのyosysでだけ落ちる`synth_test`など) もMac。appは動かして直す繰り返しに板が要り、板はMacにしかつながらないため
 - **branch:** どちらも main から切り、小さい PR で main へ戻す。Web は `claude/v2-*`、Mac は `claude/chromatic-*`。push の前に main を取り込む
-- **file の持ち主:** Web は `tools/fpga/v2/`、`fpga/firmware/`、`fpga/v2/`、`docs/fpga-v2-deviations.md`、v2 の計画、`fpga/rtl/rite_*`、`fpga/tb/rite_*`、`fpga/rite/`、`tools/fpga/rite_*.rb`。Mac は `fpga/rtl/boards/`、`fpga/boards/`、`tools/chromatic/`、Chromatic の計画。持ち主でない側は変えない
-- **約束 (両方が頼る物):** 装置の番地の表 (docs/spec.md §10「Chromatic の装置の番地」)、`firmware-patches/posix-board-*.patch`、`fpga/gems/`、`build_config/fpga-tools.rb`、`.ruby-version`、この CLAUDE.md。約束はそれだけを変える PR で main に入れ、もう片方は main から取り込んでから使う。code の衝突だけでなく、前提 (番地、時刻の単位、資源) の食い違いを PR の上で見えるようにするため
+- **fileの持ち主:** Webは`tools/fpga/v2/`、`fpga/firmware/`、`fpga/v2/`、`docs/fpga-v2-deviations.md`、v2の計画、`fpga/rtl/rite_*`、`fpga/tb/rite_*`、`tools/fpga/rite_*.rb`。Macは`fpga/rite/`のappの`.rb`と`.stim`、`fpga/rtl/boards/`、`fpga/boards/`、`tools/chromatic/`、Chromaticの計画。`fpga/rite/`の`.hex`と`.pins`は`rake fpga:rite:hex`の生成物で、入力 (appの`.rb`、起動の像、mrblib、hostのPicoRuby) を変えた側が同じPRで作り直す。持ち主でない側は変えない
+- **約束 (両方が頼る物):** 装置の番地の表 (docs/spec.md §10「Chromatic の装置の番地」)、`firmware-patches/posix-board-*.patch`、`fpga/gems/`、`build_config/fpga-tools.rb`、`.ruby-version`、この CLAUDE.md、`fpga/rite/`のappがhostと一致すること (回路、起動の像、mrblib、hostのPicoRuby (`firmware-patches/`、`build_config/fpga-tools.rb`) を変える側は`rake fpga:rite:check`で全部のappが通るのを確かめてから入れる)。約束はそれだけを変える PR で main に入れ、もう片方は main から取り込んでから使う。code の衝突だけでなく、前提 (番地、時刻の単位、資源) の食い違いを PR の上で見えるようにするため
 - **資源の予算:** GW5A-25 の BSRAM と LUT は Chromatic の計画の「資源の予算」が正で、Mac が持つ。合成して数を確かめられるのが Mac だけのため
 - **Ruby:** 版は `.ruby-version`。CI の setup-ruby、cloud の `tools/cloud/setup_yjit.sh`、Mac の rbenv が読む。参照 v2 は CRuby で走り、YJIT の有無で長い検査の時間が大きく変わるので、cloud と Mac は YJIT 付きで build する
 - **引き継ぎ:** 片方の session が止まる間は、もう片方が `docs/superpowers/handoffs/` の引き継ぎの doc を読み、持ち主の file も引き継いでよい。持ち主を分けるのは同時に触る衝突を避けるためで、片方が止まっていれば衝突は起きないため。板の作業 (Gowin の合成、SRAM への書き込み、目視) は Mac にしかできないので残す
