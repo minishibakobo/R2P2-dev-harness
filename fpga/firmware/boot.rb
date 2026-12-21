@@ -252,10 +252,32 @@ class Object
 # C: src/symbol.c mrb_intern_str
 def __fpga_intern_str(s)
   a = __fpga_addr(s)
-  len = __fpga_ld32(a + 8) # L:S_LEN
-  buf = __fpga_malloc(len + 1)
-  __fpga_copy(buf, __fpga_ld32(a + 16), len) # L:S_PTR
-  __fpga_intern(buf, len)
+  __fpga_intern_copy(__fpga_ld32(a + 16), __fpga_ld32(a + 8)) # L:S_PTR L:S_LEN
+end
+
+# 名前のバイトを写して intern する (mrb_intern。__fpga_intern は名前の番地をそのまま持つ mrb_intern_static)。
+# 表に無い時だけ写しを作る (heap の String の中を指したまま表に残さない)
+# C: src/symbol.c mrb_intern
+def __fpga_intern_copy(ptr, len)
+  h = 2166136261
+  k = 0
+  while k < len
+    h = __fpga_and(__fpga_xor(h, __fpga_ld8(ptr + k)) * 16777619, 4294967295)
+    k += 1
+  end
+  tab = __fpga_image(1076) # L:IMG_symtbl
+  mask = __fpga_image(1077) - 1 # L:IMG_symcapa
+  i = __fpga_and(h, mask)
+  while true
+    p = __fpga_ld32(tab + i * 8)
+    return i if p > 0 && __fpga_ld32(tab + i * 8 + 4) == len && __fpga_memeq(p, ptr, len)
+    if p == 0
+      buf = __fpga_malloc(len + 1)
+      __fpga_copy(buf, ptr, len)
+      return __fpga_intern(buf, len)
+    end
+    i = __fpga_and(i + 1, mask)
+  end
 end
 
   # C: none (D17)

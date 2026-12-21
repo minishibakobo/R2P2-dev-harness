@@ -248,7 +248,7 @@ class Object
           __fpga_raisef(ArgumentError, "name%v after <%n>", [name, __fpga_mkval(4, id)]) if id > 0 # L:TAG_SYM
           __fpga_sprintf_name(st, name)
           hash = __fpga_sprintf_get_hash(args) if __fpga_tag(hash) == 6 # L:TAG_UNDEF
-          id = __fpga_intern(start + 1, p - start - 1) # mrb_intern_check (無い名前は Hash に無い、D162)
+          id = __fpga_intern_copy(start + 1, p - start - 1) # mrb_intern_check (無い名前は Hash に無い、D162)。fmt は heap の String なので写す
           nextvalue = __fpga_hash_fetch(hash, __fpga_mkval(4, id), __fpga_undef) # L:TAG_SYM
           __fpga_raisef(KeyError, "key%v not found", [name]) if __fpga_tag(nextvalue) == 6 # L:TAG_UNDEF
           if term == 125 # '}'

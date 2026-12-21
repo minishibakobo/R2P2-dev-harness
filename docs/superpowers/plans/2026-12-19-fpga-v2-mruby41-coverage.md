@@ -161,6 +161,8 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 9. (2026-12-21、cloud) errno を像に入れた (`fpga/firmware/errno.rb`、mrblib の errno.rb、SystemCallError と Errno)。errno の番号と `strerror` の文は D176 と同じく musl 1.2.5 の表を写した (D178、156 のうち 133 が番号を持つ。番号は Linux と同じ)
    - 像の `mrb_init_numeric` に無かった `Fixnum` (Integer の別名) を足した (errno の test が使う)
    - errno の test (`errno-errno`): 13 が全部 host と同じ。integer、module、exception も全部同じ (4 file で 2 分 45 秒、全数の検査と同時に回した時間)
+10. (2026-12-21、cloud) 見つけた不具合: firmware の `__fpga_intern` は名前の番地をそのまま表に持つ (mrb_intern_static)。`const_defined?` と `const_get` の文字列の道 (module.rb) と sprintf の `%<name>` は heap の String (path の写し、書式) の中の番地を渡していて、初めての名前のシンボルは String が GC で返された後の記憶を指していた。写しを作る `__fpga_intern_copy` (mrb_intern) を足して、その 3 か所と `__fpga_intern_str` に使った (`__fpga_intern_str` は表にある名前でも malloc していた漏れも無くなった)。errno の表は irep の pool (像の中で動かない) を直に読む
+   - errno、module、string、kernel が全部 host と同じ (6 分 12 秒)。kernel の命令の数は回すごとに 2.6 億〜3.5 億で揺れる (sleep と時刻に依る assert)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

@@ -133,6 +133,7 @@ boot.rb Object#__fpga_gv_set	src/variable.c mrb_gv_set	realloc	arena_restore are
 boot.rb Object#__fpga_gv_virtual_call_set	none (D173)		arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_init_version	src/version.c mrb_init_version	barrier free realloc	arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_intern	src/symbol.c mrb_intern (D07)	free realloc		free realloc
+boot.rb Object#__fpga_intern_copy	src/symbol.c mrb_intern	free realloc		free realloc
 boot.rb Object#__fpga_intern_str	src/symbol.c mrb_intern_str	free realloc		free realloc
 boot.rb Object#__fpga_irep_error	src/load.c irep_error		arena_restore arena_save barrier free realloc	
 boot.rb Object#__fpga_load	src/load.c read_irep	arena_restore arena_save barrier free realloc	arena_restore arena_save	barrier free realloc
