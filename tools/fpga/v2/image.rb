@@ -55,7 +55,9 @@ module FpgaV2
       # picoruby-regexp の mrb_picoruby_regexp_gem_init (Regexp と MatchData、MRB_SET_INSTANCE_TT は MRB_TT_DATA)
       ["Regexp", "Object", :class], ["MatchData", "Object", :class],
       # mruby-math の mrb_mruby_math_gem_init (Math と Math::DomainError)
-      ["Math", nil, :module], ["Math::DomainError", "StandardError", :class]
+      ["Math", nil, :module], ["Math::DomainError", "StandardError", :class],
+      # mruby-kernel-ext の mrb_mruby_kernel_ext_gem_init (Thread、Thread::Backtrace、Thread::Backtrace::Location)
+      ["Thread", "Object", :class], ["Thread::Backtrace", "Object", :class], ["Thread::Backtrace::Location", "Object", :class]
     ].freeze
     # インスタンスの tt (boot_defclass と MRB_SET_INSTANCE_TT をする所: class.c、error.c、string.c、array.c、hash.c、range.c、proc.c、symbol.c、numeric.c、object.c)。
     # ほかのクラスは親から継ぐ (class.c の boot_defclass)
@@ -67,7 +69,8 @@ module FpgaV2
       "Task" => :CDATA, "Task::Queue" => :CDATA, # mruby-task の mrb_mruby_task_gem_init と mrb_init_task_queue
       "Time" => :CDATA, "Time::TimeMethods" => :CDATA, # picoruby-time の mrb_picoruby_time_gem_init
       "Random" => :ISTRUCT, # mruby-random の mrb_mruby_random_gem_init
-      "Regexp" => :CDATA, "MatchData" => :CDATA # picoruby-regexp の mrb_picoruby_regexp_gem_init
+      "Regexp" => :CDATA, "MatchData" => :CDATA, # picoruby-regexp の mrb_picoruby_regexp_gem_init
+      "Thread::Backtrace::Location" => :UNDEF # mruby-kernel-ext の MRB_UNDEF_ALLOCATOR(location)
     }.freeze
     # Object は Kernel を include する (mruby の mrb_init_kernel)
     CORE_INCLUDES = { "Object" => "Kernel" }.freeze
@@ -475,6 +478,7 @@ end
         when "LOADNIL" then outer.delete(i.a)
         when "LOADSELF", "RETURN", "RETNIL", "STOP", "NOP"
         when "GETCONST" then outer[i.a] = sym_name(irep_sym(top, i.b))
+        when "GETMCNST" then outer[i.a] = "#{outer.fetch(i.a)}::#{sym_name(irep_sym(top, i.b))}" # class A::B::C の A::B
         when "CLASS", "MODULE"
           name = [outer.delete(i.a), sym_name(irep_sym(top, i.b))].compact.join("::")
           regs[i.a] = @classes.fetch(name) { raise Error, "firmware: #{name} is not a core class (add it to Image::CORE)" }

@@ -17,7 +17,7 @@ module FpgaV2
       %w[mruby-random/random mruby-random-urandom/urandom mruby-sleep/sleep_test mruby-strftime/strftime
          mruby-toplevel-ext/toplevel mruby-encoding/encoding mruby-encoding/symbol mruby-string-ext/numeric
          mruby-string-ext/range mruby-string-ext/string mruby-hash-ext/hash mruby-array-ext/array mruby-enum-ext/enum
-         mruby-numeric-ext/numeric mruby-math/math].to_h do |gf|
+         mruby-numeric-ext/numeric mruby-math/math mruby-kernel-ext/kernel].to_h do |gf|
         gem, file = gf.split("/")
         ["#{gem.delete_prefix('mruby-')}-#{file}", File.join(MRUBY_DIR, "mrbgems", gem, "test", "#{file}.rb")]
       end

@@ -680,9 +680,12 @@ class Exception
     bt = __fpga_ld32(__fpga_addr(self) + 12) # L:EX_BACKTRACE
     return nil if bt == 0
     return __fpga_obj(bt) if __fpga_tt(bt) == 17 # L:TT_ARRAY
+    # packed の backtrace は残し (backtrace_locations が読む)、文字列の配列は __backtrace__ に置いて同じ物を返す
+    ary = __fpga_iv_get(self, __fpga_addr(:__backtrace__))
+    return ary if __fpga_tag(ary) == 7 && __fpga_tt(__fpga_addr(ary)) == 17 # L:TAG_OBJ L:TT_ARRAY mrb_array_p
     ary = __fpga_unpack_backtrace(bt)
-    __fpga_st32(__fpga_addr(self) + 12, __fpga_addr(ary)) # L:EX_BACKTRACE store_backtrace
-    __fpga_field_write_barrier(__fpga_addr(self), __fpga_addr(ary))
+    __fpga_tbl_set(__fpga_iv_tbl(__fpga_addr(self)), __fpga_addr(:__backtrace__), ary) # mrb_obj_iv_set_force
+    __fpga_field_write_barrier_value(__fpga_addr(self), ary)
     ary
   end
 

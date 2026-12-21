@@ -1284,11 +1284,10 @@ class Object
     __fpga_byte_hash8(f)
   end
 
-  # badcheck の道 (Kernel#Float、mruby-kernel-ext) は写していない。nul_terminated は NOFREE の印を持たないので s[len] == 0 だけを見る。
+  # badcheck は Kernel#Float (mruby-kernel-ext) の道。nul_terminated は NOFREE の印を持たないので s[len] == 0 だけを見る。
   # 数を読む前に写す buf は C の sbuf / heap でなく temp_alloc (D84)
   # C: src/string.c mrb_str_len_to_dbl
   def __fpga_str_len_to_dbl(s, len, badcheck)
-    __fpga_halt if badcheck
     return 0 if s == 0 # if (!p) return 0.0
     p = s
     pend = p + len
@@ -1296,32 +1295,49 @@ class Object
     prev = 0
     strip_us = false
     parse = 0
+    parse_end = 0
     p += 1 while p < pend && __fpga_isspace(__fpga_ld8(p))
     p2 = p
     if pend - p > 2 && __fpga_ld8(p) == 48 && (__fpga_ld8(p + 1) == 120 || __fpga_ld8(p + 1) == 88) # "0x"
-      return 0 # !badcheck
+      return 0 unless badcheck
+      return __fpga_f64_from_int(__fpga_str_len_to_integer(p, pend - p, 0, badcheck)) # (double)mrb_integer(x)
     end
-    while p < pend # fmask: '+' '-' '.' '0'..'9' 'E' 'e'
-      c = __fpga_ld8(p)
-      unless c == 43 || c == 45 || c == 46 || (c >= 48 && c <= 57) || c == 69 || c == 101
+    if badcheck
+      while p < pend
+        c = __fpga_ld8(p)
+        __fpga_raise(ArgumentError, "string for Float contains null byte") if c == 0
         if c == 95 # '_'
           strip_us = true
-        else
-          parse = p2
+          break
         end
-        break
+        p += 1
       end
-      p += 1
+    else
+      while p < pend # fmask: '+' '-' '.' '0'..'9' 'E' 'e'
+        c = __fpga_ld8(p)
+        unless c == 43 || c == 45 || c == 46 || (c >= 48 && c <= 57) || c == 69 || c == 101
+          if c == 95 # '_'
+            strip_us = true
+          else
+            parse = p2 # goto parse
+            parse_end = p
+          end
+          break
+        end
+        p += 1
+      end
     end
     if parse == 0
       if strip_us == false && nul_terminated
         parse = p2
+        parse_end = pend
       else
         copylen = pend - p2
-        buf = __fpga_temp_alloc(copylen + 1) # D84
+        buf = __fpga_temp_alloc(copylen + 1) # sbuf か heap (D84)
         if strip_us == false
           __fpga_copy(buf, p2, copylen)
           __fpga_st8(buf + copylen, 0)
+          parse_end = buf + copylen
         else
           p = p2
           n = buf
@@ -1329,7 +1345,12 @@ class Object
             c = __fpga_ld8(p)
             p += 1
             if c == 95 # '_' 数字の間の _ を除く
-              break if n == buf || __fpga_isdigit(prev) == false || p == pend
+              if n == buf || __fpga_isdigit(prev) == false || p == pend
+                __fpga_str_bad_float(s) if badcheck
+                break
+              end
+            elsif badcheck && prev == 95 && __fpga_isdigit(c) == false
+              __fpga_str_bad_float(s)
             else
               __fpga_st8(n, c)
               n += 1
@@ -1337,13 +1358,31 @@ class Object
             prev = c
           end
           __fpga_st8(n, 0)
+          parse_end = n
         end
         parse = buf
       end
     end
     r = __fpga_read_float(parse)
-    return 0 unless __fpga_aref(r, 0)
+    unless __fpga_aref(r, 0)
+      __fpga_str_bad_float(s) if badcheck
+      return 0
+    end
+    if badcheck
+      e = __fpga_aref(r, 1)
+      __fpga_str_bad_float(s) if e == 0 || parse == e
+      e += 1 while e < parse_end && __fpga_isspace(__fpga_ld8(e))
+      __fpga_str_bad_float(s) if e < parse_end
+    end
     __fpga_aref(r, 2)
+  end
+
+  # mrb_str_len_to_dbl の bad: (%!s は s から NUL までの C の文字列の inspect)
+  # C: src/string.c mrb_str_len_to_dbl
+  def __fpga_str_bad_float(s)
+    l = 0
+    l += 1 until __fpga_ld8(s + l) == 0
+    __fpga_raisef(ArgumentError, "invalid string for float(%!v)", [__fpga_str_new(s, l)])
   end
 end
 

@@ -1691,12 +1691,14 @@ class Object
 
   # C: src/string.c mrb_str_len_to_integer
   def __fpga_str_len_to_integer(str, len, base, badcheck)
-    __fpga_halt if badcheck # badcheck の道 (Kernel#Integer、mruby-kernel-ext) は写していない
     p = str
     pend = str + len
     sign = 1
     n = 0
-    return 0 if p == 0
+    if p == 0
+      __fpga_str_bad_number(str, len) if badcheck
+      return 0
+    end
     p += 1 while p < pend && __fpga_isspace(__fpga_ld8(p))
     if __fpga_ld8(p) == 43 # '+'
       p += 1
@@ -1737,14 +1739,20 @@ class Object
     elsif base < 2 || 36 < base
       __fpga_raisef(ArgumentError, "illegal radix %i", [base])
     end
-    return 0 if p >= pend
+    if p >= pend
+      __fpga_str_bad_number(str, len) if badcheck
+      return 0
+    end
     if __fpga_ld8(p) == 48 # 前の 0 を詰める
       p += 1
       while p < pend
         c = __fpga_ld8(p)
         p += 1
         if c == 95 # '_'
-          break if p < pend && __fpga_ld8(p) == 95
+          if p < pend && __fpga_ld8(p) == 95
+            __fpga_str_bad_number(str, len) if badcheck
+            break
+          end
           next
         end
         unless c == 48
@@ -1754,32 +1762,60 @@ class Object
       end
       p -= 1 if __fpga_ld8(p - 1) == 48
     end
-    return 0 if p == pend || __fpga_ld8(p) == 95
+    if p == pend || __fpga_ld8(p) == 95
+      __fpga_str_bad_number(str, len) if badcheck
+      return 0
+    end
     while p < pend
       if __fpga_ld8(p) == 95 # '_'
         p += 1
         if p == pend
+          __fpga_str_bad_number(str, len) if badcheck
           p += 1 # continue (for の p++)
           next
         end
-        break if __fpga_ld8(p) == 95
+        if __fpga_ld8(p) == 95
+          __fpga_str_bad_number(str, len) if badcheck
+          break
+        end
       end
+      __fpga_raise(ArgumentError, "string contains null byte") if badcheck && __fpga_ld8(p) == 0
       c = __fpga_conv_digit(__fpga_ld8(p))
       break if c < 0 || c >= base
       __fpga_raisef(RangeError, "string (%s) too big for integer", [__fpga_str_new(str, pend - str)]) if __fpga_int_mul_overflow(n, base) # %l overflow:
       n *= base
       if 9223372036854775807 - c < n # MRB_INT_MAX
         if sign == 0 && 9223372036854775807 - n == c - 1
-          n = -9223372036854775807 - 1 # MRB_INT_MIN
-          sign = 1
-          break
+          q = p + 1 < pend && __fpga_ld8(p + 1) == 95 ? p + 2 : p + 1
+          d = q < pend ? __fpga_conv_digit(__fpga_ld8(q)) : -1
+          if q >= pend || d < 0 || d >= base
+            n = -9223372036854775807 - 1 # MRB_INT_MIN
+            sign = 1
+            p += 1 # 最後の数字の後 (trailingbad のため)
+            break
+          end
         end
         __fpga_raisef(RangeError, "string (%s) too big for integer", [__fpga_str_new(str, pend - str)]) # %l overflow:
       end
       n += c
       p += 1
     end
+    __fpga_str_bad_number(str, len) if badcheck && __fpga_str_trailingbad(str, p, pend)
     sign == 1 ? n : 0 - n
+  end
+
+  # C: src/string.c trailingbad
+  def __fpga_str_trailingbad(str, p, pend)
+    return true if p == str # 数が無い
+    return true if __fpga_ld8(p - 1) == 95 # 後ろの '_'
+    p += 1 while p < pend && __fpga_isspace(__fpga_ld8(p))
+    p < pend # 後ろのごみ
+  end
+
+  # mrb_str_len_to_integer の bad: (%!l は str から len バイトの inspect)
+  # C: src/string.c mrb_str_len_to_integer
+  def __fpga_str_bad_number(str, len)
+    __fpga_raisef(ArgumentError, "invalid string for number(%!v)", [__fpga_str_new(str, len)])
   end
 
   # C: src/string.c str_bytesplice

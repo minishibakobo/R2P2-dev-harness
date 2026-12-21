@@ -50,7 +50,7 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 | mruby-enumerator、mruby-enum-lazy | 0 / 26、0 / 24 | Enumerator は Fiber に依る |
 | mruby-fiber | 0 / 15 | D132 |
 | mruby-method | 0 / 35 | D37 |
-| mruby-kernel-ext | 0 / 34 | |
+| mruby-kernel-ext | 0 / 34 | 2026-12-21 に像に入れた (数は測り直していない) |
 | mruby-io、mruby-dir | 2 / 199、0 / 41 | 板の IO は D150。file system は D106 |
 | mruby-random、mruby-data、mruby-errno、mruby-binding、mruby-objectspace | ほぼ 0 | |
 | mruby-eval | 0 / 3 | D30 (下の 3.) |
@@ -139,6 +139,10 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 5. (2026-12-21、cloud) math を像に入れた (`fpga/firmware/math.rb`、D176)。libm は mruby の正本の外なので、musl 1.2.5 の src/math を写した (exp、log、log2 は glibc と同じ表の版、ほかは fdlibm 系、sqrt は整数の開平で正しく丸める)。表と係数は D51 と同じ文字列の literal の pool、C の double の配列は temp_alloc (D84)
    - mruby-math の test (`math-math`) を accept に入れた: 28 assert のうち、Fiber を使う 1 件は D175、範囲内 27 が全部 host と同じ (38.9 秒)
    - `tools/fpga/v2/math_test.rb`: 22 関数の 1,267 件を CRuby (glibc) とビットで比べ、同じは 1,238、1 ulp は 28 (cbrt が 18)、2 ulp は tanh(0.7) の 1 件 (277 秒)。2 ulp までを確かめる
+6. (2026-12-21、cloud) kernel-ext を像に入れた (`fpga/firmware/kernel_ext.rb`、mrblib の thread.rb)。Kernel の fail、caller、caller_locations、`__method__`、`__callee__`、Integer、String、Array、Float、Hash、Thread::Backtrace::Location、Exception#backtrace_locations
+   - 頼る C も今の版に写し直した: `mrb_str_len_to_integer` と `mrb_str_len_to_dbl` の badcheck の道 (firmware は止まっていた。sprintf の `%d` に文字列を渡す道も同じ)、MRB_INT_MIN の後の数字の見方、`mrb_exc_backtrace` (packed の backtrace は残し、文字列の配列は `__backtrace__` に置く)、`mrb_type_convert` と `mrb_type_convert_check` の一般の形
+   - 像: Thread、Thread::Backtrace、Thread::Backtrace::Location を CORE に (Location は MRB_UNDEF_ALLOCATOR、`new` は init で undef)。firmware のトップレベルの `class A::B::C` (GETMCNST) を読めるようにした
+   - kernel-ext の test (`kernel-ext-kernel`): 24 が全部 host と同じ (72.9 秒)。頼る file (string、float、kernel、math-math、exception、string-ext-numeric) も全部同じ (7 file で 7 分 14 秒)
 
 ## cloud の Ruby (YJIT)
 
