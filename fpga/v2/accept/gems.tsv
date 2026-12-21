@@ -303,6 +303,27 @@ comparable	Comparable#>	-
 comparable	Comparable#>=	-
 comparable	Comparable#between?	-
 comparable	Comparable#between? - a comparison with no answer	-
+data-data	Data	-
+data-data	Data.define	mruby-data
+data-data	Data#==	mruby-data
+data-data	Data#members	mruby-data
+data-data	wrong struct arg count	mruby-data
+data-data	data dup	mruby-data
+data-data	Data inspect	mruby-data
+data-data	Data#to_h	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
+data-data	Data#to_h with a block	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
+data-data	Data.define does not allow array	mruby-data
+data-data	Data.define generates subclass of Data	mruby-data
+data-data	Data#freeze	mruby-data
+data-data	Data#with	mruby-data
+data-data	Data#with with more than four members	mruby-data mruby-string-ext
+data-data	Data with overridden initialize (keyword style)	mruby-data
+data-data	Data with no members	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
+data-data	Data#deconstruct	mruby-data
+data-data	Data#deconstruct_keys	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
+data-data	Data in a pattern	mruby-data
+data-data	Data keeps its members out of reach of ObjectSpace	mruby-data mruby-objectspace
+data-data	Data#inspect keeps the string it builds out of reach	mruby-data mruby-objectspace
 encoding-encoding	Encoding.find	-
 encoding-encoding	Encoding.find with the special names	-
 encoding-symbol	Symbol#encoding	mruby-encoding mruby-string-ext

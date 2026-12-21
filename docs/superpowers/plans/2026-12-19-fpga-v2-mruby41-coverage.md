@@ -52,7 +52,8 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 | mruby-method | 0 / 35 | D37 |
 | mruby-kernel-ext | 0 / 34 | 2026-12-21 に像に入れた (数は測り直していない) |
 | mruby-io、mruby-dir | 2 / 199、0 / 41 | 板の IO は D150。file system は D106 |
-| mruby-random、mruby-data、mruby-binding | ほぼ 0 | |
+| mruby-random、mruby-binding | ほぼ 0 | |
+| mruby-data | ほぼ 0 | 2026-12-21 に像に入れた (D179、数は測り直していない) |
 | mruby-errno | ほぼ 0 | 2026-12-21 に像に入れた (D178、数は測り直していない) |
 | mruby-objectspace | 0 / 2 | 2026-12-21 に像に入れた (数は測り直していない) |
 | mruby-eval | 0 / 3 | D30 (下の 3.) |
@@ -163,6 +164,9 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - errno の test (`errno-errno`): 13 が全部 host と同じ。integer、module、exception も全部同じ (4 file で 2 分 45 秒、全数の検査と同時に回した時間)
 10. (2026-12-21、cloud) 見つけた不具合: firmware の `__fpga_intern` は名前の番地をそのまま表に持つ (mrb_intern_static)。`const_defined?` と `const_get` の文字列の道 (module.rb) と sprintf の `%<name>` は heap の String (path の写し、書式) の中の番地を渡していて、初めての名前のシンボルは String が GC で返された後の記憶を指していた。写しを作る `__fpga_intern_copy` (mrb_intern) を足して、その 3 か所と `__fpga_intern_str` に使った (`__fpga_intern_str` は表にある名前でも malloc していた漏れも無くなった)。errno の表は irep の pool (像の中で動かない) を直に読む
    - errno、module、string、kernel が全部 host と同じ (6 分 12 秒)。kernel の命令の数は回すごとに 2.6 億〜3.5 億で揺れる (sleep と時刻に依る assert)
+11. (2026-12-21、cloud) data を像に入れた (`fpga/firmware/data.rb`、mrblib の data.rb)。Data.define のクラスの new、members、読み出しは C の関数の値として firmware の def を写して置く (D10)。5 番目からの読み出しは C が添字を env に持つ cfunc の Proc なので、呼ばれた名前から添字を引く (D179)。キーワードの受け方 (mrb_get_args の `:`) は `__fpga_data_get_kwargs`
+   - `__fpga_ary_set` が伸ばす所で受け手に `__fpga_push1` を送っていて、Data の struct (Array でない) で止まった。関数の形 `__fpga_ary_push` にした
+   - data の test (`data-data`): 21 が全部 host と同じ (45.2 秒)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
