@@ -80,9 +80,24 @@ class Object
     base = __fpga_ld32(c + 16) # L:CTX_CIBASE
     while ci >= base
       break if __fpga_ld8(ci + 3) == 5 # L:CI_CONT L:CONT_RUN
-      __fpga_raise(FiberError, "can't cross C function boundary") if __fpga_ld8(ci + 1) > 0 # L:CI_CCI
+      __fpga_raise(FiberError, "can't cross C function boundary") if __fpga_ld8(ci + 1) > 0 && __fpga_vm_inline_caller_p(ci) == false # L:CI_CCI
       ci -= 64 # L:CI_SIZE
     end
+  end
+
+  # ci を呼んだ firmware の def が、C では VM の中で呼ぶ物 (send_method と eval_under: send、__send__、public_send、instance_eval、
+  # instance_exec、class_eval、module_eval、class_exec、module_exec) か。firmware は Ruby を firmware のフレームから呼ぶので
+  # ci に cci が付くが、C ではそこに C の関数の境目が無い (D184)。下の __fpga_ の helper のフレームは飛ばす
+  # C: none (D184)
+  def __fpga_vm_inline_caller_p(ci)
+    base = __fpga_ld32(__fpga_image(0) + 16) # L:IMG_c L:CTX_CIBASE
+    k = ci - 64 # L:CI_SIZE
+    k -= 64 while k > base && __fpga_bt_hidden_p(__fpga_ld32(k + 4)) # L:CI_SIZE L:CI_MID __fpga_ の helper
+    return false if k < base || __fpga_bt_cfunc_p(__fpga_ld32(k + 8)) == false # L:CI_PROC firmware の def でない
+    mid = __fpga_ld32(k + 4) # L:CI_MID
+    mid == __fpga_addr(:send) || mid == __fpga_addr(:__send__) || mid == __fpga_addr(:public_send) ||
+      mid == __fpga_addr(:instance_eval) || mid == __fpga_addr(:instance_exec) || mid == __fpga_addr(:class_eval) ||
+      mid == __fpga_addr(:module_eval) || mid == __fpga_addr(:class_exec) || mid == __fpga_addr(:module_exec)
   end
 
   # C: mrbgems/mruby-fiber/src/fiber.c fiber_check_cfunc_recursive

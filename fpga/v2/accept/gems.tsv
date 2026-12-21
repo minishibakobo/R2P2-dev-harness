@@ -379,6 +379,19 @@ enum-ext-enum	Enumerable#count and #find_index take an element for equal to itse
 enum-ext-enum	Enumerable#count sends a `==` written in Ruby in the VM it runs in	mruby-enum-ext mruby-enumerator mruby-fiber mruby-proc-ext mruby-string-ext mruby-task picoruby-midibase-mml picoruby-sandbox
 enum-ext-enum	Array#count with a NaN	mruby-enum-ext mruby-string-ext
 enum-ext-enum	Array#minmax keeps the pair it returns out of reach	mruby-enum-ext mruby-objectspace
+enum-lazy-lazy	Enumerator::Lazy	mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy laziness	mruby-enum-ext mruby-enum-lazy mruby-string-ext picoruby-irq
+enum-lazy-lazy	Enumerator::Lazy#to_enum	mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy#flat_map with array from block	mruby-enum-ext mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy#flat_map with non-enumerable from block	mruby-enum-ext mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy#flat_map flattens only arrays and lazy enumerators	mruby-enum-ext mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy#flat_map with nested array from block	mruby-enum-ext mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy#grep_v	mruby-enum-ext mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy#tap_each	mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy#tap_each laziness	mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy#zip with cycle	mruby-enum-ext mruby-enum-lazy mruby-enumerator
+enum-lazy-lazy	Enumerator::Lazy#zip with arrays and ranges	mruby-enum-ext mruby-enum-lazy mruby-enumerator
+enum-lazy-lazy	Enumerator::Lazy#with_index	mruby-enum-lazy mruby-enumerator
 enumerable	Enumerable	-
 enumerable	Enumerable#all?	-
 enumerable	Enumerable#any?	-
@@ -402,6 +415,58 @@ enumerable	Enumerable#select	-
 enumerable	Enumerable#sort	-
 enumerable	Enumerable#to_a	-
 enumerable	Enumerable#max, #min - a comparison with no answer	-
+enumerator-enumerator	Enumerator.class	-
+enumerator-enumerator	Enumerator.superclass	-
+enumerator-enumerator	Enumerator.new	-
+enumerator-enumerator	Enumerator#initialize_copy	-
+enumerator-enumerator	Enumerator#with_index	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Enumerator#with_index string offset	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Enumerator#each_with_index	-
+enumerator-enumerator	Enumerator#with_object	mruby-enumerator
+enumerator-enumerator	Enumerator#with_object arguments	mruby-enumerator
+enumerator-enumerator	Enumerator#inspect	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Enumerator#each	-
+enumerator-enumerator	Enumerator#each arguments	-
+enumerator-enumerator	Enumerator#next	-
+enumerator-enumerator	Enumerator#next_values	mruby-enumerator
+enumerator-enumerator	Enumerator#peek	mruby-enumerator
+enumerator-enumerator	Enumerator#peek modify	mruby-enumerator
+enumerator-enumerator	Enumerator#peek_values	mruby-enumerator
+enumerator-enumerator	Enumerator#peek_values modify	mruby-enumerator
+enumerator-enumerator	Enumerator#feed	mruby-enumerator picoruby-midibase
+enumerator-enumerator	Enumerator#feed mixed	mruby-enumerator picoruby-midibase
+enumerator-enumerator	Enumerator#feed twice	mruby-enumerator picoruby-midibase
+enumerator-enumerator	Enumerator#feed before first next	mruby-enumerator picoruby-midibase
+enumerator-enumerator	Enumerator#feed yielder	mruby-enumerator mruby-fiber mruby-proc-ext picoruby-midibase
+enumerator-enumerator	Enumerator#rewind	mruby-dir mruby-enumerator mruby-io picoruby-midibase-mml
+enumerator-enumerator	Enumerator#rewind clear feed	mruby-dir mruby-enumerator mruby-io picoruby-midibase picoruby-midibase-mml
+enumerator-enumerator	Enumerator#rewind clear	mruby-dir mruby-enumerator mruby-io picoruby-midibase picoruby-midibase-mml
+enumerator-enumerator	Enumerator::Generator	-
+enumerator-enumerator	Enumerator::Generator args	-
+enumerator-enumerator	Enumerator::Yielder	mruby-enumerator mruby-fiber mruby-proc-ext
+enumerator-enumerator	next after StopIteration	mruby-dir mruby-enumerator mruby-io picoruby-midibase-mml
+enumerator-enumerator	gc	-
+enumerator-enumerator	nested iteration	-
+enumerator-enumerator	Kernel#to_enum	-
+enumerator-enumerator	modifying existing methods	-
+enumerator-enumerator	Integer#times	mruby-enumerator
+enumerator-enumerator	Enumerable#each_with_index	-
+enumerator-enumerator	Enumerable#map	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Enumerable#find_all	-
+enumerator-enumerator	Array#each_index	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Array#map!	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Hash#each	-
+enumerator-enumerator	Hash#each_key	-
+enumerator-enumerator	Hash#each_value	-
+enumerator-enumerator	Hash#select	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Hash#select!	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Hash#reject	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Hash#reject!	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Range#each	-
+enumerator-enumerator	Enumerable#zip	mruby-enum-ext mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Enumerator.produce	mruby-enumerator
+enumerator-enumerator	Enumerable#chunk	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Enumerable#chunk_while	mruby-enumerator
 env	REnv, closed env carries no slot until a scope needs one	-
 env	REnv, a live write closes with the slot already made	-
 env	REnv, C closure env carries no slot	-
