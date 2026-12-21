@@ -184,6 +184,13 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 途中で直した: `public_send` は今の C では protected も無条件に拒む (firmware は self と比べていた)。`remove_method` の印を undef (値 0) と分けた (値 4、MT_REMOVED): ROM にあるメソッドを消すと、undef のように親もたどらず NoMethodError になっていた。今は C と同じく親へ進む
    - metaprog の test (`metaprog-metaprog`) を accept に入れた: 45 のうち local_variables の 1 件は D181、範囲内 44 が全部 host と同じ (参照 4 億 6,100 万命令で file の上限 6 億に近い)。module、class、kernel、methods も全部同じ (5 file を 2 本並べて 10 分 46 秒)
 16. (2026-12-21、cloud) proc-ext の C (Proc#lambda?、source_location、inspect と to_s、parameters、Kernel#proc) を写して accept に入れた。parameters は aspec から種類だけ (名前は lv が要る、D181)。proc-ext の test: 16 のうち parameters の 1 件は D181、範囲内 15 が全部 host と同じ。proc、kernel も全部同じ (3 file を 2 本並べて 5 分 11 秒、全数の検査と同時)
+17. 全数 (cloud、96000b7 = object-ext、sprintf の浮動小数点、metaprog、proc-ext の後。Ruby 4.0.10 YJIT):
+   - accept 全 78 file: 範囲内 1,500 が全部 host と同じ (参照 4,904,457,742 命令、19 分 10 秒)。下限 1,394 → 1,500
+   - 小さいヒープ: 1,367 (1,305 → 1,367、22 分 57 秒)
+   - gem_accept: 44 class、範囲内 633 が全部 host と同じ (11 分 36 秒、下限 633 のまま)
+   - stress[inc]: boot と 11 本が ok (2 分 18 秒)
+   - `tools/fpga/v2/*_test.rb` 13 本: 全部通った (softfloat 20 分 17 秒、ref 13 分 50 秒、gc 10 分 49 秒、math 5 分 37 秒)
+   - 途中の 7a7a910 (object-ext と sprintf だけ) の accept は範囲内 1,441 が全部同じ、小さいヒープは 1,352 (ほかの検査と同時に回した時間で 21 分 33 秒と 27 分 23 秒)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
