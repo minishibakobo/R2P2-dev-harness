@@ -176,13 +176,14 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 途中の b9f8e96 (objectspace だけ) の accept は範囲内 1,360 が全部同じ (19 分 51 秒、ほかの検査と同時に回した時間)
 13. (2026-12-21、cloud) 段 2 の残り (handoff の 4.): host で OK のある gem の test のうち accept に無い物を回した (2 本並べて 2 分 14 秒)。metaprog 13 / 45、object-ext の nil 1 / 4 と object 2 / 7、proc-ext 9 / 16、sprintf 27 / 36 (違う 9 件は全部 D162 の浮動小数点) が host と同じ
    - object-ext の C (NilClass#to_f、to_h、to_i、BasicObject#instance_exec) を写して accept に入れた (nil 4 / 4、object 7 / 7)。instance_exec はキーワードもブロックへ渡す (`__fpga_invoke` の kdict)
-   - proc-ext の Proc#parameters は irep の lv (局所変数の名前) を読むが、像の irep は lv を持たない (layout.rb の I_*)。入れるには像の形を変える
+   - proc-ext の Proc#parameters は irep の lv (局所変数の名前) を読むが、像の irep は lv を持たない (layout.rb の I_*)。名前を入れるには像の形を変える (D181、下の 16.)
 14. (2026-12-21、cloud) sprintf の `%f` `%e` `%g` の有限の値 (D162 で NotImplementedError だった) を写した: `mrb_format_float` を今の C の全部 (桁の数を決める 'e' 'f' 'g' の道、`fixed_width`、`emit_fixed`) に写し直し、sprintf の `fmt_float` と大きさの見積もり (BIT_DIGITS、width と prec の上限) も写した。Float#to_s の 'S' の道も同じ関数を通る
    - 14 の値 × 17 の書式が host と同じ (1 分 23 秒)。sprintf の test (`sprintf-sprintf`) を accept に入れた: 36 が全部 host と同じ。float、string も全部同じ (4 file で 2 分 49 秒)
 15. (2026-12-21、cloud) 段 4 の metaprog の C の残り (handoff の 3.) を写した (`fpga/firmware/metaprog.rb`): methods と可視性ごとの一覧、singleton_methods、define_singleton_method、included_modules、instance_methods の一覧、可視性ごとの method_defined?、undefined_instance_methods、class_variables と class_variable_* と remove_class_variable、constants、Module.constants、const_source_location、Module.nesting、global_variables、local_variables
    - khash の集合は firmware の Hash (D180)。像の irep は lv を持たないので local_variables は空の配列 (D181、`mruby-strip -l` の後の C と同じ)
    - 途中で直した: `public_send` は今の C では protected も無条件に拒む (firmware は self と比べていた)。`remove_method` の印を undef (値 0) と分けた (値 4、MT_REMOVED): ROM にあるメソッドを消すと、undef のように親もたどらず NoMethodError になっていた。今は C と同じく親へ進む
    - metaprog の test (`metaprog-metaprog`) を accept に入れた: 45 のうち local_variables の 1 件は D181、範囲内 44 が全部 host と同じ (参照 4 億 6,100 万命令で file の上限 6 億に近い)。module、class、kernel、methods も全部同じ (5 file を 2 本並べて 10 分 46 秒)
+16. (2026-12-21、cloud) proc-ext の C (Proc#lambda?、source_location、inspect と to_s、parameters、Kernel#proc) を写して accept に入れた。parameters は aspec から種類だけ (名前は lv が要る、D181)。proc-ext の test: 16 のうち parameters の 1 件は D181、範囲内 15 が全部 host と同じ。proc、kernel も全部同じ (3 file を 2 本並べて 5 分 11 秒、全数の検査と同時)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

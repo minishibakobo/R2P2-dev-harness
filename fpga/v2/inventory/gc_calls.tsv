@@ -876,9 +876,12 @@ picotest.rb Object#__fpga_double_define_class	src/class.c mrb_define_class	arena
 picotest.rb Object#__fpga_double_method	picoruby-picotest/src/mruby/picotest.c mruby_method_missing_for_double	barrier free	arena_restore arena_save barrier free realloc	
 picotest.rb Picotest::Double#define_method	picoruby-picotest/src/mruby/picotest.c picotest_double_define_method	arena_restore arena_save barrier free protect realloc		arena_restore arena_save barrier free protect realloc
 picotest.rb Picotest::Double#remove_singleton	picoruby-picotest/src/mruby/picotest.c picotest_double_remove_singleton	arena_restore arena_save barrier free protect realloc		arena_restore arena_save barrier free protect realloc
+proc.rb Kernel#proc	mrbgems/mruby-proc-ext/src/proc.c kernel_proc		arena_restore arena_save barrier free realloc	
+proc.rb Kernel.proc	mrbgems/mruby-proc-ext/src/proc.c kernel_proc		arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_check_target_class	src/vm.c check_target_class		arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_closure_new	src/proc.c mrb_closure_new	barrier	barrier	
 proc.rb Object#__fpga_closure_setup	src/proc.c closure_setup	barrier	barrier	
+proc.rb Object#__fpga_debug_file_line	src/debug.c mrb_debug_get_position		arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_env_detach	src/vm.c mrb_env_detach	barrier free	arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_env_unshare	src/vm.c mrb_env_unshare	barrier free	arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_env_unshare_with_svar	src/vm.c env_unshare_with_svar	barrier free	arena_restore arena_save barrier free realloc	
@@ -886,9 +889,13 @@ proc.rb Object#__fpga_make_lambda	src/vm.c L_MAKE_LAMBDA		barrier
 proc.rb Object#__fpga_op_BLOCK	src/vm.c OP_BLOCK		barrier	
 proc.rb Object#__fpga_op_LAMBDA	src/vm.c OP_LAMBDA		barrier	
 proc.rb Object#__fpga_op_METHOD	src/vm.c OP_METHOD		barrier	
+proc.rb Object#__fpga_proc_source_location	mrbgems/mruby-proc-ext/src/proc.c mrb_proc_source_location		arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_unwind_close	src/vm.c cipop	barrier free realloc	arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_yield_with_class	src/vm.c yield_with_attr	barrier free realloc		barrier free realloc
 proc.rb Proc#initialize_copy	src/proc.c mrb_proc_init_copy		arena_restore arena_save barrier free realloc	
+proc.rb Proc#inspect	mrbgems/mruby-proc-ext/src/proc.c proc_inspect	barrier free realloc	arena_restore arena_save barrier free realloc	
+proc.rb Proc#parameters	mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters (D181)	barrier free realloc	arena_restore arena_save barrier free realloc	
+proc.rb Proc#source_location	mrbgems/mruby-proc-ext/src/proc.c proc_source_location		arena_restore arena_save barrier free realloc	
 proc.rb Proc.new	src/proc.c mrb_proc_s_new		arena_restore arena_save barrier free realloc	
 random.rb Array#sample	mrbgems/mruby-random/src/random.c mrb_ary_sample	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 random.rb Array#shuffle	mrbgems/mruby-random/src/random.c mrb_ary_shuffle	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	

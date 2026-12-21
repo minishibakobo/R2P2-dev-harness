@@ -410,3 +410,118 @@ class Proc
     proc
   end
 end
+
+# mruby-proc-ext (src/proc.c) の C
+class Object
+  # irep の pc の [file の名前 (String), 行] か、場所が分からなければ nil (mrb_debug_get_position の FALSE)
+  # C: src/debug.c mrb_debug_get_position
+  def __fpga_debug_file_line(irep, pc)
+    debug = __fpga_ld32(irep + 44) # L:I_DEBUG
+    return nil unless pc >= 0 && pc < __fpga_ld32(irep + 4) && debug > 0 # L:I_ILEN
+    f = __fpga_debug_get_file(debug, pc)
+    line = __fpga_debug_get_line(f, pc)
+    return nil unless line > 0
+    [__fpga_sym_str(__fpga_ld32(f + 4)), line] # L:DF_FILENAME
+  end
+
+  # C の関数 (firmware の Proc も、D41) は nil。alias の Proc は元の Proc の irep
+  # C: mrbgems/mruby-proc-ext/src/proc.c mrb_proc_source_location
+  def __fpga_proc_source_location(p)
+    return nil if __fpga_bt_cfunc_p(p) # MRB_PROC_CFUNC_P
+    p = __fpga_ld32(p + 12) if __fpga_and(__fpga_ld32(p + 24), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS L:P_UPPER
+    __fpga_debug_file_line(__fpga_ld32(p + 8), 0) # L:P_BODY mrb_assoc_new(filename, line)
+  end
+end
+
+class Proc
+  # C: mrbgems/mruby-proc-ext/src/proc.c proc_lambda_p
+  def lambda?
+    __fpga_and(__fpga_ld32(__fpga_addr(self) + 24), 256) > 0 # L:P_FLAGS L:PROC_STRICT
+  end
+
+  # C: mrbgems/mruby-proc-ext/src/proc.c proc_source_location
+  def source_location
+    __fpga_proc_source_location(__fpga_addr(self))
+  end
+
+  # "#<Proc:0x... file:line (lambda)>"
+  # C: mrbgems/mruby-proc-ext/src/proc.c proc_inspect
+  def inspect
+    p = __fpga_addr(self)
+    str = "#<Proc:"
+    __fpga_str_cat_str(str, __fpga_ptr_to_str(p))
+    unless __fpga_bt_cfunc_p(p) # MRB_PROC_CFUNC_P
+      __fpga_str_cat_str(str, " ")
+      loc = __fpga_debug_file_line(__fpga_ld32(p + 8), 0) # L:P_BODY
+      if __fpga_tag(loc) == 0 # L:TAG_NIL
+        __fpga_str_cat_str(str, "-:-")
+      else
+        __fpga_str_cat_str(str, __fpga_aref(loc, 0))
+        __fpga_str_cat_str(str, ":")
+        __fpga_str_cat_str(str, __fpga_int_to_cstr(__fpga_aref(loc, 1), 10)) # mrb_str_concat(mrb, str, mrb_fixnum_value(line))
+      end
+    end
+    __fpga_str_cat_str(str, " (lambda)") if __fpga_and(__fpga_ld32(p + 24), 256) > 0 # L:P_FLAGS L:PROC_STRICT
+    __fpga_str_cat_str(str, ">")
+    str
+  end
+
+  alias to_s inspect # proc-ext は inspect と to_s に同じ関数 proc_inspect を置く
+
+  # 引数の種類の並び。種類は OP_ENTER の aspec から。像の irep は lv を持たないので名前は無い (D181。C は lv が無ければ空の配列を
+  # 返すが、curry が種類を読むので、名前の無い param_push の形で返す)。C の関数 (firmware の Proc、D41) は空の配列 (caspec を持たない)
+  # C: mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters (D181)
+  def parameters
+    pr = __fpga_addr(self)
+    while __fpga_and(__fpga_ld32(pr + 24), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS
+      pr = __fpga_ld32(pr + 12) # L:P_UPPER
+      return [] if pr == 0
+    end
+    return [] if __fpga_bt_cfunc_p(pr) # MRB_PROC_CFUNC_P
+    irep = __fpga_ld32(pr + 8) # L:P_BODY
+    iseq = __fpga_ld32(irep + 8) # L:I_ISEQ
+    return [] if irep == 0 || (__fpga_ld8(iseq) == 57) == false # L:OP_ENTER
+    aspec = __fpga_shr(__fpga_u32(iseq + 1), 8) # PEEK_W(irep->iseq+1) (3 バイト)
+    req = __fpga_and(__fpga_ld32(pr + 24), 256) > 0 ? :req : :opt # L:P_FLAGS L:PROC_STRICT
+    params = []
+    j = 0
+    while j < __fpga_and(__fpga_shr(aspec, 18), 31) # MRB_ASPEC_REQ
+      __fpga_ary_push(params, [req])
+      j += 1
+    end
+    j = 0
+    while j < __fpga_and(__fpga_shr(aspec, 13), 31) # MRB_ASPEC_OPT
+      __fpga_ary_push(params, [:opt])
+      j += 1
+    end
+    __fpga_ary_push(params, [:rest]) if __fpga_and(__fpga_shr(aspec, 12), 1) > 0 # MRB_ASPEC_REST
+    j = 0
+    while j < __fpga_and(__fpga_shr(aspec, 7), 31) # MRB_ASPEC_POST
+      __fpga_ary_push(params, [req])
+      j += 1
+    end
+    j = 0
+    while j < __fpga_and(__fpga_shr(aspec, 2), 31) # MRB_ASPEC_KEY
+      __fpga_ary_push(params, [:key])
+      j += 1
+    end
+    __fpga_ary_push(params, [:keyrest]) if __fpga_and(__fpga_shr(aspec, 1), 1) > 0 # MRB_ASPEC_KDICT (**nil の nokey は名前で分けるので無い)
+    __fpga_ary_push(params, [:block]) if __fpga_and(aspec, 1) > 0 # MRB_ASPEC_BLOCK
+    __fpga_ary_push(params, [:noblock]) if __fpga_and(__fpga_shr(aspec, 23), 1) > 0 # MRB_ASPEC_NOBLOCK
+    params
+  end
+end
+
+module Kernel
+  # C: mrbgems/mruby-proc-ext/src/proc.c kernel_proc
+  def self.proc(&blk)
+    __fpga_raise(ArgumentError, "no block given") if __fpga_tag(blk) == 0 # L:TAG_NIL mrb_get_args の &!
+    blk
+  end
+
+  # C: mrbgems/mruby-proc-ext/src/proc.c kernel_proc
+  def proc(&blk)
+    __fpga_raise(ArgumentError, "no block given") if __fpga_tag(blk) == 0 # L:TAG_NIL mrb_get_args の &!
+    blk
+  end
+end
