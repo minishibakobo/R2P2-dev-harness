@@ -21,8 +21,16 @@ def period(n)
     568
   elsif n == 11
     716
-  else
+  elsif n == 12
     638
+  elsif n == 13
+    568
+  elsif n == 14
+    716
+  elsif n == 15
+    638
+  else
+    478
   end
 end
 
@@ -85,6 +93,68 @@ def mel(s)
     6
   elsif s == 60
     8
+  elsif s == 64
+    5
+  elsif s == 66
+    7
+  elsif s == 68
+    5
+  elsif s == 70
+    3
+  elsif s == 72
+    2
+  elsif s == 74
+    3
+  elsif s == 76
+    5
+  elsif s == 78
+    4
+  elsif s == 80
+    3
+  elsif s == 82
+    2
+  elsif s == 84
+    3
+  elsif s == 86
+    7
+  elsif s == 88
+    8
+  elsif s == 90
+    7
+  elsif s == 92
+    5
+  elsif s == 96
+    4
+  elsif s == 98
+    6
+  elsif s == 100
+    4
+  elsif s == 102
+    1
+  elsif s == 104
+    2
+  elsif s == 106
+    4
+  elsif s == 108
+    6
+  elsif s == 109
+    7
+  elsif s == 110
+    6
+  elsif s == 112
+    5
+  elsif s == 114
+    3
+  elsif s == 116
+    6
+  elsif s == 118
+    8
+  elsif s == 120
+    6
+  elsif s == 122
+    5
+  elsif s == 124
+    3
   else
     0
   end
@@ -167,6 +237,7 @@ def scroll(n)
 end
 
 def judge(psg, sub, w)
+  h = 0
   unless @q7 == 0
     c = col(@q7)
     m = 8
@@ -177,40 +248,49 @@ def judge(psg, sub, w)
       if (@v & m) == 0
         @q7 = 0
         LCD.put(c, 7, 45)
-        psg.send_reg(10, 16)
-        psg.send_reg(13, 0)
-        if sub < 3
-          word(11, 6, 71, 82, 69, 65, 84)
-          @sc = up(@sc)
-        else
-          word(11, 6, 71, 79, 79, 68, 32)
-        end
-        @sc = up(@sc)
-        bcd(11, 1, @sc)
-        @cb = up(@cb)
-        bcd(11, 4, @cb)
+        h = 2
+        h = 1 if sub < 3
       end
     end
+  end
+  if h == 0
+    if 2 < sub
+      unless @q6 == 0
+        c = col(@q6)
+        m = 8
+        m = 1 if c == 1
+        m = 2 if c == 3
+        m = 4 if c == 5
+        if (w & m) == m
+          if (@v & m) == 0
+            @q6 = 0
+            LCD.put(c, 6, 32)
+            h = 2
+            h = 1 if sub == 5
+          end
+        end
+      end
+    end
+  end
+  unless h == 0
+    psg.send_reg(10, 16)
+    psg.send_reg(13, 0)
+    if h == 1
+      word(11, 6, 71, 82, 69, 65, 84)
+      @sc = up(@sc)
+    else
+      word(11, 6, 71, 79, 79, 68, 32)
+    end
+    @sc = up(@sc)
+    bcd(11, 1, @sc)
+    @cb = up(@cb)
+    bcd(11, 4, @cb)
   end
   @v = w
 end
 
-@q0 = 0
-@q1 = 0
-@q2 = 0
-@q3 = 0
-@q4 = 0
-@q5 = 0
-@q6 = 0
-@q7 = 0
-@v = 0
-@sc = 0
-@cb = 0
-
 word(11, 0, 83, 67, 79, 82, 69)
 word(11, 3, 67, 79, 77, 66, 79)
-bcd(11, 1, 0)
-bcd(11, 4, 0)
 LCD.put(1, 8, 60)
 LCD.put(3, 8, 62)
 LCD.put(5, 8, 66)
@@ -220,10 +300,10 @@ LCD.put(3, 7, 45)
 LCD.put(5, 7, 45)
 LCD.put(7, 7, 45)
 one = 1
-r = 0
-while r < 9
-  LCD.put(9, r, 124)
-  r = r + one
+st = 0
+while st < 9
+  LCD.put(9, st, 124)
+  st = st + one
 end
 
 psg = PSG::Driver.new(:pwm, left: 0, right: 1)
@@ -242,48 +322,128 @@ k2 = GPIO.new(1, GPIO::IN)
 k3 = GPIO.new(0, GPIO::IN)
 sleep_ms 4
 
-s = 57
-a = 0
-sub = 0
-gate = 2
+@sc = 0
+@cb = 0
+bcd(11, 1, 0)
+bcd(11, 4, 0)
+song = 0
+t = 20
 
 while true
-  if sub == 0
-    scroll(mel(a))
-    if @q7 == 0
-      gate = gate + one
-      psg.send_reg(8, 0) if gate == 2
-    else
-      p = period(@q7)
-      psg.send_reg(0, p & 255)
-      psg.send_reg(1, p >> 8)
-      psg.send_reg(8, 12)
-      gate = 0
+  word(1, 2, 60, 32, 62, 32, 32)
+  word(1, 5, 66, 32, 32, 32, 32)
+  word(1, 6, 65, 58, 71, 79, 32)
+  go = 0
+  pw = 15
+  draw = 1
+  while go == 0
+    if draw == 1
+      word(1, 1, 83, 79, 78, 71, 49 + (song >> 6))
+      if t == 20
+        word(1, 4, 78, 79, 82, 77, 32)
+      else
+        word(1, 4, 70, 65, 83, 84, 32)
+      end
+      draw = 0
     end
-    b = s & 3
-    if b == 0
-      p = period(9 + (s >> 4))
-      psg.send_reg(2, p & 255)
-      psg.send_reg(3, p >> 8)
-      psg.send_reg(9, 10)
-    elsif b == 2
-      psg.send_reg(9, 0)
+    w = k0.read
+    w = 2 + w if k1.read == 1
+    w = 4 + w if k2.read == 1
+    w = 8 + w if k3.read == 1
+    if (w & 1) == 1
+      unless song == 0
+        song = 0
+        draw = 1
+      end
     end
+    if (w & 2) == 2
+      if song == 0
+        song = 64
+        draw = 1
+      end
+    end
+    if (w & 4) == 4
+      if (pw & 4) == 0
+        if t == 20
+          t = 16
+        else
+          t = 20
+        end
+        draw = 1
+      end
+    end
+    if (w & 8) == 8
+      go = 1 if (pw & 8) == 0
+    end
+    pw = w
+    sleep_ms 20
   end
 
-  w = k0.read
-  w = 2 + w if k1.read == 1
-  w = 4 + w if k2.read == 1
-  w = 8 + w if k3.read == 1
-  judge(psg, sub, w)
-
-  sleep_ms 20
-  sub = sub + one
-  if sub == 6
-    sub = 0
-    s = s + one
-    s = 0 if s == 64
-    a = a + one
-    a = 0 if a == 64
+  st = 1
+  while st < 7
+    word(1, st, 32, 32, 32, 32, 32)
+    st = st + one
   end
+  word(11, 6, 32, 32, 32, 32, 32)
+  @q0 = 0
+  @q1 = 0
+  @q2 = 0
+  @q3 = 0
+  @q4 = 0
+  @q5 = 0
+  @q6 = 0
+  @q7 = 0
+  @v = 15
+  @sc = 0
+  @cb = 0
+  bcd(11, 1, 0)
+  bcd(11, 4, 0)
+
+  st = 0
+  sub = 0
+  gate = 2
+  while st < 136
+    if sub == 0
+      s = (57 + st) & 63
+      n = 0
+      n = mel((st & 63) + song) if st < 128
+      scroll(n)
+      n = 0
+      n = mel(s + song) if 6 < st
+      if n == 0
+        gate = gate + one
+        psg.send_reg(8, 0) if gate == 2
+      else
+        p = period(n)
+        psg.send_reg(0, p & 255)
+        psg.send_reg(1, p >> 8)
+        psg.send_reg(8, 12)
+        gate = 0
+      end
+      p = s & 3
+      if p == 0
+        p = period(9 + (s >> 4) + (song >> 4))
+        psg.send_reg(2, p & 255)
+        psg.send_reg(3, p >> 8)
+        psg.send_reg(9, 10)
+      elsif p == 2
+        psg.send_reg(9, 0)
+      end
+    end
+
+    w = k0.read
+    w = 2 + w if k1.read == 1
+    w = 4 + w if k2.read == 1
+    w = 8 + w if k3.read == 1
+    judge(psg, sub, w)
+
+    sleep_ms t
+    sub = sub + one
+    if sub == 6
+      sub = 0
+      st = st + one
+    end
+  end
+  psg.send_reg(8, 0)
+  psg.send_reg(9, 0)
 end
