@@ -195,6 +195,7 @@ class Object
     p = __fpga_ld32(__fpga_addr(fmt) + 16) # L:S_PTR
     e = p + __fpga_ld32(__fpga_addr(fmt) + 8) # L:S_LEN
     result = __fpga_str_new(0, 0)
+    __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS sprintf_grow: hide from ObjectSpace.each_object (to_s / inspect の callback が result に届かない)
     st = [0, 1] # posarg, nextarg
     hash = __fpga_undef
     enc = __fpga_str_binary_p(fmt) # RSTR_ENCODING(fmt) (真は BINARY)
@@ -479,6 +480,7 @@ class Object
       end
       p += 1
     end
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(9)) # L:H_CLASS L:IMG_string_class sprint_exit
     __fpga_str_encoding_set(result, enc) # RSTR_ENCODING_SET(mrb_str_ptr(result), enc)
     result
   end

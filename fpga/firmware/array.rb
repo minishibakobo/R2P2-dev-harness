@@ -28,13 +28,7 @@ class Array
 
   # C: src/array.c mrb_ary_push
   def __fpga_push1(v)
-    a = __fpga_addr(self)
-    __fpga_check_frozen(a) # ary_modify
-    len = __fpga_ld32(a + 8) # L:A_LEN
-    __fpga_ary_expand_capa(a, len + 1) if len >= __fpga_ld32(a + 12) # L:A_CAPA
-    __fpga_stv(__fpga_ld32(a + 16) + len * 16, v) # L:A_PTR L:VALUE
-    __fpga_st32(a + 8, len + 1) # L:A_LEN
-    __fpga_field_write_barrier_value(a, v)
+    __fpga_ary_push(self, v)
   end
 
   # C: src/array.c mrb_ary_empty_p
@@ -282,6 +276,7 @@ class Array
       __fpga_str_cat_str(ret, "...]")
       return ret
     end
+    __fpga_st32(__fpga_addr(ret) + 0, 0) # L:H_CLASS an element's inspect must not reach the string under construction
     i = 0
     while i < __fpga_alen(self)
       __fpga_str_cat_str(ret, ", ") if i > 0
@@ -290,6 +285,8 @@ class Array
       i += 1
     end
     __fpga_str_cat_str(ret, "]")
+    __fpga_st32(__fpga_addr(ret) + 0, __fpga_image(9)) # L:H_CLASS L:IMG_string_class
+    ret
   end
 
   alias inspect to_s # array.c は to_s と inspect に同じ関数 mrb_ary_to_s を置く
@@ -867,7 +864,9 @@ class Array
   # C: mrbgems/mruby-array-ext/src/array.c ary_uniq
   def __uniq
     ary = __fpga_ary_subseq(self, 0, __fpga_alen(self)) # mrb_ary_dup
+    __fpga_st32(__fpga_addr(ary) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object
     __fpga_ary_uniq_bang(ary)
+    __fpga_st32(__fpga_addr(ary) + 0, __fpga_image(10)) # L:H_CLASS L:IMG_array_class
     ary
   end
 
@@ -1166,6 +1165,18 @@ class Object
     ary
   end
 
+  # 関数の形 (ObjectSpace から隠した配列にも使える。隠した物へは send しない)
+  # C: src/array.c mrb_ary_push
+  def __fpga_ary_push(ary, v)
+    a = __fpga_addr(ary)
+    __fpga_check_frozen(a) # ary_modify
+    len = __fpga_ld32(a + 8) # L:A_LEN
+    __fpga_ary_expand_capa(a, len + 1) if len >= __fpga_ld32(a + 12) # L:A_CAPA
+    __fpga_stv(__fpga_ld32(a + 16) + len * 16, v) # L:A_PTR L:VALUE
+    __fpga_st32(a + 8, len + 1) # L:A_LEN
+    __fpga_field_write_barrier_value(a, v)
+  end
+
   # C: src/array.c ary_expand_capa
   def __fpga_ary_expand_capa(a, len)
     capa = __fpga_ld32(a + 12) # L:A_CAPA
@@ -1310,12 +1321,16 @@ class Object
     __fpga_copy(dst, src, n)
   end
 
-  # 入れ子の配列は中へ入って続ける (再帰した配列は ArgumentError)
+  # 入れ子の配列は中へ入って続ける (再帰した配列は ArgumentError)。stack は今の道の配列を全部 (最後が今辿る物)、その間に親へ戻る添字を持つ。
+  # stack と作りかけの result はクラスを外して ObjectSpace.each_object から隠す (隠した物へは send しない)
   # C: src/array.c join_ary
   def __fpga_join_ary(ary, sep)
     result = "" # mrb_str_new_capa(mrb, 64)
-    stack = [] # {配列, 添字} の組を積む (C の再帰の代わり)
+    stack = [] # mrb_ary_new
     idx = 0
+    __fpga_st32(__fpga_addr(stack) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object
+    __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS and the string under construction
+    __fpga_ary_push(stack, ary)
     while true
       while idx < __fpga_alen(ary)
         val = __fpga_aref(ary, idx)
@@ -1328,27 +1343,25 @@ class Object
           val = __fpga_obj_as_string(val) # mrb_check_string_type / mrb_check_array_type は型を見るだけ
         end
         if as_array
-          v = __fpga_addr(val)
-          __fpga_raise(ArgumentError, "recursive array join") if v == __fpga_addr(ary)
-          sp = __fpga_ld32(__fpga_addr(stack) + 16) # L:A_PTR
-          se = sp + __fpga_alen(stack) * 16 # L:VALUE
-          while sp < se # 今の道の祖先 (組の配列の方)
-            __fpga_raise(ArgumentError, "recursive array join") if __fpga_ld32(sp + 12) == v # 値の下位 32bit (番地)
-            sp += 16 * 2 # L:VALUE 2 つ
+          j = 0
+          while j < __fpga_alen(stack) # check recursive: val must not be on the current path
+            __fpga_raise(ArgumentError, "recursive array join") if __fpga_tag(__fpga_aref(stack, j)) == 7 && __fpga_addr(__fpga_aref(stack, j)) == __fpga_addr(val) # L:TAG_OBJ mrb_obj_equal
+            j += 2
           end
-          stack.__fpga_push1(ary)
-          stack.__fpga_push1(idx)
+          __fpga_ary_push(stack, idx) # descend: save the resume index and switch to val
+          __fpga_ary_push(stack, val)
           ary = val
           idx = 0
         else
           __fpga_str_cat_str(result, val)
         end
       end
+      __fpga_ary_pop(stack) # the array just walked
       break if __fpga_alen(stack) == 0
-      idx = __fpga_aref(stack, __fpga_alen(stack) - 1)
-      ary = __fpga_aref(stack, __fpga_alen(stack) - 2)
-      __fpga_st32(__fpga_addr(stack) + 8, __fpga_alen(stack) - 2) # L:A_LEN mrb_ary_pop 2 回
+      idx = __fpga_ary_pop(stack) # ascend: restore the parent frame
+      ary = __fpga_aref(stack, __fpga_alen(stack) - 1)
     end
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(9)) # L:H_CLASS L:IMG_string_class
     result
   end
 
@@ -1399,15 +1412,17 @@ class Object
     return __fpga_ary_subseq(ary, 0, __fpga_alen(ary)) if __fpga_alen(argv) == 0 # mrb_ary_dup
     argv = __fpga_ary_get_array_args(argv)
     result = []
+    __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object
     ai = __fpga_gc_arena_save # ary_subtract_body
     i = 0
     while i < __fpga_alen(ary)
       p = __fpga_aref(ary, i)
       __fpga_gc_protect_value(p) # p may be removed from self by ary_memb_has()
-      result.__fpga_push1(p) unless __fpga_ary_memb_has(argv, p)
+      __fpga_ary_push(result, p) unless __fpga_ary_memb_has(argv, p)
       __fpga_gc_arena_restore(ai)
       i += 1
     end
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(10)) # L:H_CLASS L:IMG_array_class
     result
   end
 
@@ -1418,7 +1433,7 @@ class Object
     while i < __fpga_alen(src)
       elem = __fpga_aref(src, i)
       __fpga_gc_protect_value(elem) # elem may be removed from src by ary_memb_first()
-      result.__fpga_push1(elem) if __fpga_ary_memb_first(elem, result, __fpga_alen(result))
+      __fpga_ary_push(result, elem) if __fpga_ary_memb_first(elem, result, __fpga_alen(result))
       __fpga_gc_arena_restore(ai)
       i += 1
     end
@@ -1428,12 +1443,14 @@ class Object
   def __fpga_ary_union_internal(ary, argv)
     argv = __fpga_ary_get_array_args(argv)
     result = []
+    __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object
     __fpga_ary_union_add(ary, result) # ary_union_body
     i = 0
     while i < __fpga_alen(argv)
       __fpga_ary_union_add(__fpga_aref(argv, i), result)
       i += 1
     end
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(10)) # L:H_CLASS L:IMG_array_class
     result
   end
 
@@ -1459,6 +1476,7 @@ class Object
     return __fpga_ary_subseq(ary, 0, __fpga_alen(ary)) if __fpga_alen(argv) == 0 # mrb_ary_new_from_values
     argv = __fpga_ary_get_array_args(argv)
     result = []
+    __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object
     j = 0 # ary_intersection_body
     while j < __fpga_alen(argv)
       src = j > 0 ? result : ary
@@ -1470,7 +1488,7 @@ class Object
         __fpga_gc_protect_value(p) # p may be removed from src by ary_memb_take()
         if __fpga_ary_memb_take(argv, j, p, result, j == 0 ? write_pos : 0)
           if j == 0
-            result.__fpga_push1(p)
+            __fpga_ary_push(result, p)
           else
             __fpga_stv(__fpga_ld32(__fpga_addr(result) + 16) + write_pos * 16, p) # L:A_PTR L:VALUE
             __fpga_write_barrier(__fpga_addr(result)) # mrb_ary_modify
@@ -1484,6 +1502,7 @@ class Object
       break if write_pos == 0
       j += 1
     end
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(10)) # L:H_CLASS L:IMG_array_class
     result
   end
 

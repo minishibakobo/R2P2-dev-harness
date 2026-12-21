@@ -869,6 +869,20 @@ numeric-ext-numeric	Integer.sqrt	mruby-math mruby-numeric-ext
 numeric-ext-numeric	Integer#bit_length	mruby-numeric-ext
 object	Object	-
 object	Object superclass	-
+objectspace-objectspace	ObjectSpace.count_objects	mruby-objectspace
+objectspace-objectspace	ObjectSpace.each_object	mruby-objectspace
+objectspace-objectspace	Check class pointer of ObjectSpace.each_object.	mruby-objectspace
+objectspace-objectspace	ObjectSpace.each_object does not reach the frames of Array#join	mruby-objectspace
+objectspace-objectspace	ObjectSpace.each_object does not reach a message mrb_format() builds	mruby-objectspace
+objectspace-objectspace	ObjectSpace.each_object does not reach the string Kernel#inspect builds	mruby-objectspace
+objectspace-objectspace	ObjectSpace.each_object does not reach the string Array#inspect builds	-
+objectspace-objectspace	ObjectSpace.each_object does not reach the string Array#join builds	-
+objectspace-objectspace	ObjectSpace.each_object does not reach what Hash builds	-
+objectspace-objectspace	ObjectSpace.each_object does not reach the string Module#to_s builds	-
+objectspace-objectspace	ObjectSpace.each_object does not reach the string Range#inspect builds	-
+objectspace-objectspace	ObjectSpace.each_object does not change a constant path under its walk	mruby-objectspace
+objectspace-objectspace	mrb_gc_register counts its registrations	-
+objectspace-objectspace	ObjectSpace does not reach what refinements keep	mruby-objectspace mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
 platform	MRUBY_PLATFORM	-
 platform	MRUBY_PLATFORM is a cpu-os pair	-
 proc	Proc	-

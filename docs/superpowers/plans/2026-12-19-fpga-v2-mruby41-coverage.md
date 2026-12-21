@@ -52,7 +52,8 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 | mruby-method | 0 / 35 | D37 |
 | mruby-kernel-ext | 0 / 34 | 2026-12-21 に像に入れた (数は測り直していない) |
 | mruby-io、mruby-dir | 2 / 199、0 / 41 | 板の IO は D150。file system は D106 |
-| mruby-random、mruby-data、mruby-errno、mruby-binding、mruby-objectspace | ほぼ 0 | |
+| mruby-random、mruby-data、mruby-errno、mruby-binding | ほぼ 0 | |
+| mruby-objectspace | 0 / 2 | 2026-12-21 に像に入れた (数は測り直していない) |
 | mruby-eval | 0 / 3 | D30 (下の 3.) |
 | mruby-string-ext、mruby-numeric-ext、mruby-metaprog | 25 / 63、10 / 33、8 / 36 | mrblib は入っているが C の側が足りない。string-ext と numeric-ext は 2026-12-21 に test が呼ぶ C を写した (数は測り直していない) |
 
@@ -149,6 +150,13 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      - gem_accept: 44 class、範囲内 633 が全部 host と同じ (12 分 44 秒、下限 633 のまま)
      - stress[inc]: boot と 11 本が ok (2 分 2 秒)
      - `tools/fpga/v2/*_test.rb` 13 本: ref_test の `test_arena_is_restored_around_activations` が命令の上限 3,000 万を越えた (3,059 万。main で boot は 1,650 万 → 1,662 万命令、test はもともと上限の手前にあった)。上限を 5,000 万にした。ほかは通った (重い物は softfloat 18 分、ref 12 分、gc 10 分、math 4 分 51 秒)
+8. (2026-12-21、cloud) objectspace を像に入れた (`fpga/firmware/objectspace.rb`、`ObjectSpace.count_objects` と `each_object`、gc.c の `mrb_objspace_each_objects`)
+   - 今の C は、作りかけの物を ObjectSpace から隠す (クラスを NULL にし、返す前に戻す)。firmware の写しは古い版で、隠していなかった。test が each_object で join の stack を書き換え、参照は板の外の番地を読んで止まった。同じ所を写した: join の stack と結果 (join は今の C の形に写し直した)、Array#inspect、mrb_vformat、Kernel#inspect、Hash#inspect、`__except`、Module#to_s、Range#inspect、hash-ext (values_at、slice、slice!、except、Hash[])、array-ext の集合の演算と uniq、sprintf の結果
+   - 隠した物へは send しない (クラスが無い)。push は関数の形 `__fpga_ary_push` にした
+   - 写していない所: firmware の def の `*args` の配列 (C は mrb_get_args で詰めた配列を隠す。VM が作るので D177)。refinement の表 (refinement が無い)
+   - D175 の印から ObjectSpace を外し、ObjectSpace だけを使う 5 件を範囲に戻した。そのうち array-ext の 2 件は範囲外: `Array#intersection result shrunk from an element #hash` は D42 (khash の set を作らないので `#hash` が呼ばれない)、`Array set operations keep keys reachable from #hash alive` は D116 (4,096 個の key を Ruby の `eql?` で配列を辿って比べ、この assert だけで 3 億 6,936 万命令 (12 分 47 秒) で file の上限 6 億に収まらない。`$t_budget` に入れた)。ObjectSpace だけを使う残り 3 件のうち `Array set operations keep their results out of reach of ObjectSpace` も D116 (`eql?` が毎回 each_object で heap を辿り、D42 では `eql?` が 2 乗の回数呼ばれる。この assert だけで 4 億命令を越える (790 秒))
+   - objectspace の test (`objectspace-objectspace`): 14 が全部 host と同じ (`__gc_root_survivors` は test の C の関数で、host も NoMethodError)
+   - 次: `fix_include_module` と `fix_prepend_module` (class.c、mrb_objspace_each_objects で既に include した物へ伝える) が写せる。class.rb のコメントが指す D60 は乖離表に行が無い
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

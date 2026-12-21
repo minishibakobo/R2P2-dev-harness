@@ -77,12 +77,10 @@ task	Task#raise reaches a task where it waits	D142
 task	Task#raise reaches a task that only computes	D143
 string-ext-string	String character patterns handle long offsets and receiver aliases	D116
 hash-ext-hash	Hash#<= sends a `==` written in Ruby in the VM it runs in	D175
-hash-ext-hash	Hash methods keep what they build out of reach of ObjectSpace	D175
-array-ext-array	Array#intersection result shrunk from an element #hash	D175
-array-ext-array	Array set operations keep keys reachable from #hash alive	D175
-array-ext-array	Array set operations keep their results out of reach of ObjectSpace	D175
 enum-ext-enum	Array#sort_by!	D175
 enum-ext-enum	Enumerable#to_h with a multi-value yield	D175
 enum-ext-enum	Enumerable#count sends a `==` written in Ruby in the VM it runs in	D175
-enum-ext-enum	Array#minmax keeps the pair it returns out of reach	D175
 math-math	Math functions read every argument after a to_f that grows the stack	D175
+array-ext-array	Array#intersection result shrunk from an element #hash	D42
+array-ext-array	Array set operations keep keys reachable from #hash alive	D116
+array-ext-array	Array set operations keep their results out of reach of ObjectSpace	D116

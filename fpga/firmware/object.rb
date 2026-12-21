@@ -68,10 +68,11 @@ class Object
     capa = __fpga_ld32(t + 4) # L:MT_CAPA
     rows = __fpga_ld32(t + 8) # L:MT_ROWS
     keys = []
+    __fpga_st32(__fpga_addr(keys) + 0, 0) # L:H_CLASS 写した key も隠す (隠した物へは send しない)
     k = 0
     while k < capa
       sym = __fpga_ld32(rows + k * 20) # L:IV_ENTRY
-      keys.__fpga_push1(sym) if sym < 4294967295 # L:MT_EMPTY
+      __fpga_ary_push(keys, sym) if sym < 4294967295 # L:MT_EMPTY
       k += 1
     end
     str = nil
@@ -86,8 +87,9 @@ class Object
       v = __fpga_ldv(row + 4)
       v = __fpga_ldv(row + 4)
       next unless __fpga_iv_name_sym_p(sym) # 名前が '@' で書けない iv は載せない
-      if str.nil?
+      if __fpga_tag(str) == 0 # L:TAG_NIL
         str = "#<" # C は "-<" で始めて最初の iv で '#' に書き換える
+        __fpga_st32(__fpga_addr(str) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object (値の inspect が str に届かない)
         __fpga_str_cat_str(str, __fpga_mod_to_s(__fpga_obj_class(obj)))
         __fpga_str_cat_str(str, ":")
         __fpga_str_cat_str(str, __fpga_ptr_to_str(__fpga_addr(obj)))
@@ -102,8 +104,9 @@ class Object
       __fpga_str_cat_str(str, "=")
       __fpga_str_cat_str(str, __fpga_inspect(v))
     end
-    return nil if str.nil?
+    return nil if __fpga_tag(str) == 0 # L:TAG_NIL
     __fpga_str_cat_str(str, ">")
+    __fpga_st32(__fpga_addr(str) + 0, __fpga_image(9)) # L:H_CLASS L:IMG_string_class mrb_obj_inspect が戻す
     str
   end
 
