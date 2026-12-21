@@ -4,6 +4,7 @@
 # 参照 v2 は同じ 5 つを別々の .mrb にして起動の像の programs に順に並べる。
 # 範囲外の assert は fpga/v2/accept/scope.tsv に理由 (乖離表の D 番号) と一緒に書き、理由は assert の本文から確かめる
 require "open3"
+require "prism"
 require "tmpdir"
 require_relative "build"
 
@@ -17,7 +18,7 @@ module FpgaV2
       %w[mruby-random/random mruby-random-urandom/urandom mruby-sleep/sleep_test mruby-strftime/strftime
          mruby-toplevel-ext/toplevel mruby-encoding/encoding mruby-encoding/symbol mruby-string-ext/numeric
          mruby-string-ext/range mruby-string-ext/string mruby-hash-ext/hash mruby-array-ext/array mruby-enum-ext/enum
-         mruby-numeric-ext/numeric mruby-math/math mruby-kernel-ext/kernel mruby-objectspace/objectspace mruby-errno/errno mruby-data/data mruby-object-ext/nil mruby-object-ext/object mruby-sprintf/sprintf mruby-metaprog/metaprog mruby-proc-ext/proc mruby-fiber/fiber mruby-fiber/fiber2 mruby-enumerator/enumerator mruby-enum-lazy/lazy].to_h do |gf|
+         mruby-numeric-ext/numeric mruby-math/math mruby-kernel-ext/kernel mruby-objectspace/objectspace mruby-errno/errno mruby-data/data mruby-object-ext/nil mruby-object-ext/object mruby-sprintf/sprintf mruby-metaprog/metaprog mruby-proc-ext/proc mruby-fiber/fiber mruby-fiber/fiber2 mruby-enumerator/enumerator mruby-enum-lazy/lazy mruby-pack/pack].to_h do |gf|
         gem, file = gf.split("/")
         ["#{gem.delete_prefix('mruby-')}-#{file}", File.join(MRUBY_DIR, "mrbgems", gem, "test", "#{file}.rb")]
       end
@@ -151,14 +152,26 @@ module FpgaV2
       { differ: differ, fixed: fixed, stale: stale }
     end
 
-    # assert の本文 (assert(...) の行から、同じ字下げの end まで)
+    # assert の本文 (名前を最初の引数にした assert / assert_* の呼び出しを、block ごと)。Prism の木で探す
     def body(file, name)
-      lines = File.readlines(path(file), encoding: "UTF-8")
-      pat = Regexp.escape(name).gsub(/['"]/) { |q| "\\\\?#{q}" } # 本文では 'module\'s' のように \ が付く
-      i = lines.index { |l| l =~ /\A(\s*)assert(_[a-z_]+)?\(\s*(['"])#{pat}\3/ } or return nil
-      indent = lines[i][/\A\s*/]
-      j = (i + 1...lines.size).find { |k| lines[k] =~ /\A#{indent}end\b/ } || lines.size - 1
-      lines[i..j].join
+      AssertFinder.new(name).tap { |f| Prism.parse_file(path(file)).value.accept(f) }.found
+    end
+
+    class AssertFinder < Prism::Visitor
+      attr_reader :found
+
+      def initialize(name)
+        super()
+        @name = name
+      end
+
+      def visit_call_node(node)
+        arg = node.arguments&.arguments&.first
+        if !@found && node.receiver.nil? && node.name.to_s.match?(/\Aassert(_[a-z_]+)?\z/) && arg.is_a?(Prism::StringNode) && arg.unescaped == @name
+          @found = node.slice
+        end
+        super
+      end
     end
 
     # scope.tsv の行が正しいか: 理由が乖離表にあり、本文に理由の印がある。間違いの一覧を返す

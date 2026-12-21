@@ -226,7 +226,13 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 写し元の C にテストが届かない firmware の def が 113 個ある
    - 数の内訳は [accept の方法](../../fpga-v2-accept-method.md) の「最初の測定」
    - 所要時間: gcov 付きの VM の build が約 6 分、測定が 9.5 秒
-   - 次: mruby-pack の test を accept に入れる (届かない def の 43 個が pack.c)
+24. (2026-12-21、cloud) mruby-pack の test を accept に入れた (`pack-pack`)
+   - 範囲内 27 件が全部 host と同じ (参照で 108 秒)
+   - 「unpack("U") over every lead byte」(3,072 回の unpack) は 6 億命令の上限を超えた。string の同じ形の assert と同じく D116 にして走らせない (`$t_budget`)
+   - scope.tsv の行の検査の道具を直した:
+     - 本文を探す `Accept.body` を Prism の木で探す形にした。それまでは行の正規表現で、括弧の無い `assert 'name' do` を見つけられなかった
+     - accept_test は tally.rb の名前の一覧を Prism で読む。それまでは正規表現で、`"` を含む名前で割れた
+   - gcov の測り直し: 写し元の C に届かない def が 113 → 71 個、C の行 68.4% → 70.0%、分岐 53.5% → 54.8% (mruby 本体は 76.2%、58.3%)。残りで多いのは picoruby-gpio の 15 個
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

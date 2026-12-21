@@ -22,15 +22,22 @@ class FpgaV2AcceptTest < Minitest::Test
     assert_match(/unknown reason/, A.check_scope(rows).first.to_s)
   end
 
+  # tally.rb の大域変数 (文字列の配列) を Prism の木から読む
+  def tally_names(gvar)
+    w = Prism.parse_file(File.join(A::ACCEPT_DIR, "tally.rb")).value.statements.body
+             .find { |n| n.is_a?(Prism::GlobalVariableWriteNode) && n.name == gvar }
+    w.value.elements.map(&:unescaped)
+  end
+
   # tally.rb の $t_budget (走らせない assert) は、scope.tsv の D116 の行と同じ名前
   def test_budget_names_match_scope_rows
-    names = File.read(File.join(A::ACCEPT_DIR, "tally.rb"), encoding: "UTF-8")[/\$t_budget = \[(.*?)\]/m, 1].scan(/"([^"]+)"/).flatten
+    names = tally_names(:$t_budget)
     assert_equal A.scope.select { |r| r[:code] == "D116" }.map { |r| r[:name] }.sort, names.sort
   end
 
   # tally.rb の $t_norun (本文を走らせない assert) は、scope.tsv の D142 と D143 の行と同じ名前
   def test_norun_names_match_scope_rows
-    names = File.read(File.join(A::ACCEPT_DIR, "tally.rb"), encoding: "UTF-8")[/\$t_norun = \[(.*?)\]/m, 1].scan(/"([^"]+)"/).flatten
+    names = tally_names(:$t_norun)
     assert_equal A.scope.select { |r| %w[D142 D143].include?(r[:code]) }.map { |r| r[:name] }.sort, names.sort
   end
 
