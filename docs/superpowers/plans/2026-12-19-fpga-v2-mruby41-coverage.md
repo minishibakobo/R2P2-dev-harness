@@ -52,7 +52,8 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 | mruby-method | 0 / 35 | D37 |
 | mruby-kernel-ext | 0 / 34 | 2026-12-21 に像に入れた (数は測り直していない) |
 | mruby-io、mruby-dir | 2 / 199、0 / 41 | 板の IO は D150。file system は D106 |
-| mruby-random、mruby-data、mruby-errno、mruby-binding | ほぼ 0 | |
+| mruby-random、mruby-data、mruby-binding | ほぼ 0 | |
+| mruby-errno | ほぼ 0 | 2026-12-21 に像に入れた (D178、数は測り直していない) |
 | mruby-objectspace | 0 / 2 | 2026-12-21 に像に入れた (数は測り直していない) |
 | mruby-eval | 0 / 3 | D30 (下の 3.) |
 | mruby-string-ext、mruby-numeric-ext、mruby-metaprog | 25 / 63、10 / 33、8 / 36 | mrblib は入っているが C の側が足りない。string-ext と numeric-ext は 2026-12-21 に test が呼ぶ C を写した (数は測り直していない) |
@@ -157,6 +158,9 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - D175 の印から ObjectSpace を外し、ObjectSpace だけを使う 5 件を範囲に戻した。そのうち array-ext の 2 件は範囲外: `Array#intersection result shrunk from an element #hash` は D42 (khash の set を作らないので `#hash` が呼ばれない)、`Array set operations keep keys reachable from #hash alive` は D116 (4,096 個の key を Ruby の `eql?` で配列を辿って比べ、この assert だけで 3 億 6,936 万命令 (12 分 47 秒) で file の上限 6 億に収まらない。`$t_budget` に入れた)。ObjectSpace だけを使う残り 3 件のうち `Array set operations keep their results out of reach of ObjectSpace` も D116 (`eql?` が毎回 each_object で heap を辿り、D42 では `eql?` が 2 乗の回数呼ばれる。この assert だけで 4 億命令を越える (790 秒))
    - objectspace の test (`objectspace-objectspace`): 14 が全部 host と同じ (`__gc_root_survivors` は test の C の関数で、host も NoMethodError)
    - 次: `fix_include_module` と `fix_prepend_module` (class.c、mrb_objspace_each_objects で既に include した物へ伝える) が写せる。class.rb のコメントが指す D60 は乖離表に行が無い
+9. (2026-12-21、cloud) errno を像に入れた (`fpga/firmware/errno.rb`、mrblib の errno.rb、SystemCallError と Errno)。errno の番号と `strerror` の文は D176 と同じく musl 1.2.5 の表を写した (D178、156 のうち 133 が番号を持つ。番号は Linux と同じ)
+   - 像の `mrb_init_numeric` に無かった `Fixnum` (Integer の別名) を足した (errno の test が使う)
+   - errno の test (`errno-errno`): 13 が全部 host と同じ。integer、module、exception も全部同じ (4 file で 2 分 45 秒、全数の検査と同時に回した時間)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
