@@ -13,7 +13,8 @@ $t_budget = [
   "GC.malloc_threshold - does not mark through stale realloc buffers",
   "String character patterns handle long offsets and receiver aliases",
   "Array set operations keep keys reachable from #hash alive",
-  "Array set operations keep their results out of reach of ObjectSpace"
+  "Array set operations keep their results out of reach of ObjectSpace",
+  "unpack(\"U\") over every lead byte"
 ]
 
 # 本文を host でも参照でも走らせない assert (結果は "NoRun")。名前は scope.tsv の D142 と D143 の行と同じ (accept_test が確かめる)。
