@@ -37,7 +37,7 @@ branch `claude/r2p2-dev-harness-handoff-yc5np8`。数と所要時間はカバー
 | 4. 段 2 の残り | object-ext (C を写した)、sprintf (`%f %e %g` の有限の値を写した、D162 の一部を消した)、metaprog を accept に。proc-ext は C を写したが `Proc#parameters` は lv が要る (D181)。ほかは host の build に無い gem か、mruby-regexp (像は picoruby-regexp) |
 | 5. synth_test | cloud (Yosys 0.33) では `tools/fpga/synth_test.rb` の 6 件が全部通る (61 秒)。Mac だけ落ちるので、Mac の yosys の版の違いと見ている (Mac では未調査) |
 
-Mac に頼むこと: 回路 (rite_core) に primitive `__fpga_ctx_switch(v, mode)` が要る (カバー率の計画の 18.〜19.)。中身は `vm_exec_leave` の戻り先を c->prev でなく mrb->c にした形と、作ったばかりの fiber の cibase を頭から走らせる形と、そこで例外を上げる形。fiber の context は mrb_context の後ろに根の context と base_level を持つ (layout.rb の FIBER_CTX_*)。
+設計の形の回路 (v2 の設計の、firmware を走らせる回路。まだ RTL は無い) に要る物: primitive `__fpga_ctx_switch(v, mode)` (カバー率の計画の 18.〜19.)。今の rite_core は固定の表と回路の C の関数で動き、firmware も primitive も使わないので、今の rite_core には要らない (docs/spec.md §10「rite_coreの層と用語」の「今の形と設計の形」)。中身は `vm_exec_leave` の戻り先を c->prev でなく mrb->c にした形と、作ったばかりの fiber の cibase を頭から走らせる形と、そこで例外を上げる形。fiber の context は mrb_context の後ろに根の context と base_level を持つ (layout.rb の FIBER_CTX_*)。
 
 accept の合否とテストの範囲 (user と決めた、2026-12-21):
 - 件数の下限 (`*_min.txt`) をやめ、mspec の tag や test262 の期待の表と同じ「表に無い assert はどれも host と同じ」にした
