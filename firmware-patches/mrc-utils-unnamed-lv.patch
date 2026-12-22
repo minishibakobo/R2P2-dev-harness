@@ -1,0 +1,16 @@
+diff --git a/mrbgems/picoruby-mruby/src/mrc_utils.c b/mrbgems/picoruby-mruby/src/mrc_utils.c
+index 6d21031..ae0bf94 100644
+--- a/mrbgems/picoruby-mruby/src/mrc_utils.c
++++ b/mrbgems/picoruby-mruby/src/mrc_utils.c
+@@ -50,7 +50,10 @@ resolve_intern(mrc_ccontext *cc, mrc_irep *irep, mrb_value keep)
+         continue;
+       }
+       pm_constant_t *constant = pm_constant_pool_id_to_constant(constant_pool, sym);
+-      new_lv[i] = intern_kept(cc, keep, constant);
++      // The code generator marks a register without a name with a zero-length
++      // constant. dump.c writes it as RITE_LV_NULL_MARK; make it 0 here too,
++      // or local_variables answers :"" for it.
++      new_lv[i] = constant->length == 0 ? 0 : intern_kept(cc, keep, constant);
+     }
+     mrc_free(cc, (mrc_sym *)irep->lv); // discard const
+     irep->lv = new_lv;
