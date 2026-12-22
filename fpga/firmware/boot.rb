@@ -191,7 +191,7 @@ class Object
       end
       k += 1
     end
-    ir = __fpga_calloc(1, 52) # L:IREP mrb_add_irep
+    ir = __fpga_calloc(1, 56) # L:IREP mrb_add_irep (irep->lv は NULL)
     __fpga_st8(ir + 48 + 1, 1) # L:I_REFCNT (u16 の下のバイト) irep->refcnt = 1
     __fpga_st32(ir + 0, nlocals * 65536 + nregs) # L:I_NLOCALS (u16 nlocals、u16 nregs)
     __fpga_st32(ir + 4, ilen) # L:I_ILEN

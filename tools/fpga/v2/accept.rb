@@ -41,7 +41,7 @@ module FpgaV2
       "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$|'a' \* 65534|n = 4096$|\[2, 20\]\.each do \|n\|/,
       "D142" => /TaskTest/,
       "D143" => /while true/,
-      "D181" => /local_variables|parameters/
+      "D185" => /local_variables/
     }.freeze
 
     Row = Struct.new(:key, :name, :host, :ref, :scope, keyword_init: true)

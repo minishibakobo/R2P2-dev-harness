@@ -383,7 +383,8 @@ module FpgaV2
     I_DEBUG   = 44 # debug 情報 (mrb_irep_debug_info の番地、0 は無し)
     I_REFCNT  = 48 # u16 参照の数 (state.c の mrb_irep_incref / mrb_irep_decref、計画 S6)
     I_FLAGS   = 50 # u8 MRB_ISEQ_NO_FREE / MRB_IREP_NO_FREE
-    IREP = 52
+    I_LV      = 52 # 局所変数の名前 (シンボルの番号 (u32) の nlocals - 1 個の並び、名前の無い register は NULL_SYM) の番地、0 は無し
+    IREP = 56
     # C: include/mruby/irep.h MRB_ISEQ_NO_FREE
     MRB_ISEQ_NO_FREE = 1
     MRB_IREP_NO_FREE = 2
