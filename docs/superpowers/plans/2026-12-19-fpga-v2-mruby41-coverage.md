@@ -31,7 +31,7 @@ FPGA v2 (#4) の目標は「mruby 4.1 相当」。この doc は、参照 v2 (`t
 | 物差し | 数 |
 |---|---|
 | 命令 (vm.c の OP_*) | 119 / 119 が ref.rb にある |
-| mruby の test/t と mruby の gem の test (accept) | 範囲内 1,293 / 全 1,468 assert (68 file、2026-12-21)。範囲内は全部 host と同じ。範囲外は 175 |
+| mruby の test/t と mruby の gem の test (accept) | 範囲内 1,790 (85 file、2026-12-22)。範囲内は全部 host と同じ |
 | 名前 (host の 3,075 行) | y 2,018 (66%)、n 329、noowner 728、err 0。2026-12-19 は y 1,268 / 3,073 |
 | 名前、mruby-core | 473 / 482 (無い 9 個の内訳は coverage.tsv) |
 | 名前、mruby の gem を含めた mruby 全体 | 1,067 / 1,370 (78%) |
@@ -330,6 +330,17 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 同じ機械での時間: accept の 8 file の参照の時間 660 秒 → 218 秒 (後の数は起動を含まない。起動は全体で 1 回、約 48 秒)、softfloat_test 11 分 28 秒 → 5 分 45 秒、ref_test 19 分 58 秒 → 7 分 31 秒
    - `fpga:v2:fuzz` の上限 (2,000 万命令) を起動が超えていて、36. の後はどの program も上限で止まる所だった。1 億に上げ、`fuzz[100,1]` は 100/100 (3 分 7 秒)
    - 命令数を前の記録と比べる時は、同じ directory で走らせる。`.mrb` の debug 情報に file の path が入るので、path の長さで命令数が変わる (9 文字の違いで 720 命令)
+38. 全数 (2026-12-22、cloud、37. の e71b9d3。約 28 万〜33 万命令/秒の遅い機械。起動 1 回の形)
+   - accept 全 85 file: 範囲内 1,790 が全部 host と同じ (50 分 52 秒)。命令数・罠・ヒープ・出力は、起動を毎回走らせる前の道具の 8e47c27 の結果と 85 file とも同じ
+   - 小さいヒープ: 1,790 のうち 1,637 が同じ。違う 153 件は全部 `scope_small.tsv` の行 (60 分 26 秒)
+   - gem_accept: 47 class、範囲内 655 が全部 host と同じ (10 分 22 秒)
+   - fuzz[100,1]: 100/100 (2 分 18 秒)。stress[inc]: 12 本とも ok (16 分 7 秒)
+   - `tools/fpga/v2/*_test.rb`: 14 本全部通った (gc 24 分 7 秒、ref 11 分 39 秒、math 7 分 37 秒、softfloat 4 分 34 秒)。softfloat は単独、stress と test は合わせて 4 本まで並べた時間
+39. (2026-12-22、cloud) カバレッジの「n」の行から見つけた、参照 v2 に無い名前を足した (1f22ebf)
+   - `main` の `public` / `private` / `protected` / `define_method` が無く、トップレベルの裸の `private` が NoMethodError になっていた
+   - Errno の表は pool[0] だけを読んでいて、引けるのは `EPERM` だけだった (mrbc は並べた文字列の literal を 1 つずつ別の pool に置く)。1 行ずつ pool の添字で読む形に直した。upstream の test は NOERROR と EPERM しか見ないので、accept では分からなかった
+   - `autoload` / `autoload?` を BasicObject から Kernel (private) に移した。`Kernel#itself`、`Kernel#__pat_values`、`String#ascii_only?`、`Kernel.lambda` / `.local_variables` / `.global_variables`、`BasicObject::BasicObject` を足した
+   - host と比べる program を 2 本足した (`fpga/v2/programs/toplevel.rb`、`errno.rb`)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
