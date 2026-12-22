@@ -347,6 +347,14 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - gem_accept: 47 class、範囲内 655 が全部 host と同じ (13 分 27 秒)
    - fuzz[100,1]: 100/100 (3 分 9 秒)。stress[inc]: 全部 ok (18 分 16 秒)
    - `tools/fpga/v2/*_test.rb`: 14 本全部通った (gc 21 分 46 秒、ref 11 分 44 秒、math 6 分 42 秒、softfloat 5 分 54 秒)
+41. (2026-12-22、cloud) 段 5: task と fiber の context の stack と ci の並びを、C と同じく小さく始めて伸ばす形にした (D140、D182 の stack の分を消した)。全数の検査はこれから
+   - 測定: Ruby のフレームか名前で送った def の上に、firmware の helper と罠のフレームが積む深さは、accept の 10 file で 222 値と 28 フレームまで (引数の並びそのものと、irep を読む再帰を除く)。余りを 512 値と 48 フレームに決めた
+   - irep を読む再帰 (`__fpga_read_irep`、`__fpga_read_debug_record`) は codegen の test で 557 値まで積むので、一段ごとに `__fpga_stack_reserve` で余りを戻す
+   - 起動の後のヒープの used: 714,008 → 486,152 バイト
+   - 検査 `tools/fpga/v2/stack_test.rb`: フレームを積むたびに stack と ci を移し、古い所を壊して、`fpga/v2/programs` の 14 本を host と比べる (15 本とも合格、5 分 43 秒)
+   - 同じ形で accept の 14 file (fiber、queue、task、autoload、nameerror、binding、proc-ext、object、kernel-ext、syntax、enumerator、gc_task、method、exception) を走らせ、範囲内は全部 host と同じ (合わせて 60 分)
+   - Ruby を呼ぶ間に ci の番地を持ち越す所は、構文木で探して 2 か所 (`__fpga_vm_const_get_noraise`、`__fpga_inspect_ivs`)
+   - 回路 (rite_core) が v2 の設計の形へ進む時は、余りの検査の罠と primitive `__fpga_ctx_move` も要る
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
