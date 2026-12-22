@@ -368,6 +368,8 @@ class Object
     __fpga_st32(a + 12, __fpga_ld32(b + 12)) # L:P_UPPER
     __fpga_st32(a + 16, __fpga_ld32(b + 16)) # L:P_ENV
     __fpga_st32(a + 20, __fpga_ld32(b + 20)) # L:P_TCLASS
+    irep = __fpga_lvspace_irep(a)
+    __fpga_irep_incref(irep) if irep > 0
   end
 end
 

@@ -168,6 +168,17 @@ basicobject	BasicObject#== defined by a class is asked about the receiver itself
 basicobject	BasicObject#== defined on NilClass, TrueClass or FalseClass	-
 basicobject	defined? in an object that is no Object	-
 basicobject	super in a BasicObject method finds no method	-
+binding-binding	Kernel.#binding	mruby-binding
+binding-binding	Binding#local_variables	mruby-binding mruby-metaprog
+binding-binding	Binding#local_variable_set	mruby-binding mruby-metaprog
+binding-binding	Binding#local_variable_get	mruby-binding mruby-metaprog
+binding-binding	Binding#source_location	mruby-binding mruby-method mruby-proc-ext
+binding-binding	Binding#dup	mruby-binding
+binding-binding	Kernel#binding and .eval from C	-
+binding-binding	Binding#local_variable_set moves the special-variable slot	mruby-binding
+binding-binding	Binding#local_variable_set over an env without the slot	mruby-binding
+binding-binding	a binding taken in a `define_method` block sees the block's closure	mruby-binding mruby-metaprog mruby-task picoruby-picooptparse picoruby-regexp
+binding-binding	TOPLEVEL_BINDING	mruby-binding mruby-metaprog mruby-method mruby-proc-ext
 bs_block	BS Block 1	-
 bs_block	BS Block 2	-
 bs_block	BS Block 3	-
