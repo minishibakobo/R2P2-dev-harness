@@ -312,6 +312,12 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - gem_accept: 47 class、範囲内 654 が全部 host と同じ (17 分 47 秒)
    - stress[inc]: ok (5 分 26 秒)
    - `tools/fpga/v2/*_test.rb`: 14 本全部通った (softfloat 12 分 37 秒、gc 10 分 45 秒、ref 9 分 52 秒)
+34. (2026-12-22、cloud) host の PicoRuby を patch で避け、D185 を消した (`firmware-patches/mrc-utils-unnamed-lv.patch`、原因と再現は `docs/issues/mrc-utils-unnamed-lv.md`。upstream への報告は user の判断でまだしない)
+   - metaprog の accept: 範囲内 45 が全部 host と同じ (参照 505,573,453 命令、9 分 57 秒)
+   - 小さいヒープの metaprog: ほかの 44 件と同じ理由 (report.rb の task の stack が取れずに止まる) で `Kernel#local_variables` も出ないので、`scope_small.tsv` に 1 行足した (12 分 29 秒)
+   - host の側だけの比べ: accept 83 file の 1,801 assert で変わったのはこの 1 件だけ (KO → OK)。gem の test 47 class の出力は同じ。参照は変わらないので全数は回し直していない
+   - `rake fpga:rite:check`: 5 本とも ok (3 分 14 秒)
+   - 共有の host の build し直しは差分 build で 3 秒
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
