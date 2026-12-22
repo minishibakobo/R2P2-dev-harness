@@ -18,6 +18,7 @@ metaprog-metaprog	Kernel#public_methods	Absent
 metaprog-metaprog	Kernel#public_methods and #private_methods take the nearest definition	Absent
 metaprog-metaprog	Kernel#singleton_methods	Absent
 metaprog-metaprog	Kernel#global_variables	Absent
+metaprog-metaprog	Kernel#local_variables	Absent
 metaprog-metaprog	Kernel#define_singleton_method	Absent
 metaprog-metaprog	Kernel#singleton_class	Absent
 metaprog-metaprog	Module#class_variable_defined?	Absent
