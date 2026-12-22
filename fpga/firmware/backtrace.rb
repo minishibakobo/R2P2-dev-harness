@@ -290,7 +290,7 @@ class Object
     ary
   end
 
-  # 捕まらなかった例外を出して止まる (mrb_print_error の mrb_print_backtrace)
+  # 捕まらなかった例外を出す (mrb_print_error の mrb_print_backtrace)。止まらない: -r の file の例外の後も次の file へ進む (picoruby.c の mrb_lib_run)
   # C: src/backtrace.c print_backtrace
   def __fpga_print_error
     exc = __fpga_ld32(3 * 4) # L:IMG_exc L:WORD
@@ -325,7 +325,7 @@ class Object
       __fpga_write_str(__fpga_exc_get_output(__fpga_obj(exc)))
       __fpga_putc(10)
     end
-    __fpga_halt
+    nil
   end
 
   # print_backtrace の 1 行 (配列なら要素、packed なら decode_location)

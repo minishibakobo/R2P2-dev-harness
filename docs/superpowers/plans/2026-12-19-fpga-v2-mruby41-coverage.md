@@ -281,6 +281,16 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      - 17 件を `scope_small.tsv` に足した (152 行)。同じ回の出力から合否を計算し直し、違いが 0 件になることを確かめた
    - stress[inc]: boot と 11 本が ok (2 分 45 秒)
    - `tools/fpga/v2/*_test.rb`: 14 本全部通った (softfloat 20 分 26 秒、ref 15 分 41 秒、gc 13 分 14 秒)
+30. (2026-12-22、cloud) syntax.rb を範囲に入れた (91 assert。それまでは file ごと範囲外)
+   - 止まっていた理由: firmware の `__fpga_print_error` が、印字の後に必ず止まっていた
+     - syntax.rb は 2346 行の `class DefinedBareCallGone < TestNotImplement` で NameError を出す (TestNotImplement は mruby-test の C、D31)
+     - host は、C の `mrb_lib_run` が例外を印字して失敗を返し、次の `-r` の file (report.rb) へ進む。`-r` に file の path を渡した時、C の `required` は偽なので止まらない
+     - 参照は印字の所で止まり、report を出さなかった
+   - 直したこと:
+     - `__fpga_print_error` は印字だけにした (C の `mrb_print_error` と同じ)
+     - 参照の `__fpga_run` (C の `mrb_top_run` → `mrb_vm_exec`) が入口で `mrb->exc` を消す。前の program の例外を、次の program の後で印字しないため
+   - syntax.rb: 91 件のうち 90 件が host と同じ (参照で 147 秒)。違う 1 件は backtick の「External command execution.」で、scope.tsv の `syntax *` をこの 1 件だけの D32 の行に替えた
+   - 2346 行より後の assert は、host でも参照でも file が止まって走らないので、数に入らない
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
