@@ -306,6 +306,12 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      - host は `.rb` を直に走らせ、`mrc_utils.c` が compiler の印 `""` を消さないので、名前の無いブロックの枠が `:""` として入る。host でも mrbc の `.mrb` を走らせると出ない (`[:a]`)
      - 不具合は host の側だけなので、範囲外の理由 D185 を足してこの 1 件を外した。host の修正は約束の変更なので、upstream への報告と合わせて別に決める
    - 関係する 6 file の accept: 範囲内 271 のうち 270 が同じ (違う 1 件が上の local_variables。その後 D185 に)
+33. 全数 (cloud、32. の後の 03c94f4。Ruby 4.0.10 YJIT)。gem_accept 以降は 2 本ずつ並べたので、1 本ずつの時間は 31. と直には比べられない:
+   - accept 全 83 file: 範囲内 1,738 が全部 host と同じ (参照 5,476,462,477 命令、29 分 17 秒)
+   - 小さいヒープ: 1,738 のうち 1,586 が同じ。違う 152 件は全部 `scope_small.tsv` の行で、rake は通った (33 分 34 秒)
+   - gem_accept: 47 class、範囲内 654 が全部 host と同じ (17 分 47 秒)
+   - stress[inc]: ok (5 分 26 秒)
+   - `tools/fpga/v2/*_test.rb`: 14 本全部通った (softfloat 12 分 37 秒、gc 10 分 45 秒、ref 9 分 52 秒)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
