@@ -35,7 +35,7 @@ module FpgaV2
     # mruby の core の gem の mrblib (mrb_init_mrbgems の順、host の build の gem_init.c と同じ)。gem の C は firmware に写す。
     # IO と Dir と Method の gem は、それぞれの C (と板のデバイス) を写す時に足す (計画 S5-7、S7)
     MRBLIB_GEMS_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems", "picoruby-mruby", "lib", "mruby", "mrbgems")
-    MRBLIB_GEMS = %w[mruby-errno mruby-task mruby-proc-ext mruby-data mruby-toplevel-ext mruby-object-ext mruby-numeric-ext mruby-kernel-ext mruby-string-ext mruby-array-ext
+    MRBLIB_GEMS = %w[mruby-errno mruby-task mruby-proc-ext mruby-method mruby-data mruby-toplevel-ext mruby-object-ext mruby-numeric-ext mruby-kernel-ext mruby-string-ext mruby-array-ext
                      mruby-hash-ext mruby-sprintf mruby-enum-ext mruby-enumerator mruby-enum-lazy].freeze
     # 板の gem (PicoRuby の gem、core の gem の後)。C は firmware に写す (計画 S7-1、S7-2)。並びは host の build の gem_init.c の順。
     # gem の mrblib は mruby の lib/mruby/gem.rb と同じく mrblib/**/*.rb を名前の順に
@@ -53,7 +53,7 @@ module FpgaV2
     C_GEMS = %w[mruby-pack mruby-random mruby-random-urandom mruby-encoding mruby-objectspace mruby-metaprog mruby-math mruby-fiber].freeze
     # require が見る gem の表 (picoruby-require の mrbgem.rake の collect_gems と templates/mruby/picogem_init.c.erb)。
     # picoruby- の gem の後に mruby- の gem、それぞれ host の build の順。firmware の __fpga_prebuilt_gems と同じであること
-    HOST_GEM_ORDER = %w[mruby-errno mruby-task mruby-proc-ext mruby-pack mruby-random mruby-random-urandom mruby-data mruby-toplevel-ext mruby-object-ext mruby-numeric-ext mruby-kernel-ext
+    HOST_GEM_ORDER = %w[mruby-errno mruby-task mruby-proc-ext mruby-method mruby-pack mruby-random mruby-random-urandom mruby-data mruby-toplevel-ext mruby-object-ext mruby-numeric-ext mruby-kernel-ext
                         mruby-string-ext mruby-encoding mruby-array-ext mruby-hash-ext mruby-sprintf mruby-objectspace mruby-metaprog mruby-math mruby-fiber mruby-enum-ext mruby-enumerator mruby-enum-lazy].freeze
     def prebuilt_gems
       mgems = HOST_GEM_ORDER & (MRBLIB_GEMS + C_GEMS)

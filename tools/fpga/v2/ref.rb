@@ -417,7 +417,7 @@ module FpgaV2
       when "GETUPVAR" then getupvar(a, b, c)
       when "SETUPVAR" then setupvar(a, b, c)
       when "BLKPUSH" then blkpush(i, a, b)
-      when "CALL" then vm_call_proc(reg(0)[1], @f.argc + 2) # ci_bidx(ci) + 1
+      when "CALL" then vm_call_proc(reg(0)[1], @f.argc + (@f.kw? ? 1 : 0) + 2) # ci_bidx(ci) + 1
       when "BLKCALL" then blkcall(i, a, b)
       else raise Error, "unhandled #{i.name}"
       end

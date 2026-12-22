@@ -1,5 +1,4 @@
 # gem の test の範囲外 (計画 S7-2、tools/fpga/v2/gem_accept.rb)。gem<TAB>test (Klass#test_x、Klass#* はクラスの test の全部)<TAB>理由 (乖離表の D 番号)
-picoruby-json	JsonTest#test_a_module_included_later_overrides_to_json	D37
 picoruby-require	RequireTest#test_receiver_methods_of_the_same_name_are_not_called	D106
 picoruby-require	RequireTest#test_name_without_extension_prefers_mrb	D106
 picoruby-require	RequireTest#test_name_with_rb_extension_is_searched_as_is	D106
