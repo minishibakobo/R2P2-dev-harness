@@ -1175,6 +1175,22 @@ class Object
     __fpga_ensure_hash_type(hash)
     __fpga_hash_merge(hash, __fpga_reg(a + 1))
   end
+
+  # C の中から呼ぶ mrb_hash_keys (メソッドを送らない)
+  # C: src/hash.c mrb_hash_keys
+  def __fpga_hash_keys(hash)
+    h = __fpga_addr(hash)
+    ary = [] # mrb_ary_new_capa
+    n = __fpga_h_size(h)
+    e = __fpga_h_ea(h)
+    en = e + __fpga_h_ea_capa(h) * 32 # L:HASH_ENTRY H_EACH
+    while n > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en
+      ary.__fpga_push1(__fpga_ldv(e + 0)) # L:HE_KEY
+      e += 32 # L:HASH_ENTRY
+      n -= 1
+    end
+    ary
+  end
 end
 
 class Hash
@@ -1402,17 +1418,7 @@ class Hash
 
   # C: src/hash.c mrb_hash_keys
   def keys
-    h = __fpga_addr(self)
-    ary = [] # mrb_ary_new_capa
-    n = __fpga_h_size(h)
-    e = __fpga_h_ea(h)
-    en = e + __fpga_h_ea_capa(h) * 32 # L:HASH_ENTRY H_EACH
-    while n > 0 && (e = __fpga_entry_skip_deleted_bounded(e, en)) < en
-      ary.__fpga_push1(__fpga_ldv(e + 0)) # L:HE_KEY
-      e += 32 # L:HASH_ENTRY
-      n -= 1
-    end
-    ary
+    __fpga_hash_keys(self)
   end
 
   # C: src/hash.c mrb_hash_size_m

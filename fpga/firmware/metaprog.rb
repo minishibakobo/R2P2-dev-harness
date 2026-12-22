@@ -310,10 +310,39 @@ class Object
 end
 
 module Kernel
-  # 像の irep は lv を持たない (mruby-strip -l の後と同じ、D181)
-  # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_local_variables (D181)
+  # C: mrbgems/mruby-metaprog/src/metaprog.c mrb_local_variables
   def local_variables
-    []
+    ci = __fpga_ld32(__fpga_image(0) + 12) - 64 # L:IMG_c L:CTX_CI L:CI_SIZE ci[-1]
+    __fpga_proc_local_variables(ci >= __fpga_cibase ? __fpga_ld32(ci + 8) : 0) # L:CI_PROC
+  end
+
+  # 字句の scope の外側の Proc まで、irep の lv の名前を集める。'*' と '&' で始まる名前 (無名の残りの引数とブロック) は除く。
+  # 像の Proc (firmware と mrblib) は C の関数として扱う (D41、D80)
+  # C: src/proc.c mrb_proc_local_variables
+  def __fpga_proc_local_variables(pr)
+    return [] if pr == 0 || __fpga_bt_cfunc_p(pr)
+    vars = __fpga_hash_new
+    tab = __fpga_image(1076) # L:IMG_symtbl
+    while pr > 0
+      break if __fpga_bt_cfunc_p(pr)
+      irep = __fpga_ld32(pr + 8) # L:P_BODY
+      lv = __fpga_ld32(irep + 52) # L:I_LV
+      if lv > 0
+        nlocals = __fpga_u16(irep + 0) # L:I_NLOCALS
+        i = 0
+        while i + 1 < nlocals
+          sym = __fpga_ld32(lv + i * 4)
+          if (sym == 4294967295) == false # L:NULL_SYM
+            c = __fpga_ld8(__fpga_ld32(tab + sym * 8)) # mrb_sym_name の name[0]
+            __fpga_hash_set(vars, __fpga_mkval(4, sym), true) unless c == 42 || c == 38 # L:TAG_SYM '*' '&'
+          end
+          i += 1
+        end
+      end
+      break if __fpga_svar_own_scope_p(pr) # MRB_PROC_LVAR_BOUNDARY_P
+      pr = __fpga_ld32(pr + 12) # L:P_UPPER
+    end
+    __fpga_hash_keys(vars)
   end
 
   # C: src/variable.c mrb_f_global_variables

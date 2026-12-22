@@ -9,10 +9,61 @@ class Object
     while true
       if __fpga_ld8(sec) == 68 && __fpga_ld8(sec + 1) == 66 && __fpga_ld8(sec + 2) == 71 && __fpga_ld8(sec + 3) == 0 # RITE_SECTION_DEBUG_IDENT "DBG\0"
         __fpga_read_section_debug(sec, irep)
+      elsif __fpga_ld8(sec) == 76 && __fpga_ld8(sec + 1) == 86 && __fpga_ld8(sec + 2) == 65 && __fpga_ld8(sec + 3) == 82 # RITE_SECTION_LV_IDENT "LVAR"
+        __fpga_read_section_lv(sec, irep)
       elsif __fpga_ld8(sec) == 69 && __fpga_ld8(sec + 1) == 78 && __fpga_ld8(sec + 2) == 68 && __fpga_ld8(sec + 3) == 0 # RITE_BINARY_EOF "END\0"
         return
       end
       sec += __fpga_u32(sec + 4) # section_size
+    end
+  end
+
+  # 名前の表 (section の中のシンボル) を読んでから、irep ごとの lv を読む
+  # C: src/load.c read_section_lv
+  def __fpga_read_section_lv(start, irep)
+    bin = start + 8 # rite_section_lv_header
+    syms_len = __fpga_u32(bin)
+    bin += 4
+    syms = __fpga_temp_alloc((syms_len > 0 ? syms_len : 1) * 4) # mrb_ary_new_capa (C も Array に置く)
+    i = 0
+    while i < syms_len
+      str_len = __fpga_u16(bin)
+      bin += 2
+      __fpga_st32(syms + i * 4, __fpga_intern(bin, str_len)) # mrb_intern_static (名前は .mrb の中を指す)
+      bin += str_len
+      i += 1
+    end
+    cur = __fpga_temp_alloc(8) # C の局所変数 bin を指す番地の代わり (D84)
+    __fpga_st32(cur, bin)
+    __fpga_read_lv_record(cur, irep, syms, syms_len)
+    __fpga_halt unless __fpga_ld32(cur) - start == __fpga_u32(start + 4) # MRB_DUMP_GENERAL_FAILURE
+  end
+
+  # cur (8 バイトの領域) の番地から irep の lv を1つ読み (子も)、cur を進める
+  # C: src/load.c read_lv_record
+  def __fpga_read_lv_record(cur, irep, syms, syms_len)
+    bin = __fpga_ld32(cur)
+    nlocals = __fpga_u16(irep + 0) # L:I_NLOCALS
+    __fpga_halt if nlocals == 0 # MRB_DUMP_GENERAL_FAILURE
+    lv = __fpga_malloc(nlocals > 1 ? (nlocals - 1) * 4 : 4)
+    __fpga_st32(irep + 52, lv) # L:I_LV
+    i = 0
+    while i + 1 < nlocals
+      sym_idx = __fpga_u16(bin)
+      bin += 2
+      if sym_idx == 65535 # RITE_LV_NULL_MARK
+        __fpga_st32(lv + i * 4, 4294967295) # L:NULL_SYM (C の lv[i] = 0)
+      else
+        __fpga_halt if sym_idx >= syms_len # MRB_DUMP_GENERAL_FAILURE
+        __fpga_st32(lv + i * 4, __fpga_ld32(syms + sym_idx * 4))
+      end
+      i += 1
+    end
+    __fpga_st32(cur, bin)
+    i = 0
+    while i < __fpga_ld32(irep + 32) # L:I_RLEN
+      __fpga_read_lv_record(cur, __fpga_ld32(__fpga_ld32(irep + 28) + i * 4), syms, syms_len) # L:I_REPS
+      i += 1
     end
   end
 

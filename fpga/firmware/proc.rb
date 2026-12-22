@@ -468,9 +468,18 @@ class Proc
 
   alias to_s inspect # proc-ext は inspect と to_s に同じ関数 proc_inspect を置く
 
-  # 引数の種類の並び。種類は OP_ENTER の aspec から。像の irep は lv を持たないので名前は無い (D181。C は lv が無ければ空の配列を
-  # 返すが、curry が種類を読むので、名前の無い param_push の形で返す)。C の関数 (firmware の Proc、D41) は空の配列 (caspec を持たない)
-  # C: mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters (D181)
+  # [種類, 名前]。名前の無い引数は [種類]
+  # C: mrbgems/mruby-proc-ext/src/proc.c param_push
+  def __fpga_param_push(params, type, lv, nlv, idx)
+    a = [type]
+    sym = lv > 0 && idx < nlv ? __fpga_ld32(lv + idx * 4) : 4294967295 # L:NULL_SYM
+    __fpga_ary_push(a, __fpga_mkval(4, sym)) if (sym == 4294967295) == false # L:TAG_SYM L:NULL_SYM
+    __fpga_ary_push(params, a)
+  end
+
+  # 引数の種類と名前の並び。種類は OP_ENTER の aspec から、名前は irep の lv から。C の関数 (像の Proc、D41) は
+  # caspec を持たないので空の配列
+  # C: mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters
   def parameters
     pr = __fpga_addr(self)
     while __fpga_and(__fpga_ld32(pr + 24), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS
@@ -479,35 +488,75 @@ class Proc
     end
     return [] if __fpga_bt_cfunc_p(pr) # MRB_PROC_CFUNC_P
     irep = __fpga_ld32(pr + 8) # L:P_BODY
+    return [] if irep == 0
+    lv = __fpga_ld32(irep + 52) # L:I_LV
     iseq = __fpga_ld32(irep + 8) # L:I_ISEQ
-    return [] if irep == 0 || (__fpga_ld8(iseq) == 57) == false # L:OP_ENTER
+    return [] if lv == 0 || (__fpga_ld8(iseq) == 57) == false # L:OP_ENTER
     aspec = __fpga_shr(__fpga_u32(iseq + 1), 8) # PEEK_W(irep->iseq+1) (3 バイト)
+    nlv = __fpga_u16(irep + 0) - 1 # L:I_NLOCALS
     req = __fpga_and(__fpga_ld32(pr + 24), 256) > 0 ? :req : :opt # L:P_FLAGS L:PROC_STRICT
+    ma = __fpga_and(__fpga_shr(aspec, 18), 31) # MRB_ASPEC_REQ
+    oa = __fpga_and(__fpga_shr(aspec, 13), 31) # MRB_ASPEC_OPT
+    ra = __fpga_and(__fpga_shr(aspec, 12), 1) # MRB_ASPEC_REST
+    pa = __fpga_and(__fpga_shr(aspec, 7), 31) # MRB_ASPEC_POST
+    ka = __fpga_and(__fpga_shr(aspec, 2), 31) # MRB_ASPEC_KEY
+    kd = __fpga_and(__fpga_shr(aspec, 1), 1) # MRB_ASPEC_KDICT
+    ba = __fpga_and(aspec, 1) # MRB_ASPEC_BLOCK
     params = []
+    # OP_ENTER が埋める register の順: 位置の引数、キーワードか ** がある時のキーワードの辞書、ブロック、
+    # 名前のあるブロックの写しとキーワード
+    i = 0
     j = 0
-    while j < __fpga_and(__fpga_shr(aspec, 18), 31) # MRB_ASPEC_REQ
-      __fpga_ary_push(params, [req])
+    while j < ma
+      __fpga_param_push(params, req, lv, nlv, i)
+      i += 1
       j += 1
     end
     j = 0
-    while j < __fpga_and(__fpga_shr(aspec, 13), 31) # MRB_ASPEC_OPT
-      __fpga_ary_push(params, [:opt])
+    while j < oa
+      __fpga_param_push(params, :opt, lv, nlv, i)
+      i += 1
       j += 1
     end
-    __fpga_ary_push(params, [:rest]) if __fpga_and(__fpga_shr(aspec, 12), 1) > 0 # MRB_ASPEC_REST
+    if ra > 0
+      __fpga_param_push(params, :rest, lv, nlv, i)
+      i += 1
+    end
     j = 0
-    while j < __fpga_and(__fpga_shr(aspec, 7), 31) # MRB_ASPEC_POST
-      __fpga_ary_push(params, [req])
+    while j < pa
+      __fpga_param_push(params, req, lv, nlv, i)
+      i += 1
       j += 1
     end
+    kidx = -1
+    if ka > 0 || kd > 0
+      kidx = i
+      i += 1
+    end
+    bidx = i
+    i += 1
+    i += 1 if ba > 0
     j = 0
-    while j < __fpga_and(__fpga_shr(aspec, 2), 31) # MRB_ASPEC_KEY
-      __fpga_ary_push(params, [:key])
+    while j < ka
+      __fpga_param_push(params, :key, lv, nlv, i)
+      i += 1
       j += 1
     end
-    __fpga_ary_push(params, [:keyrest]) if __fpga_and(__fpga_shr(aspec, 1), 1) > 0 # MRB_ASPEC_KDICT (**nil の nokey は名前で分けるので無い)
-    __fpga_ary_push(params, [:block]) if __fpga_and(aspec, 1) > 0 # MRB_ASPEC_BLOCK
-    __fpga_ary_push(params, [:noblock]) if __fpga_and(__fpga_shr(aspec, 23), 1) > 0 # MRB_ASPEC_NOBLOCK
+    if kd > 0
+      # **nil は辞書の名前を、変数に付けられない "**nil" にする
+      sym = kidx < nlv ? __fpga_ld32(lv + kidx * 4) : 4294967295 # L:NULL_SYM
+      tab = __fpga_image(1076) # L:IMG_symtbl
+      name = (sym == 4294967295) == false && __fpga_ld32(tab + sym * 8 + 4) == 5 # L:NULL_SYM mrb_sym_name_len
+      n = name ? __fpga_ld32(tab + sym * 8) : 0
+      name = name && __fpga_ld8(n) == 42 && __fpga_ld8(n + 1) == 42 && __fpga_ld8(n + 2) == 110 && __fpga_ld8(n + 3) == 105 && __fpga_ld8(n + 4) == 108 # memcmp(name, "**nil", 5)
+      if name
+        __fpga_param_push(params, :nokey, 0, 0, 0)
+      else
+        __fpga_param_push(params, :keyrest, lv, nlv, kidx)
+      end
+    end
+    __fpga_param_push(params, :block, lv, nlv, bidx + 1) if ba > 0
+    __fpga_param_push(params, :noblock, 0, 0, 0) if __fpga_and(__fpga_shr(aspec, 23), 1) > 0 # MRB_ASPEC_NOBLOCK
     params
   end
 end

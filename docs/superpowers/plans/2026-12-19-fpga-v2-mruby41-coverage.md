@@ -298,6 +298,14 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - stress[inc]: ok (2 分 30 秒)
    - `tools/fpga/v2/*_test.rb`: 14 本全部通った (softfloat 22 分 7 秒、ref 15 分 53 秒、gc 11 分 40 秒)
    - 印字の後に止まらなくしても、ほかの file の数は 29. と変わらない
+32. (2026-12-22、cloud) irep に局所変数の名前 (lv) を入れ、D181 を消した
+   - irep に `I_LV` の欄を足した (52 → 56 バイト)。firmware の loader が `.mrb` の LVAR の節を読む (load.c の `read_section_lv`、`read_lv_record`)
+   - `Kernel#local_variables` は `mrb_proc_local_variables`、`Proc#parameters` は `mrb_proc_parameters` をそのまま写した (名前、`**nil` の `nokey` を含む)
+   - proc-ext の `Proc#parameters`: host と同じになった (16 件全部)
+   - metaprog の `Kernel#local_variables`: 参照は upstream の期待どおり (OK)、host が KO
+     - host は `.rb` を直に走らせ、`mrc_utils.c` が compiler の印 `""` を消さないので、名前の無いブロックの枠が `:""` として入る。host でも mrbc の `.mrb` を走らせると出ない (`[:a]`)
+     - 不具合は host の側だけなので、範囲外の理由 D185 を足してこの 1 件を外した。host の修正は約束の変更なので、upstream への報告と合わせて別に決める
+   - 関係する 6 file の accept: 範囲内 271 のうち 270 が同じ (違う 1 件が上の local_variables。その後 D185 に)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
