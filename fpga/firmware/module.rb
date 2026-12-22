@@ -205,6 +205,18 @@ module Kernel
   # lambda { } (proc.c の proc_lambda): strict でなければ写して STRICT にする
   # C: src/proc.c proc_lambda
   def lambda(&blk)
+    __fpga_proc_lambda(blk)
+  end
+
+  # C: src/proc.c proc_lambda
+  def self.lambda(&blk)
+    __fpga_proc_lambda(blk)
+  end
+end
+
+class Object
+  # C: src/proc.c proc_lambda
+  def __fpga_proc_lambda(blk)
     __fpga_raise(ArgumentError, "tried to create Proc object without a block") if __fpga_tag(blk) == 0 # L:TAG_NIL
     __fpga_raise(ArgumentError, "not a proc") unless __fpga_tag(blk) == 7 && __fpga_tt(__fpga_addr(blk)) == 16 # L:TAG_OBJ L:TT_PROC check_proc
     b = __fpga_addr(blk)

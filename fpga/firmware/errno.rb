@@ -1,6 +1,6 @@
 # mruby-errno (src/errno.c) の C。errno の番号と strerror の文は板の C の library に依る。firmware は musl 1.2.5 の表を写す (D178):
 # 番号は arch/generic/bits/errno.h、文は src/errno/__strerror.h (strerror)。known_errors.def の順に、名前、NUL、番号 (1 バイト。
-# 0xff は板に無い errno (noe2c))、文、NUL を並べた文字列の literal。表は tmp の生成の道具ではなく、この file が正本
+# 0xff は板に無い errno (noe2c))、文、NUL を 1 行ずつ並べた文字列の literal。表は tmp の生成の道具ではなく、この file が正本
 
 class Object
   # e2c と noe2c (known_errors_def.cstub) を 1 つの表に
@@ -164,36 +164,29 @@ class Object
     "EQFULL\x00\xff\x00"
   end
 
-  # 表 (__fpga_errno_tab の文字列の literal) の irep の pool の値 (lo が番地、hi が長さ)。pool は像の中で動かないので、名前の番地を
-  # そのまま intern してよい (C の MRB_SYM と同じく静的な名前)。String を作らない
+  # 表の i 行目: [名前の番地, 名前の長さ, 番号 (無ければ -1), 文の番地, 文の長さ]。終わりを過ぎれば nil。
+  # 表は __fpga_errno_tab のメソッドの irep の pool で、mrbc は並べた文字列の literal を行ごとに 1 つの pool に置く (__fpga_libm_tab と同じ)。
+  # pool は像の中で動かないので、名前の番地をそのまま intern してよい (C の MRB_SYM と同じく静的な名前)。String を作らない
   # C: none (D178)
-  def __fpga_errno_pool
+  def __fpga_errno_row(i)
     pr = __fpga_and(__fpga_search(__fpga_image(5), __fpga_addr(:__fpga_errno_tab)), -4) # L:IMG_object_class 可視性の bit を除く
-    __fpga_ldv(__fpga_ld32(__fpga_ld32(pr + 8) + 12)) # L:P_BODY L:I_POOL pool[0]
-  end
-
-  # 表の次の行。[名前の番地, 名前の長さ, 番号 (無ければ -1), 文の番地, 文の長さ, 次の行の番地]
-  # C: none (D178)
-  def __fpga_errno_row(p)
+    ir = __fpga_ld32(pr + 8) # L:P_BODY
+    return nil if i >= __fpga_ld32(ir + 16) # L:I_PLEN
+    v = __fpga_ldv(__fpga_ld32(ir + 12) + i * 16) # L:I_POOL L:VALUE
+    p = __fpga_lo(v)
     n = p
     n += 1 until __fpga_ld8(n) == 0
     no = __fpga_ld8(n + 1)
-    m = n + 2
-    e = m
-    e += 1 until __fpga_ld8(e) == 0
-    [p, n - p, no == 255 ? -1 : no, m, e - m, e + 1]
+    [p, n - p, no == 255 ? -1 : no, n + 2, p + __fpga_hi(v) - n - 3]
   end
 
-  # name の行の [番号 (無ければ -1)] か、表に無ければ nil。e2c を先に、次に noe2c を見る (同じ表に混ぜてあるので 1 回で)
+  # name の行の番号 (無ければ -1) か、表に無ければ nil。e2c を先に、次に noe2c を見る (同じ表に混ぜてあるので 1 回で)
   # C: none (D178)
   def __fpga_errno_lookup(name)
-    v = __fpga_errno_pool
-    p = __fpga_lo(v)
-    e = p + __fpga_hi(v)
-    while p < e
-      r = __fpga_errno_row(p)
+    i = 0
+    while r = __fpga_errno_row(i)
       return __fpga_aref(r, 2) if __fpga_intern(__fpga_aref(r, 0), __fpga_aref(r, 1)) == name
-      p = __fpga_aref(r, 5)
+      i += 1
     end
     nil
   end
@@ -243,17 +236,14 @@ class Object
       no_n = __fpga_as_int(no)
       __fpga_raisef(RangeError, "errno out of range: %i", [no_n]) if no_n < -2147483648 || no_n > 2147483647 # INT_MIN INT_MAX
       str = nil
-      v = __fpga_errno_pool
-      p = __fpga_lo(v)
-      e = p + __fpga_hi(v)
-      while p < e
-        r = __fpga_errno_row(p)
+      i = 0
+      while r = __fpga_errno_row(i)
         if __fpga_aref(r, 2) == no_n
           __fpga_st32(__fpga_addr(self_) + 0, __fpga_errno_define_exxx(__fpga_intern(__fpga_aref(r, 0), __fpga_aref(r, 1)), no_n)) # L:H_CLASS
           str = __fpga_str_new(__fpga_aref(r, 3), __fpga_aref(r, 4)) # strerror(n)
           break
         end
-        p = __fpga_aref(r, 5)
+        i += 1
       end
       if __fpga_tag(str) == 0 # L:TAG_NIL i == E2C_LEN
         __fpga_iv_set(self_, __fpga_addr(:errno), no_n)
@@ -334,18 +324,15 @@ module Errno
     __fpga_ensure_array_type(list) # mrb_get_args の A
     __fpga_check_frozen(__fpga_addr(list)) # mrb_ary_modify
     head = __fpga_alen(list)
-    v = __fpga_errno_pool
     pass = 0
     while pass < 2 # e2c、次に noe2c
-      p = __fpga_lo(v)
-      e = p + __fpga_hi(v)
-      while p < e
-        r = __fpga_errno_row(p)
+      i = 0
+      while r = __fpga_errno_row(i)
         if (__fpga_aref(r, 2) < 0) == (pass == 1)
           id = __fpga_mkval(4, __fpga_intern(__fpga_aref(r, 0), __fpga_aref(r, 1))) # L:TAG_SYM mrb_symbol_value
           __fpga_ary_push(list, id) unless __fpga_errno_included_in_head(list, id, head)
         end
-        p = __fpga_aref(r, 5)
+        i += 1
       end
       pass += 1
     end
