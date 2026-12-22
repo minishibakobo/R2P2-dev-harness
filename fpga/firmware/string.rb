@@ -222,6 +222,11 @@ def slice!(arg1, arg2 = __fpga_undef)
   result
 end
 
+  # C: mrbgems/mruby-string-ext/src/string.c str_ascii_only_p
+  def ascii_only?
+    __fpga_str_ascii_p(self)
+  end
+
   # C: mrbgems/mruby-string-ext/src/string.c str_b
   def b
     str = __fpga_str_dup(self)

@@ -34,16 +34,55 @@ class Object
     "main"
   end
 
+  # main の public / private / protected / define_method: Object に掛ける。引数の無い形は呼んだ側 (ci[-1]) の scope に書く
+  # C: src/class.c top_public
+  def __fpga_top_public(*names)
+    result = Object.__fpga_visibility_result(names) # mrb_mod_visibility
+    __fpga_alen(names) == 0 ? __fpga_set_scope_vis(__fpga_ld32(__fpga_image(0) + 12) - 64, 0) : Object.__fpga_mod_visibility(names, 0) # L:IMG_c L:CTX_CI L:CI_SIZE L:VIS_PUBLIC
+    result
+  end
+
+  # C: src/class.c top_private
+  def __fpga_top_private(*names)
+    result = Object.__fpga_visibility_result(names) # mrb_mod_visibility
+    __fpga_alen(names) == 0 ? __fpga_set_scope_vis(__fpga_ld32(__fpga_image(0) + 12) - 64, 1) : Object.__fpga_mod_visibility(names, 1) # L:IMG_c L:CTX_CI L:CI_SIZE L:VIS_PRIVATE
+    result
+  end
+
+  # C: src/class.c top_protected
+  def __fpga_top_protected(*names)
+    result = Object.__fpga_visibility_result(names) # mrb_mod_visibility
+    __fpga_alen(names) == 0 ? __fpga_set_scope_vis(__fpga_ld32(__fpga_image(0) + 12) - 64, 2) : Object.__fpga_mod_visibility(names, 2) # L:IMG_c L:CTX_CI L:CI_SIZE L:VIS_PROTECTED
+    result
+  end
+
+  # C: src/class.c top_define_method
+  def __fpga_top_define_method(*args, &blk)
+    __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
+    mid = __fpga_obj_to_sym(__fpga_aref(args, 0)) # mrb_get_args の n
+    __fpga_mod_define_method_m(__fpga_addr(Object), mid, args, blk, 1) # L:VIS_PRIVATE define_method_proc
+    __fpga_mkval(4, mid) # L:TAG_SYM
+  end
+
   # C: src/class.c mrb_init_class
   def __fpga_init_main
     main = __fpga_obj(__fpga_image(4)) # L:IMG_top_self
-    m = __fpga_search(__fpga_addr(Object), __fpga_addr(:__fpga_inspect_main))
+    __fpga_tbl_set(__fpga_iv_tbl(__fpga_addr(BasicObject)), __fpga_addr(:BasicObject), BasicObject) # Object の側の定数は像が置く
     sc = __fpga_singleton(main)
+    __fpga_top_method(sc, :inspect, :__fpga_inspect_main)
+    __fpga_top_method(sc, :to_s, :__fpga_inspect_main)
+    __fpga_top_method(sc, :define_method, :__fpga_top_define_method)
+    __fpga_top_method(sc, :public, :__fpga_top_public)
+    __fpga_top_method(sc, :private, :__fpga_top_private)
+    __fpga_top_method(sc, :protected, :__fpga_top_protected)
+  end
+
+  # firmware の Object#impl を、特異クラス sc の public のメソッド name にする
+  # C: src/class.c mrb_define_singleton_method_id
+  def __fpga_top_method(sc, name, impl)
+    m = __fpga_search(__fpga_addr(Object), __fpga_addr(impl))
     ai = __fpga_gc_arena_save # define_method_id
-    __fpga_define(sc, __fpga_addr(:inspect), __fpga_and(m, -4), 0) # L:VIS_MASK (~3) L:VIS_PUBLIC
-    __fpga_gc_arena_restore(ai)
-    ai = __fpga_gc_arena_save # define_method_id
-    __fpga_define(sc, __fpga_addr(:to_s), __fpga_and(m, -4), 0)
+    __fpga_define(sc, __fpga_addr(name), __fpga_and(m, -4), 0) # L:VIS_MASK (~3) L:VIS_PUBLIC
     __fpga_gc_arena_restore(ai)
   end
 

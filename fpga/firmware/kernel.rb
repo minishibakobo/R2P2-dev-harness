@@ -115,26 +115,6 @@ class BasicObject
     nil
   end
 
-  # Kernel#autoload / autoload? を登録する module: 呼んだ側の cref (特異クラスと cref の無い所は Object)
-  # C: src/kernel.c autoload_cref_class
-  def __fpga_autoload_cref_class
-    ci = __fpga_ld32(__fpga_image(0) + 12) - 64 - 64 # L:IMG_c L:CTX_CI L:CI_SIZE 呼んだ def のさらに呼んだ側 (ci[-2])
-    c = 0
-    c = __fpga_cref_class(ci) if ci >= __fpga_cibase && __fpga_ld32(ci + 8) > 0 # L:CI_PROC
-    c = __fpga_addr(__fpga_core(13)) if c == 0 || __fpga_tt(c) == 11 # L:CORE_OBJECT L:TT_SCLASS
-    c
-  end
-
-  # C: src/kernel.c mrb_f_autoload
-  def autoload(name, path)
-    __fpga_sendv(__fpga_obj(__fpga_autoload_cref_class), :autoload, [name, path], nil, true) # mrb_funcall_argv
-  end
-
-  # C: src/kernel.c mrb_f_autoload_p
-  def autoload?(name, inherit = true)
-    __fpga_sendv(__fpga_obj(__fpga_autoload_cref_class), :autoload?, [name, inherit], nil, true) # mrb_funcall_argv
-  end
-
   # C: src/kernel.c mrb_f_defined_const_path
   def __defined_const_path?(start, path)
     __fpga_ensure_array_type(path) # mrb_get_args の A
@@ -196,6 +176,26 @@ class BasicObject
 end
 
 module Kernel
+  # Kernel#autoload / autoload? を登録する module: 呼んだ側の cref (特異クラスと cref の無い所は Object)
+  # C: src/kernel.c autoload_cref_class
+  def __fpga_autoload_cref_class
+    ci = __fpga_ld32(__fpga_image(0) + 12) - 64 - 64 # L:IMG_c L:CTX_CI L:CI_SIZE 呼んだ def のさらに呼んだ側 (ci[-2])
+    c = 0
+    c = __fpga_cref_class(ci) if ci >= __fpga_cibase && __fpga_ld32(ci + 8) > 0 # L:CI_PROC
+    c = __fpga_addr(__fpga_core(13)) if c == 0 || __fpga_tt(c) == 11 # L:CORE_OBJECT L:TT_SCLASS
+    c
+  end
+
+  # C: src/kernel.c mrb_f_autoload
+  def autoload(name, path)
+    __fpga_sendv(__fpga_obj(__fpga_autoload_cref_class), :autoload, [name, path], nil, true) # mrb_funcall_argv
+  end
+
+  # C: src/kernel.c mrb_f_autoload_p
+  def autoload?(name, inherit = true)
+    __fpga_sendv(__fpga_obj(__fpga_autoload_cref_class), :autoload?, [name, inherit], nil, true) # mrb_funcall_argv
+  end
+
   # C: src/kernel.c mrb_obj_not_match
   def !~(arg)
     ai = __fpga_gc_arena_save
@@ -248,6 +248,17 @@ module Kernel
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI mrb->c->ci
     __fpga_st32(ci + 4, 0) # L:CI_MID mrb->c->ci->mid = 0
     __fpga_f_raise(args, cause, opts)
+  end
+
+  # パターンの鍵は Hash だけが答えられる (Hash#__pat_values)。ほかの物の deconstruct_keys はここへ来て止まる
+  # C: src/kernel.c obj_pat_values
+  def __pat_values(keys)
+    __fpga_raise(TypeError, "deconstruct_keys must return Hash")
+  end
+
+  # C: mrbgems/mruby-object-ext/src/object.c mrb_obj_itself
+  def itself
+    self
   end
 
   # C: src/kernel.c mrb_obj_remove_instance_variable
