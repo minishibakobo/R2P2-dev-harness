@@ -964,7 +964,8 @@ namespace :fpga do
       host = cov.run_host(src, picoruby: FpgaConverter.default_picoruby)
       bad = rows.each_index.reject { |i| host[i] == "y" }
       raise "coverage probe is not all y on host (#{bad.size} row(s), first #{bad.first(5).inspect})" unless bad.empty?
-      res, err = cov.run_ref(src)
+      FpgaParallel.enable_yjit
+      res, err = cov.run_ref_all(rows)
       File.write(cov::OUT, cov.tsv(rows, res))
       s = cov.summary(rows, res)
       s.sort_by { |g, h| [-h.values.sum, g] }.each do |g, h|
