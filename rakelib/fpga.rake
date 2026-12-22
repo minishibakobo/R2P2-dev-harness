@@ -864,6 +864,7 @@ namespace :fpga do
       heap = args[:heap] == "small" ? FpgaV2::Image::SMALL_HEAP : nil
       rng = Random.new(seed)
       srcs = Array.new(count) { FpgaV2::Fuzz.program(rng) } # 親が seed の順に作る (並べても同じ列)
+      FpgaV2::Build.booted(gc_stress: stress, heap_size: heap, gc_stress_incremental: inc) # 起動は親で 1 回
       results = FpgaParallel.map(srcs) { |src| FpgaV2::Fuzz.check(src, picoruby: FpgaConverter.default_picoruby, gc_stress: stress, heap_size: heap, gc_stress_incremental: inc) }
       dir = File.join(FPGA_BUILD_DIR, "v2fuzz")
       FileUtils.mkdir_p dir
@@ -989,6 +990,9 @@ namespace :fpga do
       heap = args[:heap] == "small" ? FpgaV2::Image::SMALL_HEAP : nil
       # 命令の数の上限。像の gem の mrblib (S7-2〜S7-5) で GC の 1 周が長くなり、hash は 4.2 億命令 (S7-5) かかる
       max = stress.zero? ? 600_000_000 : 40_000_000_000
+      t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      boot = FpgaV2::Build.booted(gc_stress: stress, heap_size: heap, gc_stress_incremental: inc) # 起動は親で 1 回
+      puts format("v2 accept: booted once, %d insns in %.1f s", boot.steps, Process.clock_gettime(Process::CLOCK_MONOTONIC) - t)
       results = FpgaParallel.map(names, timing: "accept") do |n|
         acc.check(n, picoruby: FpgaConverter.default_picoruby, gc_stress: stress, heap_size: heap, max_steps: max, gc_stress_incremental: inc)
       end
@@ -1006,9 +1010,9 @@ namespace :fpga do
       in_scope = results.sum { |r| r.in_scope.size }
       same = results.sum(&:same)
       sec = results.sum { |r| r.ref_stats[:sec] }
-      insn = results.sum { |r| r.ref_stats[:insn] }
+      insn = results.sum { |r| r.ref_stats[:own] }
       puts "v2 accept: #{results.size} file(s), #{in_scope} assert(s) in scope, #{same} same as host " \
-           "(ref #{insn} insns in #{format('%.1f', sec)} s, #{sec.positive? ? (insn / sec).round : 0} insns/s). details in #{fpga_rel(dir)}"
+           "(ref #{insn} insns after the boot in #{format('%.1f', sec)} s, #{sec.positive? ? (insn / sec).round : 0} insns/s). details in #{fpga_rel(dir)}"
       unless stress.zero? && heap.nil?
         results.each { |r| puts format("  %-16s gc %6d  E %8d", r.file, r.ref_stats[:gc].to_i, r.ref_stats[:stress_alloc].to_i) }
         low = stress.zero? ? [] : results.reject { |r| FpgaV2::Build.stress_gc_ok?(r.ref_stats, stress) }.map(&:file)
@@ -1037,6 +1041,7 @@ namespace :fpga do
       errors = ga.check_scope
       raise "gem_scope.tsv is wrong:\n  #{errors.join("\n  ")}" unless errors.empty?
       gems = args[:names].to_s.empty? ? ga::GEMS : args[:names].split(/[ +]/)
+      FpgaV2::Build.booted # 起動は親で 1 回
       results = FpgaParallel.map(gems, timing: "gem_accept") { |g| ga.check(g, picoruby: FpgaConverter.default_picoruby) }.flatten
       dir = File.join(FPGA_BUILD_DIR, "v2gem_accept")
       FileUtils.mkdir_p dir

@@ -120,7 +120,7 @@ module FpgaV2
     CALL_ARGS = CALL_KW - 1
 
     attr_reader :console, :stats, :steps, :stbase, :heap_start, :ai
-    attr_writer :board
+    attr_writer :board, :max
 
     # 板のモデル (mmio、board.rb)。番地が MMIO_BASE 以上の __fpga_ld32 / __fpga_st32 はここへ
     def board = @board ||= Board.new
@@ -298,13 +298,43 @@ module FpgaV2
 
     # --- 実行
     def run
-      push_call(@entry, obj(@main), kind: :boot, mid: sym_id("__fpga_boot"))
+      start unless @f
       loop do
         raise Error, "step limit #{@max}" if @steps >= @max
         step
       end
     rescue Halt
       @console
+    end
+
+    def start = push_call(@entry, obj(@main), kind: :boot, mid: sym_id("__fpga_boot"))
+
+    # 起動だけを走らせる: firmware の __fpga_boot が像の見出しの programs を読む命令の手前で止まる。ここまでの計算はプログラムに依らない
+    # (image.rb がプログラムを最後に置く)。この後 programs= でプログラムを置いて run を呼ぶと続きから走る
+    def boot
+      start
+      base = @f.addr
+      sym = sym_id("__fpga_image")
+      word = int(IMG.fetch(:programs))
+      loop do
+        if @f.addr == base
+          i = fetch[3]
+          return self if i.name == "SSEND" && irep_sym(@f.irep, i.b) == sym && reg(i.a + 1) == word
+        end
+        raise Error, "step limit #{@max}" if @steps >= @max
+        step
+      end
+    rescue Halt
+      raise Error, "halted in the boot: #{@console}"
+    end
+
+    # boot で止めた所にプログラムを置く (像を作る時に置くのと同じ番地とバイト列)
+    def programs=(programs)
+      at = r32(IMG.fetch(:programs) * WORD)
+      rows = Image.program_rows(at, programs)
+      raise Error, "programs too large for the pool at #{@heap_start}" if at + rows.bytesize > @heap_start
+      put_bytes(at, rows)
+      w32(IMG.fetch(:nprograms) * WORD, programs.size)
     end
 
     # 命令の長さの上限 (EXT + 命令 + BSS の 5 バイト)

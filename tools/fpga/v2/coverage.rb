@@ -73,26 +73,25 @@ module FpgaV2
 
     # 行を CHUNK ずつに分けて参照 v2 で並べて回す。返す物は run_ref と同じ (番号は rows の通し)
     def run_ref_all(rows)
-      base = [Build.firmware, Build.mrblib]
-      outs = FpgaParallel.map(rows.each_slice(CHUNK).each_with_index.to_a) { |part, _| run_ref(probe_source(part), base) }
+      Build.booted # 起動は親で 1 回
+      outs = FpgaParallel.map(rows.each_slice(CHUNK).each_with_index.to_a) { |part, _| run_ref(probe_source(part)) }
       res = outs.each_with_index.flat_map { |(h, _), j| h.map { |i, v| [j * CHUNK + i, v] } }.to_h
       [res, outs.filter_map(&:last).first]
     end
 
-    def run_ref(src, base = [Build.firmware, Build.mrblib])
-      firmware, mrblib = base
+    def run_ref(src)
       Dir.mktmpdir do |d|
         f = File.join(d, "probe.rb")
         File.write(f, src)
-        img = Image.new(firmware: firmware, mrblib: mrblib, programs: [Build.compile([f])]).build
-        r = Ref.new(img, max_steps: MAX_STEPS)
-        err = nil
-        begin
-          r.run
-        rescue StandardError => e
-          err = "#{e.class}: #{e.message[0, 200]}"
+        Build.with_booted([Build.compile([f])], max_steps: MAX_STEPS) do |r|
+          err = nil
+          begin
+            r.run
+          rescue StandardError => e
+            err = "#{e.class}: #{e.message[0, 200]}"
+          end
+          [parse(r.console), err]
         end
-        [parse(r.console), err]
       end
     end
 

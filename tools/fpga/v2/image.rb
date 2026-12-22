@@ -566,6 +566,18 @@ end
       gc_w(:gc_step_limit, 16) if @gc_stress_incremental # incremental の stress の一歩は小さく (計画 S6 §9.2、D87)
     end
 
+    # プログラムの表 ({番地, 大きさ} の並び) と、その後ろに .mrb のバイト列 (4 バイト境界)。at は表を置く番地
+    def self.program_rows(at, programs)
+      a = at + [programs.size, 1].max * 8
+      rows = "".b
+      body = "".b
+      programs.each do |bin|
+        rows << [a + body.bytesize, bin.bytesize].pack("N2")
+        body << bin.b << "\0".b * (-bin.bytesize & 3)
+      end
+      rows.ljust([programs.size, 1].max * 8, "\0") + body
+    end
+
     # --- 全体
     def build
       w32(IMG[:magic] * WORD, IMG_MAGIC.unpack1("N"))
@@ -584,12 +596,6 @@ end
       main = obj(@classes["Object"], :OBJECT)
       boot = mt_get(r32(@classes["Object"] + C_ROM), @syms.fetch("__fpga_boot") { raise Error, "firmware must define Object#__fpga_boot" }) or
              raise Error, "firmware must define Object#__fpga_boot"
-      progs = alloc([@programs.size, 1].max * 8, 4)
-      @programs.each_with_index do |bin, k|
-        a = bytes(bin)
-        w32(progs + k * 8, a)
-        w32(progs + k * 8 + 4, bin.bytesize)
-      end
       mrblib = @mrblib ? bytes(@mrblib) : 0 # mruby の mrblib/*.rb を 1 つの .mrb にしたもの (起動の時に mrb_init_mrblib が読む)
       stack = alloc(STACK_VALUES * VALUE, 16)
       cis = alloc(CI_FRAMES * CI_SIZE, 16)
@@ -600,6 +606,11 @@ end
       w32(ctx + CTX_CI, cis)
       w32(ctx + CTX_CIEND, cis + CI_FRAMES * CI_SIZE)
       globals = ivtable(64) # mrb_state.globals (大域変数の表、D06 の形)
+      # プログラムは最後に置く: 起動 (mrblib まで) が読む物の番地がプログラムの大きさで変わらず、起動の後の状態を使い回せる (Ref#boot、Ref#programs=)
+      progs = alloc(0, 8)
+      rows = Image.program_rows(progs, @programs)
+      alloc(rows.bytesize)
+      @mem[progs, rows.bytesize] = rows
       raise Error, "image too large for the pool at #{POOL_BASE}" if @brk > POOL_BASE
       state = {
         c: ctx, root_c: ctx, globals: globals, exc: 0, top_self: main,
