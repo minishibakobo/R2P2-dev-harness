@@ -341,6 +341,12 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - Errno の表は pool[0] だけを読んでいて、引けるのは `EPERM` だけだった (mrbc は並べた文字列の literal を 1 つずつ別の pool に置く)。1 行ずつ pool の添字で読む形に直した。upstream の test は NOERROR と EPERM しか見ないので、accept では分からなかった
    - `autoload` / `autoload?` を BasicObject から Kernel (private) に移した。`Kernel#itself`、`Kernel#__pat_values`、`String#ascii_only?`、`Kernel.lambda` / `.local_variables` / `.global_variables`、`BasicObject::BasicObject` を足した
    - host と比べる program を 2 本足した (`fpga/v2/programs/toplevel.rb`、`errno.rb`)
+40. 全数 (2026-12-22、cloud、39. の 1f22ebf)。19 本とも合格。D140 の測定と開発を同じ 4 core で並べて走らせたので、時間は 38. より長い
+   - accept 全 85 file: 範囲内 1,790 が全部 host と同じ (91 分 29 秒)
+   - 小さいヒープ: 1,790 のうち 1,637 が同じ。違う 153 件は全部 `scope_small.tsv` の行 (98 分 29 秒)
+   - gem_accept: 47 class、範囲内 655 が全部 host と同じ (13 分 27 秒)
+   - fuzz[100,1]: 100/100 (3 分 9 秒)。stress[inc]: 全部 ok (18 分 16 秒)
+   - `tools/fpga/v2/*_test.rb`: 14 本全部通った (gc 21 分 46 秒、ref 11 分 44 秒、math 6 分 42 秒、softfloat 5 分 54 秒)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
