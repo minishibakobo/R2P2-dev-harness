@@ -776,7 +776,6 @@ module.rb Module#const_defined?	src/class.c mrb_mod_const_defined	arena_restore 
 module.rb Module#const_get	src/class.c mrb_mod_const_get	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 module.rb Module#const_missing	src/class.c mrb_mod_const_missing	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Module#const_set	src/class.c mrb_mod_const_set	barrier free realloc	arena_restore arena_save barrier free realloc	
-module.rb Module#define_method	src/class.c mod_define_method	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Module#deprecate_constant	src/class.c mrb_mod_deprecate_constant	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 module.rb Module#method_defined?	src/class.c mrb_mod_method_defined		arena_restore arena_save barrier free realloc	
 module.rb Module#module_eval	src/vm.c mrb_mod_module_eval		arena_restore arena_save barrier free realloc	
@@ -788,10 +787,55 @@ module.rb Object#__fpga_caller_scope_vis	src/class.c caller_scope_visibility (D1
 module.rb Object#__fpga_cv_get	src/variable.c mrb_mod_cv_get		arena_restore arena_save barrier free realloc	
 module.rb Object#__fpga_cv_set	src/variable.c mrb_mod_cv_set	barrier realloc	arena_restore arena_save barrier free realloc	
 module.rb Object#__fpga_eval_under	src/vm.c eval_under		arena_restore arena_save barrier free realloc	
+module.rb Object#__fpga_mod_define_method_m	src/class.c mrb_mod_define_method_m	barrier free realloc	arena_restore arena_save barrier free realloc	
+module.rb Object#__fpga_mod_define_method_scoped	src/class.c mrb_mod_define_method_scoped	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Object#__fpga_op_GETCV	src/vm.c OP_GETCV		arena_restore arena_save barrier free realloc	
 module.rb Object#__fpga_op_SETCV	src/vm.c OP_SETCV		arena_restore arena_save barrier free realloc	
 module.rb Object#__fpga_scope_vis	src/class.c mrb_define_method_raw	barrier free realloc	arena_restore arena_save barrier free realloc	
 module.rb Object#__fpga_set_scope_vis	src/class.c vis_scope_persist	barrier	barrier	
+mruby_method.rb Kernel#method	mrbgems/mruby-method/src/method.c mrb_kernel_method	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb Kernel#singleton_method	mrbgems/mruby-method/src/method.c mrb_kernel_singleton_method	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb Method#==	mrbgems/mruby-method/src/method.c method_eql	free	free	
+mruby_method.rb Method#arity	mrbgems/mruby-method/src/method.c method_arity	free	free	
+mruby_method.rb Method#call	mrbgems/mruby-method/src/method.c method_call	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Method#name	mrbgems/mruby-method/src/method.c method_name	free	free	
+mruby_method.rb Method#owner	mrbgems/mruby-method/src/method.c method_owner	free	free	
+mruby_method.rb Method#parameters	mrbgems/mruby-method/src/method.c method_parameters	barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Method#receiver	mrbgems/mruby-method/src/method.c method_receiver	free	free	
+mruby_method.rb Method#source_location	mrbgems/mruby-method/src/method.c method_source_location	free	arena_restore arena_save barrier free realloc	
+mruby_method.rb Method#super_method	mrbgems/mruby-method/src/method.c method_super_method	barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Method#to_s	mrbgems/mruby-method/src/method.c method_to_s	barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Method#unbind	mrbgems/mruby-method/src/method.c method_unbind	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb Module#define_method	mrbgems/mruby-method/src/method.c mrb_module_define_method	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb Module#instance_method	mrbgems/mruby-method/src/method.c mrb_module_instance_method	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb Module#public_instance_method	mrbgems/mruby-method/src/method.c mrb_module_public_instance_method	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb Object#__fpga_bind_check	mrbgems/mruby-method/src/method.c bind_check		arena_restore arena_save barrier free realloc	
+mruby_method.rb Object#__fpga_define_method_from	mrbgems/mruby-method/src/method.c mrb_module_define_method	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb Object#__fpga_init_method	mrbgems/mruby-method/src/method.c mrb_mruby_method_gem_init	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb Object#__fpga_mcall	mrbgems/mruby-method/src/method.c mcall	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Object#__fpga_mcall_missing	mrbgems/mruby-method/src/method.c method_missing_prepare	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Object#__fpga_method_alloc	mrbgems/mruby-method/src/method.c method_alloc	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb Object#__fpga_method_arity	mrbgems/mruby-method/src/method.c method_arity	free	free	
+mruby_method.rb Object#__fpga_method_eql	mrbgems/mruby-method/src/method.c method_eql	free	free	
+mruby_method.rb Object#__fpga_method_object_new	mrbgems/mruby-method/src/method.c method_object_alloc		arena_restore arena_save barrier free realloc	
+mruby_method.rb Object#__fpga_method_p	mrbgems/mruby-method/src/method.c method_p		free	
+mruby_method.rb Object#__fpga_method_parameters	mrbgems/mruby-method/src/method.c method_parameters	barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Object#__fpga_method_source_location	mrbgems/mruby-method/src/method.c method_source_location	free	arena_restore arena_save barrier free realloc	
+mruby_method.rb Object#__fpga_method_str_concat	src/string.c mrb_str_concat	barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Object#__fpga_method_super_method	mrbgems/mruby-method/src/method.c method_super_method	barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Object#__fpga_method_to_s	mrbgems/mruby-method/src/method.c method_to_s	barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Object#__fpga_name_error_plain	src/error.c mrb_raisef	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb Object#__fpga_singleton_method_error	mrbgems/mruby-method/src/method.c singleton_method_error		arena_restore arena_save barrier free realloc	
+mruby_method.rb UnboundMethod#==	mrbgems/mruby-method/src/method.c method_eql	free	free	
+mruby_method.rb UnboundMethod#arity	mrbgems/mruby-method/src/method.c method_arity	free	free	
+mruby_method.rb UnboundMethod#bind	mrbgems/mruby-method/src/method.c unbound_method_bind	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb UnboundMethod#bind_call	mrbgems/mruby-method/src/method.c method_bcall	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
+mruby_method.rb UnboundMethod#name	mrbgems/mruby-method/src/method.c method_name	free	free	
+mruby_method.rb UnboundMethod#owner	mrbgems/mruby-method/src/method.c method_owner	free	free	
+mruby_method.rb UnboundMethod#parameters	mrbgems/mruby-method/src/method.c method_parameters	barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb UnboundMethod#source_location	mrbgems/mruby-method/src/method.c method_source_location	free	arena_restore arena_save barrier free realloc	
+mruby_method.rb UnboundMethod#super_method	mrbgems/mruby-method/src/method.c method_super_method	barrier free realloc	arena_restore arena_save barrier free realloc	
+mruby_method.rb UnboundMethod#to_s	mrbgems/mruby-method/src/method.c method_to_s	barrier free realloc	arena_restore arena_save barrier free realloc	
 numeric.rb Float#remainder	mrbgems/mruby-numeric-ext/src/numeric_ext.c flo_remainder		arena_restore arena_save barrier free realloc	
 numeric.rb Integer#%	src/numeric.c int_mod	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free realloc	protect
 numeric.rb Integer#&	src/numeric.c int_and		arena_restore arena_save barrier free realloc	
@@ -920,10 +964,11 @@ proc.rb Object#__fpga_make_lambda	src/vm.c L_MAKE_LAMBDA		barrier
 proc.rb Object#__fpga_op_BLOCK	src/vm.c OP_BLOCK		barrier	
 proc.rb Object#__fpga_op_LAMBDA	src/vm.c OP_LAMBDA		barrier	
 proc.rb Object#__fpga_op_METHOD	src/vm.c OP_METHOD		barrier	
+proc.rb Object#__fpga_param_push	mrbgems/mruby-proc-ext/src/proc.c param_push	barrier free realloc	arena_restore arena_save barrier free realloc	
+proc.rb Object#__fpga_proc_parameters	mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters (D186)	barrier free realloc	arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_proc_source_location	mrbgems/mruby-proc-ext/src/proc.c mrb_proc_source_location		arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_unwind_close	src/vm.c cipop	barrier free realloc	arena_restore arena_save barrier free realloc	
 proc.rb Object#__fpga_yield_with_class	src/vm.c yield_with_attr	barrier free realloc		barrier free realloc
-proc.rb Proc#__fpga_param_push	mrbgems/mruby-proc-ext/src/proc.c param_push	barrier free realloc	arena_restore arena_save barrier free realloc	
 proc.rb Proc#initialize_copy	src/proc.c mrb_proc_init_copy		arena_restore arena_save barrier free realloc	
 proc.rb Proc#inspect	mrbgems/mruby-proc-ext/src/proc.c proc_inspect	barrier free realloc	arena_restore arena_save barrier free realloc	
 proc.rb Proc#parameters	mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters	barrier free realloc	arena_restore arena_save barrier free realloc	

@@ -26,7 +26,6 @@ module FpgaV2
     REASONS = {
       "D30" => /\beval\b/,
       "D106" => /\bFile\b|\bDir\b|__dir__|require_relative|\$LOAD_PATH/,
-      "D37" => /\binstance_method\b|\bmethod\(/,
       "D160" => /\bTime\.now\b/,
       # 板に SIGINT を捕まえる物が無い (Machine.__trap_sigint は false)
       "D110" => /SIGINT|__trap_sigint/,

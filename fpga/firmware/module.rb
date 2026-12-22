@@ -425,29 +425,6 @@ class Module
     self
   end
 
-  # C: src/class.c mod_define_method
-  def define_method(*args, &blk)
-    __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
-    c = __fpga_addr(self)
-    vis = __fpga_caller_scope_vis(c)
-    mid = __fpga_obj_to_sym(__fpga_aref(args, 0)) # define_method_m の n|o&
-    if __fpga_alen(args) == 2
-      pr = __fpga_aref(args, 1)
-      __fpga_raisef(TypeError, "wrong argument type %T (expected Proc)", [pr]) unless __fpga_tag(pr) == 7 && __fpga_tt(__fpga_addr(pr)) == 16 # L:TAG_OBJ L:TT_PROC
-      blk = pr
-    end
-    __fpga_raise(ArgumentError, "no block given") if __fpga_tag(blk) == 0 # L:TAG_NIL
-    p = __fpga_slot(__fpga_image(8), 16) # L:IMG_proc_class L:TT_PROC
-    __fpga_proc_copy(p, __fpga_addr(blk))
-    __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 256)) # L:P_FLAGS L:PROC_STRICT
-    __fpga_method_raw(c, mid, p + (vis == 3 ? 1 : vis)) # L:VIS_PRIVATE modfunc は private
-    __fpga_method_added(c, mid)
-    if vis == 3 # define_modfunc_copy: 今の名前の値を public で特異クラスへ
-      __fpga_method_raw(__fpga_singleton(self), mid, __fpga_and(__fpga_search(c, mid), -4)) # L:VIS_PUBLIC (0)
-    end
-    __fpga_mkval(4, mid) # L:TAG_SYM
-  end
-
   # この名前を引く時に path を require させる。もうある定数はそのまま (Module#autoload)
   # C: src/class.c mrb_mod_autoload
   def autoload(*args)
@@ -532,5 +509,32 @@ class Class
     c = __fpga_ld32(__fpga_addr(self) + 8) # L:C_SUPER (prepend の origin は S5)
     c = __fpga_ld32(c + 8) while c > 0 && __fpga_tt(c) == 15 # L:C_SUPER L:TT_ICLASS
     c == 0 ? nil : __fpga_obj(c)
+  end
+end
+
+class Object
+  # p は Proc の番地、vis は呼んだ所の scope の可視性 (caller_scope_visibility、3 は module_function)
+  # C: src/class.c mrb_mod_define_method_scoped
+  def __fpga_mod_define_method_scoped(c, mid, p, vis)
+    __fpga_method_raw(c, mid, p + (vis == 3 ? 1 : vis)) # L:VIS_PRIVATE modfunc は private
+    __fpga_method_added(c, mid)
+    if vis == 3 # define_modfunc_copy: 今の名前の値を public で特異クラスへ
+      __fpga_method_raw(__fpga_singleton(__fpga_obj(c)), mid, __fpga_and(__fpga_search(c, mid), -4)) # L:VIS_PUBLIC (0)
+    end
+  end
+
+  # 本体が Proc かブロックの define_method (Module#define_method は mruby-method の物が呼ぶ、mruby_method.rb)
+  # C: src/class.c mrb_mod_define_method_m
+  def __fpga_mod_define_method_m(c, mid, args, blk, vis)
+    if __fpga_alen(args) == 2 # define_method_proc
+      pr = __fpga_aref(args, 1)
+      __fpga_raisef(TypeError, "wrong argument type %T (expected Proc)", [pr]) unless __fpga_tag(pr) == 7 && __fpga_tt(__fpga_addr(pr)) == 16 # L:TAG_OBJ L:TT_PROC
+      blk = pr
+    end
+    __fpga_raise(ArgumentError, "no block given") if __fpga_tag(blk) == 0 # L:TAG_NIL
+    p = __fpga_slot(__fpga_image(8), 16) # L:IMG_proc_class L:TT_PROC
+    __fpga_proc_copy(p, __fpga_addr(blk))
+    __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 256)) # L:P_FLAGS L:PROC_STRICT
+    __fpga_mod_define_method_scoped(c, mid, p, vis)
   end
 end

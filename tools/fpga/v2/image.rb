@@ -63,6 +63,8 @@ module FpgaV2
       ["Data", "Object", :class],
       # mruby-objectspace の mrb_mruby_objectspace_gem_init (ObjectSpace)
       ["ObjectSpace", nil, :module],
+      # mruby-method の mrb_mruby_method_gem_init (UnboundMethod、Method)
+      ["UnboundMethod", "Object", :class], ["Method", "Object", :class],
       # mruby-math の mrb_mruby_math_gem_init (Math と Math::DomainError)
       ["Math", nil, :module], ["Math::DomainError", "StandardError", :class],
       # mruby-fiber の mrb_mruby_fiber_gem_init (Fiber、MRB_SET_INSTANCE_TT は MRB_TT_FIBER、FiberError)
@@ -83,6 +85,7 @@ module FpgaV2
       "Regexp" => :CDATA, "MatchData" => :CDATA, # picoruby-regexp の mrb_picoruby_regexp_gem_init
       "Thread::Backtrace::Location" => :UNDEF, # mruby-kernel-ext の MRB_UNDEF_ALLOCATOR(location)
       "Fiber" => :FIBER, # mruby-fiber の MRB_SET_INSTANCE_TT(c, MRB_TT_FIBER)
+      "UnboundMethod" => :UNDEF, "Method" => :UNDEF, # mruby-method の MRB_UNDEF_ALLOCATOR
       "Data" => :UNDEF # mruby-data の MRB_UNDEF_ALLOCATOR(d) (Data.define のクラスは MRB_TT_STRUCT と MRB_DEFINE_ALLOCATOR)
     }.freeze
     # Object は Kernel を include する (mruby の mrb_init_kernel)

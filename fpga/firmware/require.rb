@@ -23,7 +23,7 @@ class Object
   # C: picoruby-require/templates/mruby/picogem_init.c.erb prebuilt_gems
   def __fpga_prebuilt_gems
     ["mruby", "require", "env", "io/console", "machine", "time", "yaml", "random", "base64", "json", "marshal", "logger", "regexp", "picotest", "gpio", "midibase",
-     "midibase-mml", "uri", "picooptparse", "errno", "task", "proc-ext", "pack", "random", "random-urandom", "data", "toplevel-ext", "object-ext", "numeric-ext", "kernel-ext", "string-ext", "encoding", "array-ext", "hash-ext", "sprintf", "objectspace", "metaprog", "math", "fiber", "enum-ext", "enumerator", "enum-lazy"]
+     "midibase-mml", "uri", "picooptparse", "errno", "task", "proc-ext", "method", "pack", "random", "random-urandom", "data", "toplevel-ext", "object-ext", "numeric-ext", "kernel-ext", "string-ext", "encoding", "array-ext", "hash-ext", "sprintf", "objectspace", "metaprog", "math", "fiber", "enum-ext", "enumerator", "enum-lazy"]
   end
 
   # 定数と $LOADED_FEATURES。版の文字列は picoruby の src/version.c (build の時に作られる) の値で、日付と revision は

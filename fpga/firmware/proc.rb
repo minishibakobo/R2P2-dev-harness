@@ -157,6 +157,9 @@ class Object
     return false unless __fpga_tag(b) == 7 && __fpga_tt(__fpga_addr(b)) == 16 # L:TAG_OBJ L:TT_PROC
     p1 = __fpga_addr(a)
     p2 = __fpga_addr(b)
+    p1 = __fpga_ld32(p1 + 12) while p1 > 0 && __fpga_and(__fpga_ld32(p1 + 24), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
+    p2 = __fpga_ld32(p2 + 12) while p2 > 0 && __fpga_and(__fpga_ld32(p2 + 24), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
+    return false if p1 == 0 || p2 == 0
     c1 = __fpga_and(__fpga_ld32(p1 + 24), 3) > 0 # L:P_FLAGS MRB_PROC_CFUNC_P (primitive と attr)
     c2 = __fpga_and(__fpga_ld32(p2 + 24), 3) > 0 # L:P_FLAGS
     return false unless c1 == c2
@@ -168,7 +171,9 @@ class Object
   # 引数の数 (irep の最初の OP_ENTER の aspec から。C の関数の Proc は caspec が無いので -1)。p は Proc の番地
   # C: src/proc.c mrb_proc_arity
   def __fpga_proc_arity(p)
+    p = __fpga_ld32(p + 12) while p > 0 && __fpga_and(__fpga_ld32(p + 24), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
     return 0 if p == 0
+    return 0 if __fpga_and(__fpga_ld32(p + 24), 3) == 2 # L:P_FLAGS L:PROC_IVGET attr_reader は MRB_PROC_NOARG
     return -1 unless __fpga_and(__fpga_ld32(p + 24), 3) == 0 # L:P_FLAGS L:PROC_IREP MRB_PROC_CFUNC_P (primitive と attr)
     irep = __fpga_ld32(p + 8) # L:P_BODY
     return 0 if irep == 0
@@ -468,6 +473,13 @@ class Proc
 
   alias to_s inspect # proc-ext は inspect と to_s に同じ関数 proc_inspect を置く
 
+  # C: mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters
+  def parameters
+    __fpga_proc_parameters(__fpga_addr(self))
+  end
+end
+
+class Object
   # [種類, 名前]。名前の無い引数は [種類]
   # C: mrbgems/mruby-proc-ext/src/proc.c param_push
   def __fpga_param_push(params, type, lv, nlv, idx)
@@ -478,23 +490,23 @@ class Proc
   end
 
   # 引数の種類と名前の並び。種類は OP_ENTER の aspec から、名前は irep の lv から。C の関数 (像の Proc、D41) は
-  # caspec を持たないので空の配列
-  # C: mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters
-  def parameters
-    pr = __fpga_addr(self)
+  # firmware の def の引数を caspec の代わりにし、名前は無い (D186)
+  # C: mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters (D186)
+  def __fpga_proc_parameters(pr)
     while __fpga_and(__fpga_ld32(pr + 24), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS
       pr = __fpga_ld32(pr + 12) # L:P_UPPER
       return [] if pr == 0
     end
-    return [] if __fpga_bt_cfunc_p(pr) # MRB_PROC_CFUNC_P
+    return [] if __fpga_and(__fpga_ld32(pr + 24), 3) > 0 # L:P_FLAGS primitive と attr
+    cfunc = __fpga_bt_cfunc_p(pr) # MRB_PROC_CFUNC_P
     irep = __fpga_ld32(pr + 8) # L:P_BODY
     return [] if irep == 0
-    lv = __fpga_ld32(irep + 52) # L:I_LV
+    lv = cfunc ? 0 : __fpga_ld32(irep + 52) # L:I_LV
     iseq = __fpga_ld32(irep + 8) # L:I_ISEQ
-    return [] if lv == 0 || (__fpga_ld8(iseq) == 57) == false # L:OP_ENTER
+    return [] if (lv == 0 && cfunc == false) || (__fpga_ld8(iseq) == 57) == false # L:OP_ENTER
     aspec = __fpga_shr(__fpga_u32(iseq + 1), 8) # PEEK_W(irep->iseq+1) (3 バイト)
     nlv = __fpga_u16(irep + 0) - 1 # L:I_NLOCALS
-    req = __fpga_and(__fpga_ld32(pr + 24), 256) > 0 ? :req : :opt # L:P_FLAGS L:PROC_STRICT
+    req = cfunc == false && __fpga_and(__fpga_ld32(pr + 24), 256) > 0 ? :req : :opt # L:P_FLAGS L:PROC_STRICT
     ma = __fpga_and(__fpga_shr(aspec, 18), 31) # MRB_ASPEC_REQ
     oa = __fpga_and(__fpga_shr(aspec, 13), 31) # MRB_ASPEC_OPT
     ra = __fpga_and(__fpga_shr(aspec, 12), 1) # MRB_ASPEC_REST
@@ -502,6 +514,10 @@ class Proc
     ka = __fpga_and(__fpga_shr(aspec, 2), 31) # MRB_ASPEC_KEY
     kd = __fpga_and(__fpga_shr(aspec, 1), 1) # MRB_ASPEC_KDICT
     ba = __fpga_and(aspec, 1) # MRB_ASPEC_BLOCK
+    if cfunc # firmware の **kw は C の関数の aspec に無い (D186)
+      ka = 0
+      kd = 0
+    end
     params = []
     # OP_ENTER が埋める register の順: 位置の引数、キーワードか ** がある時のキーワードの辞書、ブロック、
     # 名前のあるブロックの写しとキーワード

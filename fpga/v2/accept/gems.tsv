@@ -874,6 +874,46 @@ metaprog-metaprog	Module#attr_* - the visibility they take from the scope	mruby-
 metaprog-metaprog	Module#define_method - where a def in the block lands	mruby-metaprog
 metaprog-metaprog	Module.nesting from a block given a class to run under	mruby-metaprog
 metaprog-metaprog	Module.nesting and Module.constants from a method written in a block given a class	mruby-errno mruby-metaprog
+method-method	demo	-
+method-method	Method#arity	mruby-method mruby-task picoruby-midibase picoruby-midibase-mml picoruby-picotest picoruby-psg
+method-method	Method and UnboundMethod should not be have a `new` method	-
+method-method	instance	mruby-method
+method-method	Method#call	mruby-method
+method-method	Method#call for regression	mruby-method picoruby-irq
+method-method	Method#call with undefined method	mruby-method
+method-method	Method#call with undefined method -- only kwargs	mruby-method
+method-method	Method#source_location	mruby-binding mruby-method mruby-proc-ext
+method-method	UnboundMethod#source_location	mruby-binding mruby-method mruby-proc-ext picoruby-irq
+method-method	Method#parameters	mruby-method mruby-proc-ext
+method-method	UnboundMethod#parameters	mruby-method mruby-proc-ext picoruby-irq
+method-method	Method#to_proc	mruby-method picoruby-midibase
+method-method	to_s	mruby-method picoruby-irq
+method-method	owner	mruby-method
+method-method	owner missing	mruby-method
+method-method	receiver name owner	mruby-method picoruby-irq
+method-method	Method#unbind	mruby-method picoruby-irq
+method-method	Kernel#method	mruby-method
+method-method	Module#instance_method	mruby-method
+method-method	Kernel#singleton_method	mruby-method
+method-method	Method#super_method	mruby-method
+method-method	Method#==	mruby-method
+method-method	Method#initialize_copy	mruby-method
+method-method	Method#<< and Method#>>	mruby-method
+method-method	UnboundMethod#arity	mruby-method picoruby-irq
+method-method	UnboundMethod#==	mruby-method
+method-method	UnboundMethod#super_method	mruby-method
+method-method	UnboundMethod#bind	mruby-method picoruby-irq
+method-method	UnboundMethod#bind_call	mruby-method picoruby-irq
+method-method	Method#parameters and #arity on aliased methods	mruby-method mruby-proc-ext
+method-method	Method/UnboundMethod on C-defined (native) methods	mruby-binding mruby-method mruby-proc-ext picoruby-irq
+method-method	Method#inspect keeps the string it builds out of reach	mruby-method mruby-objectspace
+method-method	Module#public_instance_method	mruby-method picoruby-irq
+method-method	Module#define_method with a Method or UnboundMethod	mruby-method
+method-method	Kernel#define_singleton_method with a Method or UnboundMethod	mruby-metaprog mruby-method
+method-method	Module#define_method with a Method takes the scope visibility	mruby-method
+method-method	Module#define_method with a Method and method_added	mruby-method
+method-method	Module#define_method with a Proc still works through mruby-method	mruby-proc-ext
+method-method	UnboundMethod#bind_call of a module method goes on from where it was taken	mruby-method picoruby-irq
 methods	The alias statement	-
 methods	The alias statement (overwrite original)	-
 methods	The alias statement	-
