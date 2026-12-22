@@ -51,6 +51,15 @@ cloud の環境で要ったこと:
 - `LANG=C.UTF-8` が無いと、firmware_test ほか日本語の注釈を読む道具が US-ASCII で落ちる
 - 長い検査は別の git worktree (vendor と build を main checkout への symlink で共有) で `ruby tools/fpga/rake_built.rb` で回す。作業中の checkout で回すと、途中で書き換えた firmware を読んで止まる (一度そうなった)
 
+## Mac に戻った時にすること (2026-12-22)
+
+main を取り込んだ後に、上から順に:
+
+1. **host の PicoRuby を build し直す** (`rake fpga:picoruby`)。PR #58 で `firmware-patches/mrc-utils-unnamed-lv.patch` が増えたため (約束の変更)。原因と再現は `docs/issues/mrc-utils-unnamed-lv.md`。cloud では差分 build で 3 秒、`fpga:rite:check` は 5 本とも ok、`fpga:rite:hex` の生成物に差は無い
+2. **次に Pico 2 W を build する時に、この patch が当たって build が通るかを見る。** `rake rp2040:build` にも当たるが、build も実機も確かめていない
+
+upstream (picoruby) への報告は、user の判断でまだしない。
+
 ## 守ること
 
 - 説明は日本語で。CI は手で回す時だけ
