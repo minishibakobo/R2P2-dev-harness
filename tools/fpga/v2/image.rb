@@ -15,17 +15,14 @@ module FpgaV2
     class Error < StandardError; end
 
     # 参照の記憶の大きさ (像と pool)。板の記憶は回路の形を決める時に決める (Chromatic の計画)。装置の番地 (MMIO_BASE、64 MB) より下。
-    # task 1 つの stack と ci は固定の約 320 KB (D140) で、mruby-task の test の file は task を 100 個ほど作るので、32 MB では
-    # 足りない (Fiber を task の中で走らせる D142 の 17 件を入れて 30.1 MB、2026-12-21)。48 MB にした
+    # accept の一番大きい file (mruby-task の test) が 32 MB に入るかは、task の stack を伸ばす形 (D140) にした後の数で決め直す
     MEM_SIZE = 48 * 1024 * 1024
     SYM_CAPA = 65_536
     STACK_VALUES = 65_536 # VM のスタック (値の並び)
     CI_FRAMES = 4096 # mrb_context の ci の並びの数 (1 つは layout.rb の CI_SIZE バイト)
     # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
     POOL_BASE = 8 * 1024 * 1024
-    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 714,008 バイト、main の task の stack と ci の
-    # 約 320 KB (D140)、IO・kernel.rb (S7-7)、Task::Queue (S7-6c)、Random の既定の物と time・random・logger の mrblib (S7-8)、
-    # Regexp と MatchData と regexp の mrblib と `$~` (S7-9) を含む、2026-12-20) の約 3 倍
+    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 486,152 バイト、2026-12-22) の約 4 倍
     SMALL_HEAP = 2092 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
@@ -103,7 +100,7 @@ module FpgaV2
       __fpga_int __fpga_hi __fpga_lo __fpga_image __fpga_reg __fpga_setreg __fpga_irep __fpga_tclass __fpga_and __fpga_or
       __fpga_xor __fpga_shl __fpga_shr __fpga_copy __fpga_core __fpga_rem __fpga_proc
       __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id __fpga_fill __fpga_vm_exec
-      __fpga_exec_irep __fpga_ctx_switch
+      __fpga_exec_irep __fpga_ctx_switch __fpga_ctx_move
     ].freeze
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)

@@ -90,6 +90,7 @@ class Object
   # cur (8 バイトの領域) の番地から irep の debug 情報を1つ読み (子も)、cur を進める
   # C: src/load.c read_debug_record
   def __fpga_read_debug_record(cur, irep, filenames, filenames_len)
+    __fpga_stack_reserve # 入れ子の irep の数だけ再帰する (C は C のスタックで)
     start = __fpga_ld32(cur)
     bin = start
     __fpga_halt unless __fpga_ld32(irep + 44) == 0 # L:I_DEBUG MRB_DUMP_INVALID_IREP

@@ -554,6 +554,7 @@ module FpgaV2
     CONT_RUN     = 5 # __fpga_run (結果を dst へ)
     CONT_KWSEND  = 6 # キーワード引数を Hash にまとめた罠の続き (まとめた後の SEND)
     CONT_BLKSEND = 7 # ブロックを Proc にした罠の続き (vm.c の ensure_block の後の SEND)
+    CONT_ENTER   = 8 # 積んだフレームのために stack を伸ばした罠の続き (フレームを頭から走らせる、CI_CA は残すレジスタの数)
     # ci->kw (mrb_callinfo の kw の bit、CI_N の bit 4)
     CI_KW_BIT = 16
 
@@ -578,10 +579,19 @@ module FpgaV2
     TK_PARKED      = 108
     TK_RAISE       = 112
     TK_SIZE        = 120
-    # task の stack (値の数) と ci の並び (数) は固定の大きさで確保し、伸ばさない (D140)
+    # C: mrbgems/mruby-task/include/task.h TASK_STACK_INIT_SIZE
+    TASK_STACK_INIT_SIZE = 64
+    # C: mrbgems/mruby-task/include/task.h TASK_CI_INIT_SIZE
+    TASK_CI_INIT_SIZE = 4
+    # task と fiber の context の上に残す余り (値の数と ci の数)。C の関数は C のスタックを使うが、その写しの firmware の helper と
+    # 罠のフレームは context の stack と ci を使う。回路は、Ruby のフレームと名前で送ったフレームを積むたびに余りを確かめて伸ばす (D140)
     # C: none (D140)
-    TASK_STACK_VALUES = 16_384
-    TASK_CI_FRAMES    = 1024
+    STACK_RESERVE = 512
+    CI_RESERVE    = 48
+    # C: src/vm.c MRB_STACK_GROWTH
+    MRB_STACK_GROWTH = 128
+    # C: src/vm.c MRB_STACK_MAX
+    MRB_STACK_MAX = 0x40000 - 128
     # mrb_context の status (mruby.h の enum mrb_fiber_state)。task の context は CREATED で作り、終わると STOPPED (= TERMINATED)
     # C: include/mruby.h MRB_TASK_CREATED
     TASK_CREATED = 0
@@ -608,10 +618,10 @@ module FpgaV2
     # C: include/mruby.h mrb_context
     FIBER_CTX_BASE_LEVEL = 40
     FIBER_CTX_SIZE = 44
-    # fiber の context の stack (値の数) と ci の並び (数) は固定の大きさで確保し、伸ばさない (D182)
-    # C: none (D182)
-    FIBER_STACK_VALUES = 4096
-    FIBER_CI_FRAMES    = 256
+    # C: mrbgems/mruby-fiber/src/fiber.c FIBER_STACK_INIT_SIZE
+    FIBER_STACK_INIT_SIZE = 64
+    # C: mrbgems/mruby-fiber/src/fiber.c FIBER_CI_INIT_SIZE
+    FIBER_CI_INIT_SIZE = 4
     # C: mrbgems/mruby-task/include/task.h MRB_TASK_STATUS_DORMANT
     TASK_STATUS_DORMANT   = 0
     TASK_STATUS_READY     = 2
