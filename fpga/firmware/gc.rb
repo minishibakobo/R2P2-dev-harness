@@ -970,6 +970,29 @@ class Object
     __fpga_st32(1052 * 4, __fpga_image(1051)) # L:IMG_gc_live_after_mark L:IMG_gc_live L:WORD
   end
 
+  # Proc の本体が Binding の局所変数の置き場の irep (MRB_ISEQ_NO_FREE、mruby_binding.rb) ならその番地、ほかは 0。
+  # 参照の数を数えて返すのはこの irep だけ (D130)
+  # C: none (D130)
+  def __fpga_lvspace_irep(p)
+    return 0 if __fpga_and(__fpga_ld32(p + 24), 3) > 0 || __fpga_and(__fpga_ld32(p + 24), 8192) > 0 # L:P_FLAGS PROC_IREP でないか L:PROC_ALIAS
+    irep = __fpga_ld32(p + 8) # L:P_BODY
+    irep > 0 && __fpga_and(__fpga_ld32(irep + 48), 256) > 0 ? irep : 0 # L:I_REFCNT (語の下から 2 つ目の byte が I_FLAGS、MRB_ISEQ_NO_FREE)
+  end
+
+  # C: src/state.c mrb_irep_incref (D130)
+  def __fpga_irep_incref(irep)
+    __fpga_st32(irep + 48, __fpga_ld32(irep + 48) + 65536) # L:I_REFCNT
+  end
+
+  # C: src/state.c mrb_irep_decref (D130)
+  def __fpga_irep_decref(irep)
+    w = __fpga_ld32(irep + 48) - 65536 # L:I_REFCNT
+    __fpga_st32(irep + 48, w) # L:I_REFCNT
+    return if w >= 65536
+    __fpga_free(__fpga_ld32(irep + 52)) # L:I_LV mrb_irep_free
+    __fpga_free(irep)
+  end
+
   # 生きている枠の中身を解放する。tt を FREE にする
   # C: src/gc.c obj_free
   def __fpga_obj_free(obj)
@@ -1000,6 +1023,9 @@ class Object
       t = __fpga_ld32(obj + 8) # L:D_TYPE
       __fpga_data_dfree(t, __fpga_ld32(obj + 12)) if t > 0 # L:D_DATA d->type && d->type->dfree
       __fpga_gc_free_iv(obj)
+    elsif tt == 16 # L:TT_PROC
+      irep = __fpga_lvspace_irep(obj)
+      __fpga_irep_decref(irep) if irep > 0
     elsif tt == 28 # L:TT_BACKTRACE
       __fpga_free(__fpga_ld32(obj + 12)) # L:BT_LOCATIONS (irep は参照の数を数えない、D130)
     elsif tt == 30 # L:TT_SVAR
