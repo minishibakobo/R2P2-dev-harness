@@ -467,9 +467,9 @@ class Object
   # C: src/variable.c mrb_vm_const_get_noraise
   def __fpga_vm_const_get_noraise(ci, sym, load)
     c = __fpga_vm_const_base(ci)
+    pr = __fpga_ld32(__fpga_ld32(ci + 8) + 12) # L:CI_PROC L:P_UPPER autoload の間に ci が動く (D140) ので先に読む
     row = __fpga_const_lookup(c, sym, load)
     return row if row > 0
-    pr = __fpga_ld32(__fpga_ld32(ci + 8) + 12) # L:CI_PROC L:P_UPPER
     while pr > 0 && __fpga_ld32(pr + 12) > 0 # L:P_UPPER
       if __fpga_lexical_scope_p(pr)
         row = __fpga_const_lookup(__fpga_proc_class(pr), sym, load)

@@ -82,7 +82,7 @@ module FpgaV2
 
       def kind
         case @r.r8(@addr + CI_CONT)
-        when CONT_ADVANCE, CONT_SEND, CONT_VALUE, CONT_KWSEND, CONT_BLKSEND then :trap
+        when CONT_ADVANCE, CONT_SEND, CONT_VALUE, CONT_KWSEND, CONT_BLKSEND, CONT_ENTER then :trap
         when CONT_BOOT then :boot
         when CONT_RUN then :run
         else :call
@@ -103,6 +103,7 @@ module FpgaV2
           [:send, @r.r32(@addr + CI_CA), @r.r32(@addr + CI_CN), @r.r32(@addr + CI_CSYM), @r.r32(@addr + CI_CRET), dst,
            fcall_of(@r.r32(@addr + CI_CFCALL))]
         when CONT_VALUE then [:value, @r.r32(@addr + CI_CA)]
+        when CONT_ENTER then [:enter, @r.r32(@addr + CI_CA)]
         when CONT_BLKSEND
           [:blksend, @r.r32(@addr + CI_CA), @r.r32(@addr + CI_CN), @r.r32(@addr + CI_CSYM), @r.r32(@addr + CI_CRET), nil,
            fcall_of(@r.r32(@addr + CI_CFCALL))]
@@ -114,7 +115,8 @@ module FpgaV2
       end
     end
 
-    CONT_OF = { advance: CONT_ADVANCE, send: CONT_SEND, value: CONT_VALUE, kwsend: CONT_KWSEND, blksend: CONT_BLKSEND }.freeze
+    CONT_OF = { advance: CONT_ADVANCE, send: CONT_SEND, value: CONT_VALUE, kwsend: CONT_KWSEND, blksend: CONT_BLKSEND,
+                enter: CONT_ENTER }.freeze
     # 呼び出しの引数の数 n の中の印: CALL_KW はキーワードの Hash が引数の後ろにある (ci->kw)。窓は受け手、引数、kdict、ブロック
     CALL_KW = 1 << 24
     CALL_ARGS = CALL_KW - 1
@@ -135,12 +137,13 @@ module FpgaV2
       @cache = {}
       @dcache = {}
       h = ->(k) { r32(IMG.fetch(k) * WORD) }
-      # 回路のレジスタに当たるもの (mrb_state と mrb_context から起動の時に読む定数の番地)。context のレジスタ (@ctx と、その stbase と stend)
+      # 回路のレジスタに当たるもの (mrb_state と mrb_context から起動の時に読む定数の番地)。context のレジスタ (@ctx と、その stbase、stend、ciend)
       # は起動の root の context から始め、__fpga_vm_exec で mrb_state.c を読み直し、抜ける時に c->prev へ戻る (vm_exec、vm_exec_leave)
       @heap_start = h.(:heap_start)
       @ctx = h.(:c)
       @stbase = r32(@ctx + CTX_STBASE)
       @stend = r32(@ctx + CTX_STEND)
+      @ciend = r32(@ctx + CTX_CIEND)
       @core = h.(:core_classes)
       @prims = h.(:prims)
       @main = h.(:top_self)
@@ -158,7 +161,7 @@ module FpgaV2
     # ref の CRuby 側に持つもの (計画 S2b: 回路のレジスタ・cache・定数の番地だけ。機械の状態は記憶の中)。ref_test が確かめる。
     # @dcache は命令のデコードの cache (回路の命令 cache に当たる記憶の写し。fetch が使う前に記憶のバイト列と比べるので、書き込みで外れる)
     CRUBY_STATE = %i[
-      @m @max @steps @console @stats @cache @heap_start @ctx @stbase @stend @core @prims @main @entry @object @f
+      @m @max @steps @console @stats @cache @heap_start @ctx @stbase @stend @ciend @core @prims @main @entry @object @f
       @sym_ids @dcache @pc_next @jumped @board @ai @fpga_syms
     ].freeze
 
@@ -580,6 +583,9 @@ module FpgaV2
       end
       setreg(a + (n == 15 ? 1 : n) + kn + 1, NIL) unless blk
       if n == 15
+        # 配列を広げる所が足りなければ、先に伸ばしてからこの SEND をやり直す (blksend の続きは、ここまでに済んだことを繰り返しても同じ)
+        return if spread_check(a, r32(reg(a + 1)[1] + A_LEN), [:blksend, a, n | (kw ? CALL_KW : 0), sym, ret_pc, nil, fcall], above: a + kn + 3)
+
         list = ary_values(reg(a + 1)[1])
         kd = reg(a + 2)
         b = reg(a + 2 + kn)
@@ -658,17 +664,18 @@ module FpgaV2
     # 置き場は nregs の 1 つ後ろ、呼び出しの途中なら その窓 (受け手・引数・ブロック、above) の後ろ (__fpga_sendv の窓は nregs から始まる)。
     # 1 つ空けるのは、mruby-compiler の begin/rescue/ensure (codegen.c の OP_EXCEPT の idx) が nregs に数えない R[nregs] を使うため。
     # mruby の C の関数 (罠の写し元) は VM のスタックを使わないので、その R[nregs] を壊さない (D11)
-    def trap_call(name, args, resume: nil, above: 0)
+    # at を渡すと置き場はそこ (まだ走っていないフレームの窓の中)
+    def trap_call(name, args, resume: nil, above: 0, at: nil)
       @stats[:trap] += 1
       pr = trap_proc(name)
-      base = [r16(@f.irep + I_NREGS) + 1, above].max
+      base = at || [r16(@f.irep + I_NREGS) + 1, above].max
       setreg(base, obj(@main))
       args.each_with_index { |v, k| setreg(base + 1 + k, v) }
       setreg(base + args.size + 1, NIL)
       push_frame(pr, base, args.size, kind: :trap, mid: sym_id(name), ret_pc: @pc_next, resume: resume || [:advance])
     end
 
-    def call_proc(pr, a, n, mid, ret_pc, dst = nil, found = nil, via: :send)
+    def call_proc(pr, a, n, mid, ret_pc, dst = nil, found = nil, via: :send, given: false)
       if (r32(pr + P_FLAGS) & PROC_ALIAS) != 0 # vm.c の MRB_PROC_RESOLVE_ALIAS: 元の名前と、元の Proc の見つかったクラスで呼ぶ
         mid = r32(pr + P_BODY)
         found = alias_owner(pr, found || r32(pr + P_TCLASS))
@@ -694,6 +701,10 @@ module FpgaV2
         push_frame(pr, a, n, kind: :call, mid: mid, ret_pc: ret_pc, dst: dst, tclass: found, via: via)
         b = rv(@stbase + (@f.bp + wlen(n) + 1) * VALUE)
         w32(@f.addr + CI_BLK, b[1]) if b[0] == TAG_OBJ && (r32(b[1] + H_FLAGS) & 0xFF) == TT[:PROC]
+        # vm.c の yield_with_attr: MRB_CI_SET_VISIBILITY_BREAK と MRB_CI_SET_GIVEN_CLASS
+        w8(@f.addr + CI_VIS, r8(@f.addr + CI_VIS) | CI_VISIBILITY_BREAK_BIT | CI_GIVEN_CLASS_BIT) if given
+        return if frame_check(wlen(n) + 2)
+
         task_check unless @f.fw # method の入口 (vm.c の OP_SEND の irep の道の RETURN_IF_TASK_STOPPED)
       end
     end
@@ -735,13 +746,67 @@ module FpgaV2
         @pc_next = ret_pc
         return trap_call("__fpga_op_stack_err", [], above: a + wlen(n) + 2)
       end
-      raise Error, "call depth" if ci + CI_SIZE > r32(@ctx + CTX_CIEND)
+      raise Error, "call depth" if ci + CI_SIZE > @ciend
       @f.pc = ret_pc
       below_fw = @f.fw
       write_ci(ci, pr, @stbase + (@f.bp + a) * VALUE, mid, kind, resume, dst, n, tclass)
       activation_at(ci, below_fw, kind == :run ? :run : via)
       @jumped = true
       @stats[:call] += 1
+    end
+
+    # --- task と fiber の context の stack と ci を伸ばす (vm.c の stack_extend と cipush の realloc、D140)
+    # 今積んだフレーム (Ruby のフレームか、名前で送った firmware の def) の窓の上に余り (STACK_RESERVE と CI_RESERVE) が無ければ、
+    # フレームを頭から走らせる前に罠 __fpga_op_stack_extend を呼ぶ (C の cipush の後の stack_extend と同じ所)。keep は残すレジスタの数。
+    # firmware の helper (__fpga_) と罠のフレームは余りの中で走る (C の関数は C のスタックで走る)。root の context は像の固定の領域 (D81)
+    def frame_check(keep)
+      return false if @f.fw && fpga_sym?(@f.mid)
+
+      extend_ctx([r16(@f.irep + I_NREGS), keep].max, [:enter, keep], above: keep)
+    end
+
+    # 引数の配列 (len 個) を今のフレームの窓の上に広げる前の検査。続きは呼ぶ側の resume で
+    def spread_check(at, len, resume, above:) = extend_ctx(at + len + 4, resume, above: [r16(@f.irep + I_NREGS) + 1, above].max)
+
+    # __fpga_sendv などの引数の配列: 足りなければ伸ばしてから、この primitive の SEND をやり直す
+    def args_check(args)
+      return false unless args[0] == TAG_OBJ
+
+      next_pc = @pc_next
+      @pc_next = @f.pc
+      return true if spread_check(r16(@f.irep + I_NREGS), r32(args[1] + A_LEN), [:advance], above: 0)
+
+      @pc_next = next_pc
+      false
+    end
+
+    # 今のフレームの窓に room 個の値と余りが入らなければ罠を呼び、真
+    def extend_ctx(room, resume, above:)
+      need = @f.bp + room + STACK_RESERVE
+      return false if @stbase + need * VALUE <= @stend && @f.addr + (CI_RESERVE + 1) * CI_SIZE <= @ciend
+      return false if @ctx == r32(ROOT_C_AT)
+
+      @stats[:stack_extend] += 1
+      frames = (@f.addr - r32(@ctx + CTX_CIBASE)) / CI_SIZE + 1 + CI_RESERVE
+      @pc_next = 0 if resume[0] == :enter
+      trap_call("__fpga_op_stack_extend", [int(@ctx), int(need), int(frames)], resume: resume, at: above)
+      true
+    end
+
+    # 今のフレームの R[from] から nregs まで nil (stack_clear)
+    def clear_regs(from) = (from...r16(@f.irep + I_NREGS)).each { |k| setreg(k, NIL) }
+
+    # __fpga_ctx_move(stbase, stend, cibase, ciend): firmware が今の context の stack と ci を写し終えた所へ、回路の context のレジスタと
+    # mrb_context の欄を移す (vm.c の stack_extend_alloc と cipush の終わりの代入)。今のフレームは同じ添字の ci で続く
+    def ctx_move(stbase, stend, cibase, ciend)
+      ci = cibase + (@f.addr - r32(@ctx + CTX_CIBASE))
+      w32(@ctx + CTX_STBASE, @stbase = stbase)
+      w32(@ctx + CTX_STEND, @stend = stend)
+      w32(@ctx + CTX_CIBASE, cibase)
+      w32(@ctx + CTX_CIEND, @ciend = ciend)
+      w32(@ctx + CTX_CI, ci)
+      @f = Ci.new(self, ci)
+      NIL
     end
 
     # mrb_callinfo を 1 つ書いて今のフレームにする (ctx->ci も)
@@ -1089,6 +1154,9 @@ end
       case what
       when :advance # R2: 罠で終えた命令の restore
         arena_restore if r32(done.addr + CI_CFCALL) == 1 && !@f.fw
+      when :enter # 積んだフレームのために伸ばした後: 引数の後ろを nil にして (罠のフレームが使った所)、フレームを頭から
+        clear_regs(a)
+        task_check unless @f.fw
       when :value # 罠の結果を R[a] へ (attr)
         setreg(a, v)
       when :blksend # ブロックを Proc にした後の SEND
@@ -1143,6 +1211,7 @@ end
       @ctx = c
       @stbase = r32(c + CTX_STBASE)
       @stend = r32(c + CTX_STEND)
+      @ciend = r32(c + CTX_CIEND)
       w32(EXC_AT, 0) # mrb->exc = NULL
       ci = r32(c + CTX_CI)
       w32(ci + CI_PROC, pr)
@@ -1182,6 +1251,7 @@ end
       @ctx = prev
       @stbase = r32(prev + CTX_STBASE)
       @stend = r32(prev + CTX_STEND)
+      @ciend = r32(prev + CTX_CIEND)
       @f = Ci.new(self, r32(prev + CTX_CI))
       i = fetch[3]
       setreg(i.a, v)
@@ -1205,6 +1275,7 @@ end
       @ctx = c
       @stbase = r32(c + CTX_STBASE)
       @stend = r32(c + CTX_STEND)
+      @ciend = r32(c + CTX_CIEND)
       @f = Ci.new(self, r32(c + CTX_CI))
       @jumped = true
       if mode == 1
@@ -1288,7 +1359,7 @@ end
 
     # vm.c の mrb_task_across_c_boundary: cibase より上に cci > 0 のフレームか firmware のフレーム (C の関数の写し) がある。
     # 命令の罠のフレーム (D11 の続きの種類が CONT_ADVANCE ほか) は vm.c の中の道なので数えない (D105)
-    TRAP_CONTS = [CONT_ADVANCE, CONT_SEND, CONT_VALUE, CONT_KWSEND, CONT_BLKSEND].freeze
+    TRAP_CONTS = [CONT_ADVANCE, CONT_SEND, CONT_VALUE, CONT_KWSEND, CONT_BLKSEND, CONT_ENTER].freeze
     def across_c_boundary?
       c = @ctx
       ci = @f.addr
@@ -1371,6 +1442,7 @@ end
           when "__fpga_run" then return run_irep(args[0][1], args[1], a) # (proc, self): Proc は firmware が作る (load.c の mrb_load_exec)
           when "__fpga_vm_exec" then return vm_exec(args[0][1], args[1][1]) # (proc, pc): 今の mrb->c の ci から (vm.c の mrb_vm_exec)
           when "__fpga_ctx_switch" then return ctx_switch(args[0], args[1][1]) # (v, mode): mrb->c の context へ (Fiber、計画の 18.)
+          when "__fpga_ctx_move" then ctx_move(*args.map { |v| v[1] }) # (stbase, stend, cibase, ciend)
           when "__fpga_exec_irep" then return exec_irep(args[0], args[1][1], args[2], args[3], a) # (self, proc, args の配列, blk): vm.c の mrb_exec_irep
           when "__fpga_obj_alloc" # (tt, cls): 枠を 1 つ。速い道に乗らなければ primitive ごと firmware の mrb_obj_alloc_core へ
             no_alloc_while_collecting!
@@ -1448,6 +1520,8 @@ def exec_irep(self_, pr, args, blk, a)
     return invoke(self_, pr, args, blk, nil, a)
   end
 
+  return if args_check(args)
+
   pop_to(ci) unless ci == @f.addr
   list = args[0] == TAG_OBJ ? ary_values(args[1]) : []
   setreg(0, self_)
@@ -1457,12 +1531,13 @@ def exec_irep(self_, pr, args, blk, a)
   @f = Ci.new(self, ci)
   @f.argc = list.size
   w32(ci + CI_BLK, blk[0] == TAG_OBJ && (r32(blk[1] + H_FLAGS) & 0xFF) == TT[:PROC] ? blk[1] : 0)
-  nregs = r16(@f.irep + I_NREGS)
-  ((list.size + 2)...nregs).each { |k| setreg(k, NIL) }
   @ai = activation_ai(ci)
   arena_restore
   @stats[:exec_irep] += 1
   jump(0)
+  return if frame_check(list.size + 2)
+
+  clear_regs(list.size + 2)
   task_check
 end
 
@@ -1474,6 +1549,7 @@ end
       setreg(base, self_)
       setreg(base + 1, NIL)
       push_frame(pr, base, 0, kind: :run, mid: 0, ret_pc: @pc_next, dst: a)
+      frame_check(2)
     end
 
     # __fpga_invoke(recv, proc, args の配列, blk, mid, tclass, kdict): proc (メソッド表の値でも可、可視性の bit は見ない) を recv で呼ぶ。
@@ -1482,16 +1558,20 @@ end
     # given が真なら、クラスを与えられたフレームの印も付ける (vm.c の yield_with_attr: MRB_CI_SET_VISIBILITY_BREAK と MRB_CI_SET_GIVEN_CLASS、class_eval / instance_exec)
     def invoke(recv, pr, args, blk, mid, a, tclass = nil, kdict = nil, given = nil)
       base = r16(@f.irep + I_NREGS)
+      return if args_check(args)
+
       list = window(base, recv, args, blk, kdict)
       pr &= ~VIS_MASK
       tc = tclass && tclass[0] == TAG_OBJ && (r32(pr + P_FLAGS) & 3) == PROC_IREP ? tclass[1] : nil
-      call_proc(pr, base, list, mid && mid[0] == TAG_SYM ? mid[1] : @f.mid, @pc_next, a, tc, via: given && truthy?(given) ? :yield : :send)
-      w8(@f.addr + CI_VIS, r8(@f.addr + CI_VIS) | CI_VISIBILITY_BREAK_BIT | CI_GIVEN_CLASS_BIT) if tc && given && truthy?(given) && @f.proc == pr
+      given &&= truthy?(given)
+      call_proc(pr, base, list, mid && mid[0] == TAG_SYM ? mid[1] : @f.mid, @pc_next, a, tc, via: given ? :yield : :send, given: tc && given)
     end
 
     # __fpga_sendv(recv, sym, args の配列, blk, fcall): 名前で引いて呼ぶ (探索は回路と同じ、fcall なら private も)。戻り値は R[a] へ
     def sendv(recv, sym, args, blk, fcall, a, kdict = nil)
       base = r16(@f.irep + I_NREGS)
+      return if args_check(args)
+
       n = window(base, recv, args, blk, kdict)
       dispatch(base, sym, n, @pc_next, dst: a, fcall: truthy?(fcall || NIL))
     end
@@ -1576,10 +1656,11 @@ end
       w32(@f.addr + CI_PROC, pr)
       @f = Ci.new(self, @f.addr)
       activation_at(@f.addr, @f.addr > r32(@ctx + CTX_CIBASE) && r32(r32(@f.addr - CI_SIZE + CI_PROC) + P_BODY) < @heap_start, :yield) # R1 (Proc#call)
-      nregs = r16(@f.irep + I_NREGS)
-      (nargs...nregs).each { |k| setreg(k, NIL) }
       setreg(0, rv(r32(env + E_STACK))) if envset
       jump(0)
+      return if frame_check(nargs)
+
+      clear_regs(nargs)
       task_check unless @f.fw # block の入口 (vm.c の OP_CALL と OP_BLKCALL の RETURN_IF_TASK_STOPPED)
     end
 

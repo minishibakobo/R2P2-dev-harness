@@ -1,7 +1,7 @@
 # mruby-fiber (src/fiber.c) の C。切り替えは C の VM の道 (fiber_switch の vmexec が偽) を写す (計画の 18.):
 # firmware が mrb->c を置いて __fpga_ctx_switch を呼ぶと、回路は mrb->c の context の一番上の ci (前に切り替えた firmware の
 # フレーム、同じ primitive の SEND で待つ) へ値を返して続ける。呼んだフレームは元の context の一番上で待つ。
-# context の stack と ci の並びは固定の大きさ (D182)。C の関数の中からの resume (C の vmexec の道) はまだ写していない (D182)
+# C の関数の中からの resume (C の vmexec の道) はまだ写していない (D182)
 
 class Object
   # C: mrbgems/mruby-fiber/src/fiber.c init_fiber (D182)
@@ -11,9 +11,13 @@ class Object
     c = __fpga_malloc(44) # L:FIBER_CTX_SIZE
     __fpga_fill(c, 0, 44) # L:FIBER_CTX_SIZE mrb_context_zero
     __fpga_st32(c + 36, __fpga_fiber_root(__fpga_image(0))) # L:FIBER_CTX_ROOT L:IMG_c 根は作った時の context の根 (D183)
-    slen = 4096 # L:FIBER_STACK_VALUES FIBER_STACK_INIT_SIZE と nregs の代わり (D182)
+    slen = 64 # L:FIBER_STACK_INIT_SIZE
+    nregs = __fpga_u16(__fpga_ld32(p + 8) + 2) # L:P_BODY L:I_NREGS
+    slen += nregs if nregs > slen
+    slen += 512 # L:STACK_RESERVE (D140)
+    cnum = 4 + 48 # L:FIBER_CI_INIT_SIZE L:CI_RESERVE (D140)
     stbase = __fpga_malloc_simple(slen * 16) # L:VALUE
-    cibase = __fpga_malloc_simple(256 * 64) # L:FIBER_CI_FRAMES L:CI_SIZE
+    cibase = __fpga_malloc_simple(cnum * 64) # L:CI_SIZE
     if stbase == 0 || cibase == 0
       __fpga_free(stbase)
       __fpga_free(cibase)
@@ -26,7 +30,7 @@ class Object
     __fpga_fill(stbase + 16, 0, (slen - 1) * 16) # L:VALUE SET_NIL_VALUE を stbase + 1 から stend まで
     __fpga_stv(stbase, __fpga_ldv(__fpga_ld32(__fpga_ld32(__fpga_image(0) + 12) + 16))) # L:IMG_c L:CTX_CI L:CI_STACK copy receiver from a block (mrb->c->ci->stack[0])
     __fpga_st32(c + 16, cibase) # L:CTX_CIBASE
-    __fpga_st32(c + 20, cibase + 256 * 64) # L:CTX_CIEND L:FIBER_CI_FRAMES L:CI_SIZE
+    __fpga_st32(c + 20, cibase + cnum * 64) # L:CTX_CIEND L:CI_SIZE
     __fpga_fill(cibase, 0, 64) # L:CI_SIZE ci_zero
     __fpga_st32(cibase + 24, __fpga_proc_target_class(p)) # L:CI_U mrb_vm_ci_target_class_set(ci, MRB_PROC_TARGET_CLASS(p))
     __fpga_st32(cibase + 8, p) # L:CI_PROC mrb_vm_ci_proc_set
@@ -150,10 +154,11 @@ class Object
     end
     __fpga_fiber_switch_context(c)
     if status == 0 # L:FIBER_CREATED
+      len = __fpga_alen(a)
+      __fpga_op_stack_extend(c, len + 2 + __fpga_u16(__fpga_ld32(__fpga_ld32(__fpga_ld32(c + 16) + 8) + 8) + 2) + 512, 0) # L:CTX_CIBASE L:CI_PROC L:P_BODY L:I_NREGS L:STACK_RESERVE 引数を窓に広げる所 (D12)
       base = __fpga_ld32(c + 16) # L:CTX_CIBASE
       __fpga_st32(c + 12, base) # L:CTX_CI 回路が cibase の ci を頭から走らせる (C の VM の道は dummy の ci から cipop して同じ所へ)
       stbase = __fpga_ld32(c + 4) # L:CTX_STBASE
-      len = __fpga_alen(a)
       k = 0
       while k < len # 15 個以上も窓に広げて置く (回路は n = 15 の配列を窓に広げて持つ、D12)
         __fpga_stv(stbase + 16 + k * 16, __fpga_aref(a, k)) # L:VALUE

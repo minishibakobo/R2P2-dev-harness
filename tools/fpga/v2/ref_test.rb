@@ -116,7 +116,7 @@ class FpgaV2RefTest < Minitest::Test
     assert_equal l::TASK_STOPPED, ref.r32(t + l::TK_C + l::CTX_STATUS)
     assert_equal 0, img.(:task_q_ready) + img.(:task_q_waiting)
     stbase = ref.r32(t + l::TK_C + l::CTX_STBASE)
-    assert_equal l::TASK_STACK_VALUES * l::VALUE, ref.r32(t + l::TK_C + l::CTX_STEND) - stbase # D140
+    assert_operator ref.r32(t + l::TK_C + l::CTX_STEND) - stbase, :>=, (l::TASK_STACK_INIT_SIZE + l::STACK_RESERVE) * l::VALUE # D140
     assert_operator stbase, :>=, img.(:heap_start) # task の stack はヒープ (root の stack は像の固定の領域)
   end
 

@@ -138,6 +138,7 @@ class Object
     rec = __fpga_ld32(cur)
     nlocals = __fpga_u16(rec + 4)
     nregs = __fpga_u16(rec + 6)
+    __fpga_stack_reserve # 入れ子の irep の数だけ再帰する (C は C のスタックで)
     return 0 if nlocals > nregs # frame の register は nregs で、local はその中: 無い frame の record は読まない (FALSE)
     rlen = __fpga_u16(rec + 8)
     clen = __fpga_u16(rec + 10)

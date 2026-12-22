@@ -82,11 +82,11 @@ class Object
     end
   end
 
-  # 命令の罠のフレームか (D11 の続きの種類が CONT_ADVANCE、CONT_SEND、CONT_VALUE、CONT_KWSEND、CONT_BLKSEND)
+  # 命令の罠のフレームか (D11 の続きの種類が CONT_ADVANCE、CONT_SEND、CONT_VALUE、CONT_KWSEND、CONT_BLKSEND、CONT_ENTER)
   # C: none (D105)
   def __fpga_task_trap_frame_p(ci)
     k = __fpga_ld8(ci + 3) # L:CI_CONT
-    k == 1 || k == 2 || k == 3 || k == 6 || k == 7 # L:CONT_ADVANCE L:CONT_SEND L:CONT_VALUE L:CONT_KWSEND L:CONT_BLKSEND
+    k == 1 || k == 2 || k == 3 || k == 6 || k == 7 || k == 8 # L:CONT_ADVANCE L:CONT_SEND L:CONT_VALUE L:CONT_KWSEND L:CONT_BLKSEND L:CONT_ENTER
   end
 
   # 走っている task (root の context なら 0)。mrb->c は task の mrb_task の中の c か、task が走らせている fiber。fiber の context は
@@ -231,15 +231,19 @@ class Object
     t
   end
 
-  # task の mrb_context (stack と ci の並び) を作り、ci[0] を proc の頭に。stack と ci は固定の大きさ (D140)。
+  # task の mrb_context (stack と ci の並び) を作り、ci[0] を proc の頭に。stack と ci は C の始めの大きさに余り (STACK_RESERVE、CI_RESERVE) を足す (D140)。
   # 確保できなければ context だけ STOPPED にして NoMemoryError
   # C: mrbgems/mruby-task/src/task.c task_init_context (D140)
   def __fpga_task_init_context(t, pr)
     c = t + 72 # L:TK_C
     __fpga_fill(c, 0, 36) # L:CTX_SIZE mrb_context_zero
-    slen = 16384 # L:TASK_STACK_VALUES TASK_STACK_INIT_SIZE と nregs の代わり (D140)
+    slen = 64 # L:TASK_STACK_INIT_SIZE
+    nregs = __fpga_u16(__fpga_ld32(pr + 8) + 2) # L:P_BODY L:I_NREGS
+    slen += nregs if nregs > slen
+    slen += 512 # L:STACK_RESERVE (D140)
+    cnum = 4 + 48 # L:TASK_CI_INIT_SIZE L:CI_RESERVE (D140)
     stbase = __fpga_malloc_simple(slen * 16) # L:VALUE
-    cibase = __fpga_malloc_simple(1024 * 64) # L:TASK_CI_FRAMES L:CI_SIZE
+    cibase = __fpga_malloc_simple(cnum * 64) # L:CI_SIZE
     if stbase == 0 || cibase == 0
       __fpga_free(stbase)
       __fpga_free(cibase)
@@ -251,7 +255,7 @@ class Object
     __fpga_fill(stbase + 16, 0, (slen - 1) * 16) # L:VALUE SET_NIL_VALUE を stbase + 1 から stend まで
     __fpga_stv(stbase, __fpga_obj(__fpga_image(4))) # L:IMG_top_self mrb_top_self
     __fpga_st32(c + 16, cibase) # L:CTX_CIBASE
-    __fpga_st32(c + 20, cibase + 1024 * 64) # L:CTX_CIEND L:TASK_CI_FRAMES L:CI_SIZE
+    __fpga_st32(c + 20, cibase + cnum * 64) # L:CTX_CIEND L:CI_SIZE
     __fpga_st32(c + 12, cibase) # L:CTX_CI
     __fpga_fill(cibase, 0, 64) # L:CI_SIZE ci_zero
     __fpga_st32(cibase + 24, __fpga_proc_target_class(pr)) # L:CI_U mrb_vm_ci_target_class_set(ci, MRB_PROC_TARGET_CLASS(proc))

@@ -129,10 +129,11 @@ class Object
       if __fpga_tag(str) == 0 # L:TAG_NIL
         str = "#<" # C は "-<" で始めて最初の iv で '#' に書き換える
         __fpga_st32(__fpga_addr(str) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object (値の inspect が str に届かない)
+        rec = __fpga_recursive_method_p(ci, __fpga_addr(:inspect), obj, nil) # MRB_RECURSIVE_UNARY_P。Ruby を呼ぶと ci が動く (D140) ので先に見る
         __fpga_str_cat_str(str, __fpga_mod_to_s(__fpga_obj_class(obj)))
         __fpga_str_cat_str(str, ":")
         __fpga_str_cat_str(str, __fpga_ptr_to_str(__fpga_addr(obj)))
-        if __fpga_recursive_method_p(ci, __fpga_addr(:inspect), obj, nil) # MRB_RECURSIVE_UNARY_P
+        if rec
           __fpga_str_cat_str(str, " ...")
           break
         end
