@@ -5,6 +5,7 @@
 #   - y: ある / n: 持ち主はあるが名前が無い / noowner: 持ち主のクラス (モジュール) が無い / err: 引く途中で例外
 #     (参照 v2 に private_method_defined? が無い間は、priv の行は err になる)
 require_relative "build"
+require_relative "../parallel"
 
 module FpgaV2
   module Coverage
@@ -12,6 +13,7 @@ module FpgaV2
     INVENTORY = File.join(ROOT, "fpga", "v2", "inventory.tsv")
     OUT = File.join(ROOT, "fpga", "v2", "inventory", "coverage.tsv")
     SLICE = 40 # 1 つの def に入れる行の数 (mrbc の飛び先の幅に収める)
+    CHUNK = 160 # 参照 v2 の 1 本に入れる行の数。並べて回すために分ける (起動の分は 1 本ごとにかかる)
     MAX_STEPS = 3_000_000_000
 
     module_function
@@ -69,11 +71,20 @@ module FpgaV2
       end
     end
 
-    def run_ref(src)
+    # 行を CHUNK ずつに分けて参照 v2 で並べて回す。返す物は run_ref と同じ (番号は rows の通し)
+    def run_ref_all(rows)
+      base = [Build.firmware, Build.mrblib]
+      outs = FpgaParallel.map(rows.each_slice(CHUNK).each_with_index.to_a) { |part, _| run_ref(probe_source(part), base) }
+      res = outs.each_with_index.flat_map { |(h, _), j| h.map { |i, v| [j * CHUNK + i, v] } }.to_h
+      [res, outs.filter_map(&:last).first]
+    end
+
+    def run_ref(src, base = [Build.firmware, Build.mrblib])
+      firmware, mrblib = base
       Dir.mktmpdir do |d|
         f = File.join(d, "probe.rb")
         File.write(f, src)
-        img = Image.new(firmware: Build.firmware, mrblib: Build.mrblib, programs: [Build.compile([f])]).build
+        img = Image.new(firmware: firmware, mrblib: mrblib, programs: [Build.compile([f])]).build
         r = Ref.new(img, max_steps: MAX_STEPS)
         err = nil
         begin
