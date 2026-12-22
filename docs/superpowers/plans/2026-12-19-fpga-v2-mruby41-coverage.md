@@ -49,7 +49,7 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 |---|---|---|
 | mruby-io、mruby-dir | 3 / 199、0 / 41 | 板の IO は D150。file system は D106 |
 | mruby-method | 0 / 35 | 測った時は像に無い。下の 35. で写した |
-| mruby-binding | 0 / 12 | 次に写す |
+| mruby-binding | 0 / 12 | 測った時は像に無い。下の 36. で写した |
 | mruby-eval | 0 / 3 | D30 (下の 3.) |
 | mruby-metaprog、mruby-string-ext、mruby-object-ext | 34 / 36、62 / 63、8 / 9 | 残りは coverage.tsv の `n` の行 |
 
@@ -314,6 +314,22 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - host の側だけの比べ: accept 83 file の 1,801 assert で変わったのはこの 1 件だけ (KO → OK)。gem の test 47 class の出力は同じ。参照は変わらないので全数は回し直していない
    - `rake fpga:rite:check`: 5 本とも ok (3 分 14 秒)
    - 共有の host の build し直しは差分 build で 3 秒
+35. (2026-12-22、cloud) mruby-method を写し、D37 を消した (0deff42)
+   - `Method`、`UnboundMethod`、`Module#define_method` に渡す形を method.c から写した (`fpga/firmware/mruby_method.rb`)。`Proc#arity` と `eql?` は alias の Proc を辿る
+   - C のメソッドの `parameters` は firmware の def の引数から作る (D186 を足した)
+   - 参照 v2 の誤りを 1 つ直した: OP_CALL が残すレジスタの数にキーワードの Hash を数えず、`lambda.call(k: 1) { }` のブロックが消えていた。upstream の `Method#to_proc` の test で見つかった
+   - accept: method 40/40 (210 秒)、fiber 26/26 (180 秒)、module 87/87 (307 秒)、proc-ext 16/16 (111 秒)
+36. (2026-12-22、cloud) mruby-binding を写した (8e47c27)
+   - `Binding`、`Kernel#binding`、`TOPLEVEL_BINDING` を binding.c から写した (`fpga/firmware/mruby_binding.rb`)
+   - 局所変数の名前を持つ irep だけは参照の数を数えて返す (D130 の例外)。`binding` を 100 回呼ぶ probe で、作った 122 個のうち 118 個が返る
+   - `local_variable_set` は値を置いた env に write barrier を掛ける (D187)。C の側の疑いは `docs/issues/mruby-binding-barrier.md` に書いた (host では再現していない。upstream への報告はしていない)
+   - accept: binding 11/11 (89 秒)、proc-ext 16/16 (127 秒)
+37. (2026-12-22、cloud) 検査の起動を 1 回で済ませるようにした (e71b9d3)
+   - きっかけ: 全数の accept が 64 分 56 秒かかった (33. は 29 分 17 秒)。前の版 (03c94f4) と今の版を同時に走らせると、どちらも 36〜37 万命令/秒で同じ。遅くなったのは cloud の機械 (33. の時は約 79 万命令/秒) で、35. と 36. の変更ではない。cloud の時間は、同じ session でも container が作り直されると 2 倍ほど変わる
+   - 起動 (約 2,023 万命令) は accept の全数の約 3 割で、どの file も同じ計算だった。像の最後にプログラムを置き、`Ref#boot` がプログラムの表を読む手前で止まり、`Build.with_booted` が fork した子で続きを走らせる
+   - 同じ機械での時間: accept の 8 file の参照の時間 660 秒 → 218 秒 (後の数は起動を含まない。起動は全体で 1 回、約 48 秒)、softfloat_test 11 分 28 秒 → 5 分 45 秒、ref_test 19 分 58 秒 → 7 分 31 秒
+   - `fpga:v2:fuzz` の上限 (2,000 万命令) を起動が超えていて、36. の後はどの program も上限で止まる所だった。1 億に上げ、`fuzz[100,1]` は 100/100 (3 分 7 秒)
+   - 命令数を前の記録と比べる時は、同じ directory で走らせる。`.mrb` の debug 情報に file の path が入るので、path の長さで命令数が変わる (9 文字の違いで 720 命令)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
