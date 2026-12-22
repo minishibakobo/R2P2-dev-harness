@@ -291,6 +291,13 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      - 参照の `__fpga_run` (C の `mrb_top_run` → `mrb_vm_exec`) が入口で `mrb->exc` を消す。前の program の例外を、次の program の後で印字しないため
    - syntax.rb: 91 件のうち 90 件が host と同じ (参照で 147 秒)。違う 1 件は backtick の「External command execution.」で、scope.tsv の `syntax *` をこの 1 件だけの D32 の行に替えた
    - 2346 行より後の assert は、host でも参照でも file が止まって走らないので、数に入らない
+31. 全数 (cloud、30. の後の fc4308d。Ruby 4.0.10 YJIT):
+   - accept 全 83 file: 範囲内 1,737 が全部 host と同じ (参照 5,354,750,282 命令、28 分 2 秒)。syntax の 90 件が増えた
+   - 小さいヒープ: 1,737 のうち 1,585 が同じ。違う 152 件は全部 `scope_small.tsv` の行で、rake は通った (28 分 16 秒)。syntax は 90 件全部同じ
+   - gem_accept: 47 class、範囲内 654 が全部 host と同じ (12 分 13 秒)
+   - stress[inc]: ok (2 分 30 秒)
+   - `tools/fpga/v2/*_test.rb`: 14 本全部通った (softfloat 22 分 7 秒、ref 15 分 53 秒、gc 11 分 40 秒)
+   - 印字の後に止まらなくしても、ほかの file の数は 29. と変わらない
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
