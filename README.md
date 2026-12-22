@@ -229,7 +229,7 @@ rake container:down             # コンテナを消す (image と tmp/container
 | `tools/pico2w/` | Pico 2 W 実機を触る helper。`picoruby-ble-verify` から。実機で通った |
 | `tools/esp32/` | ESP32 実機を触る helper。実機で通った |
 | `tools/common/` | `tools/pico2w/` と `tools/esp32/` が共有する PicoModem・端末問い合わせ応答・mrbc での compile・board の排他 lock |
-| `firmware-patches/` | build の間だけ vendor/picoruby に当てる patch。`Machine.usb_boot` を足す |
+| `firmware-patches/` | build の間だけ vendor/picoruby に当てる patch。`Machine.usb_boot` を足す、host の PicoRuby を板のモデルにつなぐ (`posix-board-*`)、`.rb` を直に走らせた時の `local_variables` を直す ([docs/issues/mrc-utils-unnamed-lv.md](docs/issues/mrc-utils-unnamed-lv.md)) |
 
 ハーネスの gem は rp2040 の firmware に実際に入っている
 (`picogem_init.c` に `usb/peripheral` / `usb/peripheral/cdc_midi` / `usb/peripheral/hid_mouse` が並ぶ)。
