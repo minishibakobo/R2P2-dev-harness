@@ -81,7 +81,53 @@ module FpgaV2
       end
     end
 
-    # プログラム (.rb の中身) を走らせてコンソールの出力を返す
+    # 起動 (約 2,000 万命令、accept の全数の約 3 割) を 1 回で済ませる: 同じ設定の像を起動だけ走らせた参照を持っておき、
+    # プログラムごとに fork した子で続きを走らせる。親の参照は起動の直後のまま残る。
+    # 並べる時は fork する前に親で booted を呼んでおく (子で呼ぶと子ごとに起動する)
+    BOOT_LOCK = Mutex.new # 並べた test の thread が同時に起動や fork をしない
+    def booted(heap_size: nil, gc_stress: 0, gc_stress_incremental: false)
+      BOOT_LOCK.synchronize do
+        @booted ||= {}
+        @booted[[heap_size, gc_stress, gc_stress_incremental]] ||=
+          Ref.new(image([], heap_size: heap_size, gc_stress: gc_stress, gc_stress_incremental: gc_stress_incremental),
+                  gc_check: !heap_size.nil?).boot
+      end
+    end
+
+    # booted の続きを programs で走らせる。ブロックは子の中で参照を受け取り、Marshal で返せる値を返す
+    def with_booted(programs, max_steps:, **opts)
+      ref = booted(**opts)
+      r = pid = nil
+      BOOT_LOCK.synchronize do # ほかの thread の子が、この pipe の書く側を持ったまま残らない
+        r, w = IO.pipe
+        pid = fork do
+          r.close
+          out = begin
+            ref.programs = programs
+            ref.max = max_steps
+            [:ok, yield(ref)]
+          rescue Exception => e # rubocop:disable Lint/RescueException -- 子の中の何が起きても親に届ける
+            [:error, "#{e.class}: #{e.message}"]
+          end
+          w.binmode.write(Marshal.dump(out))
+          w.close
+          exit!(0)
+        end
+        w.close
+      end
+      data = r.binmode.read
+      r.close
+      Process.wait(pid)
+      raise Ref::Error, "the reference process exited with #{$?.inspect} and no result" if data.empty?
+      kind, value = Marshal.load(data)
+      raise Ref::Error, value if kind == :error
+      value
+    end
+
+    # プログラム (.rb の中身) を起動済みの参照の続きで走らせ、コンソールの出力だけを返す (参照の中身も見る時は run_source)
+    def output(src, max_steps: 100_000_000, **opts) = with_booted([compile_source(src)], max_steps: max_steps, **opts, &:run)
+
+    # プログラム (.rb の中身) を走らせてコンソールの出力と参照を返す (起動から通して走らせる)
     def run_source(src, max_steps: 100_000_000, gc_stress: 0, gc_stress_boot: false, heap_size: nil, gc_stress_incremental: false)
       ref = Ref.new(image([compile_source(src)], gc_stress: gc_stress, gc_stress_boot: gc_stress_boot, heap_size: heap_size,
                           gc_stress_incremental: gc_stress_incremental), max_steps: max_steps,

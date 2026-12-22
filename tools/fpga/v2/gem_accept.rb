@@ -80,9 +80,11 @@ module FpgaV2
 
     def ref(script_path, max_steps:)
       prog = Build.compile([script_path])
-      @firmware ||= Build.firmware
-      @mrblib ||= Build.mrblib
-      r = Ref.new(Image.new(firmware: @firmware, mrblib: @mrblib, programs: [prog]).build, max_steps: max_steps)
+      Build.with_booted([prog], max_steps: max_steps) { |r| run_ref(r) }
+    end
+
+    # 起動を済ませた参照を続きから走らせる (sec は起動の後の時間、insn は起動を含む命令の数)
+    def run_ref(r)
       t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       err = nil
       begin

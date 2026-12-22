@@ -51,7 +51,7 @@ class FpgaV2MathTest < Minitest::Test
     src = +"xs = [#{cases.map { |_, x| self.class.bits(x) }.join(', ')}]\n"
     src << "fs = [#{cases.map { |n, _| ":#{n}" }.join(', ')}]\n"
     src << "i = 0\nwhile i < xs.size\n  x = __fpga_float_value(xs[i])\n  puts __fpga_int(Math.__send__(fs[i], x))\n  i += 1\nend\n"
-    out, = FpgaV2::Build.run_source(src, max_steps: 2_000_000_000)
+    out = FpgaV2::Build.output(src, max_steps: 2_000_000_000)
     got = out.lines.map(&:to_i)
     assert_equal cases.size, got.size, out[-2000..]
     exact = Hash.new(0)

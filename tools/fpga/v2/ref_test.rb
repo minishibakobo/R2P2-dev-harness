@@ -4,6 +4,8 @@ require_relative "build"
 
 # v2 の参照 + firmware で fpga/v2/programs/*.rb を走らせ、host の PicoRuby と出力が同じかを見る (正しさの関所、計画 V2)
 class FpgaV2RefTest < Minitest::Test
+  parallelize_me! # Build.with_booted が fork した子の計算は thread で並ぶ
+
   PROGRAMS = Dir[File.join(FpgaV2::Build::ROOT, "fpga/v2/programs/*.rb")].sort
 
   def setup
@@ -15,11 +17,26 @@ class FpgaV2RefTest < Minitest::Test
     define_method("test_#{name}_matches_host") do
       host, st = Open3.capture2(FpgaConverter.default_picoruby, path)
       assert st.success?, "host failed on #{name}"
-      out, ref = FpgaV2::Build.run_source(File.read(path))
+      out, stats = output_and_stats(File.read(path))
       assert_equal host.b, out, "#{name}: v2 reference output differs from host PicoRuby"
-      assert_operator ref.stats[:trap], :>, 0 # 探索の外れは firmware の罠で解く
-      assert_operator ref.stats[:mcache_hit], :>, 0
+      assert_operator stats[:trap], :>, 0 # 探索の外れは firmware の罠で解く
+      assert_operator stats[:mcache_hit], :>, 0
     end
+  end
+
+  def output_and_stats(src, max_steps: 100_000_000) = FpgaV2::Build.with_booted([FpgaV2::Build.compile_source(src)], max_steps: max_steps) { |r| [r.run, r.stats] }
+
+  # 起動を 1 回で済ませる道 (Build.with_booted) は、起動から通して走らせたのと、出力・命令・罠・ヒープ・記憶の中身まで同じ
+  def test_booted_run_is_the_same_as_a_run_from_the_boot
+    progs = ["$x = [1, \"two\"]\n", "class A\n  def f = $x.map { |x| x.to_s * 2 }\nend\nputs A.new.f.inspect\nraise \"end\"\n"]
+              .map { |src| FpgaV2::Build.compile_source(src) }
+    state = lambda do |r|
+      out = r.run
+      [out, r.steps, r.stats.to_a.sort, r.heap_used, r.bytes_at(0, FpgaV2::Image::MEM_SIZE).hash]
+    end
+    whole = state.(FpgaV2::Ref.new(FpgaV2::Build.image(progs)))
+    2.times { assert_equal whole, FpgaV2::Build.with_booted(progs, max_steps: 100_000_000, &state) } # 親の参照は起動の直後のまま
+    assert_includes whole[0], "[\"11\", \"twotwo\"]"
   end
 
   # 機械の状態は記憶の中 (計画 S2b): ref の CRuby 側の変数は、回路のレジスタ・cache・定数の番地の一覧 (Ref::CRUBY_STATE) だけ。
@@ -40,21 +57,21 @@ class FpgaV2RefTest < Minitest::Test
   def test_empty_arrays_have_no_buffer
     src = "a = []\nb = [] + []\nc = []\nc.concat([])\nd = [*[]]\ne = []\ne << 1\ne.push(2, 3)\nf = [].dup\n" \
           "g = []\ng.unshift(4)\nputs a.size, b.size, c.size, d.size, e.inspect, f.size, g.inspect\n"
-    out, ref = FpgaV2::Build.run_source(src)
+    out, stats = output_and_stats(src)
     assert_equal "0\n0\n0\n0\n[1, 2, 3]\n0\n[4]\n", out
-    assert_operator ref.stats[:array_alloc] + ref.stats[:op_ARRAY], :>, 0 # 空の配列は回路 (速い道) か firmware の ary_new_capa(0) が作る
+    assert_operator stats[:array_alloc] + stats[:op_ARRAY], :>, 0 # 空の配列は回路 (速い道) か firmware の ary_new_capa(0) が作る
   end
 
   def test_bigint_literal_loads_and_raises_on_use
     src = "p 1\nbegin\n  x = 4722366482869645213696\nrescue RangeError => e\n  p e.message\nend\n"
-    out, = FpgaV2::Build.run_source(src)
+    out = FpgaV2::Build.output(src)
     assert_equal "1\n\"integer overflow\"\n", out
   end
 
   def test_splat_passes_more_than_255_arguments
     src = "def f(*a, **k)\n  [a.size, k.size]\nend\nx = []\ni = 0\nwhile i < 300\n  x << i\n  i += 1\nend\n" \
           "puts f(*x).inspect, f(*x, z: 1).inspect, [].push(*x).size, x.values_at(*x).last\n"
-    out, = FpgaV2::Build.run_source(src, max_steps: 50_000_000)
+    out = FpgaV2::Build.output(src, max_steps: 50_000_000)
     assert_equal "[300, 0]\n[300, 1]\n300\n299\n", out
   end
 
@@ -70,14 +87,14 @@ class FpgaV2RefTest < Minitest::Test
   def test_arena_is_restored_around_activations
     src = "a = [3, 1, 2]\n40.times { a = a.sort { |x, y| y <=> x }.map { |x| x.to_s }.map { |x| x.to_i } }\n" \
           "puts a.inspect, [[1, :a], [2, :b]].assoc(2).inspect, \"a b\".split.inspect\n"
-    out, ref = FpgaV2::Build.run_source(src, max_steps: 50_000_000) # 30.59M 命令 (2026-12-21、boot の 16.62M を含む)
+    out, stats = output_and_stats(src, max_steps: 50_000_000) # 30.59M 命令 (2026-12-21、boot の 16.62M を含む)
     assert_equal "[3, 2, 1]\n[2, :b]\n[\"a\", \"b\"]\n", out
-    assert_operator ref.stats[:arena_max], :<, 100 # 40 回の繰り返しで伸びない (1 回ごとに 3 つ以上の物を作る)
+    assert_operator stats[:arena_max], :<, 100 # 40 回の繰り返しで伸びない (1 回ごとに 3 つ以上の物を作る)
   end
 
   # 実行時の定義: 後の def は、実行した時から効く (v1 は後の def が最初から勝っていた)
   def test_redefinition_takes_effect_when_executed
-    out, = FpgaV2::Build.run_source("def f\n  1\nend\nputs f\ndef f\n  2\nend\nputs f\n")
+    out = FpgaV2::Build.output("def f\n  1\nend\nputs f\ndef f\n  2\nend\nputs f\n")
     assert_equal "1\n2\n", out
   end
   # 計画 S7-6a: プログラムは main の task の context で走る (picoruby-bin-picoruby の mrc_create_task と mrb_task_run)。sleep は task を

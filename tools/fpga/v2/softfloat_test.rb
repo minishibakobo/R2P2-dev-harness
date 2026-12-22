@@ -6,6 +6,8 @@ require_relative "build"
 # 被演算子は乱数 (全部の指数)、近い値どうし、非正規化数、0、無限大、NaN、境界の値。NaN は NaN であることだけを比べる
 # (NaN の中身は見える意味に無い。mruby は NaN を作るたびに通し番号を入れる)
 class FpgaV2SoftFloatTest < Minitest::Test
+  parallelize_me! # 計算は Build.with_booted が fork した子の中なので、thread で並ぶ (本数は MT_CPU、既定は CPU の数)
+
   LIBM = Fiddle.dlopen(nil)
   D = Fiddle::TYPE_DOUBLE
   FLOOR = Fiddle::Function.new(LIBM["floor"], [D], D)
@@ -47,7 +49,7 @@ class FpgaV2SoftFloatTest < Minitest::Test
     src << "i = 0\nwhile i < xs.size\n"
     src << (ys ? "  puts #{helper}(xs[i], ys[i])\n" : "  puts #{helper}(xs[i])\n")
     src << "  i += 1\nend\n"
-    out, = FpgaV2::Build.run_source(src, max_steps: 60_000_000)
+    out = FpgaV2::Build.output(src, max_steps: 60_000_000)
     out.lines.map(&:to_i)
   end
 

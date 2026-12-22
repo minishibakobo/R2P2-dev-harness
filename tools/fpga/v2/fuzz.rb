@@ -8,6 +8,7 @@ require_relative "build"
 module FpgaV2
   module Fuzz
     Result = Struct.new(:ok, :src, :host, :ref, :stats, keyword_init: true)
+    MAX_STEPS = 100_000_000 # 起動が約 2,000 万命令 (2026-12-22)
     STRESS_MAX_STEPS = 1_000_000_000 # stress 1 で 1 本 7,000 万命令ほど (seed 1 の 1 本目)
 
     module_function
@@ -152,14 +153,17 @@ module FpgaV2
         rb = File.join(dir, "fuzz.rb")
         File.write(rb, src)
         host, = Open3.capture2e("timeout", "10", picoruby, rb)
-        img = Build.image([Build.compile([rb])], gc_stress: gc_stress, heap_size: heap_size, gc_stress_incremental: gc_stress_incremental) # 同じ file の名前 (捕まらなかった例外の backtrace)
-        st = Ref.new(img, max_steps: gc_stress.zero? ? 20_000_000 : STRESS_MAX_STEPS, gc_check: !heap_size.nil?)
-        ref = begin
-          st.run
-        rescue Ref::Error => e
-          "[ref stopped: #{e.message}]\n"
+        prog = Build.compile([rb]) # 同じ file の名前 (捕まらなかった例外の backtrace)
+        ref, stats = Build.with_booted([prog], max_steps: gc_stress.zero? ? MAX_STEPS : STRESS_MAX_STEPS, gc_stress: gc_stress, heap_size: heap_size,
+                                               gc_stress_incremental: gc_stress_incremental) do |r|
+          out = begin
+            r.run
+          rescue Ref::Error => e
+            "[ref stopped: #{e.message}]\n"
+          end
+          [out, r.stats]
         end
-        Result.new(ok: host.b == ref.b, src: src, host: host, ref: ref, stats: st.stats)
+        Result.new(ok: host.b == ref.b, src: src, host: host, ref: ref, stats: stats)
       end
     end
   end

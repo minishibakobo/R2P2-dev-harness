@@ -223,7 +223,7 @@ class FpgaV2EstallocTest < Minitest::Test
       src << "puts r[#{i}] == 0 ? 0 : r[#{i}] - pool\n"
     end
     src << "__fpga_est_take_statistics(pool)\ni = 0\nwhile i < 5\n  puts __fpga_ld32(pool + i * 4)\n  i += 1\nend\n"
-    out, = FpgaV2::Build.run_source(src, max_steps: 50_000_000)
+    out = FpgaV2::Build.output(src, max_steps: 50_000_000)
 
     mem = "\0".b * (size + 64)
     h = FpgaV2::EstHost.new(mem)

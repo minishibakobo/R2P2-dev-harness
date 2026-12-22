@@ -76,13 +76,14 @@ module FpgaV2
       begin
         progs = files(name).map { |f| Build.compile([f]) }
       rescue Image::Error => e
-        return ["", "#{e.class}: #{e.message.lines.first(3).join.strip}", { sec: 0, insn: 0, trap: 0, heap: 0, gc: 0, stress_alloc: 0 }]
+        return ["", "#{e.class}: #{e.message.lines.first(3).join.strip}", { sec: 0, insn: 0, own: 0, trap: 0, heap: 0, gc: 0, stress_alloc: 0 }]
       end
-      @firmware ||= Build.firmware
-      @mrblib ||= Build.mrblib
-      img = Image.new(firmware: @firmware, mrblib: @mrblib, programs: progs, gc_stress: gc_stress, heap_size: heap_size,
-                      gc_stress_incremental: gc_stress_incremental).build
-      r = Ref.new(img, max_steps: max_steps, gc_check: !heap_size.nil?)
+      Build.with_booted(progs, max_steps: max_steps, gc_stress: gc_stress, heap_size: heap_size, gc_stress_incremental: gc_stress_incremental) { |r| run_ref(r) }
+    end
+
+    # 起動を済ませた参照を続きから走らせる。insn は起動を含む命令の数、own と sec は起動の後の命令の数と時間
+    def run_ref(r)
+      boot = r.steps
       t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       err = nil
       begin
@@ -97,7 +98,7 @@ module FpgaV2
         exc = r.r32(Layout::IMG[:exc] * Layout::WORD)
         err ||= exc != 0 && exc == r.r32(Layout::IMG[:nomem_err] * Layout::WORD) ? "halted by NoMemoryError" : "halted before report"
       end
-      [r.console.dup, err, { sec: sec, insn: r.steps, trap: r.stats[:trap], heap: r.heap_used, gc: r.stats[:gc], stress_alloc: r.stats[:stress_alloc] }]
+      [r.console.dup, err, { sec: sec, insn: r.steps, own: r.steps - boot, trap: r.stats[:trap], heap: r.heap_used, gc: r.stats[:gc], stress_alloc: r.stats[:stress_alloc] }]
     end
 
     # "@@ <結果> <名前の inspect>" の行 → [[キー, 名前, 結果]]。同じ名前は出た順に #2 #3 を付ける
