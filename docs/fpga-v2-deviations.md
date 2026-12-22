@@ -127,7 +127,7 @@ accept の範囲外 (`fpga/v2/accept/scope.tsv`) の理由も、この行に結�
 |---|---|---|---|
 | D30 | 板の上のコンパイル (irb、`.rb` の実行、`sandbox.compile`、文字列の `eval`) | user が決めた (2026-09-27、2026-12-19 に Chromatic でも当面この形と確認)。host の mrbc で `.mrb` にして送る。板の ESP32 にコンパイルを任せる案は、ESP32 の今の役 (電源の制御など) との兼ね合いを調べてから決める (issue #30) | assert の本文に `eval(` か `compile` がある |
 | D31 | mruby-test の C の helper (`Mrbtest`、`AryShared`、`__env_*`、`TestVFormat`、`TestSysFail` など) | テスト用の C で、R2P2 の build に無い | assert の本文にその名前がある |
-| D32 | 外の process (test/t/syntax.rb の backtick) | 板に process が無い | file が syntax.rb。ただし今 syntax.rb が丸ごと (91 assert) 外れている本当の理由は backtick ではなく、2346 行の `class DefinedBareCallGone < TestNotImplement` の NameError で file が止まること (TestNotImplement は mruby-test の C、D31)。accept の側で用意して backtick の assert だけを外すのが次の段 (docs/superpowers/plans/2026-12-19-fpga-v2-mruby41-coverage.md) |
+| D32 | 外の process (test/t/syntax.rb の backtick) | 板に process が無い | assert の本文に backtick がある (syntax.rb の「External command execution.」の 1 件)。syntax.rb の 2346 行より後の assert は、`class DefinedBareCallGone < TestNotImplement` の NameError (TestNotImplement は mruby-test の C、D31) で file が止まるので、host でも参照でも走らず数に入らない |
 | D33 | profile に依る `GC.stat` の key と値 (`:state`、`:generational`、絶対の数)。`:live` の差は範囲内 | D02 D03 D21 D24〜D26 | assert の本文に `GC.stat[:<key>]` がある (`:live` の差は除く) |
 | D34 | RP2 にしか無いもの (PIO、USB CDC、BOOTSEL、WiFi / BLE) | PERIDOT-Air に無い | gem の名前 |
 | D37 | mruby-method (`Method`、`UnboundMethod`、`instance_method`、`method`) | 計画 S7 の後の段で写す | test の本文に `instance_method` か `method(` がある |

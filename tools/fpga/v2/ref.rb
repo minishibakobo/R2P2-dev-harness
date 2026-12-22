@@ -1437,7 +1437,9 @@ def exec_irep(self_, pr, args, blk, a)
 end
 
     # __fpga_run(proc, self): プログラムの一番外の Proc (firmware が mrb_proc_new で作った) を、firmware のフレームの上で実行する。戻り値は R[a] へ
+    # mrb_top_run は mrb_vm_exec の入口で mrb->exc を消す (前の program が残した例外を、次の program の後で印字しない)
     def run_irep(pr, self_, a)
+      w32(EXC_AT, 0)
       base = r16(@f.irep + I_NREGS)
       setreg(base, self_)
       setreg(base + 1, NIL)
