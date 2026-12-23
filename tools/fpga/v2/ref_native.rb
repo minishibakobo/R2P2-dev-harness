@@ -43,17 +43,9 @@ module FpgaV2
 
       def spinel? = File.executable?(SPINEL)
 
-      # Spinel が無い: 遅い理由が分かるように、process で 1 度だけ知らせて CRuby で走る
-      def missing
-        warn "v2 reference: no Spinel, running on CRuby (same results, 25 to 35 times slower). To build it: tools/fpga/v2/setup_spinel.sh" unless @told
-        @told = true
-        nil
-      end
-
       # この参照を走らせる native の program の path。無ければ nil (CRuby で走らせる)
       def program(ref)
-        return nil unless ref.instance_of?(Ref)
-        return missing unless spinel?
+        return nil unless spinel? && ref.instance_of?(Ref)
 
         mods = ref.singleton_class.ancestors.take_while { |m| m != RunNative } - [ref.singleton_class, Layout]
         names = mods.map { |m| m.name.to_s.split("::").last.to_s.to_sym }
@@ -144,5 +136,8 @@ module FpgaV2
       end
     end
     prepend RunNative
+
+    # 遅い理由が分かるように知らせる。読み込みの時なので、検査が fork した子は繰り返さない
+    warn "v2 reference: no Spinel, running on CRuby (same results, 25 to 35 times slower). To build it: tools/fpga/v2/setup_spinel.sh" unless Native.spinel?
   end
 end

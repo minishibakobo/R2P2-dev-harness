@@ -653,7 +653,7 @@ mruby のバイトコード (`.mrb`、RITE0400) を、ソフト VM ではなく�
 作りはその表を正本に計画し直した: [v2 の計画](superpowers/plans/2026-09-27-fpga-v2.md)、[v2 の設計](superpowers/specs/2026-09-27-fpga-v2-core-design.md)
 (速い道は回路、残りは mruby ソースコードの firmware、mrblib はそのまま、100 MHz をねらう)。
 **参照 v2 は native でも走る。** `tools/fpga/v2/ref.rb` は 1 つのソースで、CRuby がそのまま走らせることも、Spinel (matz の AOT compiler) で native にすることもできる。
-`vendor/spinel` があれば `Ref#run` と `Ref#boot` が自動で native の process に任せ (`ref_native.rb`、program は `build/fpga/v2ref/`)、無ければ 1 度だけ知らせて CRuby で走る。結果は同じで、速さが 25〜35 倍違う。
+`vendor/spinel` があれば `Ref#run` と `Ref#boot` が自動で native の process に任せ (`ref_native.rb`、program は `build/fpga/v2ref/`)、無ければそう知らせて CRuby で走る。結果は同じで、速さが 25〜35 倍違う。
 test が `Ref` の method を差し替えた時も CRuby で走る。Spinel は Linux (gcc) で確かめ、macOS では確かめていない。
 `ref.rb` を変える時の書き方の決まり (型を混ぜない、`send` を使わない、64bit を越えない) と記録は [高速化の計画](superpowers/plans/2026-12-23-fpga-v2-ref-speed.md)。
 

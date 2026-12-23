@@ -140,4 +140,24 @@ accept の 85 file、gem の test の 47 class ほか、`fpga/v2/programs`、`fp
 
 7. (2026-12-23、cloud) main (54f3f18、写しの session の変更が PR #62 で入った物) を取り込んだ
    - 5. で落ちていた test 2 件は main の直しで通る。`stack_test` の `PeakSize` は番地の名前だけ `At::ROOT_C` に合わせた。method を差し替えるので CRuby で走る
-   - Spinel が無い時に 1 度だけ知らせる。`fpga:doctor` に有無を出し、`fpga:setup` が Linux で build する (macOS は確かめていないので入れない。CI では省く)
+   - Spinel が無い時は読み込みの時に 1 度知らせる。`fpga:doctor` に有無を出し、`fpga:setup` が Linux で build する (macOS は確かめていないので入れない。CI では省く)
+   - 直した不具合: 上の知らせのために足した `Native.missing` が、`Ref` の前に置く module の method でもあったので `Ref#missing` を覆い、
+     CRuby の道だけが、無いメソッドを呼んだ所で `ArgumentError` で止まった (5598c67 だけ。native は無事)。`ref_native_test` が見つけた。
+     前に置く module (`RunNative`) を `run` と `boot` だけにし、それを見る test を足した
+   - 直した版 (2d6788a) の全数の検査。全部合格:
+
+     | 検査 | 結果 | 秒 |
+     |---|---|---|
+     | accept | 1,876 / 1,876 | 64 |
+     | accept、小さいヒープ | 1,870 / 1,876 (違う 6 件は全部 `scope_small.tsv` にある) | 152 |
+     | gem_accept | 655 / 655 | 25 |
+     | fuzz[100,1] | 100 / 100 | 17 |
+     | check、stress[inc]、pins | 合格 | 13、56、6 |
+     | accept_heavy | 5 / 5 | 199 |
+     | `*_test.rb` 16 本 | 合格 | 合計 222 |
+     | Spinel を外した CRuby の道: check と fuzz[30,1] | 合格 | |
+
+## 次にすること
+
+- macOS (clang) で Spinel の build と native の参照を確かめる。通れば `fpga:setup` の対象に足す
+- まだ速くするなら、native に残る boxed の値の比較 (6. の約 4%) から
