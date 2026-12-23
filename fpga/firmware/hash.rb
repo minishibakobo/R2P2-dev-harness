@@ -159,6 +159,8 @@ class Object
   # obj_hash_code: key の hash を呼ぶ間に h が替わったら RuntimeError
   # C: src/hash.c obj_hash_code
   def __fpga_h_obj_hash_code(key, h)
+    return 0 if __fpga_ld32(h + 12) == 0 # L:HS_HSH
+    return __fpga_key_hash_code(key, h) unless __fpga_key_hash_calls_p(h, key) # Ruby を呼ばなければ、替わらない
     hc = 0
     c = __fpga_h_check_modified_init(h)
     if c > 0
@@ -432,109 +434,70 @@ class Object
     __fpga_ar_adjust_ea(h, size, ea_capa)
   end
 
-  # --- ib (Index Buckets)。it は index_buckets_iter の記憶 (layout.rb の IT_*)
+  # --- ib (Index Buckets)。C の index_buckets_iter の代わりに、bucket の位置 pos (上の bit は使う所で落とす) と段数 step を呼ぶ側の局所変数に
+  # 置く (D84)。n 段目の位置は hash の値 + n(n+1)/2 なので、一段ごとに pos += step、step += 1
   # C: src/hash.c ib_it_init
   def __fpga_ib_it_init(h, key)
-    __fpga_ib_it_init_code(h, __fpga_h_obj_hash_code(key, h))
+    __fpga_h_obj_hash_code(key, h)
   end
 
-  # C: src/hash.c ib_it_init_code
-  def __fpga_ib_it_init_code(h, hash_code)
-    it = __fpga_temp_alloc(40) # L:IT_SIZE index_buckets_iter (D84)
+  # pos の bucket の値 (ea の位置)。値は bit 幅で詰めてあり、2 つの語にまたがる時は前の語からも取る。
+  # 空きは mask、消した印は mask - 1、使っているのはそれより小さい (mask は bucket の数 - 1)
+  # C: src/hash.c ib_it_next
+  def __fpga_ib_it_next(h, pos)
     bit = __fpga_ib_bit(h)
     mask = __fpga_shl(1, bit) - 1 # ib_bit_to_capa
-    __fpga_st32(it + 0, h) # L:IT_H
-    __fpga_st32(it + 4, bit) # L:IT_BIT
-    __fpga_st32(it + 8, mask) # L:IT_MASK
-    pos = __fpga_and(hash_code, mask) # ib_it_pos_for
-    __fpga_st32(it + 12, pos) # L:IT_INITIAL_POS
-    __fpga_st32(it + 16, pos) # L:IT_POS
-    __fpga_st32(it + 36, 0) # L:IT_STEP
-    it
-  end
-
-  # 次の bucket へ進み、その値 (ea の位置) を読む。値は bit 幅で詰めてあり、2 つの語にまたがる時は前の語からも取る
-  # C: src/hash.c ib_it_next
-  def __fpga_ib_it_next(it)
-    pos = __fpga_ld32(it + 16) # L:IT_POS
-    bit = __fpga_ld32(it + 4) # L:IT_BIT
-    mask = __fpga_ld32(it + 8) # L:IT_MASK
-    ib = __fpga_ld32(__fpga_ld32(it + 0) + 12) + 12 # L:IT_H L:HS_HSH L:HT_IB
-    slid_pos = __fpga_and(pos, 31) # IB_TYPE_BIT - 1
-    slid_bit_pos = bit * (slid_pos + 1) - 1
-    slid_ary_index = slid_bit_pos / 32 # L:IB_TYPE_BIT
-    ary_index = slid_ary_index + pos / 32 * bit # L:IB_TYPE_BIT
+    pos = __fpga_and(pos, mask) # ib_it_pos_for
+    slid_bit_pos = bit * (__fpga_and(pos, 31) + 1) - 1 # IB_TYPE_BIT - 1
+    slid_ary_index = __fpga_shr(slid_bit_pos, 5) # L:IB_TYPE_BIT (32 は 5 bit)
+    a = __fpga_ld32(h + 12) + 12 + (slid_ary_index + __fpga_shr(pos, 5) * bit) * 4 # L:HS_HSH L:HT_IB ary_index
     shift2 = (slid_ary_index + 1) * 32 - slid_bit_pos - 1 # L:IB_TYPE_BIT
-    ea_index = __fpga_and(__fpga_shr(__fpga_ld32(ib + ary_index * 4), shift2), mask)
-    shift1 = 0
-    if 32 - bit < shift2 # L:IB_TYPE_BIT
-      shift1 = 32 - shift2 # L:IB_TYPE_BIT
-      ea_index = __fpga_or(ea_index, __fpga_and(__fpga_shl(__fpga_ld32(ib + (ary_index - 1) * 4), shift1), mask))
-    end
-    step = __fpga_ld32(it + 36) + 1 # L:IT_STEP
-    __fpga_st32(it + 20, ary_index) # L:IT_ARY_INDEX
-    __fpga_st32(it + 24, ea_index) # L:IT_EA_INDEX
-    __fpga_st32(it + 28, shift1) # L:IT_SHIFT1
-    __fpga_st32(it + 32, shift2) # L:IT_SHIFT2
-    __fpga_st32(it + 36, step) # L:IT_STEP
-    __fpga_st32(it + 16, __fpga_and(__fpga_ld32(it + 12) + (step * step + step) / 2, mask)) # L:IT_POS L:IT_INITIAL_POS
+    v = __fpga_shr(__fpga_ld32(a), shift2)
+    v = __fpga_or(v, __fpga_shl(__fpga_ld32(a - 4), 32 - shift2)) if 32 - bit < shift2 # L:IB_TYPE_BIT shift1
+    __fpga_and(v, mask)
   end
 
-  # 空き (mask)、消した印 (mask - 1)、使っている (それより小さい)
-  # C: src/hash.c ib_it_empty_p
-  def __fpga_ib_it_empty_p(it)
-    __fpga_ld32(it + 24) == __fpga_ld32(it + 8) # L:IT_EA_INDEX L:IT_MASK
-  end
-
-  # C: src/hash.c ib_it_deleted_p
-  def __fpga_ib_it_deleted_p(it)
-    __fpga_ld32(it + 24) == __fpga_ld32(it + 8) - 1 # L:IT_EA_INDEX L:IT_MASK
-  end
-
-  # C: src/hash.c ib_it_active_p
-  def __fpga_ib_it_active_p(it)
-    __fpga_ld32(it + 24) < __fpga_ld32(it + 8) - 1 # L:IT_EA_INDEX L:IT_MASK
-  end
-
+  # hash の値 code の列から key の bucket の位置 (無ければ -1)
   # C: src/hash.c ib_it_find_by_key
-  def __fpga_ib_it_find_by_key(it, key)
-    h = __fpga_ld32(it + 0) # L:IT_H
-    return false if h == 0
+  def __fpga_ib_it_find_by_key(h, code, key)
+    mask = __fpga_shl(1, __fpga_ib_bit(h)) - 1
+    pos = code
+    step = 0
     while true
-      __fpga_ib_it_next(it)
-      return false if __fpga_ib_it_empty_p(it)
-      if __fpga_ib_it_deleted_p(it) == false
-        return true if __fpga_entry_holds_key_p(h, __fpga_ib_it_entry(it), key)
-      end
+      pos += step
+      step += 1
+      i = __fpga_ib_it_next(h, pos)
+      return -1 if i == mask # ib_it_empty_p
+      return pos if i < mask - 1 && __fpga_entry_holds_key_p(h, __fpga_ib_it_entry(h, i), key) # ib_it_active_p
     end
   end
 
   # C: src/hash.c ib_it_set
-  def __fpga_ib_it_set(it, ea_index)
-    __fpga_st32(it + 24, ea_index) # L:IT_EA_INDEX
-    ib = __fpga_ld32(__fpga_ld32(it + 0) + 12) + 12 # L:IT_H L:HS_HSH L:HT_IB
-    mask0 = __fpga_ld32(it + 8) # L:IT_MASK
-    ary_index = __fpga_ld32(it + 20) # L:IT_ARY_INDEX
-    shift1 = __fpga_ld32(it + 28) # L:IT_SHIFT1
-    if shift1 > 0
-      a = ib + (ary_index - 1) * 4
+  def __fpga_ib_it_set(h, pos, ea_index)
+    bit = __fpga_ib_bit(h)
+    mask0 = __fpga_shl(1, bit) - 1
+    pos = __fpga_and(pos, mask0)
+    slid_bit_pos = bit * (__fpga_and(pos, 31) + 1) - 1 # IB_TYPE_BIT - 1
+    slid_ary_index = __fpga_shr(slid_bit_pos, 5) # L:IB_TYPE_BIT (32 は 5 bit)
+    a = __fpga_ld32(h + 12) + 12 + (slid_ary_index + __fpga_shr(pos, 5) * bit) * 4 # L:HS_HSH L:HT_IB ary_index
+    shift2 = (slid_ary_index + 1) * 32 - slid_bit_pos - 1 # L:IB_TYPE_BIT
+    if 32 - bit < shift2 # L:IB_TYPE_BIT
+      shift1 = 32 - shift2 # L:IB_TYPE_BIT
       mask = __fpga_shr(mask0, shift1)
-      __fpga_st32(a, __fpga_or(__fpga_xor(__fpga_or(__fpga_ld32(a), mask), mask), __fpga_shr(ea_index, shift1)))
+      __fpga_st32(a - 4, __fpga_or(__fpga_xor(__fpga_or(__fpga_ld32(a - 4), mask), mask), __fpga_shr(ea_index, shift1)))
     end
-    a = ib + ary_index * 4
-    shift2 = __fpga_ld32(it + 32) # L:IT_SHIFT2
     mask = __fpga_and(__fpga_shl(mask0, shift2), 4294967295)
     __fpga_st32(a, __fpga_or(__fpga_xor(__fpga_or(__fpga_ld32(a), mask), mask), __fpga_and(__fpga_shl(ea_index, shift2), 4294967295)))
   end
 
   # C: src/hash.c ib_it_delete
-  def __fpga_ib_it_delete(it)
-    __fpga_ib_it_set(it, __fpga_ld32(it + 8) - 1) # L:IT_MASK ib_it_deleted_value
+  def __fpga_ib_it_delete(h, pos)
+    __fpga_ib_it_set(h, pos, __fpga_shl(1, __fpga_ib_bit(h)) - 2) # ib_it_deleted_value
   end
 
   # C: src/hash.c ib_it_entry
-  def __fpga_ib_it_entry(it)
-    __fpga_ld32(__fpga_ld32(__fpga_ld32(it + 0) + 12) + 0) + __fpga_ld32(it + 24) * 32 # L:IT_H L:HS_HSH L:HT_EA L:IT_EA_INDEX L:HASH_ENTRY
+  def __fpga_ib_it_entry(h, ea_index)
+    __fpga_ld32(__fpga_ld32(h + 12) + 0) + ea_index * 32 # L:HS_HSH L:HT_EA L:HASH_ENTRY
   end
 
   # C: src/hash.c ib_capa_to_bit
@@ -575,16 +538,17 @@ class Object
       k += 4
     end
     __fpga_ib_set_bit(h, ib_bit)
+    mask = __fpga_shl(1, ib_bit) - 1
     n_used = __fpga_ld32(__fpga_ld32(h + 12) + 8) # L:HS_HSH L:HT_EA_N_USED
     e = ea
     while e < ea + n_used * 32 # L:HASH_ENTRY EA_EACH_USED
-      it = __fpga_ib_it_init(h, __fpga_ldv(e + 0)) # L:HE_KEY IB_CYCLE_BY_KEY
-      while true
-        __fpga_ib_it_next(it)
-        next unless __fpga_ib_it_empty_p(it)
-        __fpga_ib_it_set(it, (e - ea) / 32) # L:HASH_ENTRY
-        break
+      pos = __fpga_ib_it_init(h, __fpga_ldv(e + 0)) # L:HE_KEY IB_CYCLE_BY_KEY
+      step = 0
+      until __fpga_ib_it_next(h, pos) == mask # ib_it_empty_p
+        step += 1
+        pos += step
       end
+      __fpga_ib_it_set(h, pos, (e - ea) / 32) # L:HASH_ENTRY
       e += 32 # L:HASH_ENTRY
     end
   end
@@ -633,9 +597,9 @@ class Object
 
   # C: src/hash.c ht_get
   def __fpga_ht_get(h, key)
-    it = __fpga_ib_it_init(h, key) # IB_FIND_BY_KEY
-    return __fpga_ldv(__fpga_ib_it_entry(it) + 16) if __fpga_ib_it_find_by_key(it, key) # L:HE_VAL
-    __fpga_undef
+    pos = __fpga_ib_it_find_by_key(h, __fpga_ib_it_init(h, key), key) # IB_FIND_BY_KEY
+    return __fpga_undef if pos < 0
+    __fpga_ldv(__fpga_ib_it_entry(h, __fpga_ib_it_next(h, pos)) + 16) # L:HE_VAL
   end
 
   # C: src/hash.c ht_set_as_ar
@@ -670,13 +634,17 @@ class Object
         __fpga_ht_init(h, size, __fpga_ld32(ht + 0), __fpga_ld32(ht + 4), ht, ib_bit_width) # L:HT_EA L:HT_EA_CAPA
       end
     end
-    it = __fpga_ib_it_init(h, key) # IB_CYCLE_BY_KEY
+    pos = __fpga_ib_it_init(h, key) # IB_CYCLE_BY_KEY
+    step = 0
+    mask = __fpga_shl(1, __fpga_ib_bit(h)) - 1
     while true
-      __fpga_ib_it_next(it)
-      if __fpga_ib_it_active_p(it)
-        next unless __fpga_entry_holds_key_p(h, __fpga_ib_it_entry(it), key)
-        __fpga_stv(__fpga_ib_it_entry(it) + 16, val) # L:HE_VAL
-      elsif __fpga_ib_it_deleted_p(it)
+      pos += step
+      step += 1
+      i = __fpga_ib_it_next(h, pos)
+      if i < mask - 1 # ib_it_active_p
+        next unless __fpga_entry_holds_key_p(h, __fpga_ib_it_entry(h, i), key)
+        __fpga_stv(__fpga_ib_it_entry(h, i) + 16, val) # L:HE_VAL
+      elsif i < mask # ib_it_deleted_p
         next
       else
         ht = __fpga_ld32(h + 12) # L:HS_HSH
@@ -684,7 +652,7 @@ class Object
         __fpga_raise(ArgumentError, "hash too big") if ea_n_used == 2147483646 # L:EA_MAX_CAPA H_MAX_SIZE
         key = __fpga_h_key_for(h, key)
         __fpga_ht_adjust_ea(h, ea_n_used, 2147483646) if ea_n_used == __fpga_ld32(ht + 4) # L:EA_MAX_CAPA L:HT_EA_CAPA
-        __fpga_ib_it_set(it, ea_n_used)
+        __fpga_ib_it_set(h, pos, ea_n_used)
         __fpga_ea_set(__fpga_ld32(ht + 0), ea_n_used, key, val) # L:HT_EA
         __fpga_st32(h + 8, __fpga_h_size(h) + 1) # L:HS_SIZE ht_inc_size
         __fpga_st32(ht + 8, ea_n_used + 1) # L:HT_EA_N_USED
@@ -695,11 +663,11 @@ class Object
 
   # C: src/hash.c ht_delete
   def __fpga_ht_delete(h, key)
-    it = __fpga_ib_it_init(h, key) # IB_FIND_BY_KEY
-    return __fpga_undef unless __fpga_ib_it_find_by_key(it, key)
-    e = __fpga_ib_it_entry(it)
+    pos = __fpga_ib_it_find_by_key(h, __fpga_ib_it_init(h, key), key) # IB_FIND_BY_KEY
+    return __fpga_undef if pos < 0
+    e = __fpga_ib_it_entry(h, __fpga_ib_it_next(h, pos))
     v = __fpga_ldv(e + 16) # L:HE_VAL
-    __fpga_ib_it_delete(it)
+    __fpga_ib_it_delete(h, pos)
     __fpga_entry_delete(e)
     __fpga_st32(h + 8, __fpga_h_size(h) - 1) # L:HS_SIZE ht_dec_size
     v
@@ -711,15 +679,17 @@ class Object
     en = ea + __fpga_h_ea_capa(h) * 32 # L:HASH_ENTRY
     e = __fpga_entry_skip_deleted_bounded(ea, en) # EA_EACH の最初の行
     return nil unless __fpga_h_size(h) > 0 && e < en
-    it = __fpga_ib_it_init(h, __fpga_ldv(e + 0)) # L:HE_KEY IB_CYCLE_BY_KEY
+    pos = __fpga_ib_it_init(h, __fpga_ldv(e + 0)) # L:HE_KEY IB_CYCLE_BY_KEY
+    step = 0
     while true
-      __fpga_ib_it_next(it)
-      next unless __fpga_ld32(it + 24) == (e - ea) / 32 # L:IT_EA_INDEX L:HASH_ENTRY ib_it_get
+      pos += step
+      step += 1
+      next unless __fpga_ib_it_next(h, pos) == (e - ea) / 32 # L:HASH_ENTRY ib_it_get
       key = __fpga_ldv(e + 0) # L:HE_KEY
       val = __fpga_ldv(e + 16) # L:HE_VAL
       __fpga_gc_protect_value(key) # ar_shift と同じ
       __fpga_gc_protect_value(val)
-      __fpga_ib_it_delete(it)
+      __fpga_ib_it_delete(h, pos)
       __fpga_entry_delete(e)
       __fpga_st32(h + 8, __fpga_h_size(h) - 1) # L:HS_SIZE ht_dec_size
       return [key, val]
@@ -749,13 +719,17 @@ class Object
     while n > 0 && (r = __fpga_entry_skip_deleted_bounded(r, en)) < en # EA_EACH
       # 周りが この行の key の hash を聞き、出会う key が eql? に答える。どちらも Ruby で、読む行を空けたり compress で動かしたりできる
       key = __fpga_ldv(r + 0) # L:HE_KEY
-      it = __fpga_ib_it_init(h, key) # IB_CYCLE_BY_KEY
+      pos = __fpga_ib_it_init(h, key) # IB_CYCLE_BY_KEY
+      step = 0
+      mask = __fpga_shl(1, __fpga_ib_bit(h)) - 1
       while true
-        __fpga_ib_it_next(it)
-        if __fpga_ib_it_active_p(it)
-          next unless __fpga_entry_holds_key_p(h, __fpga_ib_it_entry(it), key)
+        pos += step
+        step += 1
+        i = __fpga_ib_it_next(h, pos)
+        if i < mask - 1 # ib_it_active_p
+          next unless __fpga_entry_holds_key_p(h, __fpga_ib_it_entry(h, i), key)
           __fpga_entry_check_vacated(r, key)
-          __fpga_stv(__fpga_ib_it_entry(it) + 16, __fpga_ldv(r + 16)) # L:HE_VAL
+          __fpga_stv(__fpga_ib_it_entry(h, i) + 16, __fpga_ldv(r + 16)) # L:HE_VAL
           size -= 1
           __fpga_st32(h + 8, size) # L:HS_SIZE
           __fpga_entry_delete(r)
@@ -765,7 +739,7 @@ class Object
             __fpga_ea_set(ea, w_size, key, __fpga_ldv(r + 16)) # L:HE_VAL
             __fpga_entry_delete(r)
           end
-          __fpga_ib_it_set(it, w_size)
+          __fpga_ib_it_set(h, pos, w_size)
           w_size += 1
         end
         break
@@ -848,6 +822,7 @@ class Object
         i += 1
       end
       if i == n
+        mask = __fpga_shl(1, bit) - 1
         k = 0
         while k < ib_size
           __fpga_st32(ht + 12 + k, 4294967295) # L:HT_IB
@@ -855,12 +830,13 @@ class Object
         end
         i = 0
         while i < n
-          it = __fpga_ib_it_init_code(h, __fpga_ld32(codes + i * 4))
-          while true # do { ib_it_next } while (!ib_it_empty_p)
-            __fpga_ib_it_next(it)
-            break if __fpga_ib_it_empty_p(it)
+          pos = __fpga_ld32(codes + i * 4) # ib_it_init_code
+          step = 0
+          until __fpga_ib_it_next(h, pos) == mask # do { ib_it_next } while (!ib_it_empty_p)
+            step += 1
+            pos += step
           end
-          __fpga_ib_it_set(it, i)
+          __fpga_ib_it_set(h, pos, i)
           i += 1
         end
         __fpga_free(codes)
@@ -1569,13 +1545,11 @@ class Hash
   # index の bucket のうち、消した行 (key が undef) を指すものを消した印にする
   # C: src/hash.c ib_delete_vacated
   def __fpga_ib_delete_vacated(h)
-    it = __fpga_ib_it_init_code(h, 0)
-    mask = __fpga_ld32(it + 8) # L:IT_MASK
+    mask = __fpga_shl(1, __fpga_ib_bit(h)) - 1
     pos = 0
     while pos <= mask
-      __fpga_st32(it + 16, pos) # L:IT_POS
-      __fpga_ib_it_next(it)
-      __fpga_ib_it_delete(it) if __fpga_ib_it_active_p(it) && __fpga_entry_deleted_p(__fpga_ib_it_entry(it))
+      i = __fpga_ib_it_next(h, pos)
+      __fpga_ib_it_delete(h, pos) if i < mask - 1 && __fpga_entry_deleted_p(__fpga_ib_it_entry(h, i))
       pos += 1
     end
   end

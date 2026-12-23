@@ -215,19 +215,6 @@ module FpgaV2
     EA_N_RESERVED_INDICES = 2
     EA_MAX_INCREASE = 65_535
     EA_MAX_CAPA = 2_147_483_646
-    # index_buckets_iter (hash.c): 各欄 4 バイト (h は RHash の番地)
-    # C: src/hash.c index_buckets_iter
-    IT_H = 0
-    IT_BIT = 4
-    IT_MASK = 8
-    IT_INITIAL_POS = 12
-    IT_POS = 16
-    IT_ARY_INDEX = 20
-    IT_EA_INDEX = 24
-    IT_SHIFT1 = 28
-    IT_SHIFT2 = 32
-    IT_STEP = 36
-    IT_SIZE = 40
     # struct h_check_modified (hash.c): flags、tbl、ht_ea_capa、ht_ea、size
     # C: src/hash.c h_check_modified
     HCM_FLAGS = 0
