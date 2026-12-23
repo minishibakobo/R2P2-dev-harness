@@ -57,6 +57,22 @@ stress[inc] 13 分 25 秒、gc_test 15 分 28 秒、ref_test 6 分 33 秒、math
 - Spinel が無い機械では CRuby + YJIT で走る (結果は同じ)
 - 共有する書き直し (整数での振り分け、確保の削減) は CRuby でも速くする
 
+## Spinel の動的な機能と Fluxpinel (user の補足で確認、885c891d)
+
+- repo での名前は Fluxpinel (`fluxpinel/`)。Spinel の native code と 1 つの runtime を分け合うインタプリタで、`eval`、`define_method`、`method_missing` も走る。
+  `spin.toml` の `native_root` で native にする file を決め、残りをインタプリタが走らせ、compile した class を呼ぶ。`make fluxpinel` で別に build する (ruby と libffi が要る)
+- 変更前の ref.rb の動的な機能は 2 つだけだった:
+
+  | 使っていた所 | どうしたか |
+  |---|---|
+  | `x.send(演算子, y)` 4 か所 (算術と比較、よく走る) | 命令ごとの `case` に書き直した。インタプリタに任せる所ではない |
+  | `singleton_class.prepend(GcCheck)` (検査を後から付ける) | native では、検査を include した class を別の program として compile する (`ref_native.rb` の `VARIANTS`) |
+
+- 定数を作る `const_set` は `ref_consts.rb` にあり、native には literal にしたソースを渡す
+- 残る動的な物は、test が Ref の method を差し替える所だけで、これは CRuby で走る。だから Fluxpinel に任せる物は無く、使っていない
+- 命令ループが native のままかの確かめ: 作った program が動的に読むのは libc と libm だけで、Fluxpinel の文字列も無い。callgrind でも時間は `sp_Ref_exec` などの compile した C の関数にある
+- 使う場面が出るとすれば、test の差し替えも native で走らせたい時。その時は、差し替えた method の呼び出しがインタプリタへ出るので、速さを測ってから決める
+
 ## 正しさの確かめ方
 
 accept の 85 file、gem の test の 47 class ほか、`fpga/v2/programs`、`fpga/v2/board`、fuzz 100 本の `.mrb` と起動の像を固定し、3bfb1db の ref と新しい ref で走らせて、次が全部同じことを見る:
@@ -78,3 +94,11 @@ accept の 85 file、gem の test の 47 class ほか、`fpga/v2/programs`、`fp
 - 上限を 40 億にすると 669,303,505 命令で終わり、出力は host と同じ (stack を移した数 240,099、clock_tick 30、task_switch 12)
 - `task_slice.rb` は D143 の直しで `fpga/v2/programs` に足した物で、`stack_test` は programs を全部拾う。フレームを積むたびに stack を移すので命令が増える
 - 743c66f で一度上限を 10 億に上げたが、97548c6 で取り消した。`stack_test.rb` は 3bfb1db と同じ
+
+## 次に取り込むこと
+
+写しの session が、firmware の `__fpga_bop_arm` が `bop_redefined` を違う番号から読んでいた不具合を直した (`claude/r2p2-dev-harness-handoff-yc5np8`)。
+整数の比較が全部メソッドの呼び出しになっていたので、直ると命令の数が変わる (task_slice は起動の後 888 万 → 228 万)。
+
+- 上の突き合わせと、いま走らせている全数の検査は、変更前も後も 3bfb1db の firmware どうし
+- 全数の検査が終わったら取り込み、基準とプロファイルを測り直す。取り込んだ後の突き合わせも、同じ firmware で CRuby と native を比べる
