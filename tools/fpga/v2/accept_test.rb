@@ -7,7 +7,7 @@ require_relative "accept"
 class FpgaV2AcceptTest < Minitest::Test
   A = FpgaV2::Accept
 
-  def picoruby = FpgaConverter.default_picoruby
+  def picoruby = A::PICORUBY
 
   def test_committed_scope_rows_are_justified
     skip_without_vendor!
@@ -35,10 +35,10 @@ class FpgaV2AcceptTest < Minitest::Test
     assert_equal A.scope.select { |r| r[:code] == "D116" }.map { |r| r[:name] }.sort, names.sort
   end
 
-  # tally.rb の $t_norun (本文を走らせない assert) は、scope.tsv の D142 と D188 の行と同じ名前
+  # tally.rb の $t_norun (本文を走らせない assert) は、scope.tsv の D188 の行と同じ名前
   def test_norun_names_match_scope_rows
     names = tally_names(:$t_norun)
-    assert_equal A.scope.select { |r| %w[D142 D188].include?(r[:code]) }.map { |r| r[:name] }.sort, names.sort
+    assert_equal A.scope.select { |r| r[:code] == "D188" }.map { |r| r[:name] }.sort, names.sort
   end
 
   def verdict_results
@@ -84,7 +84,7 @@ class FpgaV2AcceptTest < Minitest::Test
   # assert.rb は RUBY_ENGINE が mruby でない時、_str_match? を File.fnmatch?(pat, str, FNM_EXTGLOB | FNM_DOTMATCH) で定義する。
   # shim の写しが host の PicoRuby の上でそれと同じ答えを出すこと
   def test_shim_str_match_agrees_with_fnmatch
-    skip "host の picoruby が無い (rake fpga:picoruby)" unless File.executable?(picoruby)
+    skip "host の picoruby が無い (rake fpga:v2:accept_picoruby)" unless File.executable?(picoruby)
     cases = [
       ["*", "abc"], ["a*c", "abc"], ["a*c", "abd"], ["a?c", "abc"], ["a?c", "ac"], ["[a-c]x", "bx"], ["[!a-c]x", "bx"],
       ["[^a-c]x", "dx"], ["a\\*", "a*"], ["a\\*", "ab"], ["{foo,bar}", "bar"], ["x{a,b{c,d}}y", "xbdy"], ["x{a,b}y", "xcy"],
@@ -103,7 +103,7 @@ class FpgaV2AcceptTest < Minitest::Test
 
   # host の走らせ方は -r で順に読むので、何度走らせても同じ (「a,b,c」の形は並行の task で順が決まらなかった)
   def test_host_run_is_deterministic
-    skip "host の picoruby が無い (rake fpga:picoruby)" unless File.executable?(picoruby)
+    skip "host の picoruby が無い (rake fpga:v2:accept_picoruby)" unless File.executable?(picoruby)
     a = A.host("array", picoruby: picoruby)
     b = A.host("array", picoruby: picoruby)
     assert_equal a, b

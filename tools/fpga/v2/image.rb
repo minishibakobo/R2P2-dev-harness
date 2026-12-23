@@ -588,6 +588,8 @@ end
       build_classes
       build_firmware
       build_proc_call
+      w32(IMG[:notimplement_m] * WORD, mt_get(r32(@classes["Kernel"] + C_ROM), intern("__fpga_notimplement_m")) ||
+                                             raise(Error, "firmware must define Kernel#__fpga_notimplement_m"))
       core = alloc(CORE_TABLE.size * WORD, 4)
       CORE_TABLE.each_with_index { |n, k| w32(core + k * WORD, @classes.fetch(n)) }
       main = obj(@classes["Object"], :OBJECT)

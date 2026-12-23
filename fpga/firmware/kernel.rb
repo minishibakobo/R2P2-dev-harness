@@ -159,6 +159,7 @@ class BasicObject
       return nil
     end
     e = __fpga_search(c, sym)
+    return nil if __fpga_method_notimpl_p(e)
     return nil if __fpga_and(e, 3) == 1 # L:VIS_MASK L:VIS_PRIVATE
     return nil if __fpga_and(e, 3) == 2 && __fpga_kind_of(self, __fpga_obj(c)) == false # L:VIS_MASK L:VIS_PROTECTED
     __fpga_obj_freeze("method")
@@ -402,11 +403,12 @@ class Object
   end
 
   # 見つかって、呼べる (priv なら private / protected も)。無いか届かなければ respond_to_missing? に聞く (undef は聞かない)。
-  # MRB_METHOD_NOTIMPL_P (この機械に無い C の関数) は firmware に無い
+  # この機械に無い C の関数 (MRB_METHOD_NOTIMPL_P) は、respond_to_missing? に聞かずに偽
   # C: src/kernel.c obj_respond_to_p
   def __fpga_obj_respond_to_p(obj, id, priv)
     c = __fpga_addr(__fpga_class_of(obj))
     e = __fpga_search(c, id)
+    return false if __fpga_method_notimpl_p(e)
     return true if e > 0 && (priv || __fpga_and(e, 3) == 0) # L:VIS_MASK MRB_METHOD_PRIVATE_FL|MRB_METHOD_PROTECTED_FL
     rtm = __fpga_addr(:respond_to_missing?)
     if __fpga_func_basic_p(obj, rtm, Kernel) == false && __fpga_search(c, rtm) > 0 # mrb_false、mrb_respond_to

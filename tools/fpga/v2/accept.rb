@@ -24,6 +24,11 @@ module FpgaV2
       end
     ).freeze
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
+    # 参照が先に走らせる helper の init (host では VM の gem の init がする)
+    HELPERS_INIT = File.join(ACCEPT_DIR, "helpers_init.rb")
+    # host の PicoRuby: mruby の test の C の helper を入れた VM (rake fpga:v2:accept_picoruby)
+    PICORUBY_DIR = File.join(ROOT, "build", "picoruby-accept")
+    PICORUBY = File.join(PICORUBY_DIR, "bin", "picoruby")
     SCOPE = File.join(ACCEPT_DIR, "scope.tsv")
     # 小さいヒープ (Image::SMALL_HEAP) で host と違ってよい assert (file<TAB>key<TAB>その時の ref の結果)。
     # 範囲内でも、生きている物が pool に収まらない NoMemoryError で結果が変わる (docs/fpga-v2-accept-method.md)
@@ -35,12 +40,11 @@ module FpgaV2
     # 範囲外の理由 (乖離表の範囲の行) と、assert の本文に無ければならないもの
     REASONS = {
       "D30" => /\beval\b|compile/,
-      "D31" => /Mrbtest|AryShared|__env_|TestVFormat|TestSysFail|TestNotImplement/,
+      "D31" => /Mrbtest\.nofree_cstr|AryShared|__env_set_bidx_eval_count|__gc_add_region_undersized/,
       "D32" => /`/,
       "D33" => /GC\.stat\b|GC\.(generational_mode|step_limit|interval_ratio|step_ratio)/,
       "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/,
       "D116" => /0\.upto\(255\)|100_000\.times|GC\.malloc_threshold = 1$|\[2, 20\]\.each do \|n\|/,
-      "D142" => /TaskTest/,
       "D188" => /while i < 500000/
     }.freeze
 
@@ -76,11 +80,11 @@ module FpgaV2
     # gc_stress: stress の N (D87、起動の後から)。heap_size: estalloc の pool (小さいヒープ、計画 S6 §9.3。nil は普通)
     def ref(name, max_steps:, gc_stress: 0, heap_size: nil, gc_stress_incremental: false, only: nil)
       begin
-        progs = files(name, only: only).map { |f| Build.compile([f]) }
+        progs = [HELPERS_INIT, *files(name, only: only)].map { |f| Build.compile([f]) }
       rescue Image::Error => e
         return ["", "#{e.class}: #{e.message.lines.first(3).join.strip}", { sec: 0, insn: 0, own: 0, trap: 0, heap: 0, gc: 0, stress_alloc: 0 }]
       end
-      Build.with_booted(progs, max_steps: max_steps, gc_stress: gc_stress, heap_size: heap_size, gc_stress_incremental: gc_stress_incremental) { |r| run_ref(r) }
+      Build.with_booted(progs, helpers: true, max_steps: max_steps, gc_stress: gc_stress, heap_size: heap_size, gc_stress_incremental: gc_stress_incremental) { |r| run_ref(r) }
     end
 
     # 起動を済ませた参照を続きから走らせる。insn は起動を含む命令の数、own と sec は起動の後の命令の数と時間

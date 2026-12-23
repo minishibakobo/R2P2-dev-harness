@@ -169,6 +169,8 @@ class.rb BasicObject#__send__	src/class.c mrb_f_send	barrier free realloc	arena_
 class.rb Class#allocate	src/class.c mrb_instance_alloc		arena_restore arena_save barrier free realloc	
 class.rb Class#initialize	src/class.c mrb_class_initialize		arena_restore arena_save barrier free realloc	
 class.rb Class.new	src/class.c mrb_class_new_class	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Kernel#__fpga_notimplement	src/class.c mrb_notimplement		arena_restore arena_save barrier free realloc	
+class.rb Kernel#__fpga_notimplement_m	src/class.c mrb_notimplement_m		arena_restore arena_save barrier free realloc	
 class.rb Kernel#__fpga_send_missing_check	src/vm.c send_method	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Kernel#extend	src/class.c mrb_obj_extend	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Kernel#is_a?	src/kernel.c mrb_obj_is_kind_of_m		arena_restore arena_save barrier free realloc	
@@ -253,6 +255,7 @@ class.rb Object#__fpga_op_SUPER	src/vm.c OP_SUPER		arena_restore arena_save barr
 class.rb Object#__fpga_op_UNDEF	src/vm.c OP_UNDEF		arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_op_ivget	src/class.c mrb_attr_reader (D15)	free realloc	free	realloc
 class.rb Object#__fpga_op_ivset	src/class.c mrb_attr_writer (D15)	barrier free realloc	arena_restore arena_save barrier free realloc	
+class.rb Object#__fpga_prepare_singleton_class	src/class.c prepare_singleton_class	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_prepend_module	src/class.c mrb_prepend_module	barrier	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_remove_method	src/class.c mrb_remove_method	free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_singleton	src/class.c prepare_singleton_class	barrier free realloc	arena_restore arena_save barrier free realloc	
@@ -1369,6 +1372,7 @@ task.rb Kernel.usleep	mrbgems/mruby-task/src/task.c mrb_f_usleep		arena_restore 
 task.rb Object#__fpga_close_task	mrbgems/mruby-task/src/task.c mrb_close_task	barrier free register	arena_restore arena_save barrier free realloc register	
 task.rb Object#__fpga_create_task	mrbgems/mruby-task/src/task.c mrb_create_task	arena_restore arena_save barrier free protect realloc register	arena_restore arena_save barrier free realloc register	protect
 task.rb Object#__fpga_env_detach_all	src/vm.c mrb_env_detach_all	barrier free	arena_restore arena_save barrier free realloc	
+task.rb Object#__fpga_execute_proc_synchronously	mrbgems/mruby-task/src/task.c mrb_execute_proc_synchronously	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 task.rb Object#__fpga_execute_task	mrbgems/mruby-task/src/task.c execute_task (D141)	arena_restore arena_save barrier free	arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_f_sleep	mrbgems/mruby-task/src/task.c mrb_f_sleep		arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_f_sleep_ms	mrbgems/mruby-task/src/task.c mrb_f_sleep_ms		arena_restore arena_save barrier free realloc	
@@ -1381,18 +1385,24 @@ task.rb Object#__fpga_init_task_queue	mrbgems/mruby-task/src/task_queue.c mrb_in
 task.rb Object#__fpga_sleep_ms_impl	mrbgems/mruby-task/src/task.c sleep_ms_impl		arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_sleep_us_impl	mrbgems/mruby-task/src/task.c sleep_us_impl		arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_abandon_fibers	mrbgems/mruby-task/src/task.c task_abandon_fibers	barrier free	arena_restore arena_save barrier free realloc	
+task.rb Object#__fpga_task_call_scheduler_hook	mrbgems/mruby-task/src/task.c task_run_body	arena_restore arena_save barrier free	arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_check_scheduler_lock	mrbgems/mruby-task/include/task.h task_check_scheduler_lock		arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_cleanup_if_stopped	mrbgems/mruby-task/src/task.c task_cleanup_if_stopped	barrier free	arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_create_common	mrbgems/mruby-task/src/task.c task_create_common	arena_restore arena_save barrier free protect realloc register	arena_restore arena_save barrier free realloc register	protect
 task.rb Object#__fpga_task_free	mrbgems/mruby-task/src/task.c mrb_task_free	free register	free register	
 task.rb Object#__fpga_task_get_ptr	mrbgems/mruby-task/src/task.c TASK_GET_PTR_OR_RAISE		arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_init_context	mrbgems/mruby-task/src/task.c task_init_context (D140)	free	arena_restore arena_save barrier free realloc	
+task.rb Object#__fpga_task_init_context_api	mrbgems/mruby-task/src/task.c mrb_task_init_context	barrier free	arena_restore arena_save barrier free realloc	
+task.rb Object#__fpga_task_proc_set	mrbgems/mruby-task/src/task.c mrb_task_proc_set		arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_queue_items	mrbgems/mruby-task/src/task_queue.c queue_items	free	arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_queue_push	mrbgems/mruby-task/src/task_queue.c mrb_task_queue_push	barrier free realloc	arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_raise_at_wait	mrbgems/mruby-task/src/task.c mrb_task_raise_at_wait		arena_restore arena_save barrier free realloc	
+task.rb Object#__fpga_task_release_context	mrbgems/mruby-task/src/task.c mrb_task_init_context	barrier free	arena_restore arena_save barrier free realloc	
+task.rb Object#__fpga_task_reset_context	mrbgems/mruby-task/src/task.c mrb_task_reset_context	barrier free	arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_run	mrbgems/mruby-task/src/task.c mrb_task_run (D141)		arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_run_body	mrbgems/mruby-task/src/task.c task_run_body (D141)	arena_restore arena_save barrier free	arena_restore arena_save barrier free realloc	
-task.rb Object#__fpga_task_run_one_iteration	mrbgems/mruby-task/src/task.c task_run_one_iteration (D141)	arena_restore arena_save barrier free	arena_restore arena_save barrier free realloc	
+task.rb Object#__fpga_task_run_once	mrbgems/mruby-task/src/task.c mrb_task_run_once	arena_restore arena_save barrier free	arena_restore arena_save barrier free realloc	
+task.rb Object#__fpga_task_run_one_iteration	mrbgems/mruby-task/src/task.c task_run_one_iteration	arena_restore arena_save barrier free	arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_task_stat_sub	mrbgems/mruby-task/src/task.c mrb_stat_sub	barrier free realloc	arena_restore arena_save barrier free realloc	
 task.rb Object#__fpga_terminate_task_internal	mrbgems/mruby-task/src/task.c terminate_task_internal	barrier free	arena_restore arena_save barrier free realloc	
 task.rb Task#close	mrbgems/mruby-task/src/task.c mrb_task_close	barrier free register	arena_restore arena_save barrier free realloc register	
