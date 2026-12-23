@@ -64,3 +64,17 @@ accept の 85 file、gem の test の 47 class ほか、`fpga/v2/programs`、`fp
 普通のヒープ、小さいヒープ (GC の検査つき)、`stress[inc]`、stress 64 で比べる。
 
 ## 記録
+
+1. (2026-12-23、cloud) ref.rb を CRuby と Spinel の両方で走る形に書き直し、native につないだ (743c66f)
+   - 普通のヒープの 251 本 (accept 85、gem 47、programs、board、fuzz 100)、94.8 億命令が、上の「正しさの確かめ方」の全部の項目で 3bfb1db と同じ
+   - 走らせた時間の合計 (1 本ずつの和、ほかの計算と並行): 10,089 秒 → 324 秒。accept の string は 821 秒 → 18.4 秒
+   - 小さいヒープ、stress[inc]、stress 64 の突き合わせは途中
+
+## 写しの session に戻すこと
+
+`stack_test.rb` の task_slice が、命令の数の上限 (`max_steps: 200_000_000`) で落ちる。user の指示で、この branch では直さず、写しの session (firmware を写す方) に戻す。
+
+- 変更前の 3bfb1db でも同じ: `ruby --yjit tools/fpga/v2/stack_test.rb -n /task_slice/` が `FpgaV2::Ref::Error: step limit 200000000` で 1 error
+- 上限を 40 億にすると 669,303,505 命令で終わり、出力は host と同じ (stack を移した数 240,099、clock_tick 30、task_switch 12)
+- `task_slice.rb` は D143 の直しで `fpga/v2/programs` に足した物で、`stack_test` は programs を全部拾う。フレームを積むたびに stack を移すので命令が増える
+- 743c66f で一度上限を 10 億に上げたが、97548c6 で取り消した。`stack_test.rb` は 3bfb1db と同じ
