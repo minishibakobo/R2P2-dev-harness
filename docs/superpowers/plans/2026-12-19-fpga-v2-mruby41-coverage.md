@@ -416,6 +416,10 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      - C の API の scheduler の hook、同期の実行、実装の無いメソッドの印 (`mrb_notimplement_m`)
    - オブジェクトの iv の表を 8 行でなく 4 行から始めた (C は 2 行、D06)。1 つあたり 80 バイト減り、array-ext の `... keep keys reachable from #hash alive` が小さいヒープで通った。`scope_small.tsv` から外した
    - syntax.rb は TestNotImplement の NameError で 2346 行から後が走っていなかった。今は全部走る
+49. `instance_eval` の block の中で task を切り替えられなかった (2026-12-23、cloud)
+   - 48. の全数の accept (ef4e8a9、46 分 54 秒) で、範囲内 1,876 のうち 1,875 が同じ。違ったのは task の `a block run by instance_eval on an immediate does not end the task`
+   - 原因: C の `instance_eval`、`class_eval`、`instance_exec`、`send` ほかは、自分の ci を block やメソッドに置き換えて同じ `mrb_vm_exec` で走らせる。firmware ではその def のフレームが残り、task の切り替えの検査 (`mrb_task_across_c_boundary`) が C の関数の境目と数えて `can't pass across C function boundary` を上げていた。時間切れの切り替えも、block が終わるまで遅れていた
+   - 直し: Fiber の検査にあった区別 (D184) を task の検査 (D105) と、止まった task の戻り先 (`stopped_inner_return`) にも使う。比べるプログラム `task_inline_eval.rb` (13 通りと時間切れ) は、stack を毎回移す形でも host と同じ
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

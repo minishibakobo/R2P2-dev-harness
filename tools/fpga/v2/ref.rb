@@ -1352,19 +1352,21 @@ end
       base = r32(@ctx + CTX_CIBASE)
       ci = @f.addr
       head = nil
+      inline = false
       while ci > base
         trap = TRAP_CONTS.include?(r8(ci + CI_CONT))
         by_trap = TRAP_CONTS.include?(r8(ci - CI_SIZE + CI_CONT))
-        fw = r32(r32(ci + CI_PROC) + P_BODY) < @heap_start
-        if !trap && fw
+        k = trap ? nil : inline_caller(ci, base)
+        if !trap && fw_frame?(ci) && !inline
           head = ci + CI_SIZE
           break
         end
-        if !trap && r8(ci + CI_CCI) > 0 && !by_trap
+        if !trap && r8(ci + CI_CCI) > 0 && !by_trap && !k
           head = ci
           break
         end
-        ci -= CI_SIZE
+        inline = !k.nil?
+        ci = k || ci - CI_SIZE
       end
       raise Error, "no C function activation to return from" unless head && head <= @f.addr
 
@@ -1375,21 +1377,36 @@ end
     end
 
     # vm.c の mrb_task_across_c_boundary: cibase より上に cci > 0 のフレームか firmware のフレーム (C の関数の写し) がある。
-    # 命令の罠のフレーム (D11 の続きの種類が CONT_ADVANCE ほか) は vm.c の中の道なので数えない (D105)
+    # 命令の罠のフレーム (D11 の続きの種類が CONT_ADVANCE ほか) は vm.c の中の道なので数えない (D105)。C では自分の ci を block や
+    # メソッドに置き換える def (INLINE_DEFS) のフレームも数えず、その def を呼んだ所の cci だけを見る (D184)
     TRAP_CONTS = [CONT_ADVANCE, CONT_SEND, CONT_VALUE, CONT_KWSEND, CONT_BLKSEND, CONT_ENTER].freeze
+    def fw_frame?(ci) = r32(r32(ci + CI_PROC) + P_BODY) < @heap_start
+
+    # fiber.rb の __fpga_vm_inline_caller と同じ: ci を呼んだ firmware の def (間の __fpga_ の helper は飛ばす) が INLINE_DEFS なら、
+    # そのフレーム。無ければ nil。call と bind_call は Method と UnboundMethod のほかに firmware の def が無い
+    INLINE_DEFS = %w[send __send__ public_send instance_eval instance_exec class_eval module_eval class_exec module_exec call bind_call].freeze
+    def inline_caller(ci, base)
+      k = ci - CI_SIZE
+      k -= CI_SIZE while k > base && sym_name(r32(k + CI_MID)).start_with?("__fpga_")
+      k if k >= base && fw_frame?(k) && INLINE_DEFS.include?(sym_name(r32(k + CI_MID)))
+    end
+
     def across_c_boundary?
       c = @ctx
       ci = @f.addr
       loop do
         base = r32(c + CTX_CIBASE)
         # resumer の context の一番上の firmware のフレーム (Fiber#resume の写し) は数えない
-        ci -= CI_SIZE while c != @ctx && ci > base && r32(r32(ci + CI_PROC) + P_BODY) < @heap_start
+        ci -= CI_SIZE while c != @ctx && ci > base && fw_frame?(ci)
+        inline = false
         while ci > base
           trap = TRAP_CONTS.include?(r8(ci + CI_CONT))
           by_trap = TRAP_CONTS.include?(r8(ci - CI_SIZE + CI_CONT)) # 罠が呼んだフレームの cci (CINFO_SKIP) も
-          return true if !trap && ((r8(ci + CI_CCI) > 0 && !by_trap) || r32(r32(ci + CI_PROC) + P_BODY) < @heap_start)
+          k = trap ? nil : inline_caller(ci, base)
+          return true if !trap && ((r8(ci + CI_CCI) > 0 && !by_trap && !k) || (fw_frame?(ci) && !inline))
 
-          ci -= CI_SIZE
+          inline = !k.nil?
+          ci = k || ci - CI_SIZE
         end
         # 借りた物 (Fiber.current) は root か task の context。resumer の無い fiber (transfer) は越えると見る (vm.c と同じ)
         return c == r32(ROOT_C_AT) && c != @ctx unless fiber_ctx?(c)
