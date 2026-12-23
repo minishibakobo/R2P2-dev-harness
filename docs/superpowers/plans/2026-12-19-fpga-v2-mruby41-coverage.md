@@ -26,18 +26,18 @@ FPGA v2 (#4) の目標は「mruby 4.1 相当」。この doc は、参照 v2 (`t
 
 名前があるかだけを見ていて、動きが同じかは accept と gem_accept で見る。
 
-## いまのカバー率 (名前は 2026-12-22 に測り直し)
+## いまのカバー率 (名前は 2026-12-23 に測り直し)
 
 | 物差し | 数 |
 |---|---|
 | 命令 (vm.c の OP_*) | 119 / 119 が ref.rb にある |
 | mruby の test/t と mruby の gem の test (accept) | 範囲内 1,790 (85 file、2026-12-22)。範囲内は全部 host と同じ |
-| 名前 (host の 3,075 行) | y 2,018 (66%)、n 329、noowner 728、err 0。2026-12-19 は y 1,268 / 3,073 |
-| 名前、mruby-core | 473 / 482 (無い 9 個の内訳は coverage.tsv) |
-| 名前、mruby の gem を含めた mruby 全体 | 1,067 / 1,370 (78%) |
-| 名前、PicoRuby の gem と gem の付かない物 | 951 / 1,705 (56%) |
+| 名前 (host の 3,075 行) | y 2,363 (77%)、n 153、noowner 559、err 0。2026-12-19 は y 1,268 / 3,073 |
+| 名前、mruby-core | 482 / 482 |
+| 名前、mruby の gem を含めた mruby 全体 | 1,142 / 1,389 (82%)。無い 247 は全部 mruby-io、mruby-dir、mruby-eval の行 |
+| 名前、PicoRuby の gem と gem の付かない物 | 1,221 / 1,686 (72%) |
 
-測り直しは 3,075 行を 160 行ずつに分け、別の process の参照 v2 で並べて引く (4 core で 17m17s、ほかの検査と同時に走らせた時の時間)。分ける前は 1 本の process で、10 分を超えても終わらなかった。
+測り直しは 3,075 行を 160 行ずつに分け、別の process の参照 v2 で並べて引く (4 core で 6m20s)。分ける前は 1 本の process で、10 分を超えても終わらなかった。
 
 test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*/test`、70 dir) は、accept に入っているのは mruby-task の 3 file と、下の「段 2 の測定」の 14 file だけ。
 
@@ -48,12 +48,9 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 | gem | 数 | メモ |
 |---|---|---|
 | mruby-io、mruby-dir | 3 / 199、0 / 41 | 板の IO は D150。file system は D106 |
-| mruby-method | 0 / 35 | 測った時は像に無い。下の 35. で写した |
-| mruby-binding | 0 / 12 | 測った時は像に無い。下の 36. で写した |
 | mruby-eval | 0 / 3 | D30 (下の 3.) |
-| mruby-metaprog、mruby-string-ext、mruby-object-ext | 34 / 36、62 / 63、8 / 9 | 残りは coverage.tsv の `n` の行 |
 
-像に入れた残りの gem (math、enum-ext、enumerator、enum-lazy、fiber、kernel-ext、random、data、errno、objectspace、numeric-ext、array-ext、hash-ext、proc-ext、sprintf、pack、encoding、task) は、名前が全部ある。
+像に入れた残りの gem (metaprog、string-ext、object-ext、method、binding、math、enum-ext、enumerator、enum-lazy、fiber、kernel-ext、random、data、errno、objectspace、numeric-ext、array-ext、hash-ext、proc-ext、sprintf、pack、encoding、task) は、名前が全部ある。
 
 ## 2. accept の範囲外 (167 assert) の内訳
 
