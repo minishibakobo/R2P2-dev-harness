@@ -95,6 +95,12 @@ class FpgaV2RefNativeTest < Minitest::Test
     end
   end
 
+  # Ref の前に置く module が覆うのは run と boot だけ (道具の method が Ref の同じ名前の method を覆うと、CRuby の道だけが壊れる)
+  def test_only_run_and_boot_are_wrapped
+    front = FpgaV2::Ref.ancestors.take_while { |m| m != FpgaV2::Ref }
+    assert_equal %i[boot run], front.flat_map { |m| m.instance_methods(false) + m.private_instance_methods(false) }.sort
+  end
+
   # ref.rb が literal で書く値は layout.rb の値と同じ
   def test_literals_match_the_layout
     eq = 4 # mruby.h の MRB_BOP_EQ

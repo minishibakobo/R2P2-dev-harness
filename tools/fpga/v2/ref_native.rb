@@ -55,7 +55,7 @@ module FpgaV2
         return nil unless ref.instance_of?(Ref)
         return missing unless spinel?
 
-        mods = ref.singleton_class.ancestors.take_while { |m| m != Native } - [ref.singleton_class, Layout]
+        mods = ref.singleton_class.ancestors.take_while { |m| m != RunNative } - [ref.singleton_class, Layout]
         names = mods.map { |m| m.name.to_s.split("::").last.to_s.to_sym }
         VARIANTS.key?(names) ? build(names.first, *VARIANTS[names]) : nil
       end
@@ -129,8 +129,8 @@ module FpgaV2
       end
     end
 
-    # Ref の前に置く: native で走らせられるなら走らせる
-    module Native
+    # Ref の前に置く: native で走らせられるなら走らせる。Native とは別の module にする (Native の道具の名前が Ref の method を覆わないように)
+    module RunNative
       def run
         program = Native.program(self) or return super
         Native.call(self, program, "run")
@@ -143,6 +143,6 @@ module FpgaV2
         self
       end
     end
-    prepend Native
+    prepend RunNative
   end
 end
