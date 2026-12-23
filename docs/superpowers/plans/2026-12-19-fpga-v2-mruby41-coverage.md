@@ -370,6 +370,11 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - gem_accept: 47 class、範囲内 655 が全部 host と同じ (7 分 6 秒)
    - fuzz[100,1]: 100/100 (1 分 30 秒)。stress[inc]: 15 本全部 ok (13 分 25 秒)
    - `tools/fpga/v2/*_test.rb`: 15 本全部通った (gc 15 分 28 秒、ref 6 分 33 秒、math 5 分 16 秒、softfloat 3 分 5 秒、stack 2 分 39 秒)
+44. D143 (時間切れでしか譲らない task) をなくした (2026-12-23、cloud)
+   - 原因: 参照の板の時刻は全 task が待つ時だけ進み (D100)、回り続ける task があると止まった。host の板のモデル (`posix-board-clock.patch`) は、走る bytecode にも 16 命令で 1µs を与えている
+   - 直し: 参照も、firmware でない命令 64,000 個 (4 ms) ごとに 1 tick 進め、命令の切れ目で firmware の `__fpga_task_irq` を呼ぶ (`Ref#clock`、`Board#tick`)。task の firmware は変えていない (`mrb_tick` の写しは timeslice を前から数えていた)
+   - mruby-task の task.rb: 範囲内 77 (76 → 77) が全部 host と同じ (146.2 秒、accept の全体で 3 分 3 秒)
+   - 比べるプログラム `task_slice.rb` を足した: 計算だけの task への `Task#raise` と、計算だけの 2 つの task が交互に切り替わる並び。ref_test 27 本が合格 (6 分 15 秒)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

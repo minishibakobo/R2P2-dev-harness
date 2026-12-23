@@ -1,5 +1,5 @@
 # firmware: mruby-task (mrbgems/mruby-task/src/task.c) の sleep_ms と scheduler (task の context の切り替え、execute_task、mrb_tick、
-# task_run_body、mrb_task_run) と、FPGA の HAL (ports/posix/task_hal.c の形を板のモデルの mmio で、D102)。時刻は全 task が待つ時だけ進む (D100)。
+# task_run_body、mrb_task_run) と、FPGA の HAL (ports/posix/task_hal.c の形を板のモデルの mmio で、D102)。時刻は全 task が待つ時と、走る命令で進む (D100)。
 # task の状態は mrb_state.task (layout.rb の IMG_task_*)、task の構造体は layout.rb の TK_* (c は中の mrb_context、CTX_*)。
 # Task の Ruby の API (Task の物、Task::Queue、Task#raise、GC.scheduler_driven) はこの file の後ろ
 module Kernel

@@ -57,7 +57,6 @@ task	a slice of reductions ends at the same place every time	D142
 task	a task spinning inside a fiber gives way when its slice ends	D142
 task	a task that asked for Fiber.current gives way when its slice ends	D142
 task	a task that only calls methods gives way when its slice ends	D142
-task	Task#raise reaches a task that only computes	D143
 string-ext-string	String character patterns handle long offsets and receiver aliases	D116
 array-ext-array	Array set operations keep keys reachable from #hash alive	D116
 array-ext-array	Array set operations keep their results out of reach of ObjectSpace	D116
