@@ -222,6 +222,7 @@ class Object
       unless __fpga_ld8(t + 5) == 0 # L:TK_STATUS L:TASK_STATUS_DORMANT
         __fpga_st8(t + 5, 0) # L:TK_STATUS L:TASK_STATUS_DORMANT
         __fpga_task_q_insert(t)
+        __fpga_task_trim_context(t + 72) # L:TK_C (D140)
       end
       return true
     end
@@ -267,6 +268,36 @@ class Object
     __fpga_st32(cibase + 16, stbase) # L:CI_STACK
     __fpga_st32(cibase + 20, __fpga_ld32(__fpga_ld32(pr + 8) + 8)) # L:CI_PC L:P_BODY L:I_ISEQ proc->body.irep->iseq
     __fpga_st32(c + 28, 0) # L:CTX_STATUS L:TASK_CREATED
+  end
+
+  # 止まった task の context の余り (STACK_RESERVE、CI_RESERVE) をその場で返す。終わった task は GC に登録されたまま dormant の queue に残るので、
+  # 余りを持たせておくと task 1 つごとに約 11 KB が戻らない。使っている所 (今の ci のフレームの終わりまで) は残す。
+  # もう一度走らせる道は mrb_task_reset_context だけで、そこで取り直す。今走っている context (自分を止めた時) は、execute_task が戻った後で返す
+  # C: none (D140)
+  def __fpga_task_trim_context(c)
+    stbase = __fpga_ld32(c + 4) # L:CTX_STBASE
+    cibase = __fpga_ld32(c + 16) # L:CTX_CIBASE
+    ci = __fpga_ld32(c + 12) # L:CTX_CI
+    return nil if stbase == 0 || cibase == 0 || ci == 0
+    x = __fpga_image(0) # L:IMG_c
+    while x > 0
+      return nil if x == c
+      x = __fpga_ld32(x + 0) # L:CTX_PREV
+    end
+    n = __fpga_shr(__fpga_ld32(c + 20) - cibase, 6) # L:CTX_CIEND (CI_SIZE の 64 は 6 bit)
+    keep = __fpga_shr(ci - cibase, 6) + 1
+    return nil if n <= 48 || keep > 48 # L:CI_RESERVE L:CI_RESERVE もう返した context か、深い所で止まった context
+    keep = 4 if keep < 4 # L:TASK_CI_INIT_SIZE
+    size = __fpga_shr(__fpga_ld32(c + 8) - stbase, 4) - 512 # L:CTX_STEND L:STACK_RESERVE (VALUE の 16 バイトは 4 bit)
+    top = __fpga_shr(__fpga_ld32(ci + 16) - stbase, 4) + __fpga_ci_nregs(ci) # L:CI_STACK
+    size = top if size < top
+    __fpga_basic_alloc_func(cibase, keep * 64) # L:CI_SIZE 縮めるだけなので番地は変わらない
+    __fpga_st32(c + 20, cibase + keep * 64) # L:CTX_CIEND L:CI_SIZE
+    if stbase + size * 16 < __fpga_ld32(c + 8) # L:VALUE L:CTX_STEND
+      __fpga_basic_alloc_func(stbase, size * 16) # L:VALUE
+      __fpga_st32(c + 8, stbase + size * 16) # L:CTX_STEND L:VALUE
+    end
+    nil
   end
 
   # C: mrbgems/mruby-task/src/task.c task_create_common
@@ -379,6 +410,7 @@ class Object
       __fpga_task_q_delete(t)
       __fpga_st8(t + 5, 0) # L:TK_STATUS L:TASK_STATUS_DORMANT
       __fpga_task_q_insert(t)
+      __fpga_task_trim_context(t + 72) # L:TK_C (D140)
       __fpga_wake_up_join_waiters(t)
     elsif __fpga_ld8(t + 5) == 3 # L:TK_STATUS L:TASK_STATUS_RUNNING
       __fpga_st8(t + 5, 2) # L:TK_STATUS L:TASK_STATUS_READY
@@ -954,6 +986,7 @@ class Object
     __fpga_st8(t + 5, 0) # L:TK_STATUS L:TASK_STATUS_DORMANT
     __fpga_st32(t + 72 + 28, 5) # L:TK_C L:CTX_STATUS L:TASK_STOPPED
     __fpga_task_q_insert(t)
+    __fpga_task_trim_context(t + 72) # L:TK_C (D140)
     __fpga_wake_up_join_waiters(t)
     __fpga_st32(1103 * 4, 1) if was_running # L:IMG_task_switching L:WORD
     nil
@@ -1011,6 +1044,12 @@ class Object
     __fpga_task_abandon_fibers(t)
     ci = __fpga_ld32(c + 16) # L:CTX_CIBASE
     __fpga_st32(c + 12, ci) # L:CTX_CI
+    n = __fpga_shr(__fpga_ld32(c + 20) - ci, 6) # L:CTX_CIEND (CI_SIZE の 64 は 6 bit)
+    if ci > 0 && n <= 48 # L:CI_RESERVE 止まった時に返した余りを取り直す (D140)。止まった context は mark しないので、ci の Proc は読まない
+      size = __fpga_shr(__fpga_ld32(c + 8) - __fpga_ld32(c + 4), 4) # L:CTX_STEND L:CTX_STBASE (VALUE の 16 バイトは 4 bit)
+      __fpga_op_stack_extend(c, size + 512, 4 + 48) # L:STACK_RESERVE L:TASK_CI_INIT_SIZE L:CI_RESERVE
+      ci = __fpga_ld32(c + 16) # L:CTX_CIBASE
+    end
     __fpga_st32(c + 28, 0) # L:CTX_STATUS L:TASK_CREATED
     if ci > 0
       e = __fpga_ci_env(ci) # mrb_vm_ci_target_class_set
