@@ -578,7 +578,8 @@ module FpgaV2
       idx = arena_idx
       @arena_max = idx if idx > @arena_max
       raise Error, "arena_idx #{idx} < ai #{@ai}" if idx < @ai && !@f.fw # 像の外の命令の切れ目の不変条件 (S6-3)
-      @f.pc = @pc_next unless @jumped
+      # @f.pc = @pc_next を開いたもの。w32 を通さない (gc_check.rb は w32 で、GC が枠に FREE を書く所を見張る。pc の下の byte と取り違えない)
+      @m.set_value(:U32, @f.addr + CI_PC, @f.iseq + @pc_next) unless @jumped
       @jumped = false
     end
 
