@@ -42,6 +42,7 @@ class Object
   # cur (8 バイトの領域) の番地から irep の lv を1つ読み (子も)、cur を進める
   # C: src/load.c read_lv_record
   def __fpga_read_lv_record(cur, irep, syms, syms_len)
+    __fpga_stack_reserve # 入れ子の irep の数だけ再帰する (C は C のスタックで)
     bin = __fpga_ld32(cur)
     nlocals = __fpga_u16(irep + 0) # L:I_NLOCALS
     __fpga_halt if nlocals == 0 # MRB_DUMP_GENERAL_FAILURE

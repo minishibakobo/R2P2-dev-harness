@@ -15,8 +15,8 @@ module FpgaV2
     class Error < StandardError; end
 
     # 参照の記憶の大きさ (像と pool)。板の記憶は回路の形を決める時に決める (Chromatic の計画)。装置の番地 (MMIO_BASE、64 MB) より下。
-    # accept の一番大きい file (mruby-task の test) が 32 MB に入るかは、task の stack を伸ばす形 (D140) にした後の数で決め直す
-    MEM_SIZE = 48 * 1024 * 1024
+    # ヒープの used は accept の一番大きい file (range) の終わりで 2.0 MB (2026-12-23)
+    MEM_SIZE = 32 * 1024 * 1024
     SYM_CAPA = 65_536
     STACK_VALUES = 65_536 # VM のスタック (値の並び)
     CI_FRAMES = 4096 # mrb_context の ci の並びの数 (1 つは layout.rb の CI_SIZE バイト)

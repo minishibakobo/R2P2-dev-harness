@@ -1,4 +1,5 @@
 require_relative "../test_helper"
+require "prism"
 require_relative "build"
 
 # firmware (fpga/firmware/*.rb) の決まりを確かめる
@@ -51,6 +52,38 @@ class FpgaV2FirmwareTest < Minitest::Test
     skip_without_mrbc!
     require_relative "annotations"
     assert_equal [], FpgaV2::Annotations.check_alloc_ops
+  end
+
+  # 自分へ戻る helper は、一段ごとに context の余りを戻す (D140)。戻さないのは、深さが入力によらない物だけ
+  BOUNDED_RECURSION = {
+    __fpga_gc_mark: "印を付けた物のクラスへ 1 段",
+    __fpga_raise: "GC と例外の道。確保に失敗した時の例外は用意済みの物を投げて、戻らない",
+    __fpga_mt_grow: "広げた表へ入れ直すのは 1 回",
+    __fpga_ht_set_as_ar: "ht から ar へ 1 段",
+    __fpga_singleton_class_clone: "特異クラスの段の数",
+    __fpga_obj_dup: "クラスの写しは特異クラスへ 1 段"
+  }.freeze
+
+  def test_recursive_helpers_restore_the_stack_reserve
+    calls = Hash.new { |h, k| h[k] = [] }
+    walk = lambda do |n, d|
+      d = n.name if n.is_a?(Prism::DefNode)
+      calls[d] << n.name if d && n.is_a?(Prism::CallNode)
+      n.compact_child_nodes.each { |c| walk.(c, d) }
+    end
+    Dir[File.join(FpgaV2::Build::ROOT, "fpga/firmware/*.rb")].each { |f| walk.(Prism.parse_file(f).value, nil) }
+    graph = calls.select { |k, v| k.start_with?("__fpga_") && !v.include?(:__fpga_stack_reserve) }.transform_values(&:uniq)
+    reach = graph.to_h do |k, v|
+      seen = {}
+      todo = v.dup
+      while (n = todo.pop)
+        todo.concat(graph[n]) if graph.key?(n) && !seen[n] && (seen[n] = true)
+      end
+      [k, seen]
+    end
+    loops = graph.keys.select { |k| reach[k][k] }.group_by { |k| reach[k].keys.select { |n| reach[n][k] }.sort }.keys
+    assert_empty loops.reject { |c| c.any? { |n| BOUNDED_RECURSION.key?(n) } }
+    assert_empty BOUNDED_RECURSION.keys - loops.flatten
   end
 
   # 計画 S6 §3.5: GC の関所の表 (C の関数が辿って使う GC の API を firmware も使うか) は、commit したものが今の firmware と C から作ったものと同じ

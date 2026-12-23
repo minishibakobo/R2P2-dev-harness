@@ -717,6 +717,7 @@ class Object
   # 節 n が合う文字の数の最大 (RX_LEN_CAP で頭打ち)。上限が無ければ *unbounded (ub は 1 語の番地) に 1
   # C: picoruby-regexp/lib/regex_engine.c max_len
   def __fpga_rx_max_len(p, n, ub)
+    __fpga_stack_reserve # 入れ子の分だけ再帰する (C は C のスタックで)
     acc = 0
     best = 0
     alt = false
@@ -763,6 +764,7 @@ class Object
 
   # C: picoruby-regexp/lib/regex_engine.c starts_with_bol
   def __fpga_rx_starts_with_bol(p, n)
+    __fpga_stack_reserve # 入れ子の分だけ再帰する (C は C のスタックで)
     while true
       nd = __fpga_rx_nd(p, n)
       t = __fpga_ld32(nd)
@@ -1449,6 +1451,7 @@ class Object
 
   # C: picoruby-regexp/lib/regex_engine.c parse_alt
   def __fpga_rx_parse_alt(p, depth)
+    __fpga_stack_reserve # 入れ子の分だけ再帰する (C は C のスタックで)
     if depth > 64
       __fpga_rx_perr(p, 36) # "groups nested too deep"
       return 0
@@ -1532,6 +1535,7 @@ class Object
 
   # C: picoruby-regexp/lib/regex_engine.c emits_nothing
   def __fpga_rx_emits_nothing(p, n)
+    __fpga_stack_reserve # 入れ子の分だけ再帰する (C は C のスタックで)
     while true
       nd = __fpga_rx_nd(p, n)
       t = __fpga_ld32(nd)
@@ -1554,6 +1558,7 @@ class Object
 
   # C: picoruby-regexp/lib/regex_engine.c gen
   def __fpga_rx_gen(g, p, n)
+    __fpga_stack_reserve # 入れ子の分だけ再帰する (C は C のスタックで)
     return if __fpga_ld32(g + 12) > 0
     d = __fpga_ld32(g + 16) + 1
     __fpga_st32(g + 16, d)
@@ -2056,6 +2061,7 @@ class Object
   # 走り 1 つ (本体か lookaround の下の走り)。vm の構造体は __fpga_rx_exec_at が深さごとに用意したもの
   # C: picoruby-regexp/lib/regex_engine.c run
   def __fpga_rx_run(sh, depth, pc0, start, end_at, anchored, init, out, first_only)
+    __fpga_stack_reserve # 入れ子の分だけ再帰する (C は C のスタックで)
     vm = __fpga_ld32(sh + 48 + 4 * depth) # rx_vm vm (D84: exec の時に深さごとに)
     ninst = __fpga_ld32(sh + 8)
     nsave = __fpga_ld32(sh + 12)
@@ -2261,6 +2267,7 @@ class Object
   # 1 回の試み: 1 は MATCH、0 は全部戻した、-1 は誤り
   # C: picoruby-regexp/lib/regex_engine.c bt_match
   def __fpga_rx_bt_match(bt, depth, pc, pos, end_at)
+    __fpga_stack_reserve # 入れ子の分だけ再帰する (C は C のスタックで)
     sh = __fpga_ld32(bt)
     code = __fpga_ld32(sh)
     len = __fpga_ld32(sh + 28)
