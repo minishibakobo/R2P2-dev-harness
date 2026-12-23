@@ -427,6 +427,11 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 直し: 止まった時に余りをその場で返し (`__fpga_task_trim_context`)、`mrb_task_reset_context` で取り直す。`task` のヒープの使用量は 2,445,632 → 1,016,256 バイト。普通と小さいヒープの両方で 110 / 110
    - 比べるプログラム `task_dormant.rb` (最後まで走る、浅い所と深い所で止められる、自分を止める、例外、fiber の中で止まる) は、stack を毎回移す形 (3,520 回) でも host と同じ
    - array-ext の `... keep keys reachable from #hash alive` は、単独では小さいヒープで通り (3.2 億命令)、file 全体の中では足りない。48. で外したのは早すぎたので `scope_small.tsv` に戻した。足りなくなった時、full GC の後で 1,767,704 バイトが生きていて、空き 374,128 バイトは 1,345 個に割れ、一番大きい空きは 65,544 バイト。`intersection` の集合の表 (`ary_memb` の khash) が取れない
+51. 全数 (2026-12-23、cloud、46. から 50. までの b9f80cf、YJIT)
+   - accept: 範囲内 1,876 が全部 host と同じ (36.3 億命令、47 分 42 秒)。小さいヒープ: 1,870 / 1,876 (35.2 億命令、46 分 4 秒)。違う 6 件は `scope_small.tsv` の 6 行
+   - gem_accept 655 / 655 (7 分 26 秒)、fuzz 100 / 100 (1 分 22 秒)、stress[inc] は起動と 20 本が全部通る (26 分 5 秒、`FPGA_JOBS=2` で test の列と並べた)
+   - test: gc 17 分 20 秒、ref 7 分 10 秒、stack 6 分 32 秒、math 5 分 15 秒、softfloat 2 分 44 秒、estalloc 1 分 14 秒、ほかは 30 秒以内
+   - 落ちたのは ref_test と stack_test の 1 件ずつで、どちらも test が古かった。終わった task の context の大きさを見て「余りがある」「深い分だけ伸びた」と確かめていたが、50. で終わった task は余りを返す。ref_test は、終わった task が C の大きさに戻ることと、suspend した task が余りを持つことを見る。stack_test は走っている間の最大を測る。直した 3 件だけを回して通した (1 分 40 秒と 32 秒)。firmware は b9f80cf から変えていない
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
