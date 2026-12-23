@@ -2,7 +2,7 @@
 # ref の mmio (layout.rb の MMIO_*) を受ける GPIO とタイマーと tick の割り込み。host の fpga の VM は同じモデルを
 # firmware-patches/posix-board-{clock,gpio}.patch で持つ (両方を変える時は一緒に)。
 #
-# - 時刻は tick (TASK_TICK_UNIT ms) の数。WFI の書き込み (全 task が待つ時) だけ 1 tick 進む (D100)
+# - 時刻は tick (TASK_TICK_UNIT ms) の数。WFI の書き込み (全 task が待つ時) と、走った mruby の命令 INSNS_PER_TICK 個ごとに 1 tick 進む (D100)
 # - ピンの値が変わると (時刻 ms, pin, 値) を列に足す。上限 (until_ms) を超える tick へ進む所で Ref::Halt を上げて止める
 require_relative "layout"
 
@@ -14,6 +14,9 @@ module FpgaV2
     # LED のピン (V4 で PERIDOT-Air の USER_LED[0] (PIN_105) に当てる。それまでは I/O 0〜27 の次)
     LED_PIN = 28
     MASK = (1 << GPIO_PINS) - 1
+    # 走る bytecode の時間: 16 命令で 1µs (posix-board-clock.patch の BOARD_INSNS_PER_US と同じ)
+    INSNS_PER_US = 16
+    INSNS_PER_TICK = INSNS_PER_US * 1000 * TASK_TICK_UNIT
 
     attr_reader :events, :ticks
 
@@ -55,10 +58,18 @@ module FpgaV2
       when MMIO_GPIO_DIR then pins { @dir = v & MASK }
       when MMIO_GPIO_PULL_UP then pins { @pull_up = v & MASK }
       when MMIO_GPIO_PULL_DOWN then pins { @pull_down = v & MASK }
-      when MMIO_WFI then wfi
+      when MMIO_WFI then tick
       when MMIO_IRQ then @irq &= ~v
       else raise Error, format("mmio write of 0x%08x", a)
       end
+    end
+
+    # 次の tick まで時刻を進め、tick の割り込みを立てる: 割り込みを待つ時 (WFI) と、命令が INSNS_PER_TICK 個走った時 (Ref#clock)
+    def tick
+      raise Ref::Halt if @until_ms && (@ticks + 1) * TASK_TICK_UNIT > @until_ms
+
+      @ticks += 1
+      @irq |= MMIO_IRQ_TICK
     end
 
     private
@@ -77,14 +88,6 @@ module FpgaV2
       yield
       after = levels
       GPIO_PINS.times { |pin| @events << [ms, pin, (after >> pin) & 1] if ((before ^ after) >> pin).allbits?(1) }
-    end
-
-    # 割り込みを待つ: 次の tick まで時刻を進め、tick の割り込みを立てる
-    def wfi
-      raise Ref::Halt if @until_ms && (@ticks + 1) * TASK_TICK_UNIT > @until_ms
-
-      @ticks += 1
-      @irq |= MMIO_IRQ_TICK
     end
   end
 end

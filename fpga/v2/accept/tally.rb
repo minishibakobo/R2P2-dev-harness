@@ -17,9 +17,9 @@ $t_budget = [
   "unpack(\"U\") over every lead byte"
 ]
 
-# 本文を host でも参照でも走らせない assert (結果は "NoRun")。名前は scope.tsv の D142 と D143 の行と同じ (accept_test が確かめる)。
+# 本文を host でも参照でも走らせない assert (結果は "NoRun")。名前は scope.tsv の D142 の行と同じ (accept_test が確かめる)。
 # D142: mruby-task の test の C の helper (TaskTest、host の build にも無い) を使う。途中で落ちた
-# assert が queue に残した task で、後の Task.run が戻らなくなる。D143: 時間切れ (timeslice) でしか譲らない task を待つ (D100)
+# assert が queue に残した task で、後の Task.run が戻らなくなる
 $t_norun = [
   "join inside a block called from C fails instead of running on",
   "join of a finished task inside a block called from C returns its value",
@@ -53,8 +53,7 @@ $t_norun = [
   "a slice of reductions ends at the same place every time",
   "a task spinning inside a fiber gives way when its slice ends",
   "a task that asked for Fiber.current gives way when its slice ends",
-  "a task that only calls methods gives way when its slice ends",
-  "Task#raise reaches a task that only computes"
+  "a task that only calls methods gives way when its slice ends"
 ]
 
 alias __t_assert assert

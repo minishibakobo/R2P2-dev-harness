@@ -150,6 +150,7 @@ module FpgaV2
       @entry = h.(:fw_entry)
       @object = h.(:object_class)
       @f = nil
+      @run_insns = 0 # 前の tick から走った、firmware でない命令の数 (板の timer、clock)
       @ai = 0 # 今の活性化の ai (mrb_vm_exec の C の局所変数、記憶の正本は SKIP のフレームの CI_AI、D82)
       return if h.(:gc_stress_programs).zero? && !gc_check
 
@@ -162,7 +163,7 @@ module FpgaV2
     # @dcache は命令のデコードの cache (回路の命令 cache に当たる記憶の写し。fetch が使う前に記憶のバイト列と比べるので、書き込みで外れる)
     CRUBY_STATE = %i[
       @m @max @steps @console @stats @cache @heap_start @ctx @stbase @stend @ciend @core @prims @main @entry @object @f
-      @sym_ids @dcache @pc_next @jumped @board @ai @fpga_syms
+      @sym_ids @dcache @pc_next @jumped @board @ai @fpga_syms @run_insns
     ].freeze
 
     # 起動の像を写した記憶 (IO::Buffer は CRuby 3.3 で experimental の警告を出すので、作る間だけ黙らせる)
@@ -361,8 +362,24 @@ module FpgaV2
       @dcache[addr] = [base, whole ? @m.get_value(:U64, addr) >> shift : -1, shift, i, HW_OPS.include?(i.name)]
     end
 
+    # 走る命令の時間 (D100): firmware でない命令 Board::INSNS_PER_TICK 個ごとに板の時刻を 1 tick 進め、tick の割り込みを今の命令の手前で受ける。
+    # firmware の命令は C の関数の中に当たり、数えない (host の code fetch hook も bytecode だけを数える)。割り込みは firmware のフレームの
+    # 間は待つ (C の mrb_task_disable_irq の間に当たる)。戻った後にもう一度読む今の命令は数えてあるので -1 から
+    def clock
+      @run_insns += 1
+      return if @run_insns < Board::INSNS_PER_TICK
+
+      @run_insns = -1
+      @stats[:clock_tick] += 1
+      board.tick
+      @pc_next = @f.pc
+      trap_call("__fpga_task_irq", [])
+      @jumped = false
+    end
+
     def step
       @steps += 1
+      clock unless @f.fw
       e = fetch
       i = e[3]
       @pc_next = i.next_pc
