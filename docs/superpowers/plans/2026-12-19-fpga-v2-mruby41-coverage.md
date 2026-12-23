@@ -57,8 +57,8 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 | 範囲外 | 数 | 本当の理由 | 扱い |
 |---|---|---|---|
 | D32 (backtick) | 2 | syntax.rb の `External command execution.` と codegen.rb の `register window of calls (#3783)`。ほかの syntax.rb の assert は範囲に戻した | backtick は板に無い |
-| D142 (TaskTest を使う task.rb) | 0 | TaskTest は mruby-task の test の C | helper を host と参照の両方に用意してなくした (47.) |
-| D31 (mruby-test の C の helper) | 4 | C の macro、NOFREE の文字列、共有の配列、足した region を直接見る assert | firmware に同じ物が無いので外したまま。ほかは helper を用意してなくした (47.) |
+| D142 (TaskTest を使う task.rb) | 0 | TaskTest は mruby-task の test の C | helper を host と参照の両方に用意してなくした (48.) |
+| D31 (mruby-test の C の helper) | 4 | C の macro、NOFREE の文字列、共有の配列、足した region を直接見る assert | firmware に同じ物が無いので外したまま。ほかは helper を用意してなくした (48.) |
 | D116 (命令の数の上限) | 5 | ref が遅い | `rake fpga:v2:accept_heavy` が 1 件ずつ host と比べる (45.) |
 | D35 (sub / gsub の `` \` `` と `\'`) | 0 | picoruby-regexp を写す前の違い | 範囲に戻した |
 | D188 (ヒープを使い切る) | 1 | 結果がヒープの残りの大きさで変わる | 外したまま (45.) |
@@ -97,7 +97,7 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 
 ### 判断が要らず、写して進めるもの
 
-- **test 専用の C の helper (D31、syntax.rb の TestNotImplement):** 板の機能ではなく比べるための道具なので、accept の側で用意した (47.)。
+- **test 専用の C の helper (D31、syntax.rb の TestNotImplement):** 板の機能ではなく比べるための道具なので、accept の側で用意した (48.)。
 - **D140 (task 1 つに固定の約 320 KB):** C は realloc で伸ばしているので、それを写して直す。板の RAM も減る。
 - **profile の違い (D21 の minor GC が無い、D33 の GC.stat の値):** 外している assert はほぼ無い。板の build 設定の違いとして残す。
 
@@ -408,6 +408,14 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 原因: `__fpga_bop_arm` が、演算子の再定義の印 (`mrb_state.bop_redefined`) を古い番号 (45) の語から読んでいた (2026-12-18 の 2f654f9 から)。関係の無い語の bit が印になり、起動の直後から `/`、`==`、`<`、`<=`、`>` が再定義済みの扱いだった。結果は変わらないので、出力を比べる検査では見えなかった
    - 直した後、起動の後の印は 0。`task_slice` は 888 万 → 228 万命令、stack を毎回移す検査は 2 億で終わらない → 247 万命令
    - `firmware_test` に、像の見出しの番号と `L:IMG_` の注釈が食い違う行を構文木で探す検査を足した。直す前の 2 行だけが掛かり、ほかには無かった
+48. mruby の test の C の helper を host と参照の両方に用意した (D142 をなくし、D31 は 4 件だけ残した。2026-12-23、cloud)
+   - 作り: docs/fpga-v2-accept-method.md の「test の C の helper」。`scope.tsv` の行は 58 → 12
+   - 見つかった firmware の違いと直し:
+     - 物の特異クラスに、その特異クラスを作っていなかった (`prepare_singleton_class`)。物の特異クラスから元のクラスの特異メソッドに届かなかった。比べるプログラム `singleton_meta.rb`
+     - prepend したクラスの `method_defined?(名前, false)`、`mrb_vformat` の `\` のエスケープ、`**nil` のメソッドにキーワードを渡した時の文 (`no keywords accepted`)
+     - C の API の scheduler の hook、同期の実行、実装の無いメソッドの印 (`mrb_notimplement_m`)
+   - オブジェクトの iv の表を 8 行でなく 4 行から始めた (C は 2 行、D06)。1 つあたり 80 バイト減り、array-ext の `... keep keys reachable from #hash alive` が小さいヒープで通った。`scope_small.tsv` から外した
+   - syntax.rb は TestNotImplement の NameError で 2346 行から後が走っていなかった。今は全部走る
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

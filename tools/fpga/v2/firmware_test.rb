@@ -55,7 +55,7 @@ class FpgaV2FirmwareTest < Minitest::Test
   # (bop_redefined を古い番号で読み、整数の比較が全部メソッドの呼び出しになっていた、2026-12-23)
   def test_every_image_word_on_a_labelled_line_is_the_labelled_field
     sizes = FpgaV2::Layout::IMG_FIELDS.to_h
-    bad = FpgaV2::Build.firmware_sources.flat_map do |f|
+    bad = [*FpgaV2::Build.firmware_sources, FpgaV2::Build::HELPERS].flat_map do |f|
       src = File.read(f, encoding: "UTF-8")
       lines = src.lines
       v = ImageWords.new
