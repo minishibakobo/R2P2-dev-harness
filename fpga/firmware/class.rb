@@ -859,11 +859,11 @@ class Object
   # 今の値が C の関数 (像の中の firmware の def) なら記録して bit を下ろす
   # C: src/class.c bop_arm
   def __fpga_bop_arm(slot)
-    __fpga_st32(1095 * 4, __fpga_or(__fpga_ld32(45 * 4), __fpga_shl(1, slot))) # L:IMG_bop_redefined L:WORD
+    __fpga_st32(1095 * 4, __fpga_or(__fpga_ld32(1095 * 4), __fpga_shl(1, slot))) # L:IMG_bop_redefined L:WORD
     e = __fpga_search(__fpga_bop_class(slot), __fpga_bop_mid(slot))
     return if e == 0 || __fpga_and(e, -4) >= __fpga_image(1085) # L:IMG_heap_start MRB_METHOD_UNDEF_P、MRB_METHOD_FUNC_P でない
     __fpga_st32(__fpga_image(1096) + slot * 4, e) # L:IMG_bop_builtin L:WORD
-    __fpga_st32(1095 * 4, __fpga_and(__fpga_ld32(45 * 4), 4294967295 - __fpga_shl(1, slot))) # L:IMG_bop_redefined L:WORD
+    __fpga_st32(1095 * 4, __fpga_and(__fpga_ld32(1095 * 4), 4294967295 - __fpga_shl(1, slot))) # L:IMG_bop_redefined L:WORD
   end
 
   # C: src/class.c bop_refresh

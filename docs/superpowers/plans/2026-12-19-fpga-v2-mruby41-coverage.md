@@ -393,6 +393,20 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 
    - kernel の 1 件はヒープを使い切る assert で、host でもヒープの大きさで結果が変わる (乖離表の D188)。参照の直しは要らない。5,000 本の列は host と同じ (9,069 万命令)。`string_chain.rb` には 1,000 本で入れた
    - test: firmware、accept、ref (27 本、14 分 41 秒)、gc (4 本、20 分 29 秒) が合格
+46. 全数 (2026-12-23、cloud、44. と 45. の 3bfb1db)。補助関数の開発の測定を同じ 4 core で並べて走らせたので、accept より後の時間は 43. より長い
+   - accept 全 85 file: 範囲内 1,794 が全部 host と同じ (38 億命令、38 分 29 秒)
+   - 小さいヒープ: 1,794 のうち 1,788 が同じ (65 分 40 秒)。**2 件が表に無い違い**で、どちらも NoMemoryError。`scope_small.tsv` に足した (残り 6 行)
+     - string-ext の `String character patterns handle long offsets and receiver aliases`: 65,535 個の範囲の配列が C と同じ形で 1 本 2 MB
+     - array-ext の `Array set operations keep keys reachable from #hash alive`: 4,096 個のオブジェクト。firmware の iv の表が 8 行から始まり、C の 2 行より大きい (D06)
+   - gem_accept: 47 class、範囲内 655 が全部 host と同じ (19 分 25 秒)。fuzz[100,1]: 100/100 (2 分 54 秒)
+   - stress[inc]: 17 本とも host と同じ。`string_chain` だけ **GC の数が足りず不合格** (55 分 38 秒)。作る間 GC を止めるプログラムだったので、止めない形に直した
+   - `tools/fpga/v2/*_test.rb`: 15 本のうち 14 本が合格 (gc 51 分 14 秒、ref 18 分 48 秒、math 12 分 20 秒、softfloat 6 分 43 秒、estalloc 2 分 50 秒)。
+     stack (27 分 22 秒) は `task_slice` の 1 本が **命令数の上限 2 億で不合格**。調べると firmware の不具合だった (47.)
+   - `string_chain` は、止めない形で stress[inc] に合格 (GC 9,083 回、確保 9,060 回)
+47. 整数の比較が全部メソッドの呼び出しになっていた (2026-12-23、cloud)
+   - 原因: `__fpga_bop_arm` が、演算子の再定義の印 (`mrb_state.bop_redefined`) を古い番号 (45) の語から読んでいた (2026-12-18 の 2f654f9 から)。関係の無い語の bit が印になり、起動の直後から `/`、`==`、`<`、`<=`、`>` が再定義済みの扱いだった。結果は変わらないので、出力を比べる検査では見えなかった
+   - 直した後、起動の後の印は 0。`task_slice` は 888 万 → 228 万命令、stack を毎回移す検査は 2 億で終わらない → 247 万命令
+   - `firmware_test` に、像の見出しの番号と `L:IMG_` の注釈が食い違う行を構文木で探す検査を足した。直す前の 2 行だけが掛かり、ほかには無かった
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
