@@ -1,54 +1,8 @@
 # 小さいヒープ (rake fpga:v2:accept[,0,small]、Image::SMALL_HEAP) で host と違ってよい範囲内の assert。file<TAB>assert の key<TAB>その時の ref の結果
-# 生きている物が pool に収まらず NoMemoryError になる所 (queue と task は task 1 つに stack が約 320 KB 要り、file の途中で止まる。
-# metaprog は assert を全部走らせた後、report.rb の task の stack が取れずに止まり、結果の行が出ない)。
+# 生きている物が pool に収まらず NoMemoryError になる所。
 # ここに無い範囲内の assert はどれも host と同じでなければならない。ここにあって host と同じになった行は rake が知らせるので外す
 # (決め方は docs/fpga-v2-accept-method.md)
 array	Array grown from an odd capacity stops at the length limit	Crash
 basicobject	super in a BasicObject method finds no method	Crash
-metaprog-metaprog	Kernel#send	Absent
-metaprog-metaprog	Kernel#instance_variable_defined?	Absent
-metaprog-metaprog	Kernel#instance_variable_get	Absent
-metaprog-metaprog	Kernel#instance_variable_set	Absent
-metaprog-metaprog	Kernel#instance_variables	Absent
-metaprog-metaprog	Kernel#methods	Absent
-metaprog-metaprog	Kernel#private_methods	Absent
-metaprog-metaprog	Kernel#protected_methods	Absent
-metaprog-metaprog	Kernel#public_methods	Absent
-metaprog-metaprog	Kernel#public_methods and #private_methods take the nearest definition	Absent
-metaprog-metaprog	Kernel#singleton_methods	Absent
-metaprog-metaprog	Kernel#global_variables	Absent
-metaprog-metaprog	Kernel#local_variables	Absent
-metaprog-metaprog	Kernel#define_singleton_method	Absent
-metaprog-metaprog	Kernel#singleton_class	Absent
-metaprog-metaprog	Module#class_variable_defined?	Absent
-metaprog-metaprog	Module#class_variable_get	Absent
-metaprog-metaprog	Module#class_variable_set	Absent
-metaprog-metaprog	Module#class_variables	Absent
-metaprog-metaprog	Module#const_source_location	Absent
-metaprog-metaprog	Module#constants	Absent
-metaprog-metaprog	Module#included_modules	Absent
-metaprog-metaprog	Module#instance_methods	Absent
-metaprog-metaprog	Module#public_instance_methods and #private_instance_methods take the nearest definition	Absent
-metaprog-metaprog	Module#instance_methods lists a method that is unimplemented here	Absent
-metaprog-metaprog	Module#prepend #instance_methods(false)	Absent
-metaprog-metaprog	Module#public_method_defined?, #private_method_defined?, #protected_method_defined?	Absent
-metaprog-metaprog	Module#remove_class_variable	Absent
-metaprog-metaprog	Module#remove_method	Absent
-metaprog-metaprog	Module.nesting	Absent
-metaprog-metaprog	Moduler#prepend + #instance_methods	Absent
-metaprog-metaprog	Module#prepend + #singleton_methods	Absent
-metaprog-metaprog	Module#prepend + #remove_method	Absent
-metaprog-metaprog	Module#prepend + #included_modules	Absent
-metaprog-metaprog	remove_method doesn't segfault if the passed in argument isn't a symbol	Absent
-metaprog-metaprog	alias_method and remove_method	Absent
-metaprog-metaprog	Object#public_send visibility	Absent
-metaprog-metaprog	Kernel#send and #public_send to method_missing pass keywords	Absent
-metaprog-metaprog	Module#remove_method on a module prepended to Integer restores the builtin operator	Absent
-metaprog-metaprog	Module.nesting from a method with a receiver	Absent
-metaprog-metaprog	Module#define_method - the visibility it takes from the scope	Absent
-metaprog-metaprog	Module#attr_* - the visibility they take from the scope	Absent
-metaprog-metaprog	Module#define_method - where a def in the block lands	Absent
-metaprog-metaprog	Module.nesting from a block given a class to run under	Absent
-metaprog-metaprog	Module.nesting and Module.constants from a method written in a block given a class	Absent
 range	Range#to_a with a Float end	Crash
 range	Range#to_a keeps the Integer objects it makes across minor GCs	Crash
