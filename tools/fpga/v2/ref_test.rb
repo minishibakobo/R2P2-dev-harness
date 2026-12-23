@@ -116,8 +116,27 @@ class FpgaV2RefTest < Minitest::Test
     assert_equal l::TASK_STOPPED, ref.r32(t + l::TK_C + l::CTX_STATUS)
     assert_equal 0, img.(:task_q_ready) + img.(:task_q_waiting)
     stbase = ref.r32(t + l::TK_C + l::CTX_STBASE)
-    assert_operator ref.r32(t + l::TK_C + l::CTX_STEND) - stbase, :>=, (l::TASK_STACK_INIT_SIZE + l::STACK_RESERVE) * l::VALUE # D140
+    # 止まった task は STACK_RESERVE と CI_RESERVE を返し、C と同じ大きさに戻る (D140)
+    assert_equal l::TASK_STACK_INIT_SIZE * l::VALUE, ref.r32(t + l::TK_C + l::CTX_STEND) - stbase
+    assert_equal l::TASK_CI_INIT_SIZE * l::CI_SIZE, ref.r32(t + l::TK_C + l::CTX_CIEND) - ref.r32(t + l::TK_C + l::CTX_CIBASE)
     assert_operator stbase, :>=, img.(:heap_start) # task の stack はヒープ (root の stack は像の固定の領域)
+  end
+
+  # まだ走る task (ここでは suspend した task) の context は、割り込みの余り STACK_RESERVE と CI_RESERVE を持つ (D140)
+  def test_suspended_task_keeps_the_stack_reserve
+    l = FpgaV2::Layout
+    src = "t = Task.new { sleep_ms 4; puts :never }\nsleep_ms 1\nt.suspend\nputs :done\n"
+    # suspend した task が残ると scheduler は待ち続けるので、puts の後の所で命令数を区切って止め、その時の像を見る
+    out, t, stack, ci = FpgaV2::Build.with_booted([FpgaV2::Build.compile_source(src)], max_steps: 25_000_000) do |ref|
+      assert_raises(FpgaV2::Ref::Error) { ref.run }
+      t = ref.r32(l::IMG.fetch(:task_q_suspended) * 4)
+      c = t + l::TK_C
+      [ref.console, t, ref.r32(c + l::CTX_STEND) - ref.r32(c + l::CTX_STBASE), ref.r32(c + l::CTX_CIEND) - ref.r32(c + l::CTX_CIBASE)]
+    end
+    assert_equal "done\n", out
+    refute_equal 0, t
+    assert_operator stack, :>=, (l::TASK_STACK_INIT_SIZE + l::STACK_RESERVE) * l::VALUE
+    assert_operator ci, :>=, (l::TASK_CI_INIT_SIZE + l::CI_RESERVE) * l::CI_SIZE
   end
 
   # 捕まらない例外は task の結果になり (vm.c の L_RAISE の cibase、exception_as_result)、scheduler の後に main が出す (picoruby.c の

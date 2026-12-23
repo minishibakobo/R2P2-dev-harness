@@ -138,15 +138,6 @@ accept の 85 file、gem の test の 47 class ほか、`fpga/v2/programs`、`fp
    `run` (命令の読み出しと振り分け、`step` が開かれている) が約 37% で、うち記憶の読み書き 15%。`exec` が約 20%、値の写し (`copyv`) が約 8%。
    Spinel の boxed の値の比較 (`sp_poly_eq_slow`、`sp_poly_user_cmp`) が約 4% 残っていて、次に削るならここ
 
-## 写しの session に戻すこと
-
-b9f80cf が止まった task の stack と ci の余りを返すようにしたので、余りが残っている前提の test が 2 件落ちる。
-26c3d80 そのまま (変更前の ref) でも同じ値で落ちるので、高速化とは別。test の持ち主の判断が要るので、この branch では直さない。
-
-- `ref_test.rb` の `test_program_runs_as_a_task_and_round_trips_through_the_scheduler`: 終わった task の stack が 9,216 バイト以上のはずが 1,024
-- `stack_test.rb` の `test_the_stack_of_a_task_grows_only_as_deep_as_the_calls`: 終わった task の ci が 348 より多いはずが 4
-
-## 次にすること
-
-- 写しの session の変更が main に入ったら main を取り込み、`rake fpga:setup` / `fpga:doctor` に Spinel を足す。Spinel が無い時に 1 度だけ知らせる
-- docs/spec.md §10 に、参照が native で走ることを書く
+7. (2026-12-23、cloud) main (54f3f18、写しの session の変更が PR #62 で入った物) を取り込んだ
+   - 5. で落ちていた test 2 件は main の直しで通る。`stack_test` の `PeakSize` は番地の名前だけ `At::ROOT_C` に合わせた。method を差し替えるので CRuby で走る
+   - Spinel が無い時に 1 度だけ知らせる。`fpga:doctor` に有無を出し、`fpga:setup` が Linux で build する (macOS は確かめていないので入れない。CI では省く)
