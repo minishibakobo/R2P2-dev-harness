@@ -367,7 +367,12 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      - 標本で測ると、命令の 72% が Hash の索引の iterator (C は C のスタックに置く `index_buckets_iter`) を引くたびに GC のヒープから確保する所だった
      - iterator をやめ、bucket の位置と段数を局所変数に置いた (D84)。metaprog は 5.92 → 1.57 億命令 (29 分 34 秒 → 7 分 15 秒)、hash は 4.50 → 3.92 億命令、hash-ext は 1.60 → 1.44 億命令。結果はどれも host と同じ
      - hash の残りの半分は、枠が尽きた時の full GC (C と同じ動き)
-   - 直しを入れた 67f2ec1 で、全数の二回目を回している
+43. 全数の二回目 (2026-12-23、cloud、42. の直しを入れた 67f2ec1)。20 本とも合格。途中で container が再起動したので、gem_accept から後は再開して回した
+   - accept 全 85 file: 範囲内 1,790 が全部 host と同じ (43 分 54 秒)
+   - 小さいヒープ: 1,790 のうち 1,786 が同じ (40 分 17 秒)。metaprog の 45 行も `scope_small.tsv` から外し、残りは 4 行 (array 1、basicobject 1、range 2)
+   - gem_accept: 47 class、範囲内 655 が全部 host と同じ (7 分 6 秒)
+   - fuzz[100,1]: 100/100 (1 分 30 秒)。stress[inc]: 15 本全部 ok (13 分 25 秒)
+   - `tools/fpga/v2/*_test.rb`: 15 本全部通った (gc 15 分 28 秒、ref 6 分 33 秒、math 5 分 16 秒、softfloat 3 分 5 秒、stack 2 分 39 秒)
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
