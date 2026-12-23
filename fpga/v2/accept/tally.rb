@@ -3,23 +3,20 @@
 # C: none (D31)
 $t_results = []
 
-# 参照 v2 の命令の数の上限 (accept.rb の max_steps) に収まらない assert (乖離表 D116)。host も参照も本文を走らせず、"Budget" とだけ記す。
+# 参照 v2 の命令の数の上限 (accept.rb の max_steps) に収まらない assert (乖離表 D116)。ここでは host も参照も本文を走らせず、"Budget" とだけ記す。
+# rake fpga:v2:accept_heavy が、$t_only に名前を 1 つ入れた .rb を先に読ませて、1 件ずつ走らせる (ほかの assert は飛ばして記さない)
 # 名前は scope.tsv の D116 の行と同じ (accept_test が確かめる)
 $t_budget = [
+  "unpack(\"U\") over every lead byte",
   "String#length over every lead byte",
-  "character indexing of a string already read as UTF-8",
-  "a long chain of Strings through instance variables survives GC",
   "Hash#replace keeps the entries of an old receiver alive",
   "GC.malloc_threshold - does not mark through stale realloc buffers",
-  "String character patterns handle long offsets and receiver aliases",
-  "Array set operations keep keys reachable from #hash alive",
-  "Array set operations keep their results out of reach of ObjectSpace",
-  "unpack(\"U\") over every lead byte"
+  "Array set operations keep their results out of reach of ObjectSpace"
 ]
 
-# 本文を host でも参照でも走らせない assert (結果は "NoRun")。名前は scope.tsv の D142 の行と同じ (accept_test が確かめる)。
+# 本文を host でも参照でも走らせない assert (結果は "NoRun")。名前は scope.tsv の D142 と D188 の行と同じ (accept_test が確かめる)。
 # D142: mruby-task の test の C の helper (TaskTest、host の build にも無い) を使う。途中で落ちた
-# assert が queue に残した task で、後の Task.run が戻らなくなる
+# assert が queue に残した task で、後の Task.run が戻らなくなる。D188: ヒープを使い切り、結果が残りの大きさで変わる
 $t_norun = [
   "join inside a block called from C fails instead of running on",
   "join of a finished task inside a block called from C returns its value",
@@ -53,7 +50,8 @@ $t_norun = [
   "a slice of reductions ends at the same place every time",
   "a task spinning inside a fiber gives way when its slice ends",
   "a task that asked for Fiber.current gives way when its slice ends",
-  "a task that only calls methods gives way when its slice ends"
+  "a task that only calls methods gives way when its slice ends",
+  "a long chain of Strings through instance variables survives GC"
 ]
 
 alias __t_assert assert
@@ -61,7 +59,9 @@ alias __t_assert assert
 def assert(str = "assert", iso = "", &block)
   return __t_assert(str, iso, &block) if $mrbtest_assert_idx && !$mrbtest_assert_idx.empty?
 
-  if $t_budget.include?(str)
+  if $t_only
+    return nil if str != $t_only
+  elsif $t_budget.include?(str)
     $t_results << ["Budget", str]
     return nil
   end

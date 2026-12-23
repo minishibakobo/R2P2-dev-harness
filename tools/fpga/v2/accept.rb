@@ -28,6 +28,8 @@ module FpgaV2
     # 小さいヒープ (Image::SMALL_HEAP) で host と違ってよい assert (file<TAB>key<TAB>その時の ref の結果)。
     # 範囲内でも、生きている物が pool に収まらない NoMemoryError で結果が変わる (docs/fpga-v2-accept-method.md)
     SCOPE_SMALL = File.join(ACCEPT_DIR, "scope_small.tsv")
+    # check_heavy の命令の数の上限 (止まらない時の番人)
+    HEAVY_MAX_STEPS = 10_000_000_000
     DEVIATIONS = File.join(ROOT, "docs", "fpga-v2-deviations.md")
 
     # 範囲外の理由 (乖離表の範囲の行) と、assert の本文に無ければならないもの
@@ -37,9 +39,9 @@ module FpgaV2
       "D32" => /`/,
       "D33" => /GC\.stat\b|GC\.(generational_mode|step_limit|interval_ratio|step_ratio)/,
       "D34" => /PIO|USB|BOOTSEL|CYW43|BLE/,
-      "D42" => /define_method\(:hash\)|def hash/,
-      "D116" => /0\.upto\(255\)|0\.upto\(20\) do \|k\||while i < 500000|100_000\.times|GC\.malloc_threshold = 1$|'a' \* 65534|n = 4096$|\[2, 20\]\.each do \|n\|/,
-      "D142" => /TaskTest/
+      "D116" => /0\.upto\(255\)|100_000\.times|GC\.malloc_threshold = 1$|\[2, 20\]\.each do \|n\|/,
+      "D142" => /TaskTest/,
+      "D188" => /while i < 500000/
     }.freeze
 
     Row = Struct.new(:key, :name, :host, :ref, :scope, keyword_init: true)
@@ -55,14 +57,15 @@ module FpgaV2
 
     def path(name) = GEM_TESTS.fetch(name) { File.join(TEST_DIR, "#{name}.rb") }
 
-    def files(name)
-      [File.join(ACCEPT_DIR, "shim.rb"), File.join(MRUBY_DIR, "test", "assert.rb"), File.join(ACCEPT_DIR, "tally.rb"),
+    # only: assert を 1 件だけ走らせる時の、$t_only に名前を入れた .rb (check_heavy)
+    def files(name, only: nil)
+      [File.join(ACCEPT_DIR, "shim.rb"), File.join(MRUBY_DIR, "test", "assert.rb"), *only, File.join(ACCEPT_DIR, "tally.rb"),
        path(name), File.join(ACCEPT_DIR, "report.rb")]
     end
 
     # host の出力 (report の Time: の行は時間で変わるので消す)
-    def host(name, picoruby:)
-      *libs, main = files(name)
+    def host(name, picoruby:, only: nil)
+      *libs, main = files(name, only: only)
       out, = Open3.capture2e("timeout", "120", picoruby, *libs.flat_map { |f| ["-r", f] }, main)
       out.b.lines.reject { |l| l.start_with?("   Time: ") }.join
     end
@@ -71,9 +74,9 @@ module FpgaV2
     # ROM の mrbc (mruby 4.1.1) が compile できない file は止まった理由に残し (assert は範囲内のまま、host と違う側に数える)、
     # 全体は止めない (test/t の shareable_constant.rb と syntax.rb、2026-12-16)
     # gc_stress: stress の N (D87、起動の後から)。heap_size: estalloc の pool (小さいヒープ、計画 S6 §9.3。nil は普通)
-    def ref(name, max_steps:, gc_stress: 0, heap_size: nil, gc_stress_incremental: false)
+    def ref(name, max_steps:, gc_stress: 0, heap_size: nil, gc_stress_incremental: false, only: nil)
       begin
-        progs = files(name).map { |f| Build.compile([f]) }
+        progs = files(name, only: only).map { |f| Build.compile([f]) }
       rescue Image::Error => e
         return ["", "#{e.class}: #{e.message.lines.first(3).join.strip}", { sec: 0, insn: 0, own: 0, trap: 0, heap: 0, gc: 0, stress_alloc: 0 }]
       end
@@ -205,6 +208,22 @@ module FpgaV2
         Row.new(key: key, name: n, host: res, ref: refs[key] || "Absent", scope: out_of_scope?(scope_rows, name, n))
       end
       Result.new(file: name, rows: rows, host_out: h, ref_out: r_out, ref_error: err, ref_stats: st)
+    end
+
+    # 命令の数の上限で accept が走らせない assert (scope.tsv の D116 の行)
+    def heavy = scope.select { |r| r[:code] == "D116" }
+
+    # D116 の assert を 1 件だけ host と参照 v2 で走らせて比べる。同じ file のほかの assert は飛ばす
+    def check_heavy(row, picoruby:, max_steps: HEAVY_MAX_STEPS)
+      Dir.mktmpdir do |dir|
+        only = File.join(dir, "only.rb")
+        File.write(only, "$t_only = #{row[:name].dump}\n")
+        h = host(row[:file], picoruby: picoruby, only: only)
+        r_out, err, st = ref(row[:file], max_steps: max_steps, only: only)
+        refs = parse(r_out).to_h { |k, _, res| [k, res] }
+        rows = parse(h).map { |key, n, res| Row.new(key: key, name: n, host: res, ref: refs[key] || "Absent", scope: false) }
+        Result.new(file: row[:file], rows: rows, host_out: h, ref_out: r_out, ref_error: err, ref_stats: st)
+      end
     end
   end
 end

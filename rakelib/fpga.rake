@@ -1034,6 +1034,23 @@ namespace :fpga do
       raise "#{v[:differ].size} assert(s) in scope differ from host#{heap ? " on the small heap (not in #{list})" : ''}"
     end
 
+    desc "Acceptance of the asserts too long for fpga:v2:accept (D116 in scope.tsv), one job each (an hour or more; run it after changes to the GC, String, Hash or Array firmware)"
+    task accept_heavy: "fpga:picoruby" do
+      require_relative "../tools/fpga/v2/accept"
+      acc = FpgaV2::Accept
+      FpgaV2::Build.booted # 起動は親で 1 回
+      rows = acc.heavy
+      results = FpgaParallel.map(rows, timing: "accept_heavy") { |r| acc.check_heavy(r, picoruby: FpgaConverter.default_picoruby) }
+      bad = rows.zip(results).reject do |row, r|
+        ok = r.rows.size == 1 && r.differ.empty?
+        puts format("%-16s %-70s host %-6s ref %-6s %8.1fs %11d insns after the boot  %s", row[:file], row[:name][0, 70],
+                    r.rows[0]&.host, r.rows[0]&.ref, r.ref_stats[:sec], r.ref_stats[:own], r.ref_error.to_s[0, 80])
+        ok
+      end
+      puts "v2 accept_heavy: #{rows.size} assert(s), #{rows.size - bad.size} same as host"
+      raise "#{bad.size} heavy assert(s) differ from host" unless bad.empty?
+    end
+
     desc "Acceptance: board gem tests (picotest) per test method on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:gem_accept, rake fpga:v2:gem_accept[picoruby-json])"
     task :gem_accept, [:names] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/gem_accept"

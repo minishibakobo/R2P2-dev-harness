@@ -61,7 +61,8 @@ class FpgaV2FirmwareTest < Minitest::Test
     __fpga_mt_grow: "広げた表へ入れ直すのは 1 回",
     __fpga_ht_set_as_ar: "ht から ar へ 1 段",
     __fpga_singleton_class_clone: "特異クラスの段の数",
-    __fpga_obj_dup: "クラスの写しは特異クラスへ 1 段"
+    __fpga_obj_dup: "クラスの写しは特異クラスへ 1 段",
+    __fpga_ary_set_put: "作り直した表へ入れ直すのは 1 回"
   }.freeze
 
   def test_recursive_helpers_restore_the_stack_reserve

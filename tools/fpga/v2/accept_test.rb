@@ -35,10 +35,10 @@ class FpgaV2AcceptTest < Minitest::Test
     assert_equal A.scope.select { |r| r[:code] == "D116" }.map { |r| r[:name] }.sort, names.sort
   end
 
-  # tally.rb の $t_norun (本文を走らせない assert) は、scope.tsv の D142 の行と同じ名前
+  # tally.rb の $t_norun (本文を走らせない assert) は、scope.tsv の D142 と D188 の行と同じ名前
   def test_norun_names_match_scope_rows
     names = tally_names(:$t_norun)
-    assert_equal A.scope.select { |r| r[:code] == "D142" }.map { |r| r[:name] }.sort, names.sort
+    assert_equal A.scope.select { |r| %w[D142 D188].include?(r[:code]) }.map { |r| r[:name] }.sort, names.sort
   end
 
   def verdict_results
