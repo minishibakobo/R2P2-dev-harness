@@ -2536,8 +2536,8 @@ class String
     count = 0
     while p < e
       r = __fpga_tr_next(p, e, __fpga_str_binary_p(self))
-      p = __fpga_aref(r, 1)
-      count += 1 if __fpga_tr_matches(pat, __fpga_aref(r, 0))
+      p += __fpga_and(r, 7)
+      count += 1 if __fpga_tr_matches(pat, __fpga_shr(r, 3))
     end
     count
   end
@@ -2810,8 +2810,8 @@ class Object
     while p < e
       start = p
       r = __fpga_tr_next(p, e, __fpga_str_binary_p(str))
-      ch = __fpga_aref(r, 0)
-      p = __fpga_aref(r, 1)
+      ch = __fpga_shr(r, 3)
+      p += __fpga_and(r, 7)
       matches = has_pattern == false || __fpga_tr_matches(pat, ch)
       if matches && (squeeze == false || ch == last)
         changed = true
@@ -2833,18 +2833,19 @@ class Object
     __fpga_raise(ArgumentError, "invalid UTF-8 byte sequence") unless __fpga_str_valid_encoding_p(str)
   end
 
-  # [符号位置, 次の番地]
+  # 符号位置 * 8 + バイト数 (C は進めた番地を p に書く)
   # C: mrbgems/mruby-string-ext/src/string.c tr_next
   def __fpga_tr_next(p, e, binary)
-    return [__fpga_ld8(p), p + 1] if binary
+    b = __fpga_ld8(p)
+    return b * 8 + 1 if binary || b < 128
     d = __fpga_utf8_decode(p, e)
-    [__fpga_aref(d, 0), p + __fpga_aref(d, 1)]
+    __fpga_aref(d, 0) * 8 + __fpga_aref(d, 1)
   end
 
   # C: mrbgems/mruby-string-ext/src/string.c tr_pattern_next
   def __fpga_tr_pattern_next(p, e, binary)
     r = __fpga_tr_next(p, e, binary)
-    r = __fpga_tr_next(__fpga_aref(r, 1), e, binary) if __fpga_aref(r, 0) == 92 && __fpga_aref(r, 1) < e # '\\'
+    r = __fpga_tr_next(p + 1, e, binary) + 1 if r == 737 && p + 1 < e # '\\' (92 * 8 + 1) は飛ばす。バイト数に足す
     r
   end
 
@@ -2863,15 +2864,15 @@ class Object
     total = 0
     while p < e
       r = __fpga_tr_pattern_next(p, e, binary)
-      first = __fpga_aref(r, 0)
+      first = __fpga_shr(r, 3)
       last = first
-      p = __fpga_aref(r, 1)
+      p += __fpga_and(r, 7)
       if e - p > 1 && __fpga_ld8(p) == 45 # '-'
         p += 1
         # 範囲の端の \ は escape でなく字そのもの
         r = __fpga_tr_next(p, e, binary)
-        last = __fpga_aref(r, 0)
-        p = __fpga_aref(r, 1)
+        last = __fpga_shr(r, 3)
+        p += __fpga_and(r, 7)
         __fpga_raise(ArgumentError, "invalid character range") if first > last
       end
       n = last - first + 1
@@ -2952,8 +2953,8 @@ class Object
     while p < e
       start = p
       r = __fpga_tr_next(p, e, __fpga_str_binary_p(str))
-      ch = __fpga_aref(r, 0)
-      p = __fpga_aref(r, 1)
+      ch = __fpga_shr(r, 3)
+      p += __fpga_and(r, 7)
       index = __fpga_tr_find_character(pat, ch)
       if index < 0
         __fpga_str_cat(result, start, p - start)
