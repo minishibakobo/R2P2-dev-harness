@@ -16,6 +16,7 @@ array.rb Array#__count	mrbgems/mruby-enum-ext/src/enum.c ary_count	arena_restore
 array.rb Array#__fetch	mrbgems/mruby-array-ext/src/array.c ary_fetch		arena_restore arena_save barrier free realloc	
 array.rb Array#__fill_exec	mrbgems/mruby-array-ext/src/array.c ary_fill_exec	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Array#__fill_parse_arg	mrbgems/mruby-array-ext/src/array.c ary_fill_parse_arg	barrier free realloc	arena_restore arena_save barrier free realloc	
+array.rb Array#__fpga_ary_intersect_p_body	mrbgems/mruby-array-ext/src/array.c ary_intersect_p_body	arena_restore arena_save free protect	arena_restore arena_save barrier free protect realloc	
 array.rb Array#__fpga_push1	src/array.c mrb_ary_push	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Array#__max	mrbgems/mruby-array-ext/src/array.c ary_max	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 array.rb Array#__min	mrbgems/mruby-array-ext/src/array.c ary_min	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
@@ -73,24 +74,40 @@ array.rb Object#__fpga_ary_delete_at	src/array.c mrb_ary_delete_at	free protect 
 array.rb Object#__fpga_ary_expand_capa	src/array.c ary_expand_capa	realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_get_array_args	mrbgems/mruby-array-ext/src/array.c ary_get_array_args		arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_index	src/array.c aget_index		arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_intersection_body	mrbgems/mruby-array-ext/src/array.c ary_intersection_body	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 array.rb Object#__fpga_ary_intersection_internal	mrbgems/mruby-array-ext/src/array.c ary_intersection_internal	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 array.rb Object#__fpga_ary_max_min	mrbgems/mruby-array-ext/src/array.c ary_max_min	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
-array.rb Object#__fpga_ary_memb_first	mrbgems/mruby-array-ext/src/array.c ary_memb_first (D42)	free		free
+array.rb Object#__fpga_ary_memb_copies	mrbgems/mruby-array-ext/src/array.c ary_memb_init	barrier free realloc	arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_memb_destroy	mrbgems/mruby-array-ext/src/array.c ary_memb_destroy	free	free	
+array.rb Object#__fpga_ary_memb_fill	mrbgems/mruby-array-ext/src/array.c ary_memb_fill	arena_restore arena_save free protect	arena_restore arena_save barrier free protect realloc	
+array.rb Object#__fpga_ary_memb_first	mrbgems/mruby-array-ext/src/array.c ary_memb_first	free	arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_memb_has	mrbgems/mruby-array-ext/src/array.c ary_memb_has		arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_memb_select	mrbgems/mruby-array-ext/src/array.c ary_memb_select	arena_restore arena_save free protect	arena_restore arena_save barrier free protect realloc	
+array.rb Object#__fpga_ary_memb_take	mrbgems/mruby-array-ext/src/array.c ary_memb_take		arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_new_capa	src/array.c ary_new_capa		arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_new_from_regs	src/vm.c ary_new_from_regs		arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_pop	src/array.c mrb_ary_pop		arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_populate_temp_set	mrbgems/mruby-array-ext/src/array.c ary_populate_temp_set	arena_restore arena_save free protect	arena_restore arena_save barrier free protect realloc	
 array.rb Object#__fpga_ary_product_fetch	mrbgems/mruby-array-ext/src/array.c ary_product_fetch	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_push	src/array.c mrb_ary_push	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_replace	src/array.c ary_replace	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_replace_v	src/array.c mrb_ary_replace	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_resize	src/array.c mrb_ary_resize	free realloc	arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_set_check_modified	include/mruby/khash.h KHASH_CHECK_MODIFIED		arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_set_get	include/mruby/khash.h kh_get		arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_set_put	include/mruby/khash.h kh_put		arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_set_rebuild	include/mruby/khash.h KHASH_DEFINE		arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_shift	src/array.c mrb_ary_shift	realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_splice	src/array.c mrb_ary_splice	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_subseq	src/array.c ary_subseq	realloc	arena_restore arena_save barrier free realloc	
+array.rb Object#__fpga_ary_subtract_body	mrbgems/mruby-array-ext/src/array.c ary_subtract_body	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 array.rb Object#__fpga_ary_subtract_internal	mrbgems/mruby-array-ext/src/array.c ary_subtract_internal	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+array.rb Object#__fpga_ary_total_len	mrbgems/mruby-array-ext/src/array.c ary_get_array_args		arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_ary_union_add	mrbgems/mruby-array-ext/src/array.c ary_union_add	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+array.rb Object#__fpga_ary_union_body	mrbgems/mruby-array-ext/src/array.c ary_union_body	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 array.rb Object#__fpga_ary_union_internal	mrbgems/mruby-array-ext/src/array.c ary_union_internal	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 array.rb Object#__fpga_ary_uniq_bang	mrbgems/mruby-array-ext/src/array.c ary_uniq_bang	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
+array.rb Object#__fpga_ary_uniq_bang_body	mrbgems/mruby-array-ext/src/array.c ary_uniq_bang_body	arena_restore arena_save barrier free protect	arena_restore arena_save barrier free protect realloc	
 array.rb Object#__fpga_ary_unshift1	src/array.c mrb_ary_unshift	barrier free realloc	arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_check_argc	src/vm.c check_argument_count		arena_restore arena_save barrier free realloc	
 array.rb Object#__fpga_check_type_array	src/object.c mrb_check_type	barrier free realloc	arena_restore arena_save barrier free realloc	

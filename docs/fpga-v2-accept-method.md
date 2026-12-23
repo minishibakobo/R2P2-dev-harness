@@ -2,6 +2,7 @@
 
 参照 v2 (`tools/fpga/v2/ref.rb` と `fpga/firmware/*.rb`) が mruby と同じに振る舞うかを確かめる方法と、その根拠をまとめる。
 道具は `rake fpga:v2:accept` (mruby の test/t と gem の test)、`rake fpga:v2:gem_accept` (板の gem の picotest)。
+命令の数の上限に収まらない assert (D116) は `rake fpga:v2:accept_heavy` が 1 件ずつ走らせる (2026-12-23 に 2 時間 36 分)。GC、String、Hash、Array の firmware を変えた時に回す。
 
 ## 合否
 

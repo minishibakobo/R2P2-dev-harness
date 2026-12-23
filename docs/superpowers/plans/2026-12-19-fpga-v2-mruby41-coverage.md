@@ -59,9 +59,9 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 | syntax.rb が丸ごと | 91 | file の 2346 行の `class DefinedBareCallGone < TestNotImplement` が NameError で止まる。TestNotImplement は mruby-test の C (`mrbgems/mruby-test/notimplement.c`)。scope.tsv は D32 (backtick) にしているが、止まる所は backtick ではない | TestNotImplement などを accept の側で用意し、backtick の assert だけ D32 で外す |
 | D142 (TaskTest / Fiber を使う task.rb) | 50 | TaskTest は host の build にも無い C | TaskTest を test の helper で用意する。Fiber は mruby-fiber の段で |
 | D31 (mruby-test の C の helper) | 17 | `Mrbtest`、`TestVFormat` など | test の helper を accept の側で用意する |
-| D116 (命令の数の上限) | 5 | ref が遅い | YJIT で ref は 1.8 倍速くなった (下の「cloud の Ruby」)。上限を上げて戻せるか試す |
+| D116 (命令の数の上限) | 5 | ref が遅い | `rake fpga:v2:accept_heavy` が 1 件ずつ host と比べる (45.) |
 | D35 (sub / gsub の `` \` `` と `\'`) | 2 | picoruby-regexp を写していない | S7-9 (regexp) で戻る見込み |
-| D143 (timeslice だけで譲る task) | 1 | 参照の時刻は全 task が待つ時だけ進む (D100) | 時刻の模型を考える |
+| D143 (timeslice だけで譲る task) | 0 | 参照の時刻は全 task が待つ時だけ進む (D100) | なくした (44.) |
 
 D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem の test では D30 が 1 件。
 
@@ -375,6 +375,24 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 直し: 参照も、firmware でない命令 64,000 個 (4 ms) ごとに 1 tick 進め、命令の切れ目で firmware の `__fpga_task_irq` を呼ぶ (`Ref#clock`、`Board#tick`)。task の firmware は変えていない (`mrb_tick` の写しは timeslice を前から数えていた)
    - mruby-task の task.rb: 範囲内 77 (76 → 77) が全部 host と同じ (146.2 秒、accept の全体で 3 分 3 秒)
    - 比べるプログラム `task_slice.rb` を足した: 計算だけの task への `Task#raise` と、計算だけの 2 つの task が交互に切り替わる並び。ref_test 27 本が合格 (6 分 15 秒)
+45. D116 (命令の数の上限) の 9 件を見直した (2026-12-23、cloud)。3 件は毎回の accept に戻り、5 件は `rake fpga:v2:accept_heavy` で host と同じと確かめ、1 件は D188 にした
+   - GC の mark と sweep の内側のループで、helper の呼び出しを開いた。full GC は 62 万 → 47 万命令 (−24%)、String を作る小さいプログラムは 1,565 万 → 1,352 万命令 (−14%)
+   - `each_object` は枠ごとに全ページを辿って heap_p を確かめていた。枠はページの中なので省いた
+   - mruby-array-ext の集合の演算の khash (`ary_memb`) を写し、乖離 D42 をなくした。比べるプログラム `array_set.rb` で、結果と、`hash` / `eql?` を呼ぶ回数と、途中の例外が host と同じ
+   - accept に戻した 3 件: string の `character indexing of a string already read as UTF-8`、string-ext の `String character patterns ...` (tr の直し 3d4568f)、array-ext の `... keep keys reachable from #hash alive`。string は 4.75 億命令 (1,462.8 秒)、string-ext は 2.84 億 (887.8 秒)、array-ext は 3.97 億 (917.8 秒)
+   - `accept_heavy` の一回目 (4 本並べて 155 分 50 秒。GC と ref の test も同時に回していた)。命令は起動の後:
+
+     | file | 命令 | 時間 | host と同じか |
+     |---|---|---|---|
+     | string | 8.3 億 | 1,972 秒 | 同じ |
+     | gc | 21.5 億 | 4,896 秒 | 同じ |
+     | hash | 11.9 億 | 2,974 秒 | 同じ |
+     | array-ext | 35.4 億 | 8,331 秒 | 同じ |
+     | pack | 5.5 億 | 1,514 秒 | 同じ |
+     | kernel | 4.0 億 | 979 秒 | host は Crash、参照は結果を書く前に NoMemoryError で終わる |
+
+   - kernel の 1 件はヒープを使い切る assert で、host でもヒープの大きさで結果が変わる (乖離表の D188)。参照の直しは要らない。5,000 本の列は host と同じ (9,069 万命令)。`string_chain.rb` には 1,000 本で入れた
+   - test: firmware、accept、ref (27 本、14 分 41 秒)、gc (4 本、20 分 29 秒) が合格
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

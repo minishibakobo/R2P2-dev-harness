@@ -246,11 +246,7 @@ class Object
     __fpga_st32(22 * 4, __fpga_ld32(fh + 8)) if __fpga_ld32(fh + 0) == 0 # L:IMG_gc_free_heaps L:WORD L:HP_FREE_NEXT L:HP_FREELIST
     __fpga_st32(1051 * 4, __fpga_image(1051) + 1) # L:IMG_gc_live L:WORD
     __fpga_gc_protect(p)
-    k = 0
-    while k < 64 # L:SLOT RVALUE_zero
-      __fpga_st32(p + k, 0)
-      k += 4
-    end
+    __fpga_fill(p, 0, 64) # L:SLOT *p = RVALUE_zero
     __fpga_st32(p + 0, cls) # L:H_CLASS
     __fpga_st32(p + 4, __fpga_or(ttype, __fpga_shl(__fpga_image(1059), 8))) # L:H_FLAGS L:IMG_gc_current_white_part L:H_COLOR_SHIFT paint_partial_white (MRB_TT_OBJECT の MRB_FL_OBJ_SHAPED は立てない、D138)
     p
@@ -287,7 +283,7 @@ class Object
 
   # C: src/gc.c add_gray_list
   def __fpga_add_gray_list(obj)
-    __fpga_gc_paint(obj, 0) # paint_gray
+    __fpga_st32(obj + 4, __fpga_and(__fpga_ld32(obj + 4), -1793)) # L:H_FLAGS paint_gray
     top = __fpga_image(1049) # L:IMG_gc_gray_stack_top
     if top < 1024 # L:MRB_GRAY_STACK_SIZE
       __fpga_st32((25 + top) * 4, obj) # L:IMG_gc_gray_stack L:WORD
@@ -301,18 +297,18 @@ class Object
   def __fpga_gc_mark(obj)
     return if obj == 0
     f = __fpga_ld32(obj + 4) # L:H_FLAGS
-    color = __fpga_and(__fpga_shr(f, 8), 7) # L:H_COLOR_SHIFT L:GC_COLOR_MASK
-    return if __fpga_and(color, 3) == 0 # L:GC_WHITES !is_white
-    return if color == 7 # L:GC_RED is_red
+    # 印付けの一番内側なので、色は語の中の位置のまま比べる (768 は GC_WHITES << 8、1792 は GC_RED << 8、1024 は GC_BLACK << 8)
+    return if __fpga_and(f, 768) == 0 # !is_white
+    return if __fpga_and(f, 1792) == 1792 # is_red
     tt = __fpga_and(f, 255)
     if tt == 18 # L:TT_STRING
       if __fpga_and(f, 2147483648) == 0 # L:MRB_FL_HAS_GIV (fshared は無い、D132)
-        __fpga_gc_paint(obj, 4) # L:GC_BLACK paint_black
+        __fpga_st32(obj + 4, __fpga_or(__fpga_and(f, -1793), 1024)) # L:H_FLAGS paint_black
         __fpga_gc_mark(__fpga_ld32(obj + 0)) # L:H_CLASS
         return
       end
     elsif tt == 6 || tt == 7 || tt == 27 # L:TT_INTEGER L:TT_CPTR L:TT_BIGINT leaf types
-      __fpga_gc_paint(obj, 4) # L:GC_BLACK
+      __fpga_st32(obj + 4, __fpga_or(__fpga_and(f, -1793), 1024)) # L:H_FLAGS paint_black
       __fpga_gc_mark(__fpga_ld32(obj + 0)) # L:H_CLASS
       return
     end
@@ -324,11 +320,14 @@ class Object
   def __fpga_gc_mark_tbl(t)
     return 0 if t == 0
     capa = __fpga_ld32(t + 4) # L:MT_CAPA
-    rows = __fpga_ld32(t + 8) # L:MT_ROWS
-    k = 0
-    while k < capa
-      __fpga_gc_mark_value(__fpga_ldv(rows + k * 20 + 4)) if __fpga_ld32(rows + k * 20) < 4294967295 # L:IV_ENTRY L:MT_EMPTY
-      k += 1
+    p = __fpga_ld32(t + 8) # L:MT_ROWS
+    e = p + capa * 20 # L:IV_ENTRY
+    while p < e
+      if __fpga_ld32(p) < 4294967295 # L:MT_EMPTY
+        v = __fpga_ldv(p + 4)
+        __fpga_gc_mark(__fpga_addr(v)) if __fpga_tag(v) == 7 # L:TAG_OBJ mrb_gc_mark_value
+      end
+      p += 20 # L:IV_ENTRY
     end
     __fpga_ld32(t + 0) # L:MT_COUNT
   end
@@ -362,14 +361,14 @@ class Object
     t = __fpga_ld32(c + 12) # L:C_MT
     return 0 if t == 0
     capa = __fpga_ld32(t + 4) # L:MT_CAPA
-    rows = __fpga_ld32(t + 8) # L:MT_ROWS
-    k = 0
-    while k < capa
-      if __fpga_ld32(rows + k * 8) < 4294967295 # L:MT_ENTRY L:MT_EMPTY
-        v = __fpga_and(__fpga_ld32(rows + k * 8 + 4), -4) # 下位 2bit は可視性 (VIS_MASK)
+    p = __fpga_ld32(t + 8) # L:MT_ROWS
+    e = p + capa * 8 # L:MT_ENTRY
+    while p < e
+      if __fpga_ld32(p) < 4294967295 # L:MT_EMPTY
+        v = __fpga_and(__fpga_ld32(p + 4), -4) # 下位 2bit は可視性 (VIS_MASK)
         __fpga_gc_mark(v) if v > 0
       end
-      k += 1
+      p += 8 # L:MT_ENTRY
     end
     __fpga_ld32(t + 0) # L:MT_COUNT
   end
@@ -424,11 +423,18 @@ class Object
   # C: src/gc.c gc_mark_children
   def __fpga_gc_mark_children(obj)
     children = 0
-    __fpga_gc_paint(obj, 4) # L:GC_BLACK paint_black
-    __fpga_gc_mark(__fpga_ld32(obj + 0)) # L:H_CLASS
-    children += __fpga_gc_mark_giv(obj) if __fpga_gc_giv_p(obj)
     f = __fpga_ld32(obj + 4) # L:H_FLAGS
     tt = __fpga_and(f, 255)
+    __fpga_st32(obj + 4, __fpga_or(__fpga_and(f, -1793), 1024)) # L:H_FLAGS paint_black (GC_BLACK << 8)
+    __fpga_gc_mark(__fpga_ld32(obj + 0)) # L:H_CLASS
+    if tt == 16 # L:TT_PROC 一番多いので先に見る (C は switch)
+      __fpga_gc_mark(__fpga_ld32(obj + 12)) # L:P_UPPER
+      __fpga_gc_mark(__fpga_ld32(obj + 16)) # L:P_ENV
+      __fpga_gc_mark(__fpga_ld32(obj + 20)) # L:P_TCLASS e.env と e.target_class は C では同じ共用体 (D135)
+      return 2 if __fpga_image(1109) == 0 # L:IMG_gc_giv_proc
+      return 2 + (__fpga_gc_giv_p(obj) ? __fpga_gc_mark_giv(obj) : 0)
+    end
+    children += __fpga_gc_mark_giv(obj) if __fpga_gc_giv_p(obj)
     if tt == 15 # L:TT_ICLASS
       children += __fpga_gc_mark_mt(obj) if __fpga_and(f, 1073741824) > 0 # L:CLASS_IS_ORIGIN
       __fpga_gc_mark(__fpga_ld32(obj + 8)) # L:C_SUPER
@@ -441,11 +447,6 @@ class Object
       children += __fpga_gc_mark_iv(obj)
     elsif tt == 8 || tt == 13 # L:TT_OBJECT L:TT_CDATA
       children += __fpga_gc_mark_iv(obj)
-    elsif tt == 16 # L:TT_PROC
-      __fpga_gc_mark(__fpga_ld32(obj + 12)) # L:P_UPPER
-      __fpga_gc_mark(__fpga_ld32(obj + 16)) # L:P_ENV
-      __fpga_gc_mark(__fpga_ld32(obj + 20)) # L:P_TCLASS e.env と e.target_class は C では同じ共用体 (D135)
-      children += 2
     elsif tt == 20 # L:TT_ENV
       len = __fpga_and(__fpga_shr(f, 12), 255) # L:H_FLAGS_SHIFT MRB_ENV_LEN
       __fpga_gc_mark_values(__fpga_ld32(obj + 8), len) # L:E_STACK
@@ -1045,22 +1046,25 @@ class Object
     prev = __fpga_image(23) # L:IMG_gc_sweeps
     page = prev > 0 ? __fpga_ld32(prev + 4) : __fpga_image(21) # L:HP_NEXT L:IMG_gc_heaps
     tried = 0
+    white = __fpga_shl(__fpga_image(1059), 8) # L:IMG_gc_current_white_part L:H_COLOR_SHIFT
+    other = __fpga_xor(white, 768) # other_white_part (768 は GC_WHITES << 8)
     while page > 0 && tried < limit
       freed = 0
       dead_slot = true
       p = page + 16 # L:HP_OBJECTS
       e = p + 128 * 64 # L:MRB_HEAP_PAGE_SIZE L:SLOT
       while p < e
-        if __fpga_is_dead(p)
-          unless __fpga_and(__fpga_ld32(p + 4), 255) == 4 # L:H_FLAGS L:TT_FREE
+        f = __fpga_ld32(p + 4) # L:H_FLAGS
+        unless __fpga_and(f, 255) == 4 # L:TT_FREE
+          if __fpga_and(f, other) > 0 # is_dead
             __fpga_obj_free(p)
             __fpga_st32(p + 8, __fpga_ld32(page + 0)) # L:FREE_NEXT L:HP_FREELIST p->as.free.next = page->freelist
             __fpga_st32(page + 0, p) # L:HP_FREELIST
             freed += 1
+          else
+            __fpga_st32(p + 4, __fpga_or(__fpga_and(f, -1793), white)) # L:H_FLAGS paint_partial_white (generational は無い、D21)
+            dead_slot = false
           end
-        else
-          __fpga_gc_paint(p, __fpga_image(1059)) # L:IMG_gc_current_white_part paint_partial_white (generational は無い、D21)
-          dead_slot = false
         end
         p += 64 # L:SLOT
       end

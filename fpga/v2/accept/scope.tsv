@@ -20,9 +20,8 @@ vformat	mrb_vformat	D31
 syntax	External command execution.	D32
 codegen	register window of calls (#3783)	D32
 string	String#length over every lead byte	D116
-string	character indexing of a string already read as UTF-8	D116
 gc	GC.malloc_threshold - does not mark through stale realloc buffers	D116
-kernel	a long chain of Strings through instance variables survives GC	D116
+kernel	a long chain of Strings through instance variables survives GC	D188
 hash	Hash#replace keeps the entries of an old receiver alive	D116
 task	join inside a block called from C fails instead of running on	D142
 task	join of a finished task inside a block called from C returns its value	D142
@@ -57,7 +56,5 @@ task	a slice of reductions ends at the same place every time	D142
 task	a task spinning inside a fiber gives way when its slice ends	D142
 task	a task that asked for Fiber.current gives way when its slice ends	D142
 task	a task that only calls methods gives way when its slice ends	D142
-string-ext-string	String character patterns handle long offsets and receiver aliases	D116
-array-ext-array	Array set operations keep keys reachable from #hash alive	D116
 array-ext-array	Array set operations keep their results out of reach of ObjectSpace	D116
 pack-pack	unpack("U") over every lead byte	D116

@@ -139,7 +139,7 @@ class Object
   # os_each_object_cb の篩 (yield の前まで)
   # C: mrbgems/mruby-objectspace/src/mruby_objectspace.c os_each_object_cb
   def __fpga_os_each_object_p(p, target)
-    return false if __fpga_object_dead_p(p)
+    return false if __fpga_is_dead(p) # mrb_object_dead_p。p はページの枠なので、全部のページを見る heap_p はいつも真で省く
     t = __fpga_tt(p)
     return false if t == 4 || t == 20 || t == 24 || t == 15 # L:TT_FREE L:TT_ENV L:TT_BREAK L:TT_ICLASS
     return false if __fpga_ld32(p + 0) == 0 # L:H_CLASS

@@ -788,13 +788,29 @@ class Array
       longer_ary = other
     end
     return false if __fpga_alen(shorter_ary) == 0 || __fpga_alen(longer_ary) == 0
-    arys = [shorter_ary] # ary_memb_init (D42)
-    ai = __fpga_gc_arena_save # ary_intersect_p_body
+    n = __fpga_alen(shorter_ary)
+    return __fpga_ary_intersect_p_body(0, [shorter_ary], longer_ary) if n <= 8 # SET_OP_HASH_THRESHOLD
+    arys = __fpga_ary_memb_copies([shorter_ary])
+    set = __fpga_ary_memb_set(n)
+    begin # ARY_MEMB_RUN
+      found = __fpga_ary_intersect_p_body(set, arys, longer_ary)
+    rescue Exception => exc
+      __fpga_ary_memb_destroy(set)
+      __fpga_exc_raise(exc)
+    end
+    __fpga_ary_memb_destroy(set)
+    found
+  end
+
+  # C: mrbgems/mruby-array-ext/src/array.c ary_intersect_p_body
+  def __fpga_ary_intersect_p_body(set, arys, longer_ary)
+    __fpga_ary_memb_fill(set, arys)
+    ai = __fpga_gc_arena_save
     i = 0
     while i < __fpga_alen(longer_ary)
       p = __fpga_aref(longer_ary, i)
       __fpga_gc_protect_value(p) # p may be removed from longer_ary by ary_memb_has()
-      hit = __fpga_ary_memb_has(arys, p)
+      hit = __fpga_ary_memb_has(set, arys, p)
       __fpga_gc_arena_restore(ai)
       return true if hit
       i += 1
@@ -1365,7 +1381,8 @@ class Object
     result
   end
 
-  # --- mruby-array-ext の集合の演算。ary_memb は khash の set を作らず、いつも配列を辿る (D42)
+  # --- mruby-array-ext の集合の演算。ary_memb は、要素が多い (SET_OP_HASH_THRESHOLD 8 を超える) 時は khash の set、少ない時は配列を辿る。
+  # set は khash の見出し (data、n_buckets、size の 3 語、temp_alloc) の番地で、0 なら配列を辿る。data は [鍵の値 16 バイト * n][印 2 bit * n]
   # 引数を Array に (mrb_check_array_type、Array でなければ TypeError)
   # C: mrbgems/mruby-array-ext/src/array.c ary_get_array_args
   def __fpga_ary_get_array_args(argv)
@@ -1380,9 +1397,184 @@ class Object
     converted
   end
 
+  # set の場所を取って空にする
+  # C: include/mruby/khash.h KHASH_DEFINE
+  def __fpga_ary_set_alloc(set, n)
+    p = __fpga_malloc(n * 16 + __fpga_shr(n, 2)) # L:VALUE
+    __fpga_st32(set + 0, p)
+    __fpga_st32(set + 4, n)
+    __fpga_st32(set + 8, 0)
+    __fpga_fill(p + n * 16, 170, __fpga_shr(n, 2)) # L:VALUE kh__clear_flags (0xaa)
+  end
+
+  # C: include/mruby/khash.h KHASH_CHECK_MODIFIED
+  def __fpga_ary_set_check_modified(set, data, n)
+    __fpga_raise(RuntimeError, "hash table modified during callback") unless __fpga_ld32(set + 0) == data && __fpga_ld32(set + 4) == n
+  end
+
+  # 鍵 key のある bucket の番号。無ければ n_buckets (kh_end)
+  # C: include/mruby/khash.h kh_get
+  def __fpga_ary_set_get(set, key)
+    data = __fpga_ld32(set + 0)
+    n = __fpga_ld32(set + 4)
+    flags = data + n * 16 # L:VALUE
+    k = __fpga_and(__fpga_obj_hash_code(key), n - 1) # ary_set_hash_func
+    __fpga_ary_set_check_modified(set, data, n)
+    step = 0
+    probes = n
+    while __fpga_kh_flag(flags, k, 2) == false && probes > 0
+      probes -= 1
+      if __fpga_kh_flag(flags, k, 1) == false
+        eq = __fpga_eql(__fpga_ldv(data + k * 16), key) # L:VALUE ary_set_equal_func
+        __fpga_ary_set_check_modified(set, data, n)
+        return k if eq
+      end
+      step += 1
+      k = __fpga_and(k + step, n - 1)
+    end
+    n
+  end
+
+  # C: include/mruby/khash.h KHASH_DEFINE
+  def __fpga_ary_set_insert(set, data, n, k, key)
+    __fpga_stv(data + k * 16, key) # L:VALUE
+    fp = data + n * 16 + __fpga_shr(k, 2) # L:VALUE
+    __fpga_st8(fp, __fpga_and(__fpga_ld8(fp), __fpga_xor(__fpga_shl(3, __fpga_and(k, 3) * 2), 255)))
+    __fpga_st32(set + 8, __fpga_ld32(set + 8) + 1)
+  end
+
+  # C: include/mruby/khash.h KHASH_DEFINE
+  def __fpga_ary_set_rebuild(set, new_n)
+    hh = __fpga_temp_alloc(12)
+    __fpga_ary_set_alloc(hh, new_n)
+    data = __fpga_ld32(set + 0)
+    n = __fpga_ld32(set + 4)
+    size = __fpga_ld32(set + 8)
+    flags = data + n * 16 # L:VALUE
+    i = 0
+    while i < n
+      unless __fpga_kh_flag(flags, i, 3)
+        __fpga_ary_set_put(hh, __fpga_ldv(data + i * 16)) # L:VALUE
+        # Hashing an old key can call back into Ruby, which can change the table under the loop
+        unless __fpga_ld32(set + 0) == data && __fpga_ld32(set + 4) == n && __fpga_ld32(set + 8) == size
+          __fpga_free(__fpga_ld32(hh + 0))
+          __fpga_raise(RuntimeError, "hash table modified during callback")
+        end
+      end
+      i += 1
+    end
+    __fpga_free(data)
+    __fpga_st32(set + 0, __fpga_ld32(hh + 0))
+    __fpga_st32(set + 4, __fpga_ld32(hh + 4))
+    __fpga_st32(set + 8, __fpga_ld32(hh + 8))
+  end
+
+  # C: include/mruby/khash.h kh_put
+  def __fpga_ary_set_put(set, key)
+    n = __fpga_ld32(set + 4)
+    __fpga_ary_set_rebuild(set, n * 2) if __fpga_ld32(set + 8) >= n - __fpga_shr(n, 3) # KH_UPPER_BOUND
+    while true
+      data = __fpga_ld32(set + 0)
+      n = __fpga_ld32(set + 4)
+      flags = data + n * 16 # L:VALUE
+      step = 0
+      probes = n
+      k = __fpga_and(__fpga_obj_hash_code(key), n - 1)
+      __fpga_ary_set_check_modified(set, data, n)
+      del_k = n
+      while __fpga_kh_flag(flags, k, 2) == false && probes > 0
+        probes -= 1
+        if __fpga_kh_flag(flags, k, 1) == false
+          eq = __fpga_eql(__fpga_ldv(data + k * 16), key) # L:VALUE
+          __fpga_ary_set_check_modified(set, data, n)
+          return if eq
+        elsif del_k == n
+          del_k = k
+        end
+        step += 1
+        k = __fpga_and(k + step, n - 1)
+      end
+      if (del_k == n) == false
+        __fpga_ary_set_insert(set, data, n, del_k, key)
+        return
+      elsif __fpga_kh_flag(flags, k, 2)
+        __fpga_ary_set_insert(set, data, n, k, key)
+        return
+      end
+      __fpga_ary_set_rebuild(set, n) # 空きの bucket が無く、消した印だけが残った表を作り直す
+    end
+  end
+
+  # C: include/mruby/khash.h kh_del
+  def __fpga_ary_set_del(set, k)
+    fp = __fpga_ld32(set + 0) + __fpga_ld32(set + 4) * 16 + __fpga_shr(k, 2) # L:VALUE
+    __fpga_st8(fp, __fpga_or(__fpga_ld8(fp), __fpga_shl(1, __fpga_and(k, 3) * 2)))
+    __fpga_st32(set + 8, __fpga_ld32(set + 8) - 1)
+  end
+
+  # C: mrbgems/mruby-array-ext/src/array.c ary_populate_temp_set
+  def __fpga_ary_populate_temp_set(set, ary)
+    ai = __fpga_gc_arena_save
+    i = 0
+    while i < __fpga_alen(ary)
+      p = __fpga_aref(ary, i)
+      __fpga_gc_protect_value(p) # p may be removed from ary by kh_put(ary_set, ...)
+      __fpga_ary_set_put(set, p)
+      __fpga_gc_arena_restore(ai)
+      i += 1
+    end
+  end
+
+  # set が鍵を持つ間、鍵を生かす arys の写し (C は shared copy、firmware の Array は共有しないので中身を写す)。凍った配列はそのまま。
+  # `hash` (Ruby) が each_object で写しに届いて空にしないよう、写しの class を 0 にして隠す
+  # C: mrbgems/mruby-array-ext/src/array.c ary_memb_init
+  def __fpga_ary_memb_copies(arys)
+    copies = []
+    __fpga_st32(__fpga_addr(copies) + 0, 0) # L:H_CLASS 写しの並び (C は alloca) も隠す
+    i = 0
+    while i < __fpga_alen(arys)
+      ary = __fpga_aref(arys, i)
+      copy = ary
+      unless __fpga_frozen_p(__fpga_addr(ary))
+        copy = __fpga_ary_subseq(ary, 0, __fpga_alen(ary)) # mrb_ary_make_shared_copy
+        __fpga_st32(__fpga_addr(copy) + 0, 0) # L:H_CLASS
+      end
+      __fpga_ary_push(copies, copy)
+      i += 1
+    end
+    copies
+  end
+
+  # total_len 個 (8 を超える) の鍵の set を作る
+  # C: mrbgems/mruby-array-ext/src/array.c ary_init_temp_set
+  def __fpga_ary_memb_set(total_len)
+    set = __fpga_temp_alloc(12)
+    n = 16 # khash_power2
+    n *= 2 while n < total_len
+    __fpga_ary_set_alloc(set, n)
+    set
+  end
+
+  # set の data を返す。本体が例外で抜ける時も呼ぶ (C の MRB_ENSURE は、firmware に block が無いので呼ぶ側の begin / rescue)
+  # C: mrbgems/mruby-array-ext/src/array.c ary_memb_destroy
+  def __fpga_ary_memb_destroy(set)
+    __fpga_free(__fpga_ld32(set + 0)) # kh_destroy_data
+  end
+
+  # C: mrbgems/mruby-array-ext/src/array.c ary_memb_fill
+  def __fpga_ary_memb_fill(set, arys)
+    return if set == 0
+    i = 0
+    while i < __fpga_alen(arys)
+      __fpga_ary_populate_temp_set(set, __fpga_aref(arys, i))
+      i += 1
+    end
+  end
+
   # v が arys のどれかの要素と eql? か (ary_elem_eql は mrb_eql)
-  # C: mrbgems/mruby-array-ext/src/array.c ary_memb_has (D42)
-  def __fpga_ary_memb_has(arys, v)
+  # C: mrbgems/mruby-array-ext/src/array.c ary_memb_has
+  def __fpga_ary_memb_has(set, arys, v)
+    return __fpga_ary_set_get(set, v) < __fpga_ld32(set + 4) if set > 0
     i = 0
     while i < __fpga_alen(arys)
       ary = __fpga_aref(arys, i)
@@ -1397,8 +1589,13 @@ class Object
   end
 
   # kept の前の kept_len 個に v と eql? なものが無ければ真 (初めて会う)
-  # C: mrbgems/mruby-array-ext/src/array.c ary_memb_first (D42)
-  def __fpga_ary_memb_first(v, kept, kept_len)
+  # C: mrbgems/mruby-array-ext/src/array.c ary_memb_first
+  def __fpga_ary_memb_first(set, v, kept, kept_len)
+    if set > 0
+      return false if __fpga_ary_set_get(set, v) < __fpga_ld32(set + 4)
+      __fpga_ary_set_put(set, v)
+      return true
+    end
     i = 0
     while i < kept_len && i < __fpga_alen(kept)
       return false if __fpga_eql(v, __fpga_aref(kept, i))
@@ -1411,29 +1608,60 @@ class Object
   def __fpga_ary_subtract_internal(ary, argv)
     return __fpga_ary_subseq(ary, 0, __fpga_alen(ary)) if __fpga_alen(argv) == 0 # mrb_ary_dup
     argv = __fpga_ary_get_array_args(argv)
+    total_len = __fpga_ary_total_len(argv)
     result = []
     __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object
-    ai = __fpga_gc_arena_save # ary_subtract_body
-    i = 0
-    while i < __fpga_alen(ary)
-      p = __fpga_aref(ary, i)
-      __fpga_gc_protect_value(p) # p may be removed from self by ary_memb_has()
-      __fpga_ary_push(result, p) unless __fpga_ary_memb_has(argv, p)
-      __fpga_gc_arena_restore(ai)
-      i += 1
+    if total_len > 8 && __fpga_alen(ary) > 8 # SET_OP_HASH_THRESHOLD
+      argv = __fpga_ary_memb_copies(argv)
+      set = __fpga_ary_memb_set(total_len)
+      begin # ARY_MEMB_RUN
+        __fpga_ary_subtract_body(set, argv, ary, result)
+      rescue Exception => exc
+        __fpga_ary_memb_destroy(set)
+        __fpga_exc_raise(exc)
+      end
+      __fpga_ary_memb_destroy(set)
+    else
+      __fpga_ary_subtract_body(0, argv, ary, result)
     end
     __fpga_st32(__fpga_addr(result) + 0, __fpga_image(10)) # L:H_CLASS L:IMG_array_class
     result
   end
 
+  # C: mrbgems/mruby-array-ext/src/array.c ary_subtract_body
+  def __fpga_ary_subtract_body(set, arys, ary, result)
+    __fpga_ary_memb_fill(set, arys)
+    ai = __fpga_gc_arena_save
+    i = 0
+    while i < __fpga_alen(ary)
+      p = __fpga_aref(ary, i)
+      __fpga_gc_protect_value(p) # p may be removed from self by ary_memb_has()
+      __fpga_ary_push(result, p) unless __fpga_ary_memb_has(set, arys, p)
+      __fpga_gc_arena_restore(ai)
+      i += 1
+    end
+  end
+
+  # 配列の並びの長さの和 (ary_get_array_args の戻り値)
+  # C: mrbgems/mruby-array-ext/src/array.c ary_get_array_args
+  def __fpga_ary_total_len(arys)
+    n = 0
+    i = 0
+    while i < __fpga_alen(arys)
+      n += __fpga_alen(__fpga_aref(arys, i))
+      i += 1
+    end
+    n
+  end
+
   # C: mrbgems/mruby-array-ext/src/array.c ary_union_add
-  def __fpga_ary_union_add(src, result)
+  def __fpga_ary_union_add(set, src, result)
     ai = __fpga_gc_arena_save
     i = 0
     while i < __fpga_alen(src)
       elem = __fpga_aref(src, i)
       __fpga_gc_protect_value(elem) # elem may be removed from src by ary_memb_first()
-      __fpga_ary_push(result, elem) if __fpga_ary_memb_first(elem, result, __fpga_alen(result))
+      __fpga_ary_push(result, elem) if __fpga_ary_memb_first(set, elem, result, __fpga_alen(result))
       __fpga_gc_arena_restore(ai)
       i += 1
     end
@@ -1442,21 +1670,46 @@ class Object
   # C: mrbgems/mruby-array-ext/src/array.c ary_union_internal
   def __fpga_ary_union_internal(ary, argv)
     argv = __fpga_ary_get_array_args(argv)
+    total_len = __fpga_ary_total_len(argv) + __fpga_alen(ary)
     result = []
     __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object
-    __fpga_ary_union_add(ary, result) # ary_union_body
-    i = 0
-    while i < __fpga_alen(argv)
-      __fpga_ary_union_add(__fpga_aref(argv, i), result)
-      i += 1
+    if total_len > 8 # SET_OP_HASH_THRESHOLD
+      self_copy = __fpga_ary_memb_copies([ary]) # 鍵を生かすだけ。辿るのは ary と argv
+      copies = __fpga_ary_memb_copies(argv)
+      set = __fpga_ary_memb_set(total_len)
+      begin # ARY_MEMB_RUN
+        __fpga_ary_union_body(set, ary, argv, result)
+      rescue Exception => exc
+        __fpga_ary_memb_destroy(set)
+        __fpga_exc_raise(exc)
+      end
+      __fpga_ary_memb_destroy(set)
+    else
+      __fpga_ary_union_body(0, ary, argv, result)
     end
     __fpga_st32(__fpga_addr(result) + 0, __fpga_image(10)) # L:H_CLASS L:IMG_array_class
     result
   end
 
-  # v の要素と arys[sel] の要素が eql? で、kept の前の kept_len 個に無ければ真 (配れる。D42 の配列を辿る方)
-  # C: mrbgems/mruby-array-ext/src/array.c ary_memb_take (D42)
-  def __fpga_ary_memb_take(arys, sel, v, kept, kept_len)
+  # C: mrbgems/mruby-array-ext/src/array.c ary_union_body
+  def __fpga_ary_union_body(set, ary, argv, result)
+    __fpga_ary_union_add(set, ary, result)
+    i = 0
+    while i < __fpga_alen(argv)
+      __fpga_ary_union_add(set, __fpga_aref(argv, i), result)
+      i += 1
+    end
+  end
+
+  # v の要素と arys[sel] の要素が eql? で、kept の前の kept_len 個に無ければ真 (配れる)。set では、配った鍵を消す
+  # C: mrbgems/mruby-array-ext/src/array.c ary_memb_take
+  def __fpga_ary_memb_take(set, arys, sel, v, kept, kept_len)
+    if set > 0
+      k = __fpga_ary_set_get(set, v)
+      return false if k == __fpga_ld32(set + 4)
+      __fpga_ary_set_del(set, k)
+      return true
+    end
     ary = __fpga_aref(arys, sel)
     found = false
     i = 0
@@ -1468,17 +1721,51 @@ class Object
       i += 1
     end
     return false if found == false
-    __fpga_ary_memb_first(v, kept, kept_len)
+    __fpga_ary_memb_first(0, v, kept, kept_len)
   end
 
   # C: mrbgems/mruby-array-ext/src/array.c ary_intersection_internal
   def __fpga_ary_intersection_internal(ary, argv)
     return __fpga_ary_subseq(ary, 0, __fpga_alen(ary)) if __fpga_alen(argv) == 0 # mrb_ary_new_from_values
     argv = __fpga_ary_get_array_args(argv)
+    total_len = __fpga_ary_total_len(argv)
     result = []
     __fpga_st32(__fpga_addr(result) + 0, 0) # L:H_CLASS hide from ObjectSpace.each_object
-    j = 0 # ary_intersection_body
-    while j < __fpga_alen(argv)
+    if total_len > 8 # SET_OP_HASH_THRESHOLD
+      argv = __fpga_ary_memb_copies(argv)
+      set = __fpga_ary_memb_set(total_len)
+      begin # ARY_MEMB_RUN
+        __fpga_ary_intersection_body(set, argv, ary, result)
+      rescue Exception => exc
+        __fpga_ary_memb_destroy(set)
+        __fpga_exc_raise(exc)
+      end
+      __fpga_ary_memb_destroy(set)
+    else
+      __fpga_ary_intersection_body(0, argv, ary, result)
+    end
+    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(10)) # L:H_CLASS L:IMG_array_class
+    result
+  end
+
+  # arys の sel 番目の要素だけを set に入れる
+  # C: mrbgems/mruby-array-ext/src/array.c ary_memb_select
+  def __fpga_ary_memb_select(set, arys, sel)
+    return if set == 0
+    if sel > 0
+      n = __fpga_ld32(set + 4)
+      __fpga_fill(__fpga_ld32(set + 0) + n * 16, 170, __fpga_shr(n, 2)) # L:VALUE kh_clear
+      __fpga_st32(set + 8, 0)
+    end
+    __fpga_ary_populate_temp_set(set, __fpga_aref(arys, sel))
+  end
+
+  # C: mrbgems/mruby-array-ext/src/array.c ary_intersection_body
+  def __fpga_ary_intersection_body(set, arys, ary, result)
+    ra = __fpga_addr(result)
+    j = 0
+    while j < __fpga_alen(arys)
+      __fpga_ary_memb_select(set, arys, j)
       src = j > 0 ? result : ary
       write_pos = 0
       ai = __fpga_gc_arena_save
@@ -1486,12 +1773,13 @@ class Object
       while i < __fpga_alen(src)
         p = __fpga_aref(src, i)
         __fpga_gc_protect_value(p) # p may be removed from src by ary_memb_take()
-        if __fpga_ary_memb_take(argv, j, p, result, j == 0 ? write_pos : 0)
+        if __fpga_ary_memb_take(set, arys, j, p, result, j == 0 ? write_pos : 0)
           if j == 0
             __fpga_ary_push(result, p)
-          else
-            __fpga_stv(__fpga_ld32(__fpga_addr(result) + 16) + write_pos * 16, p) # L:A_PTR L:VALUE
-            __fpga_write_barrier(__fpga_addr(result)) # mrb_ary_modify
+          elsif write_pos < __fpga_alen(result)
+            __fpga_check_frozen(ra) # mrb_ary_modify
+            __fpga_write_barrier(ra)
+            __fpga_stv(__fpga_ld32(ra + 16) + write_pos * 16, p) # L:A_PTR L:VALUE
           end
           write_pos += 1
         end
@@ -1502,8 +1790,6 @@ class Object
       break if write_pos == 0
       j += 1
     end
-    __fpga_st32(__fpga_addr(result) + 0, __fpga_image(10)) # L:H_CLASS L:IMG_array_class
-    result
   end
 
   # C: mrbgems/mruby-array-ext/src/array.c ary_uniq_bang
@@ -1513,14 +1799,38 @@ class Object
     __fpga_check_frozen(a) # len <= 1 は mrb_check_frozen、ほかは mrb_ary_modify
     return nil if len <= 1
     __fpga_write_barrier(a) # mrb_ary_modify
-    write_pos = 0 # ary_uniq_bang_body (D42)
+    if len > 8 # SET_OP_HASH_THRESHOLD
+      src = __fpga_aref(__fpga_ary_memb_copies([ary]), 0)
+      set = __fpga_ary_memb_set(len)
+      begin # ARY_MEMB_RUN
+        write_pos = __fpga_ary_uniq_bang_body(set, src, ary)
+      rescue Exception => exc
+        __fpga_ary_memb_destroy(set)
+        __fpga_exc_raise(exc)
+      end
+      __fpga_ary_memb_destroy(set)
+    else
+      write_pos = __fpga_ary_uniq_bang_body(0, ary, ary)
+    end
+    return nil if write_pos == len
+    __fpga_ary_resize(ary, write_pos)
+    ary
+  end
+
+  # src の要素を順に見て、初めて会う物を ary の前に詰める。詰めた数を返す。set の時の src は写し (鍵を生かすのは写しだけ)、辿る時は ary
+  # C: mrbgems/mruby-array-ext/src/array.c ary_uniq_bang_body
+  def __fpga_ary_uniq_bang_body(set, src, ary)
+    a = __fpga_addr(ary)
+    write_pos = 0
     ai = __fpga_gc_arena_save
     read_pos = 0
-    while read_pos < __fpga_alen(ary)
-      elem = __fpga_aref(ary, read_pos)
+    while read_pos < __fpga_alen(src)
+      elem = __fpga_aref(src, read_pos)
       __fpga_gc_protect_value(elem) # elem may be removed from self by ary_memb_first()
-      if __fpga_ary_memb_first(elem, ary, write_pos)
+      if __fpga_ary_memb_first(set, elem, ary, write_pos)
         if (write_pos == read_pos) == false && write_pos < __fpga_alen(ary)
+          __fpga_check_frozen(a) # mrb_ary_modify
+          __fpga_write_barrier(a)
           __fpga_stv(__fpga_ld32(a + 16) + write_pos * 16, elem) # L:A_PTR L:VALUE
         end
         write_pos += 1
@@ -1528,9 +1838,7 @@ class Object
       __fpga_gc_arena_restore(ai)
       read_pos += 1
     end
-    return nil if write_pos == len
-    __fpga_ary_resize(ary, write_pos)
-    ary
+    write_pos
   end
 
   # [結果, 平らにしたか] を返す (C は modified に書く)
