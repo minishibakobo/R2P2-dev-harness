@@ -355,6 +355,19 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 同じ形で accept の 14 file (fiber、queue、task、autoload、nameerror、binding、proc-ext、object、kernel-ext、syntax、enumerator、gc_task、method、exception) を走らせ、範囲内は全部 host と同じ (合わせて 60 分)
    - Ruby を呼ぶ間に ci の番地を持ち越す所は、構文木で探して 2 か所 (`__fpga_vm_const_get_noraise`、`__fpga_inspect_ivs`)
    - 回路 (rite_core) が v2 の設計の形へ進む時は、余りの検査の罠と primitive `__fpga_ctx_move` も要る
+42. D140 の全数の一回目 (2026-12-22〜23、cloud、5789886) と、見つかった直し
+   - accept 全 85 file: 範囲内 1,790 が全部 host と同じ (48 分 4 秒)。fuzz 100/100 (1 分 57 秒)、stress[inc] 全部 ok (16 分 15 秒)、test は gc (24 分 18 秒)、math (7 分 56 秒)、ref (7 分 11 秒)、softfloat (4 分 11 秒) ほか全部合格
+   - 小さいヒープ: 1,790 のうち 1,741 が同じ (49 分 50 秒)。違いは 153 → 49 件。queue 27、task 76、fiber 1 の 104 行を `scope_small.tsv` から外した
+   - gem_accept: 655 のうち 547 (8 分 6 秒)。**不合格**。picoruby-regexp の 3 class が「stack overflow」で止まった
+     - 原因: 正規表現の parse、生成、照合の helper は自分を呼び直し (C は C のスタックで再帰する)、入れ子が深いと task の余り 512 値を越える
+     - 直し: 再帰する helper の一段ごとに `__fpga_stack_reserve` で余りを戻す (正規表現の 7 つ、入れ子の Array の puts、irep の lv)。再帰する helper を構文木から探し、余りを戻さない物があれば落ちる検査を `firmware_test` に足した
+     - 直した後の picoruby-regexp は 280 / 280 (8 分 19 秒)
+   - 参照の記憶 (MEM_SIZE) は 48 MB → 32 MB に戻した。accept の終わりのヒープの used は最大 2.0 MB (range)
+   - 小さいヒープの metaprog 45 件の理由は、ヒープでなく命令数の上限 (6 億) だった。普通のヒープでも 5.92 億命令で、上限のすぐ下
+     - 標本で測ると、命令の 72% が Hash の索引の iterator (C は C のスタックに置く `index_buckets_iter`) を引くたびに GC のヒープから確保する所だった
+     - iterator をやめ、bucket の位置と段数を局所変数に置いた (D84)。metaprog は 5.92 → 1.57 億命令 (29 分 34 秒 → 7 分 15 秒)、hash は 4.50 → 3.92 億命令、hash-ext は 1.60 → 1.44 億命令。結果はどれも host と同じ
+     - hash の残りの半分は、枠が尽きた時の full GC (C と同じ動き)
+   - 直しを入れた 67f2ec1 で、全数の二回目を回している
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
