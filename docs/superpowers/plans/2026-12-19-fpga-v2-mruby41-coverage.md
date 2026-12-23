@@ -426,7 +426,7 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 原因: C でも終わった task は `mrb_gc_register` されたまま dormant の queue に残る (host で 200 個作ると 200 個残る)。firmware は context の stack と ci に余り (D140、約 11 KB) を足していて、終わった後も持っていた。48. で task の test の C の helper がそろい、最後まで走る task が増えて (終わりには 120 個あまり) 2 MB に収まらなくなった
    - 直し: 止まった時に余りをその場で返し (`__fpga_task_trim_context`)、`mrb_task_reset_context` で取り直す。`task` のヒープの使用量は 2,445,632 → 1,016,256 バイト。普通と小さいヒープの両方で 110 / 110
    - 比べるプログラム `task_dormant.rb` (最後まで走る、浅い所と深い所で止められる、自分を止める、例外、fiber の中で止まる) は、stack を毎回移す形 (3,520 回) でも host と同じ
-   - array-ext の `... keep keys reachable from #hash alive` は、単独では小さいヒープで通り (3.2 億命令)、file 全体の中では足りない。48. で外したのは早すぎたので `scope_small.tsv` に戻した
+   - array-ext の `... keep keys reachable from #hash alive` は、単独では小さいヒープで通り (3.2 億命令)、file 全体の中では足りない。48. で外したのは早すぎたので `scope_small.tsv` に戻した。足りなくなった時、full GC の後で 1,767,704 バイトが生きていて、空き 374,128 バイトは 1,345 個に割れ、一番大きい空きは 65,544 バイト。`intersection` の集合の表 (`ary_memb` の khash) が取れない
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |
