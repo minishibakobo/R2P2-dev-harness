@@ -46,7 +46,7 @@ class FpgaV2RefTest < Minitest::Test
     assert_equal "2\n", out
     assert_equal [], ref.instance_variables - FpgaV2::Ref::CRUBY_STATE
     ci = ref.instance_variable_get(:@f)
-    assert_equal [], ci.instance_variables - %i[@r @addr @proc @irep @bp @fw] # @fw は irep が像の中か (irep から決まる)
+    assert_equal [], ci.instance_variables - %i[@r @addr @proc @irep @base @iseq @ilen @fw] # @iseq、@ilen、@fw (像の中か) は irep から決まる
     # ctx->ci は今のフレームの番地
     ctx = ref.r32(FpgaV2::Layout::IMG[:c] * 4)
     assert_equal ci.addr, ref.r32(ctx + FpgaV2::Layout::CTX_CI)

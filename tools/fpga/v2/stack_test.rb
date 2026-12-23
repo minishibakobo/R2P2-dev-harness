@@ -20,7 +20,7 @@ class FpgaV2StackTest < Minitest::Test
     name = File.basename(path, ".rb")
     define_method("test_#{name}_with_the_stack_moved_at_every_frame") do
       host, = Open3.capture2(FpgaConverter.default_picoruby, path)
-      out, moves = FpgaV2::Build.with_booted([FpgaV2::Build.compile_source(File.read(path))], max_steps: 200_000_000) do |r|
+      out, moves = FpgaV2::Build.with_booted([FpgaV2::Build.compile_source(File.read(path))], max_steps: 1_000_000_000) do |r| # task_slice は 6.7 億命令 (4 ms ごとの切り替えまで、積むたびに移す)
         r.extend(FpgaV2::StackMove)
         [r.run, r.moves]
       end

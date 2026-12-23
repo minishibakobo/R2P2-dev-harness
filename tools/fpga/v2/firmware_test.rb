@@ -104,8 +104,8 @@ class FpgaV2FirmwareTest < Minitest::Test
   def test_ref_opcodes_are_vm_c_cases
     ops = File.readlines(File.join(FpgaV2::Build::ROOT, "fpga", "v2", "inventory", "ops.tsv"), chomp: true)
               .reject { |l| l.start_with?("#") }.map { |l| l.split("\t").first }
-    handled = File.read(File.join(__dir__, "ref.rb")).scan(/when ((?:"[A-Z0-9_]+"(?:, )?)+)/).flatten
-                  .flat_map { |w| w.scan(/"([A-Z0-9_]+)"/).flatten }.uniq
+    handled = File.read(File.join(__dir__, "ref.rb")).scan(/when ((?:Op::[A-Z0-9_]+(?:, )?)+)/).flatten
+                  .flat_map { |w| w.scan(/Op::([A-Z0-9_]+)/).flatten }.uniq
     refute_empty handled
     assert_equal [], handled - ops
   end

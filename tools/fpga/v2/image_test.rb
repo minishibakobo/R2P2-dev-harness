@@ -54,7 +54,7 @@ class FpgaV2ImageTest < Minitest::Test
   def tool_rv(img, a)
     tag = img.r32(a)
     v = (img.r32(a + 8) << 32) | img.r32(a + 12)
-    v -= 1 << 64 if tag == L::TAG_INT && v >= 1 << 63
+    v -= 1 << 64 if v >= 1 << 63 # ref の値は、どのタグも符号つきの 64bit
     [tag, v]
   end
 
