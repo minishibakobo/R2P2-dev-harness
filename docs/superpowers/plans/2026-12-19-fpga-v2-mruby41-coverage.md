@@ -52,15 +52,16 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 
 像に入れた残りの gem (metaprog、string-ext、object-ext、method、binding、math、enum-ext、enumerator、enum-lazy、fiber、kernel-ext、random、data、errno、objectspace、numeric-ext、array-ext、hash-ext、proc-ext、sprintf、pack、encoding、task) は、名前が全部ある。
 
-## 2. accept の範囲外 (167 assert) の内訳
+## 2. accept の範囲外の内訳
 
 | 範囲外 | 数 | 本当の理由 | 扱い |
 |---|---|---|---|
-| syntax.rb が丸ごと | 91 | file の 2346 行の `class DefinedBareCallGone < TestNotImplement` が NameError で止まる。TestNotImplement は mruby-test の C (`mrbgems/mruby-test/notimplement.c`)。scope.tsv は D32 (backtick) にしているが、止まる所は backtick ではない | TestNotImplement などを accept の側で用意し、backtick の assert だけ D32 で外す |
-| D142 (TaskTest / Fiber を使う task.rb) | 50 | TaskTest は host の build にも無い C | TaskTest を test の helper で用意する。Fiber は mruby-fiber の段で |
-| D31 (mruby-test の C の helper) | 17 | `Mrbtest`、`TestVFormat` など | test の helper を accept の側で用意する |
+| D32 (backtick) | 2 | syntax.rb の `External command execution.` と codegen.rb の `register window of calls (#3783)`。ほかの syntax.rb の assert は範囲に戻した | backtick は板に無い |
+| D142 (TaskTest を使う task.rb) | 0 | TaskTest は mruby-task の test の C | helper を host と参照の両方に用意してなくした (47.) |
+| D31 (mruby-test の C の helper) | 4 | C の macro、NOFREE の文字列、共有の配列、足した region を直接見る assert | firmware に同じ物が無いので外したまま。ほかは helper を用意してなくした (47.) |
 | D116 (命令の数の上限) | 5 | ref が遅い | `rake fpga:v2:accept_heavy` が 1 件ずつ host と比べる (45.) |
-| D35 (sub / gsub の `` \` `` と `\'`) | 2 | picoruby-regexp を写していない | S7-9 (regexp) で戻る見込み |
+| D35 (sub / gsub の `` \` `` と `\'`) | 0 | picoruby-regexp を写す前の違い | 範囲に戻した |
+| D188 (ヒープを使い切る) | 1 | 結果がヒープの残りの大きさで変わる | 外したまま (45.) |
 | D143 (timeslice だけで譲る task) | 0 | 参照の時刻は全 task が待つ時だけ進む (D100) | なくした (44.) |
 
 D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem の test では D30 が 1 件。
@@ -96,7 +97,7 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 
 ### 判断が要らず、写して進めるもの
 
-- **test 専用の C の helper (D31、D142、syntax.rb の TestNotImplement):** 板の機能ではなく比べるための道具なので、accept の側で用意する。
+- **test 専用の C の helper (D31、syntax.rb の TestNotImplement):** 板の機能ではなく比べるための道具なので、accept の側で用意した (47.)。
 - **D140 (task 1 つに固定の約 320 KB):** C は realloc で伸ばしているので、それを写して直す。板の RAM も減る。
 - **profile の違い (D21 の minor GC が無い、D33 の GC.stat の値):** 外している assert はほぼ無い。板の build 設定の違いとして残す。
 

@@ -409,17 +409,7 @@ class Module
   # C: src/class.c mrb_mod_method_defined
   def method_defined?(*args)
     __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
-    id = __fpga_obj_to_sym(__fpga_aref(args, 0))
-    inherit = __fpga_alen(args) == 2 ? __fpga_aref(args, 1) : true
-    c = __fpga_addr(self)
-    e = __fpga_search(c, id) # mrb_mod_method_visibility
-    return false if e == 0
-    unless inherit
-      e = __fpga_mt_get(__fpga_ld32(c + 12), id) # L:C_MT
-      e = __fpga_mt_get(__fpga_ld32(c + 16), id) if e < 0 # L:C_ROM
-      return false unless e > 0 && (e == 4) == false # L:MT_REMOVED found == c
-    end
-    vis = __fpga_and(e, 3) # L:VIS_MASK
+    vis = __fpga_mod_method_visibility(self, args)
     vis == 0 || vis == 2 # L:VIS_PUBLIC L:VIS_PROTECTED
   end
 

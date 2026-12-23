@@ -1,60 +1,14 @@
 # accept (計画 S1) の範囲外の assert。file<TAB>assert の名前 (file 全部は *)<TAB>理由 (docs/fpga-v2-deviations.md の D 番号)
 # 理由は tools/fpga/v2/accept.rb の REASONS の印が assert の本文に無ければならない (accept_test が確かめる)
-env	REnv, closed env carries no slot until a scope needs one	D31
-env	REnv, a live write closes with the slot already made	D31
-env	REnv, C closure env carries no slot	D31
-env	REnv, reading special variables leaves a slotless env alone	D31
-env	REnv, the first write grows a slotless env into the slot	D31
-env	REnv, a grown env is the one scope both its procs see	D31
-env	REnv, the shutdown detach keeps the top-level container	D31
 env	REnv, MRB_ENV_SET_BIDX() evaluates its index exactly once	D31
-kernel	Kernel#respond_to? with an unimplemented method	D31
-kernel	Kernel#respond_to? skips respond_to_missing? for an unimplemented method	D31
-kernel	an unimplemented method can be overridden, aliased and undefined	D31
-kernel	an unimplemented method reports itself by name	D31
-kernel	mrb_notimplement() raises where there is no method name to report	D31
-module	Module#method_defined? with inherit false reports only the module's own methods	D31
 string	RSTRING_CSTR with a non-terminated static string	D31
-sysfail	mrb_sys_fail without SystemCallError	D31
-vformat	mrb_vformat	D31
+gc	GC heap region smaller than the alignment padding	D31
+array	Array shared from an emptied heap array keeps a buffer	D31
 syntax	External command execution.	D32
 codegen	register window of calls (#3783)	D32
 string	String#length over every lead byte	D116
 gc	GC.malloc_threshold - does not mark through stale realloc buffers	D116
 kernel	a long chain of Strings through instance variables survives GC	D188
 hash	Hash#replace keeps the entries of an old receiver alive	D116
-task	join inside a block called from C fails instead of running on	D142
-task	join of a finished task inside a block called from C returns its value	D142
-task	join inside a synchronously executed proc fails instead of stalling	D142
-task	exception raised from C after blocking past the timeslice is rescuable	D142
-task	a fiber body that outlives the timeslice runs to its end	D142
-task	a fiber resumed with a switch pending runs to its end	D142
-task	a fiber resumed under a C frame with a switch pending runs to its end	D142
-task	Fiber.yield and a second resume across pending switches	D142
-task	a switch pending inside a fiber is honored once the fiber returns	D142
-task	a task that resumed a fiber runs a new body after reset_context	D142
-task	exception raised from C after blocking is not leaked into Task#value	D142
-task	scheduler hook fires at every scheduler entry	D142
-task	scheduler hook wakes a queue-blocked task in the same iteration	D142
-task	setting a new scheduler hook replaces the previous one	D142
-task	scheduler hook cleared with NULL stops firing	D142
-task	trace hook records the switches of two tasks joined by join	D142
-task	trace hook records a queue wakeup made by another task	D142
-task	trace hook reports suspend, resume and terminate as state changes	D142
-task	trace hook cleared with NULL stops recording	D142
-task	closure escaping a task whose context is reinitialized survives GC	D142
-task	closure escaping a synchronously executed proc survives GC	D142
-task	an exception in a synchronously executed proc comes back as its value	D142
-task	sleep inside a synchronously executed proc fails instead of stalling	D142
-task	a pending task switch does not stall a synchronous execution	D142
-task	a block run by instance_eval on an immediate does not end the task	D142
-task	a Fiber from Fiber.current outlives a synchronous execution	D142
-task	a task frees its special variables	D142
-task	a task that asked for Fiber.current is still preempted	D142
-task	a fiber under a C frame or entered by transfer stays unswitchable	D142
-task	a slice of reductions ends at the same place every time	D142
-task	a task spinning inside a fiber gives way when its slice ends	D142
-task	a task that asked for Fiber.current gives way when its slice ends	D142
-task	a task that only calls methods gives way when its slice ends	D142
 array-ext-array	Array set operations keep their results out of reach of ObjectSpace	D116
 pack-pack	unpack("U") over every lead byte	D116

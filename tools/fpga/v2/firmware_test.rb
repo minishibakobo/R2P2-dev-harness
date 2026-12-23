@@ -17,7 +17,7 @@ class FpgaV2FirmwareTest < Minitest::Test
   # 数の横の `# L:名前` は、その行に layout の値の数がある
   def test_layout_annotations_match_layout
     n = 0
-    FpgaV2::Build.firmware_sources.each do |f|
+    [*FpgaV2::Build.firmware_sources, FpgaV2::Build::HELPERS].each do |f|
       File.readlines(f).each_with_index do |line, i|
         code, comment = line.split("#", 2)
         next unless comment

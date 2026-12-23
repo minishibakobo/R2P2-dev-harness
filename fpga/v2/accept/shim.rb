@@ -3,7 +3,7 @@
 # バイトは getbyte の数で扱う (92 \、42 *、63 ?、91 [、93 ]、33 !、94 ^、45 -、123 {、125 }、44 ,)
 
 # C: mrbgems/mruby-test/driver.c mrb_init_test_driver (Mrbtest の FLOAT_TOLERANCE。MRB_USE_FLOAT32 でない build の値。
-# nofree_cstr? は RSTRING_CSTR の C の test なので写さない: 使う assert は範囲外 D31)
+# ほかの C の helper は host_gem と helpers.rb)
 module Mrbtest
   FLOAT_TOLERANCE = 1e-10 if Object.const_defined?(:Float)
 end

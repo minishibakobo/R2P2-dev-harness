@@ -790,19 +790,39 @@ class Object
     return __fpga_image(15) if t == 2 # L:TAG_TRUE L:IMG_true_class
     __fpga_raise(TypeError, "can't define singleton") unless t == 7 # L:TAG_OBJ mrb_singleton_class
     o = __fpga_addr(obj)
-    k = __fpga_ld32(o + 0)
-    return k if __fpga_tt(k) == 11 && __fpga_ld32(k + 28) == o # L:TT_SCLASS L:C_OUTER
-    sc = __fpga_slot(__fpga_addr(__fpga_core(14)), 11)
-    __fpga_st32(sc + 8, k)
-    __fpga_st32(sc + 12, __fpga_mt_new)
-    __fpga_st32(sc + 60, __fpga_tbl_new(8))
-    __fpga_st32(sc + 28, o)
-    __fpga_st32(sc + 4, __fpga_or(__fpga_ld32(sc + 4), __fpga_and(__fpga_ld32(o + 4), 2048))) # L:H_FLAGS L:H_FROZEN prepare_singleton_class の sc->frozen = o->frozen
+    __fpga_prepare_singleton_class(o)
+    __fpga_ld32(o + 0) # L:H_CLASS
+  end
+
+  # o の特異クラスが無ければ作る。クラスでない物の特異クラスには、その特異クラスも作る (元のクラスの特異メソッドが探索で届く)。
+  # C は「入れ物のクラスが SCLASS なら在る」と見るが、firmware のクラスは親の特異クラスを入れ物に持つことがあるので、__attached__ も比べる
+  # C: src/class.c prepare_singleton_class
+  def __fpga_prepare_singleton_class(o)
+    k = __fpga_ld32(o + 0) # L:H_CLASS
+    return nil if __fpga_tt(k) == 11 && __fpga_ld32(k + 28) == o # L:TT_SCLASS L:C_OUTER
+    __fpga_stack_reserve
+    sc = __fpga_slot(__fpga_addr(__fpga_core(14)), 11) # L:TT_SCLASS
+    __fpga_gc_protect(sc)
+    __fpga_st32(sc + 12, __fpga_mt_new) # L:C_MT
+    __fpga_st32(sc + 60, __fpga_tbl_new(8)) # L:C_IV
+    if __fpga_tt(o) == 11 # L:TT_SCLASS
+      c = o
+      c = __fpga_ld32(c + 8) while __fpga_tt(__fpga_ld32(c + 8)) == 15 # L:C_SUPER L:C_SUPER L:TT_ICLASS
+      up = __fpga_ld32(c + 8) # L:C_SUPER
+      __fpga_prepare_singleton_class(up) # make_metaclass
+      k = __fpga_ld32(up + 0) # L:H_CLASS
+      __fpga_st32(sc + 8, k) # L:C_SUPER
+    else
+      __fpga_st32(sc + 8, k) # L:C_SUPER
+      __fpga_prepare_singleton_class(sc) unless __fpga_tt(o) == 9 # L:TT_CLASS
+    end
+    __fpga_st32(sc + 28, o) # L:C_OUTER __attached__
+    __fpga_st32(sc + 4, __fpga_or(__fpga_ld32(sc + 4), __fpga_and(__fpga_ld32(o + 4), 2048))) # L:H_FLAGS L:H_FROZEN sc->frozen = o->frozen
     __fpga_st32(sc + 4, __fpga_or(__fpga_ld32(sc + 4), 536870912 + __fpga_and(__fpga_ld32(k + 4), 268435456))) # L:H_FLAGS L:CLASS_IS_INHERITED L:CLASS_EQ_DEFINED
-    __fpga_st32(o + 0, sc)
+    __fpga_st32(o + 0, sc) # L:H_CLASS
     __fpga_field_write_barrier(o, sc)
     __fpga_mcache_clear
-    sc
+    nil
   end
 
   # OP_SCLASS: R[a] = R[a].singleton_class
@@ -1192,6 +1212,26 @@ module Kernel
       __fpga_no_method_error_recv(sym, self, args, "%s method '%n' called for %T", [vis == 1 ? "private" : "protected", __fpga_mkval(4, sym), self]) # L:VIS_PRIVATE L:TAG_SYM
     end
     __fpga_sendv(self, __fpga_mkval(4, __fpga_obj_to_sym(name)), args, blk, false, __fpga_h_size(__fpga_addr(kw)) > 0 ? kw : nil) # L:TAG_SYM send_method の mrb_obj_to_sym
+  end
+
+  # 呼んだ側 (C の関数の写し) のフレームの名前で NotImplementedError を上げる。名前の無いフレームなら名前を書かない
+  # C: src/class.c mrb_notimplement
+  def __fpga_notimplement
+    mid = __fpga_ld32(__fpga_ld32(__fpga_image(0) + 12) - 64 + 4) # L:IMG_c L:CTX_CI L:CI_SIZE L:CI_MID mrb->c->ci->mid
+    __fpga_raisef(NotImplementedError, "%n() function is unimplemented on this machine", [__fpga_mkval(4, mid)]) if mid > 0 # L:TAG_SYM
+    __fpga_raise(NotImplementedError, "function is unimplemented on this machine")
+  end
+
+  # build に無い機能のメソッドの本体 (この Proc をそのまま置いたメソッドは respond_to? が偽)
+  # C: src/class.c mrb_notimplement_m
+  def __fpga_notimplement_m
+    __fpga_notimplement
+  end
+
+  # e はメソッド表の値 (Proc の番地 | 可視性)
+  # C: include/mruby/proc.h MRB_METHOD_NOTIMPL_P
+  def __fpga_method_notimpl_p(e)
+    __fpga_and(e, -4) == __fpga_image(1138) # L:IMG_notimplement_m L:VIS_MASK (~3)
   end
 
   # C: src/kernel.c obj_respond_to

@@ -28,7 +28,10 @@ module FpgaV2
       end
     end
 
-    def firmware = compile(firmware_sources, debug: false)
+    # accept の参照の像にだけ足す、mruby の test の C の helper の写し (fpga/v2/accept/helpers.rb)
+    HELPERS = File.join(ROOT, "fpga", "v2", "accept", "helpers.rb")
+
+    def firmware(helpers: false) = compile(firmware_sources + (helpers ? [HELPERS] : []), debug: false)
 
     # mruby の mrblib (mruby ソースコード、そのまま)。mruby の tasks/mrblib.rake と同じく名前の順に 1 つの .mrb に
     MRBLIB_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems", "picoruby-mruby", "lib", "mruby", "mrblib")
@@ -61,8 +64,8 @@ module FpgaV2
     end
     def mrblib = compile(mrblib_sources, debug: false)
 
-    def image(programs, gc_stress: 0, gc_stress_boot: false, heap_size: nil, gc_stress_incremental: false)
-      Image.new(firmware: firmware, mrblib: mrblib, programs: programs, gc_stress: gc_stress, gc_stress_boot: gc_stress_boot,
+    def image(programs, gc_stress: 0, gc_stress_boot: false, heap_size: nil, gc_stress_incremental: false, helpers: false)
+      Image.new(firmware: firmware(helpers: helpers), mrblib: mrblib, programs: programs, gc_stress: gc_stress, gc_stress_boot: gc_stress_boot,
                 heap_size: heap_size, gc_stress_incremental: gc_stress_incremental).build
     end
 
@@ -85,11 +88,11 @@ module FpgaV2
     # プログラムごとに fork した子で続きを走らせる。親の参照は起動の直後のまま残る。
     # 並べる時は fork する前に親で booted を呼んでおく (子で呼ぶと子ごとに起動する)
     BOOT_LOCK = Mutex.new # 並べた test の thread が同時に起動や fork をしない
-    def booted(heap_size: nil, gc_stress: 0, gc_stress_incremental: false)
+    def booted(heap_size: nil, gc_stress: 0, gc_stress_incremental: false, helpers: false)
       BOOT_LOCK.synchronize do
         @booted ||= {}
-        @booted[[heap_size, gc_stress, gc_stress_incremental]] ||=
-          Ref.new(image([], heap_size: heap_size, gc_stress: gc_stress, gc_stress_incremental: gc_stress_incremental),
+        @booted[[heap_size, gc_stress, gc_stress_incremental, helpers]] ||=
+          Ref.new(image([], heap_size: heap_size, gc_stress: gc_stress, gc_stress_incremental: gc_stress_incremental, helpers: helpers),
                   gc_check: !heap_size.nil?).boot
       end
     end

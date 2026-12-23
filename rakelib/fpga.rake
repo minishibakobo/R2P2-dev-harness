@@ -906,12 +906,22 @@ namespace :fpga do
       puts "  wrote #{fpga_rel(inv::OUT)} and #{fpga_rel(inv::UNMATCHED)}"
     end
 
-    desc "Build the host picoruby with gcov counters (build_config/fpga-tools.rb, --coverage -O0) into build/picoruby-gcov"
+    desc "Build the host picoruby the acceptance runs compare with (build_config/fpga-accept.rb: fpga-tools.rb plus the C helpers of mruby's tests) into build/picoruby-accept"
+    task :accept_picoruby do
+      require_relative "../tools/fpga/v2/accept"
+      dir = FpgaV2::Accept::PICORUBY_DIR
+      with_firmware_patches do
+        vendor_rake({ "MRUBY_CONFIG" => File.join(HARNESS_ROOT, "build_config", "fpga-accept.rb"), "MRUBY_BUILD_DIR" => dir,
+                      "INSTALL_DIR" => File.join(dir, "bin"), "PICORB_DEBUG" => nil }, "all")
+      end
+    end
+
+    desc "Build the host picoruby with gcov counters (build_config/fpga-accept.rb, --coverage -O0) into build/picoruby-gcov"
     task :gcov_picoruby do
       require_relative "../tools/fpga/v2/host_gcov"
       dir = FpgaV2::HostGcov::DIR
       with_firmware_patches do
-        vendor_rake({ "MRUBY_CONFIG" => File.join(HARNESS_ROOT, "build_config", "fpga-tools.rb"), "MRUBY_BUILD_DIR" => dir,
+        vendor_rake({ "MRUBY_CONFIG" => File.join(HARNESS_ROOT, "build_config", "fpga-accept.rb"), "MRUBY_BUILD_DIR" => dir,
                       "INSTALL_DIR" => File.join(dir, "bin"), "PICORB_DEBUG" => nil,
                       "CFLAGS" => "-g -O0 -Wall --coverage", "LDFLAGS" => "--coverage" }, "all")
       end
@@ -980,7 +990,7 @@ namespace :fpga do
     end
 
     desc "Acceptance: mruby test/t per assert on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:accept, rake fpga:v2:accept[string], rake fpga:v2:accept[gc+hash,64] for stress N 64, rake fpga:v2:accept[,0,small] for the small heap)"
-    task :accept, [:names, :gc_stress, :heap] => "fpga:picoruby" do |_, args|
+    task :accept, [:names, :gc_stress, :heap] => ["fpga:picoruby", "fpga:v2:accept_picoruby"] do |_, args|
       require_relative "../tools/fpga/v2/accept"
       acc = FpgaV2::Accept
       errors = acc.check_scope
@@ -991,10 +1001,10 @@ namespace :fpga do
       # 命令の数の上限。像の gem の mrblib (S7-2〜S7-5) で GC の 1 周が長くなり、hash は 4.2 億命令 (S7-5) かかる
       max = stress.zero? ? 600_000_000 : 40_000_000_000
       t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      boot = FpgaV2::Build.booted(gc_stress: stress, heap_size: heap, gc_stress_incremental: inc) # 起動は親で 1 回
+      boot = FpgaV2::Build.booted(helpers: true, gc_stress: stress, heap_size: heap, gc_stress_incremental: inc) # 起動は親で 1 回
       puts format("v2 accept: booted once, %d insns in %.1f s", boot.steps, Process.clock_gettime(Process::CLOCK_MONOTONIC) - t)
       results = FpgaParallel.map(names, timing: "accept") do |n|
-        acc.check(n, picoruby: FpgaConverter.default_picoruby, gc_stress: stress, heap_size: heap, max_steps: max, gc_stress_incremental: inc)
+        acc.check(n, picoruby: acc::PICORUBY, gc_stress: stress, heap_size: heap, max_steps: max, gc_stress_incremental: inc)
       end
       dir = File.join(FPGA_BUILD_DIR, "v2accept" + (stress.zero? ? "" : "_stress#{inc ? 'inc' : stress}") + (heap ? "_small" : ""))
       FileUtils.mkdir_p dir
@@ -1035,12 +1045,12 @@ namespace :fpga do
     end
 
     desc "Acceptance of the asserts too long for fpga:v2:accept (D116 in scope.tsv), one job each (an hour or more; run it after changes to the GC, String, Hash or Array firmware)"
-    task accept_heavy: "fpga:picoruby" do
+    task accept_heavy: ["fpga:picoruby", "fpga:v2:accept_picoruby"] do
       require_relative "../tools/fpga/v2/accept"
       acc = FpgaV2::Accept
-      FpgaV2::Build.booted # 起動は親で 1 回
+      FpgaV2::Build.booted(helpers: true) # 起動は親で 1 回
       rows = acc.heavy
-      results = FpgaParallel.map(rows, timing: "accept_heavy") { |r| acc.check_heavy(r, picoruby: FpgaConverter.default_picoruby) }
+      results = FpgaParallel.map(rows, timing: "accept_heavy") { |r| acc.check_heavy(r, picoruby: acc::PICORUBY) }
       bad = rows.zip(results).reject do |row, r|
         ok = r.rows.size == 1 && r.differ.empty?
         puts format("%-16s %-70s host %-6s ref %-6s %8.1fs %11d insns after the boot  %s", row[:file], row[:name][0, 70],
@@ -1089,7 +1099,7 @@ namespace :test do
   desc "Run the FPGA Ruby tools' tests (tools/fpga, no simulator needed)"
   task :fpga do
     # 変換器を走らせるテスト (rom_test、gen_pkg_test) の VM。vendor/picoruby が無ければ (CI の fpga job) そのテストは skip する
-    Rake::Task["fpga:picoruby"].invoke if vendor_ready?
+    %w[fpga:picoruby fpga:v2:accept_picoruby].each { |t| Rake::Task[t].invoke } if vendor_ready?
     # テストのファイルごとに ruby を並べて回す (FPGA_JOBS)。出力はファイルの名前の順にまとめて出す
     tests = Dir[File.join(HARNESS_ROOT, "tools", "fpga", "**", "*_test.rb")].sort # v2/ も
     runs = FpgaParallel.threads(tests, timing: "test") do |test_file|

@@ -268,6 +268,14 @@ class Object
     while k < len
       ch = __fpga_ld8(p + k)
       k += 1
+      if ch == 92 # '\\' (次の 1 文字をそのまま)
+        break if k == len
+        __fpga_str_cat(result, p + b, k - 1 - b)
+        __fpga_str_cat(result, p + k, 1)
+        k += 1
+        b = k
+        next
+      end
       next unless ch == 37 # '%'
       __fpga_str_cat(result, p + b, k - 1 - b)
       inspect = false

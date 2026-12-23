@@ -14,43 +14,9 @@ $t_budget = [
   "Array set operations keep their results out of reach of ObjectSpace"
 ]
 
-# 本文を host でも参照でも走らせない assert (結果は "NoRun")。名前は scope.tsv の D142 と D188 の行と同じ (accept_test が確かめる)。
-# D142: mruby-task の test の C の helper (TaskTest、host の build にも無い) を使う。途中で落ちた
-# assert が queue に残した task で、後の Task.run が戻らなくなる。D188: ヒープを使い切り、結果が残りの大きさで変わる
+# 本文を host でも参照でも走らせない assert (結果は "NoRun")。名前は scope.tsv の D188 の行と同じ (accept_test が確かめる)。
+# ヒープを使い切り、結果が残りの大きさで変わる
 $t_norun = [
-  "join inside a block called from C fails instead of running on",
-  "join of a finished task inside a block called from C returns its value",
-  "join inside a synchronously executed proc fails instead of stalling",
-  "exception raised from C after blocking past the timeslice is rescuable",
-  "a fiber body that outlives the timeslice runs to its end",
-  "a fiber resumed with a switch pending runs to its end",
-  "a fiber resumed under a C frame with a switch pending runs to its end",
-  "Fiber.yield and a second resume across pending switches",
-  "a switch pending inside a fiber is honored once the fiber returns",
-  "a task that resumed a fiber runs a new body after reset_context",
-  "exception raised from C after blocking is not leaked into Task#value",
-  "scheduler hook fires at every scheduler entry",
-  "scheduler hook wakes a queue-blocked task in the same iteration",
-  "setting a new scheduler hook replaces the previous one",
-  "scheduler hook cleared with NULL stops firing",
-  "trace hook records the switches of two tasks joined by join",
-  "trace hook records a queue wakeup made by another task",
-  "trace hook reports suspend, resume and terminate as state changes",
-  "trace hook cleared with NULL stops recording",
-  "closure escaping a task whose context is reinitialized survives GC",
-  "closure escaping a synchronously executed proc survives GC",
-  "an exception in a synchronously executed proc comes back as its value",
-  "sleep inside a synchronously executed proc fails instead of stalling",
-  "a pending task switch does not stall a synchronous execution",
-  "a block run by instance_eval on an immediate does not end the task",
-  "a Fiber from Fiber.current outlives a synchronous execution",
-  "a task frees its special variables",
-  "a task that asked for Fiber.current is still preempted",
-  "a fiber under a C frame or entered by transfer stays unswitchable",
-  "a slice of reductions ends at the same place every time",
-  "a task spinning inside a fiber gives way when its slice ends",
-  "a task that asked for Fiber.current gives way when its slice ends",
-  "a task that only calls methods gives way when its slice ends",
   "a long chain of Strings through instance variables survives GC"
 ]
 

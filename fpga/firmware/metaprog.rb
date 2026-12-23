@@ -114,7 +114,9 @@ class Object
     found = __fpga_search_class(c, id)
     return -1 if found == 0 # MRB_METHOD_UNDEF_P
     return -1 if inherit == false && (found == c) == false
-    __fpga_and(__fpga_search(c, id), 3) # L:VIS_MASK MRB_METHOD_VISIBILITY
+    e = __fpga_search(c, id)
+    return -1 if __fpga_method_notimpl_p(e)
+    __fpga_and(e, 3) # L:VIS_MASK MRB_METHOD_VISIBILITY
   end
 end
 
