@@ -75,6 +75,7 @@ class Object
   # 入れ子の深さは IO_PUTS_MAX_DEPTH (16) まで (循環と深すぎる Array の印は "[...]")
   # C: mrbgems/mruby-io/src/io.c io_puts_ary (D150)
   def __fpga_io_puts_ary(ary, depth)
+    __fpga_stack_reserve # 入れ子の Array の分だけ再帰する (C は C のスタックで)
     if depth >= 16 # IO_PUTS_MAX_DEPTH
       __fpga_write_str("[...]\n")
       return

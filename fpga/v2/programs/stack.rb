@@ -38,3 +38,29 @@ Fiber.new do
 rescue SystemStackError => e
   puts e.class
 end.resume
+
+# firmware の helper の再帰 (C は C のスタックで): 正規表現の入れ子、入れ子の Array の puts
+pin = Fiber.new do
+  p Regexp.new("(?:" * 60 + "a" + ")" * 60).match?("a")
+  p Regexp.new("(a|" * 10 + "b" + ")" * 10).match("b")[0]
+  begin
+    Regexp.new("(?:" * 70 + "a" + ")" * 70)
+  rescue RegexpError => e
+    puts e.message
+  end
+  begin
+    Regexp.new("a" + "{1}" * 300)
+  rescue RegexpError => e
+    puts e.message
+  end
+  p Regexp.new("(?=" * 3 + "a" + ")" * 3).match?("a")
+  p(/(\((?:\g<1>)*\))\1/.match("(())(())")[0])
+  begin
+    /\A(\((?:\g<1>)*\))\z/.match("(" * 12 + ")" * 12)
+  rescue RegexpError => e
+    puts e.message
+  end
+  puts n
+  puts [[[[[[[[1, [2]]]]]]]]]
+end
+pin.resume

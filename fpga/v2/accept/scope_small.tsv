@@ -5,7 +5,6 @@
 # (決め方は docs/fpga-v2-accept-method.md)
 array	Array grown from an odd capacity stops at the length limit	Crash
 basicobject	super in a BasicObject method finds no method	Crash
-fiber-fiber	call level limit counts nested fibers	KO
 metaprog-metaprog	Kernel#send	Absent
 metaprog-metaprog	Kernel#instance_variable_defined?	Absent
 metaprog-metaprog	Kernel#instance_variable_get	Absent
@@ -51,108 +50,5 @@ metaprog-metaprog	Module#attr_* - the visibility they take from the scope	Absent
 metaprog-metaprog	Module#define_method - where a def in the block lands	Absent
 metaprog-metaprog	Module.nesting from a block given a class to run under	Absent
 metaprog-metaprog	Module.nesting and Module.constants from a method written in a block given a class	Absent
-queue	Task::Queue.new creates a queue	Absent
-queue	Task::Queue push and non-blocking pop return item in FIFO order	Absent
-queue	Task::Queue << alias works	Absent
-queue	Task::Queue enq/deq aliases work	Absent
-queue	Task::Queue shift alias works	Absent
-queue	Task::Queue size and length	Absent
-queue	Task::Queue empty?	Absent
-queue	Task::Queue clear	Absent
-queue	Task::Queue pop(true) raises Task::Error when empty	Absent
-queue	Task::Queue close and closed?	Absent
-queue	Task::Queue push raises Task::Error after close	Absent
-queue	Task::Queue pop(true) returns nil when closed and empty	Absent
-queue	Task::Queue pops remaining items after close, then nil	Absent
-queue	Task::Queue double close is no-op	Absent
-queue	Task::Queue num_waiting is 0 with no blocked tasks	Absent
-queue	Task::Queue blocking pop wakes on push	Absent
-queue	Task::Queue multiple producers and consumers	Absent
-queue	Task::Queue blocking pop returns nil when queue is closed	Absent
-queue	Task::Queue num_waiting reflects blocked task count	Absent
-queue	Task::Queue pop returns nil after timeout	Absent
-queue	Task::Queue pop wakes on push before timeout	Absent
-queue	Task::Queue pop with zero timeout still returns an available item	Absent
-queue	Task::Queue timeout validates arguments	Absent
-queue	Task::Queue keeps its storage out of reach of instance variables	Absent
-queue	Task::Queue raises before #initialize has run	Absent
-queue	Task::Queue keeps its sentinel when the constant is removed	Absent
-queue	Task::Queue raises Task::Error when the constant is removed	Absent
 range	Range#to_a with a Float end	Crash
 range	Range#to_a keeps the Integer objects it makes across minor GCs	Crash
-task	sleep accepts non-negative values	Absent
-task	sleep accepts non-negative float values	Absent
-task	sleep raises ArgumentError for negative integer	Absent
-task	sleep raises ArgumentError for negative float	Absent
-task	usleep accepts non-negative values	Absent
-task	usleep raises ArgumentError for negative value	Absent
-task	Task.new creates a task	Absent
-task	Task.new accepts name	Absent
-task	Task.new accepts priority	Absent
-task	Task.new raises without block	Absent
-task	Task#status returns symbol	Absent
-task	new task has READY status	Absent
-task	Task#inspect returns formatted string	Absent
-task	Task#inspect shows status	Absent
-task	Task#suspend doesn't raise	Absent
-task	Task#resume doesn't raise	Absent
-task	Task#terminate doesn't raise	Absent
-task	Task#close removes task and is idempotent	Absent
-task	Task#close rejects current task	Absent
-task	Task.current in root context	Absent
-task	Task.pass yields control	Absent
-task	Task.stat returns hash	Absent
-task	Task.stat includes tick	Absent
-task	Task.stat includes wakeup_tick	Absent
-task	Task.stat includes queue counts	Absent
-task	Task.stat tracks task counts	Absent
-task	Task.new accepts different priorities	Absent
-task	Task with string name	Absent
-task	Task without name returns (noname)	Absent
-task	Task.get does not call a name's == while walking the queues	Absent
-task	Task.new with block doesn't execute immediately	Absent
-task	Task.run inside Task.run is a noop	Absent
-task	Task#value returns exception object for unhandled task errors	Absent
-task	Task#terminate on self triggers context switch to next task	Absent
-task	sleep() no-arg suspends the calling task, not another	Absent
-task	sleep inside a fiber parks the task and lets the others run	Absent
-task	Task.current inside a fiber resumed outside any task is the main task	Absent
-task	Task.current and Task.pass inside a fiber	Absent
-task	closure escaping a closed task survives GC	Absent
-task	def in instance_eval on an immediate still raises in a task	Absent
-task	Fiber.current in a task	Absent
-task	a Fiber from Fiber.current outlives its closed task	Absent
-task	a fiber transfers back to Fiber.current of its own task	Absent
-task	a task cannot switch to Fiber.current of another task	Absent
-task	a task cannot resume Fiber.current of the root context	Absent
-task	Task.current and Task.pass after Fiber.current in a task	Absent
-task	Task.current after Fiber.current on the root context	Absent
-task	Task#join and Queue#pop inside a fiber	Absent
-task	a task parked in nested fibers comes back through them	Absent
-task	an exception raised after a fiber was parked reaches its resumer	Absent
-task	what a parked fiber holds survives a GC	Absent
-task	a fiber left parked by a closed task is over	Absent
-task	a task that terminates itself inside a fiber stops	Absent
-task	symbol GC keeps the symbols a task holds	Absent
-task	a task that blocks through a plain call stops there	Absent
-task	a task that blocks through send stops there	Absent
-task	a task that blocks through __send__ stops there	Absent
-task	a task that blocks through super stops there	Absent
-task	a task that blocks through a lambda stops there	Absent
-task	a task that blocks through a proc stops there	Absent
-task	a task that blocks through yield stops there	Absent
-task	a task that blocks through a block of times stops there	Absent
-task	a task that blocks through method_missing stops there	Absent
-task	a task that blocks through Task.pass stops there	Absent
-task	a task that blocks through Task.pass by send stops there	Absent
-task	a task parked by a C function proc through Proc#call stops there	Absent
-task	a task parked by a C function proc through yield stops there	Absent
-task	Task#raise reaches a task where it waits	Absent
-task	Task#raise unrescued ends the task with the exception	Absent
-task	Task#raise on the current task and on a finished one	Absent
-task	Task.__raise_mode on blocking holds a Task#raise until the task waits	Absent
-task	Task.__raise_mode on blocking lets a Task#raise wake a waiting task	Absent
-task	Task.__raise_mode never holds a Task#raise past a wait	Absent
-task	Task#raise on the current task held by its raise mode	Absent
-task	Task.__raise_mode on the root context and its range	Absent
-task	Task#raise on a task the exception's #initialize closes	Absent
