@@ -414,12 +414,19 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      - 物の特異クラスに、その特異クラスを作っていなかった (`prepare_singleton_class`)。物の特異クラスから元のクラスの特異メソッドに届かなかった。比べるプログラム `singleton_meta.rb`
      - prepend したクラスの `method_defined?(名前, false)`、`mrb_vformat` の `\` のエスケープ、`**nil` のメソッドにキーワードを渡した時の文 (`no keywords accepted`)
      - C の API の scheduler の hook、同期の実行、実装の無いメソッドの印 (`mrb_notimplement_m`)
-   - オブジェクトの iv の表を 8 行でなく 4 行から始めた (C は 2 行、D06)。1 つあたり 80 バイト減り、array-ext の `... keep keys reachable from #hash alive` が小さいヒープで通った。`scope_small.tsv` から外した
+   - オブジェクトの iv の表を 8 行でなく 4 行から始めた (C は 2 行、D06)。1 つあたり 80 バイト減り、array-ext の `... keep keys reachable from #hash alive` が小さいヒープで通った (単独の時だけ。50. で `scope_small.tsv` に戻した)
    - syntax.rb は TestNotImplement の NameError で 2346 行から後が走っていなかった。今は全部走る
 49. `instance_eval` の block の中で task を切り替えられなかった (2026-12-23、cloud)
    - 48. の全数の accept (ef4e8a9、46 分 54 秒) で、範囲内 1,876 のうち 1,875 が同じ。違ったのは task の `a block run by instance_eval on an immediate does not end the task`
    - 原因: C の `instance_eval`、`class_eval`、`instance_exec`、`send` ほかは、自分の ci を block やメソッドに置き換えて同じ `mrb_vm_exec` で走らせる。firmware ではその def のフレームが残り、task の切り替えの検査 (`mrb_task_across_c_boundary`) が C の関数の境目と数えて `can't pass across C function boundary` を上げていた。時間切れの切り替えも、block が終わるまで遅れていた
    - 直し: Fiber の検査にあった区別 (D184) を task の検査 (D105) と、止まった task の戻り先 (`stopped_inner_return`) にも使う。比べるプログラム `task_inline_eval.rb` (13 通りと時間切れ) は、stack を毎回移す形でも host と同じ
+50. 終わった task が、使わない余りを持ったままだった (2026-12-23、cloud)
+   - 49. の全数の accept (4f1089a): 範囲内 1,876 が全部 host と同じ (36 億命令、44 分 52 秒)
+   - 小さいヒープ (53 分 4 秒): `task` の 110 件が **NoMemoryError で file ごと止まり**、array-ext の 1 件も Crash。残り 1,760 は同じか表にある行。ここで止め、残りの検査は直した後の firmware で回す
+   - 原因: C でも終わった task は `mrb_gc_register` されたまま dormant の queue に残る (host で 200 個作ると 200 個残る)。firmware は context の stack と ci に余り (D140、約 11 KB) を足していて、終わった後も持っていた。48. で task の test の C の helper がそろい、最後まで走る task が増えて (終わりには 120 個あまり) 2 MB に収まらなくなった
+   - 直し: 止まった時に余りをその場で返し (`__fpga_task_trim_context`)、`mrb_task_reset_context` で取り直す。`task` のヒープの使用量は 2,445,632 → 1,016,256 バイト。普通と小さいヒープの両方で 110 / 110
+   - 比べるプログラム `task_dormant.rb` (最後まで走る、浅い所と深い所で止められる、自分を止める、例外、fiber の中で止まる) は、stack を毎回移す形 (3,520 回) でも host と同じ
+   - array-ext の `... keep keys reachable from #hash alive` は、単独では小さいヒープで通り (3.2 億命令)、file 全体の中では足りない。48. で外したのは早すぎたので `scope_small.tsv` に戻した
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

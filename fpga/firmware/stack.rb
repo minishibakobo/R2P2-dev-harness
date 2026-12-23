@@ -14,7 +14,7 @@ class Object
 
   # 回路の罠: 今の context c の stack に need 個の値、ci の並びに frames 個が要る。新しい所へ写してから、回路のレジスタを __fpga_ctx_move で移す。
   # 写した後のこのフレームのレジスタは古い stack の物なので、移した後に読む局所変数は、写す前に置いた物だけ。
-  # 今でない context (作ったばかりの fiber) は、番地を欄に置くだけ
+  # 今でない context (作ったばかりの fiber、作り直す前の止まった task) は、番地を欄に置くだけ
   # C: src/vm.c stack_extend_alloc (D140)
   def __fpga_op_stack_extend(c, need, frames)
     oldbase = __fpga_ld32(c + 4) # L:CTX_STBASE
@@ -52,7 +52,7 @@ class Object
     __fpga_fill(newbase + oldsize * 16, 0, (size - oldsize) * 16) if size > oldsize # L:VALUE stack_clear
     stend = newbase + size * 16 # L:VALUE
     ciend = newci + n * 64 # L:CI_SIZE
-    running = frames > 0 # 今の context (回路の罠)。作ったばかりの fiber は ci を増やさない (0)
+    running = frames > 0 && c == __fpga_image(0) # L:IMG_c 今の context (回路の罠)。作ったばかりの fiber は ci を増やさない (0)、止まった task は今の context でない
     top = newci + (__fpga_ld32(c + 12) - oldci) # L:CTX_CI
     ci = newci
     st = 0
@@ -63,7 +63,7 @@ class Object
       while ci <= top # envadjust。今のフレームの ci も書き換えるので、__fpga_ctx_move までフレームを積まない (primitive だけを使う)
         st = newbase + (__fpga_ld32(ci + 16) - oldbase) # L:CI_STACK
         e = __fpga_ld32(ci + 24) # L:CI_U
-        __fpga_st32(e + 8, st) if e > 0 && __fpga_and(__fpga_ld32(e + 4), 255) == 20 # L:E_STACK L:H_FLAGS L:TT_ENV
+        __fpga_st32(e + 8, st) if e > 0 && __fpga_and(__fpga_ld32(e + 4), 255) == 20 && __fpga_ld32(e + 12) == c # L:E_STACK L:H_FLAGS L:TT_ENV L:E_CXT MRB_ENV_ONSTACK_P
         __fpga_st32(ci + 16, st) # L:CI_STACK
         ci += 64 # L:CI_SIZE
       end
