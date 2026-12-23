@@ -101,9 +101,52 @@ accept の 85 file、gem の test の 47 class ほか、`fpga/v2/programs`、`fp
      どの program も変更前と終わりの状態が同じ
 3. (2026-12-23、cloud) 写しの session の branch (4f1089a) を取り込んだ。C の境の判定 (`inline_caller`、D184) は共通の書き方に直した
    - `tools/fpga/v2/*_test.rb` の 16 本が全部合格。task_slice も元の上限の中で終わる
-   - 取り込んだ後の全数の検査、突き合わせ、基準とプロファイルの測り直しはこれから
+
+4. (2026-12-23、cloud) 4f1089a の firmware どうしで、4f1089a の ref (変更前の書き方) と新しい ref を突き合わせた。495 本、186.5 億命令が全部の項目で同じ
+
+   | 条件 | 本数 | 億命令 | 変更前 (秒) | 変更後 (秒) |
+   |---|---|---|---|---|
+   | 普通のヒープ | 253 | 93.6 | 9,884.4 | 341.0 |
+   | 小さいヒープ (GC の検査つき) | 204 | 76.4 | 13,400.0 | 634.9 |
+   | stress[inc] | 19 | 5.7 | 1,155.7 | 82.9 |
+   | stress 64 | 19 | 10.7 | 2,435.3 | 99.2 |
+
+   速さ (ほかの仕事無しの 1 本。変更前は頭の 400 万命令、変更後は頭の 1 億命令なので、起動の行のほかの倍率は目安):
+
+   | 負荷 | 変更前 (M 命令/秒) | 変更後 (M 命令/秒) | 倍 |
+   |---|---|---|---|
+   | 起動 (1,919 万命令) | 0.566 | 18.2 | 32 |
+   | string | 0.528 | 13.4 | 25 |
+   | array-ext-array | 0.657 | 23.3 | 35 |
+   | hash | 0.742 | 22.9 | 31 |
+   | kernel | 0.588 | 16.6 | 28 |
+
+5. (2026-12-23、cloud) 写しの session の 26c3d80 (止まった task の余りを返す b9f80cf) も取り込んだ。`ref.rb` は変わらない。全数の検査:
+
+   | 検査 | 結果 | 秒 |
+   |---|---|---|
+   | accept | 1,876 / 1,876 | 75 |
+   | accept、小さいヒープ | 1,870 / 1,876。違う 6 件は全部 `scope_small.tsv` にあり合格 | 169 |
+   | gem_accept | 655 / 655 | 24 |
+   | fuzz[100,1] | 100 / 100 | 15 |
+   | check、stress[inc]、pins | 合格 | 16、68、6 |
+   | accept_heavy | 5 / 5 | 209 |
+   | `*_test.rb` 16 本 | 14 本合格、2 本で 1 件ずつ失敗 (下の「写しの session に戻すこと」) | 合計 約 245 |
+
+   この版では新旧の突き合わせをしていない (firmware だけの変更で、`ref.rb` は 4. と同じ)
+6. native のプロファイル (26c3d80、起動の後の hash の頭 300 万命令、callgrind の命令の数、合計 16.7 億 = mruby の 1 命令に約 556)。
+   `run` (命令の読み出しと振り分け、`step` が開かれている) が約 37% で、うち記憶の読み書き 15%。`exec` が約 20%、値の写し (`copyv`) が約 8%。
+   Spinel の boxed の値の比較 (`sp_poly_eq_slow`、`sp_poly_user_cmp`) が約 4% 残っていて、次に削るならここ
+
+## 写しの session に戻すこと
+
+b9f80cf が止まった task の stack と ci の余りを返すようにしたので、余りが残っている前提の test が 2 件落ちる。
+26c3d80 そのまま (変更前の ref) でも同じ値で落ちるので、高速化とは別。test の持ち主の判断が要るので、この branch では直さない。
+
+- `ref_test.rb` の `test_program_runs_as_a_task_and_round_trips_through_the_scheduler`: 終わった task の stack が 9,216 バイト以上のはずが 1,024
+- `stack_test.rb` の `test_the_stack_of_a_task_grows_only_as_deep_as_the_calls`: 終わった task の ci が 348 より多いはずが 4
 
 ## 次にすること
 
-- 取り込んだ firmware で、4f1089a の ref と新しい ref の突き合わせ、全数の検査、基準とプロファイルを取り直す
-- 小さいヒープの array-ext の 1 件 (Array set operations keep keys reachable from #hash alive) は、取り込んだ `scope_small.tsv` に無い。同じになるかを見る
+- 写しの session の変更が main に入ったら main を取り込み、`rake fpga:setup` / `fpga:doctor` に Spinel を足す。Spinel が無い時に 1 度だけ知らせる
+- docs/spec.md §10 に、参照が native で走ることを書く
