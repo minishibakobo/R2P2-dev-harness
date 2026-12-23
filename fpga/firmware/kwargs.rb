@@ -146,6 +146,9 @@ class Object
   def __fpga_op_KEYEND(a, b, c)
     kdict = __fpga_reg(__fpga_enter_kwpos(__fpga_ci))
     if __fpga_hash_p(kdict) && __fpga_h_size(__fpga_addr(kdict)) > 0
+      # **kw を受ける形 (MRB_ASPEC_KDICT) なのに KEYEND が残るのは **nil のメソッド。aspec は OP_ENTER の W (3 バイト)
+      aspec = __fpga_shr(__fpga_u32(__fpga_ld32(__fpga_irep + 8) + 1), 8) # L:I_ISEQ PEEK_W(irep->iseq+1)
+      __fpga_raise(ArgumentError, "no keywords accepted") if __fpga_and(aspec, 2) > 0 # MRB_ASPEC_KDICT
       __fpga_raisef(ArgumentError, "unknown keyword: %v", [__fpga_hash_first_key(kdict)])
     end
   end

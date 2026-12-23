@@ -100,7 +100,7 @@ class Object
   def __fpga_iv_tbl(addr)
     t = __fpga_ld32(addr + 60) # L:IV
     if t == 0
-      t = __fpga_tbl_new(8)
+      t = __fpga_tbl_new(4) # C の IV_INITIAL_SIZE は 2。3/4 で伸ばすので、4 行に 3 つまで入る
       __fpga_st32(addr + 60, t)
     end
     t

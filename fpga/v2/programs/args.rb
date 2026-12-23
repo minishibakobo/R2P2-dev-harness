@@ -35,3 +35,10 @@ else
   end
 end
 puts g
+
+# **nil はキーワードを受けない。名前の無い余りのキーワードとは別の文
+def no_kw(x, **nil) = x
+def one_kw(a: 1) = a
+p no_kw(1), no_kw({z: 2}), no_kw(1, **{})
+begin; no_kw(1, z: 2); rescue ArgumentError => e; puts e.message; end
+begin; one_kw(b: 2); rescue ArgumentError => e; puts e.message; end
