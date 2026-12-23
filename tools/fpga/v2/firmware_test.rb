@@ -32,6 +32,44 @@ class FpgaV2FirmwareTest < Minitest::Test
     assert_operator n, :>, 30
   end
 
+  # 像の見出しの語を番号で読み書きする所 (__fpga_image(N)、__fpga_ld32(N * 4) など) の N
+  class ImageWords < Prism::Visitor
+    MEM = %i[__fpga_ld8 __fpga_ld32 __fpga_ldv __fpga_st8 __fpga_st32 __fpga_stv].freeze
+    attr_reader :words # [[行, N]]
+
+    def initialize = (super; @words = [])
+
+    def visit_call_node(node)
+      a = node.arguments&.arguments&.first
+      if node.name == :__fpga_image && a.is_a?(Prism::IntegerNode)
+        @words << [a.location.start_line, a.value]
+      elsif MEM.include?(node.name) && a.is_a?(Prism::CallNode) && a.name == :* && a.receiver.is_a?(Prism::IntegerNode)
+        by = a.arguments.arguments.first
+        @words << [a.location.start_line, a.receiver.value] if by.is_a?(Prism::IntegerNode) && by.value == 4
+      end
+      super
+    end
+  end
+
+  # 行に L:IMG_<欄> があれば、その行の N はどれもその欄の中。同じ行の 1 つだけが合っていて、もう 1 つが古い番号のままなのを見つける
+  # (bop_redefined を古い番号で読み、整数の比較が全部メソッドの呼び出しになっていた、2026-12-23)
+  def test_every_image_word_on_a_labelled_line_is_the_labelled_field
+    sizes = FpgaV2::Layout::IMG_FIELDS.to_h
+    bad = FpgaV2::Build.firmware_sources.flat_map do |f|
+      src = File.read(f, encoding: "UTF-8")
+      lines = src.lines
+      v = ImageWords.new
+      Prism.parse(src).value.accept(v)
+      v.words.filter_map do |ln, n|
+        fields = lines[ln - 1].scan(/L:IMG_(\w+)/).flatten.map(&:to_sym)
+        next if n.zero? || fields.empty? || fields.any? { |x| (FpgaV2::Layout::IMG.fetch(x)...FpgaV2::Layout::IMG.fetch(x) + sizes.fetch(x)).cover?(n) }
+
+        "#{File.basename(f)}:#{ln}: #{n} is not #{fields.join(' or ')}"
+      end
+    end
+    assert_empty bad
+  end
+
   # 写し元の注釈 (計画 S2-4): firmware の全 def と layout.rb の全定数に `# C:`、写し元の名前がその file にある
   def test_every_def_and_layout_field_names_its_c_source
     skip_without_vendor!
