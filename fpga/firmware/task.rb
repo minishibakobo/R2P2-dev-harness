@@ -60,7 +60,8 @@ class Object
   # task の stack を越えて C の関数 (firmware の写し) の中にいるか。mrb->c から resumer を辿って task の context まで、各 context の
   # 今の ci から cibase の上までに、cci > 0 のフレームか firmware のフレームがあれば真。各 context の一番上の firmware のフレームは
   # 呼んでいる C の関数 (今の context) か Fiber#resume の写し (resumer) なので数えない。命令の罠のフレーム (D11 の続きの種類が
-  # 1〜3、6、7) は vm.c の中の道 (OP_SUPER ほか) なので数えない (D105)。借りた物でない fiber で resumer の無い物 (transfer) は真。
+  # 1〜3、6、7) は vm.c の中の道 (OP_SUPER ほか) なので数えない (D105)。C では自分の ci を block やメソッドに置き換える def (instance_eval、
+  # send ほか、D184) のフレームも数えず、その def を呼んだ所の cci だけを見る。借りた物でない fiber で resumer の無い物 (transfer) は真。
   # c->vmexec (mrb_fiber_resume の fiber) は firmware に無い (D182)
   # C: src/vm.c mrb_task_across_c_boundary (D105)
   def __fpga_task_across_c_boundary
@@ -70,11 +71,14 @@ class Object
       ci = __fpga_ld32(c + 12) # L:CTX_CI
       base = __fpga_ld32(c + 16) # L:CTX_CIBASE
       ci -= 64 while ci > base && __fpga_ld32(ci + 8) < heap # L:CI_SIZE L:CI_PROC
+      inline = false
       while ci > base
         trap = __fpga_task_trap_frame_p(ci)
         by_trap = __fpga_task_trap_frame_p(ci - 64) # L:CI_SIZE 罠が呼んだフレームの cci (CINFO_SKIP) も数えない
-        return true if trap == false && ((__fpga_ld8(ci + 1) > 0 && by_trap == false) || __fpga_ld32(ci + 8) < heap) # L:CI_CCI L:CI_PROC
-        ci -= 64 # L:CI_SIZE
+        k = trap ? 0 : __fpga_vm_inline_caller(ci)
+        return true if trap == false && ((__fpga_ld8(ci + 1) > 0 && by_trap == false && k == 0) || (__fpga_ld32(ci + 8) < heap && inline == false)) # L:CI_CCI L:CI_PROC
+        inline = k > 0
+        ci = inline ? k : ci - 64 # L:CI_SIZE
       end
       return c == __fpga_image(1) && (c == __fpga_image(0)) == false unless __fpga_fiber_ctx_p(c) # L:IMG_root_c L:IMG_c 借りた物は root か task の c
       return true if __fpga_ld32(c + 0) == 0 # L:CTX_PREV
