@@ -470,7 +470,14 @@ module FpgaV2
       # task.c の task_gone_context (Fiber.current の物が task より長く生きた時に指す、終わった context)。status だけ MRB_TASK_STOPPED。
       # 像だけの欄 (D18)、mrb_context の 9 語
       # C: mrbgems/mruby-task/src/task.c task_gone_context
-      [:task_gone_context, 9]
+      [:task_gone_context, 9],
+      # mrb_state.task の scheduler_hook (C の関数の番地の代わりに、firmware の def の名前のシンボル。0 は無し) と scheduler_hook_ud (整数の語)。
+      # 番号を付け直さないよう後ろに足した (計画 段 6)
+      # C: include/mruby.h mrb_task_state
+      [:task_scheduler_hook, 1], [:task_scheduler_hook_ud, 1],
+      # mrb_notimplement_m の Proc の番地 (MRB_METHOD_NOTIMPL_P が比べる)。像を作る時に置く
+      # C: src/class.c mrb_notimplement_m
+      [:notimplement_m, 1]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze

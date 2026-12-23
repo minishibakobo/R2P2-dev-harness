@@ -52,15 +52,16 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 
 像に入れた残りの gem (metaprog、string-ext、object-ext、method、binding、math、enum-ext、enumerator、enum-lazy、fiber、kernel-ext、random、data、errno、objectspace、numeric-ext、array-ext、hash-ext、proc-ext、sprintf、pack、encoding、task) は、名前が全部ある。
 
-## 2. accept の範囲外 (167 assert) の内訳
+## 2. accept の範囲外の内訳
 
 | 範囲外 | 数 | 本当の理由 | 扱い |
 |---|---|---|---|
-| syntax.rb が丸ごと | 91 | file の 2346 行の `class DefinedBareCallGone < TestNotImplement` が NameError で止まる。TestNotImplement は mruby-test の C (`mrbgems/mruby-test/notimplement.c`)。scope.tsv は D32 (backtick) にしているが、止まる所は backtick ではない | TestNotImplement などを accept の側で用意し、backtick の assert だけ D32 で外す |
-| D142 (TaskTest / Fiber を使う task.rb) | 50 | TaskTest は host の build にも無い C | TaskTest を test の helper で用意する。Fiber は mruby-fiber の段で |
-| D31 (mruby-test の C の helper) | 17 | `Mrbtest`、`TestVFormat` など | test の helper を accept の側で用意する |
+| D32 (backtick) | 2 | syntax.rb の `External command execution.` と codegen.rb の `register window of calls (#3783)`。ほかの syntax.rb の assert は範囲に戻した | backtick は板に無い |
+| D142 (TaskTest を使う task.rb) | 0 | TaskTest は mruby-task の test の C | helper を host と参照の両方に用意してなくした (48.) |
+| D31 (mruby-test の C の helper) | 4 | C の macro、NOFREE の文字列、共有の配列、足した region を直接見る assert | firmware に同じ物が無いので外したまま。ほかは helper を用意してなくした (48.) |
 | D116 (命令の数の上限) | 5 | ref が遅い | `rake fpga:v2:accept_heavy` が 1 件ずつ host と比べる (45.) |
-| D35 (sub / gsub の `` \` `` と `\'`) | 2 | picoruby-regexp を写していない | S7-9 (regexp) で戻る見込み |
+| D35 (sub / gsub の `` \` `` と `\'`) | 0 | picoruby-regexp を写す前の違い | 範囲に戻した |
+| D188 (ヒープを使い切る) | 1 | 結果がヒープの残りの大きさで変わる | 外したまま (45.) |
 | D143 (timeslice だけで譲る task) | 0 | 参照の時刻は全 task が待つ時だけ進む (D100) | なくした (44.) |
 
 D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem の test では D30 が 1 件。
@@ -96,7 +97,7 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 
 ### 判断が要らず、写して進めるもの
 
-- **test 専用の C の helper (D31、D142、syntax.rb の TestNotImplement):** 板の機能ではなく比べるための道具なので、accept の側で用意する。
+- **test 専用の C の helper (D31、syntax.rb の TestNotImplement):** 板の機能ではなく比べるための道具なので、accept の側で用意した (48.)。
 - **D140 (task 1 つに固定の約 320 KB):** C は realloc で伸ばしているので、それを写して直す。板の RAM も減る。
 - **profile の違い (D21 の minor GC が無い、D33 の GC.stat の値):** 外している assert はほぼ無い。板の build 設定の違いとして残す。
 
@@ -393,6 +394,32 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 
    - kernel の 1 件はヒープを使い切る assert で、host でもヒープの大きさで結果が変わる (乖離表の D188)。参照の直しは要らない。5,000 本の列は host と同じ (9,069 万命令)。`string_chain.rb` には 1,000 本で入れた
    - test: firmware、accept、ref (27 本、14 分 41 秒)、gc (4 本、20 分 29 秒) が合格
+46. 全数 (2026-12-23、cloud、44. と 45. の 3bfb1db)。補助関数の開発の測定を同じ 4 core で並べて走らせたので、accept より後の時間は 43. より長い
+   - accept 全 85 file: 範囲内 1,794 が全部 host と同じ (38 億命令、38 分 29 秒)
+   - 小さいヒープ: 1,794 のうち 1,788 が同じ (65 分 40 秒)。**2 件が表に無い違い**で、どちらも NoMemoryError。`scope_small.tsv` に足した (残り 6 行)
+     - string-ext の `String character patterns handle long offsets and receiver aliases`: 65,535 個の範囲の配列が C と同じ形で 1 本 2 MB
+     - array-ext の `Array set operations keep keys reachable from #hash alive`: 4,096 個のオブジェクト。firmware の iv の表が 8 行から始まり、C の 2 行より大きい (D06)
+   - gem_accept: 47 class、範囲内 655 が全部 host と同じ (19 分 25 秒)。fuzz[100,1]: 100/100 (2 分 54 秒)
+   - stress[inc]: 17 本とも host と同じ。`string_chain` だけ **GC の数が足りず不合格** (55 分 38 秒)。作る間 GC を止めるプログラムだったので、止めない形に直した
+   - `tools/fpga/v2/*_test.rb`: 15 本のうち 14 本が合格 (gc 51 分 14 秒、ref 18 分 48 秒、math 12 分 20 秒、softfloat 6 分 43 秒、estalloc 2 分 50 秒)。
+     stack (27 分 22 秒) は `task_slice` の 1 本が **命令数の上限 2 億で不合格**。調べると firmware の不具合だった (47.)
+   - `string_chain` は、止めない形で stress[inc] に合格 (GC 9,083 回、確保 9,060 回)
+47. 整数の比較が全部メソッドの呼び出しになっていた (2026-12-23、cloud)
+   - 原因: `__fpga_bop_arm` が、演算子の再定義の印 (`mrb_state.bop_redefined`) を古い番号 (45) の語から読んでいた (2026-12-18 の 2f654f9 から)。関係の無い語の bit が印になり、起動の直後から `/`、`==`、`<`、`<=`、`>` が再定義済みの扱いだった。結果は変わらないので、出力を比べる検査では見えなかった
+   - 直した後、起動の後の印は 0。`task_slice` は 888 万 → 228 万命令、stack を毎回移す検査は 2 億で終わらない → 247 万命令
+   - `firmware_test` に、像の見出しの番号と `L:IMG_` の注釈が食い違う行を構文木で探す検査を足した。直す前の 2 行だけが掛かり、ほかには無かった
+48. mruby の test の C の helper を host と参照の両方に用意した (D142 をなくし、D31 は 4 件だけ残した。2026-12-23、cloud)
+   - 作り: docs/fpga-v2-accept-method.md の「test の C の helper」。`scope.tsv` の行は 58 → 12
+   - 見つかった firmware の違いと直し:
+     - 物の特異クラスに、その特異クラスを作っていなかった (`prepare_singleton_class`)。物の特異クラスから元のクラスの特異メソッドに届かなかった。比べるプログラム `singleton_meta.rb`
+     - prepend したクラスの `method_defined?(名前, false)`、`mrb_vformat` の `\` のエスケープ、`**nil` のメソッドにキーワードを渡した時の文 (`no keywords accepted`)
+     - C の API の scheduler の hook、同期の実行、実装の無いメソッドの印 (`mrb_notimplement_m`)
+   - オブジェクトの iv の表を 8 行でなく 4 行から始めた (C は 2 行、D06)。1 つあたり 80 バイト減り、array-ext の `... keep keys reachable from #hash alive` が小さいヒープで通った。`scope_small.tsv` から外した
+   - syntax.rb は TestNotImplement の NameError で 2346 行から後が走っていなかった。今は全部走る
+49. `instance_eval` の block の中で task を切り替えられなかった (2026-12-23、cloud)
+   - 48. の全数の accept (ef4e8a9、46 分 54 秒) で、範囲内 1,876 のうち 1,875 が同じ。違ったのは task の `a block run by instance_eval on an immediate does not end the task`
+   - 原因: C の `instance_eval`、`class_eval`、`instance_exec`、`send` ほかは、自分の ci を block やメソッドに置き換えて同じ `mrb_vm_exec` で走らせる。firmware ではその def のフレームが残り、task の切り替えの検査 (`mrb_task_across_c_boundary`) が C の関数の境目と数えて `can't pass across C function boundary` を上げていた。時間切れの切り替えも、block が終わるまで遅れていた
+   - 直し: Fiber の検査にあった区別 (D184) を task の検査 (D105) と、止まった task の戻り先 (`stopped_inner_return`) にも使う。比べるプログラム `task_inline_eval.rb` (13 通りと時間切れ) は、stack を毎回移す形でも host と同じ
 7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
 
    | gem | C | mrblib | test | host で OK | メモ |

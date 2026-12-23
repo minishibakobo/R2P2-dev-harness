@@ -94,16 +94,23 @@ class Object
   # ci に cci が付くが、C ではそこに C の関数の境目が無い (D184)。下の __fpga_ の helper のフレームは飛ばす
   # C: none (D184)
   def __fpga_vm_inline_caller_p(ci)
+    __fpga_vm_inline_caller(ci) > 0
+  end
+
+  # その def のフレーム (無ければ 0)
+  # C: none (D184)
+  def __fpga_vm_inline_caller(ci)
     base = __fpga_ld32(__fpga_image(0) + 16) # L:IMG_c L:CTX_CIBASE
     k = ci - 64 # L:CI_SIZE
     k -= 64 while k > base && __fpga_bt_hidden_p(__fpga_ld32(k + 4)) # L:CI_SIZE L:CI_MID __fpga_ の helper
-    return false if k < base || __fpga_bt_cfunc_p(__fpga_ld32(k + 8)) == false # L:CI_PROC firmware の def でない
+    return 0 if k < base || __fpga_bt_cfunc_p(__fpga_ld32(k + 8)) == false # L:CI_PROC firmware の def でない
     pr = __fpga_ld32(k + 8) # L:CI_PROC
-    return true if pr == __fpga_and(__fpga_search(__fpga_addr(Method), __fpga_addr(:call)), -4) || pr == __fpga_and(__fpga_search(__fpga_addr(UnboundMethod), __fpga_addr(:bind_call)), -4) # L:VIS_MASK (~3) mcall の mrb_exec_irep
+    return k if pr == __fpga_and(__fpga_search(__fpga_addr(Method), __fpga_addr(:call)), -4) || pr == __fpga_and(__fpga_search(__fpga_addr(UnboundMethod), __fpga_addr(:bind_call)), -4) # L:VIS_MASK (~3) mcall の mrb_exec_irep
     mid = __fpga_ld32(k + 4) # L:CI_MID
-    mid == __fpga_addr(:send) || mid == __fpga_addr(:__send__) || mid == __fpga_addr(:public_send) ||
+    return k if mid == __fpga_addr(:send) || mid == __fpga_addr(:__send__) || mid == __fpga_addr(:public_send) ||
       mid == __fpga_addr(:instance_eval) || mid == __fpga_addr(:instance_exec) || mid == __fpga_addr(:class_eval) ||
       mid == __fpga_addr(:module_eval) || mid == __fpga_addr(:class_exec) || mid == __fpga_addr(:module_exec)
+    0
   end
 
   # C: mrbgems/mruby-fiber/src/fiber.c fiber_check_cfunc_recursive

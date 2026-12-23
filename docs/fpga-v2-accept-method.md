@@ -4,6 +4,17 @@
 道具は `rake fpga:v2:accept` (mruby の test/t と gem の test)、`rake fpga:v2:gem_accept` (板の gem の picotest)。
 命令の数の上限に収まらない assert (D116) は `rake fpga:v2:accept_heavy` が 1 件ずつ走らせる (2026-12-23 に 2 時間 36 分)。GC、String、Hash、Array の firmware を変えた時に回す。
 
+## test の C の helper
+
+mruby の test の一部は、test の実行 file (mrbtest) にだけ入る C の関数 (helper) を呼ぶ。host と参照の両方に用意して比べる:
+
+- **host:** `build_config/fpga-accept.rb` が、`fpga-tools.rb` の VM に `fpga/v2/accept/host_gem` を足す (`rake fpga:v2:accept_picoruby`、`build/picoruby-accept`)。
+  mruby の `mruby-test` と `mruby-task/test` の C の file をそのまま `#include` する。
+  変えるのは `tasktest.c` の `clock()` だけで、見るたびに tick が 1 つ進む (board の模型には timer が無く、時刻は命令の数で進むため)
+- **参照:** `fpga/v2/accept/helpers.rb` が同じ関数の写し。accept の像にだけ firmware の後ろに足すので、firmware と同じく C の関数のフレームとして扱われる。
+  クラスと名前を付けるのは、参照が一番先に走らせる `helpers_init.rb` (C の gem の init にあたる)
+- gem_accept、fuzz、check は helper の無い像と VM (`build/picoruby-fpga`) を使う
+
 ## 合否
 
 - 範囲内の assert (test) は、どれも host の PicoRuby と同じ結果でなければならない。1 件でも違えば rake は落ちる
@@ -60,7 +71,7 @@ mspec から借りたのは tag の考え方だけで、それは scope.tsv の�
 | firmware `fpga/firmware/*.rb` | mruby ソースコード | 既製の道具は見当たらない |
 
 - **gcov の使い方 (`rake fpga:v2:gcov`):**
-  - `rake fpga:v2:gcov_picoruby` が `build_config/fpga-tools.rb` の VM を `CFLAGS="-g -O0 -Wall --coverage"` で `build/picoruby-gcov` に build する。cloud で約 6 分
+  - `rake fpga:v2:gcov_picoruby` が `build_config/fpga-accept.rb` の VM を `CFLAGS="-g -O0 -Wall --coverage"` で `build/picoruby-gcov` に build する。cloud で約 6 分
   - accept と gem_accept の host 側だけを、その VM で走らせる (cloud で約 10 秒)
   - `gcov --json-format --stdout` の出力を C の file と関数ごとに足し、`build/fpga/v2gcov/functions.tsv` に書く
   - firmware の各 def の `# C: <file> <関数>` 注記と突き合わせ、`build/fpga/v2gcov/firmware.tsv` に書く。テストが写し元の C に届かない def が分かる

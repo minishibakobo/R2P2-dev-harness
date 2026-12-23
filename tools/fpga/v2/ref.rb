@@ -1748,18 +1748,22 @@ module FpgaV2
       base = r32(@ctx + CTX_CIBASE)
       ci = @f.addr
       head = 0
+      inline = false
       while ci > base
+        k = 0
         unless trap_cont?(r8(ci + CI_CONT))
-          if fw_ci?(ci)
+          k = inline_caller(ci, base)
+          if fw_ci?(ci) && !inline
             head = ci + CI_SIZE
             break
           end
-          if r8(ci + CI_CCI) > 0 && !trap_cont?(r8(ci - CI_SIZE + CI_CONT))
+          if r8(ci + CI_CCI) > 0 && !trap_cont?(r8(ci - CI_SIZE + CI_CONT)) && k.zero?
             head = ci
             break
           end
         end
-        ci -= CI_SIZE
+        inline = k.positive?
+        ci = inline ? k : ci - CI_SIZE
       end
       raise Error, "no C function activation to return from" unless head.positive? && head <= @f.addr
 
@@ -1777,7 +1781,20 @@ module FpgaV2
     #: (Integer) -> bool
     def fw_ci?(ci) = r32(r32(ci + CI_PROC) + P_BODY) < @heap_start
 
-    # vm.c の mrb_task_across_c_boundary: cibase より上に cci > 0 のフレームか firmware のフレーム (C の関数の写し) がある
+    # C では自分の ci を block やメソッドに置き換える def (D184)。call と bind_call は Method と UnboundMethod のほかに firmware の def が無い
+    INLINE_DEFS = %w[send __send__ public_send instance_eval instance_exec class_eval module_eval class_exec module_exec call bind_call].freeze
+
+    # fiber.rb の __fpga_vm_inline_caller と同じ: ci を呼んだ firmware の def (間の __fpga_ の helper は飛ばす) が INLINE_DEFS なら、
+    # そのフレーム。無ければ 0
+    #: (Integer, Integer) -> Integer
+    def inline_caller(ci, base)
+      k = ci - CI_SIZE
+      k -= CI_SIZE while k > base && sym_name(r32(k + CI_MID)).start_with?("__fpga_")
+      k >= base && fw_ci?(k) && INLINE_DEFS.include?(sym_name(r32(k + CI_MID))) ? k : 0
+    end
+
+    # vm.c の mrb_task_across_c_boundary: cibase より上に cci > 0 のフレームか firmware のフレーム (C の関数の写し) がある。
+    # INLINE_DEFS のフレームは数えず、その def を呼んだ所の cci だけを見る (D184)
     #: () -> bool
     def across_c_boundary?
       c = @ctx
@@ -1786,11 +1803,16 @@ module FpgaV2
         base = r32(c + CTX_CIBASE)
         # resumer の context の一番上の firmware のフレーム (Fiber#resume の写し) は数えない
         ci -= CI_SIZE while c != @ctx && ci > base && fw_ci?(ci)
+        inline = false
         while ci > base
-          by_trap = trap_cont?(r8(ci - CI_SIZE + CI_CONT)) # 罠が呼んだフレームの cci (CINFO_SKIP) も数えない
-          return true if !trap_cont?(r8(ci + CI_CONT)) && ((r8(ci + CI_CCI) > 0 && !by_trap) || fw_ci?(ci))
-
-          ci -= CI_SIZE
+          k = 0
+          unless trap_cont?(r8(ci + CI_CONT))
+            k = inline_caller(ci, base)
+            by_trap = trap_cont?(r8(ci - CI_SIZE + CI_CONT)) # 罠が呼んだフレームの cci (CINFO_SKIP) も数えない
+            return true if (r8(ci + CI_CCI) > 0 && !by_trap && k.zero?) || (fw_ci?(ci) && !inline)
+          end
+          inline = k.positive?
+          ci = inline ? k : ci - CI_SIZE
         end
         # 借りた物 (Fiber.current) は root か task の context。resumer の無い fiber (transfer) は越えると見る (vm.c と同じ)
         return c == r32(At::ROOT_C) && c != @ctx unless fiber_ctx?(c)

@@ -1,5 +1,5 @@
 # accept の正 (host の PicoRuby、mruby の C) のどこにテストが届いたかを gcov で測る (docs/fpga-v2-accept-method.md の「テストの範囲」)。
-# build_config/fpga-tools.rb の VM を `--coverage -O0` で別の dir (build/picoruby-gcov) に build し、accept と gem_accept の
+# build_config/fpga-accept.rb の VM (fpga-tools.rb に test の C の helper を足したもの) を `--coverage -O0` で別の dir (build/picoruby-gcov) に build し、accept と gem_accept の
 # host 側だけを走らせ、gcov の JSON (`gcov --json-format --stdout`) を C の file と関数ごとに足す。
 # firmware の def の `# C: <file> <関数>` 注記から、テストが C に届かない def を出す。
 # 測るのは host の C の実行で、firmware の実行ではない。範囲外の assert も host では走るので、その分も数に入る

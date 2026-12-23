@@ -84,21 +84,26 @@ accept の 85 file、gem の test の 47 class ほか、`fpga/v2/programs`、`fp
 1. (2026-12-23、cloud) ref.rb を CRuby と Spinel の両方で走る形に書き直し、native につないだ (743c66f)
    - 普通のヒープの 251 本 (accept 85、gem 47、programs、board、fuzz 100)、94.8 億命令が、上の「正しさの確かめ方」の全部の項目で 3bfb1db と同じ
    - 走らせた時間の合計 (1 本ずつの和、ほかの計算と並行): 10,089 秒 → 324 秒。accept の string は 821 秒 → 18.4 秒
-   - 小さいヒープ、stress[inc]、stress 64 の突き合わせは途中
+2. (2026-12-23、cloud) 3bfb1db の firmware どうしの突き合わせが終わった。487 本、183.7 億命令が全部の項目で同じ
 
-## 写しの session に戻すこと
+   | 条件 | 本数 | 億命令 | 変更前 (秒) | 変更後 (秒) |
+   |---|---|---|---|---|
+   | 普通のヒープ | 251 | 94.8 | 10,089.2 | 324.2 |
+   | stress[inc] | 17 | 5.0 | 1,057.6 | 61.6 |
+   | 小さいヒープ (GC の検査つき) | 202 | 76.2 | 11,485.1 | 686.9 |
+   | stress 64 | 17 | 7.7 | 1,525.3 | 76.8 |
 
-`stack_test.rb` の task_slice が、命令の数の上限 (`max_steps: 200_000_000`) で落ちる。user の指示で、この branch では直さず、写しの session (firmware を写す方) に戻す。
+   - 秒は 1 本ずつの和で、ほかの計算と並行。普通のヒープの行だけは、pc の書き方の直し (b7980b4) の前の版で比べた
+   - 検査を通しで走らせた時間 (accept_heavy まで 1 つずつ順に): accept 113 秒、小さいヒープ 230 秒、gem_accept 30 秒、fuzz[100,1] 15 秒、
+     stress[inc] 47 秒、gc_test 34 秒、ref_test 45 秒、math_test 7 秒、accept_heavy 159 秒 (基準は上の「基準」。stress[inc] は次の項の所で止まる)
+   - accept 1,794、gem_accept 655、fuzz 100、accept_heavy 5 が host と同じ。止まったのは 3 つ: 小さいヒープの 2 件 (array-ext と string-ext、
+     一覧に無い NoMemoryError)、stress[inc] の `string_chain` (GC の数が足りない)、`stack_test` の task_slice。突き合わせでは、
+     どの program も変更前と終わりの状態が同じ
+3. (2026-12-23、cloud) 写しの session の branch (4f1089a) を取り込んだ。C の境の判定 (`inline_caller`、D184) は共通の書き方に直した
+   - `tools/fpga/v2/*_test.rb` の 16 本が全部合格。task_slice も元の上限の中で終わる
+   - 取り込んだ後の全数の検査、突き合わせ、基準とプロファイルの測り直しはこれから
 
-- 変更前の 3bfb1db でも同じ: `ruby --yjit tools/fpga/v2/stack_test.rb -n /task_slice/` が `FpgaV2::Ref::Error: step limit 200000000` で 1 error
-- 上限を 40 億にすると 669,303,505 命令で終わり、出力は host と同じ (stack を移した数 240,099、clock_tick 30、task_switch 12)
-- `task_slice.rb` は D143 の直しで `fpga/v2/programs` に足した物で、`stack_test` は programs を全部拾う。フレームを積むたびに stack を移すので命令が増える
-- 743c66f で一度上限を 10 億に上げたが、97548c6 で取り消した。`stack_test.rb` は 3bfb1db と同じ
+## 次にすること
 
-## 次に取り込むこと
-
-写しの session が、firmware の `__fpga_bop_arm` が `bop_redefined` を違う番号から読んでいた不具合を直した (`claude/r2p2-dev-harness-handoff-yc5np8`)。
-整数の比較が全部メソッドの呼び出しになっていたので、直ると命令の数が変わる (task_slice は起動の後 888 万 → 228 万)。
-
-- 上の突き合わせと、いま走らせている全数の検査は、変更前も後も 3bfb1db の firmware どうし
-- 全数の検査が終わったら取り込み、基準とプロファイルを測り直す。取り込んだ後の突き合わせも、同じ firmware で CRuby と native を比べる
+- 取り込んだ firmware で、4f1089a の ref と新しい ref の突き合わせ、全数の検査、基準とプロファイルを取り直す
+- 小さいヒープの array-ext の 1 件 (Array set operations keep keys reachable from #hash alive) は、取り込んだ `scope_small.tsv` に無い。同じになるかを見る
