@@ -778,7 +778,8 @@ namespace :fpga do
   desc "Resource gate: count RTL parts with yosys for a board (gw5a = ModRetro Chromatic, the default; cycloneiv = PERIDOT-Air) and compare with the budget (e.g. rake fpga:synth[rite_core] or rake fpga:synth[rite_core,cycloneiv])"
   task :synth, [:name, :device] do |_, args|
     raise "fpga:synth: device must be one of #{FpgaSynth::DEVICES.join(', ')}" if args[:device] && !FpgaSynth::DEVICES.include?(args[:device].to_sym)
-    fpga_synth_gate(args[:name] ? [args[:name]] : FpgaSynth::TARGETS.keys, (args[:device] || :gw5a).to_sym)
+    device = (args[:device] || :gw5a).to_sym
+    fpga_synth_gate(args[:name] ? [args[:name]] : FpgaSynth::TARGETS.select { |_, t| t[:budget].key?(device) }.keys, device)
   end
 end
 
@@ -862,6 +863,30 @@ namespace :fpga do
       raise "differ from host: #{bad.join(', ')}" unless bad.empty?
     end
 
+    desc "Cost of v2 in instructions on the reference (firmware and GC included): one operation, and one frame of the game loads in fpga/v2/loads"
+    task cost: "fpga:picoruby" do
+      require_relative "../tools/fpga/v2/cost"
+      FpgaV2::Cost.loads.each { |l| puts format("%-24s %8d insns/frame", l, FpgaV2::Cost.frame(l)) }
+      FpgaV2::Cost.ops.each { |op, v| puts format("%-24s %8.0f insns", op, v) }
+    end
+
+    desc "Memory waits of the game loads: replay the reference's memory accesses through the caches and the PSRAM port (rite_mem) in Verilator, with and without the video traffic"
+    task mem: "fpga:picoruby" do
+      require_relative "../tools/fpga/v2/cost"
+      require_relative "../tools/fpga/rite_mem"
+      FpgaRiteMem.sim_bin
+      FpgaV2::Cost.loads.map do |l|
+        Thread.new do
+          f = File.join(FpgaRiteMem::BUILD, "#{l}.txt")
+          FpgaV2::Cost.trace(l, f, skip: 1_500_000, count: 1_000_000)
+          [l, [false, true].map { |v| FpgaRiteMem.trace(f, video: v) }]
+        end
+      end.map(&:value).each do |l, ws|
+        w = ws[0]
+        puts format("%-12s per 1000 insns: %.1f data accesses, insn miss %.1f, data miss %.1f, writeback %.1f; wait per insn %.2f cycles, %.2f with video",
+                    l, *[w.data, w.i_miss, w.d_miss, w.writebacks].map { |x| x * 1000.0 / w.insns }, *ws.map(&:per_insn))
+      end
+    end
     desc "Differential fuzzing of v2: random mruby source programs on host PicoRuby vs the v2 reference + firmware; gc_stress N runs a full GC every N allocations from the end of boot (e.g. rake fpga:v2:fuzz[100,1,1]); heap small for the small heap"
     task :fuzz, [:count, :seed, :gc_stress, :heap] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/fuzz"

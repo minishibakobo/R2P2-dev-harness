@@ -86,6 +86,9 @@ TARGETS = {
   # Integer の演算器。段数は 100 MHz の目安 (13) を超える (32bit の桁上げを LUT だけで数えるため)。Chromatic の pClk は 33.55 MHz
   "rite_int" => { files: %w[fpga/rtl/rite_int_pkg.sv fpga/rtl/rite_int.sv], top: "rite_int",
                   budget: { gw5a: { lut: 2400, ff: 300, bsram: 0, depth: 24 }, cycloneiv: { le: 2400, m9k: 0, depth: 24 } } },
+  # 命令とデータの cache と PSRAM の口 (設計 doc 2026-12-24 の段 B)
+  "rite_mem" => { files: %w[fpga/rtl/rite_mem_port.sv fpga/rtl/rite_icache.sv fpga/rtl/rite_dcache.sv fpga/rtl/rite_mem.sv], top: "rite_mem",
+                  budget: { gw5a: { lut: 1300, ff: 400, bsram: 10, depth: DEPTH_100MHZ } } },
   # mruby のバイトコードを直接実行する回路 (ROM は blackbox)。段数は下の部品 (rite_int) の中を数えない。gw5a の LUT は、
   # rite_core と装置の予算 12,114 (docs/superpowers/plans/2026-12-16-chromatic-rite.md の「資源の予算」) から決めた:
   # C3b の実合成 6,823 (装置込み) に、64bit の Integer の増分 (yosys で約 3,700) を足しても予算に入る所
