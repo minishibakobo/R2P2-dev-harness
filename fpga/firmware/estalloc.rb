@@ -4,44 +4,21 @@
 # 同じ file を CRuby の tools/fpga/v2/est_host.rb も読む (像の pool を作る、C の .so と比べる。計画 S6 §6)。
 # ENTER_CRITICAL / EXIT_CRITICAL は、enter_critical / exit_critical が NULL の時と同じで何もしない (板は est_set_critical_section を呼ばない)
 class Object
+  # 上の 0 の数 (C は 2 分探索。回路の primitive __fpga_clz は 32bit の数え)
   # C: picoruby-machine/lib/estalloc/estalloc.c nlz16
   def __fpga_est_nlz16(x)
-    return 16 if x == 0
-    n = 1
-    if __fpga_shr(x, 8) == 0
-      n += 8
-      x = __fpga_and(__fpga_shl(x, 8), 65535)
-    end
-    if __fpga_shr(x, 12) == 0
-      n += 4
-      x = __fpga_and(__fpga_shl(x, 4), 65535)
-    end
-    if __fpga_shr(x, 14) == 0
-      n += 2
-      x = __fpga_and(__fpga_shl(x, 2), 65535)
-    end
-    n - __fpga_shr(x, 15)
+    __fpga_clz(x) - 16
   end
 
   # C: picoruby-machine/lib/estalloc/estalloc.c nlz8
   def __fpga_est_nlz8(x)
-    return 8 if x == 0
-    n = 1
-    if __fpga_shr(x, 4) == 0
-      n += 4
-      x = __fpga_and(__fpga_shl(x, 4), 255)
-    end
-    if __fpga_shr(x, 6) == 0
-      n += 2
-      x = __fpga_and(__fpga_shl(x, 2), 255)
-    end
-    n - __fpga_shr(x, 7)
+    __fpga_clz(x) - 24
   end
 
   # u16 の欄 (free_fli_bitmap)
   # C: picoruby-machine/lib/estalloc/estalloc.c MEMORY_POOL
   def __fpga_est_ld16(a)
-    __fpga_ld8(a) * 256 + __fpga_ld8(a + 1)
+    __fpga_shr(__fpga_ld32(a), 16) # 語の境界にある欄の上の半分
   end
 
   # C: picoruby-machine/lib/estalloc/estalloc.c MEMORY_POOL
@@ -70,7 +47,7 @@ class Object
   # C: picoruby-machine/lib/estalloc/estalloc.c calc_index
   def __fpga_est_calc_index(alloc_size)
     return 80 - 1 if __fpga_shr(alloc_size, 9 + 3 + 5) > 0 # L:SIZE_FREE_BLOCKS L:ESTALLOC_FLI_BIT_WIDTH L:ESTALLOC_SLI_BIT_WIDTH L:ESTALLOC_IGNORE_LSBS
-    fli = 16 - __fpga_est_nlz16(__fpga_shr(alloc_size, 3 + 5)) # L:ESTALLOC_SLI_BIT_WIDTH L:ESTALLOC_IGNORE_LSBS
+    fli = 32 - __fpga_clz(__fpga_shr(alloc_size, 3 + 5)) # 16 - nlz16(...) L:ESTALLOC_SLI_BIT_WIDTH L:ESTALLOC_IGNORE_LSBS
     shift = fli == 0 ? 5 : 5 - 1 + fli # L:ESTALLOC_IGNORE_LSBS
     sli = __fpga_and(__fpga_shr(alloc_size, shift), 7) # (1 << ESTALLOC_SLI_BIT_WIDTH) - 1
     fli * 8 + sli # fli << ESTALLOC_SLI_BIT_WIDTH

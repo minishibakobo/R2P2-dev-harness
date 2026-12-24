@@ -103,7 +103,6 @@ module GC
 end
 
 class Object
-  # generational は S6g (D21)。mode の印だけ変え、minor GC は走らない
   # C: src/gc.c change_gen_gc_mode
   def __fpga_change_gen_gc_mode(enable)
     if __fpga_image(1061) > 0 || __fpga_image(1060) > 0 # L:IMG_gc_disabled L:IMG_gc_iterating
@@ -113,6 +112,7 @@ class Object
       __fpga_raise(RuntimeError, "generational mode conflicts with scheduler-driven GC")
     end
     if __fpga_image(1062) > 0 && enable == false # L:IMG_gc_generational
+      __fpga_clear_all_old
       __fpga_st32(1063 * 4, 0) # L:IMG_gc_full L:WORD
     elsif __fpga_image(1062) == 0 && enable # L:IMG_gc_generational
       __fpga_incremental_gc_finish

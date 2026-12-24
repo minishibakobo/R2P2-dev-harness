@@ -67,7 +67,7 @@ module FpgaV2
       NOP MOVE LOADL LOADI8 LOADINEG LOADI__1 LOADI_0 LOADI_1 LOADI_2 LOADI_3 LOADI_4 LOADI_5 LOADI_6 LOADI_7 LOADI16 LOADI32
       LOADSYM LOADNIL LOADSELF LOADTRUE LOADFALSE JMP JMPIF JMPNOT JMPNIL SEND SEND0 SSEND SSEND0 SENDB SSENDB ENTER
       RETURN RETURN_BLK RETNIL RETSELF RETTRUE RETFALSE STOP ADD ADDI SUB SUBI MUL DIV EQ LT LE GT GE ADDILV SUBILV
-      GETIDX GETIDX0 SETIDX ARRAY ARRAY2 ARYCAT ARYPUSH GETUPVAR SETUPVAR BLKPUSH CALL BLKCALL
+      GETIDX GETIDX0 SETIDX GETIV SETIV ARRAY ARRAY2 ARYCAT ARYPUSH GETUPVAR SETUPVAR BLKPUSH CALL BLKCALL
     ].freeze
 
     # フレーム = 記憶の中の mrb_callinfo (layout.rb の CI_*、計画 S2b)。Ci はその番地を読み書きする窓で、回路の ci のレジスタに当たる。
@@ -655,8 +655,10 @@ module FpgaV2
       when Op::ADD, Op::SUB, Op::MUL then arith(i.op, a)
       when Op::DIV then div(a)
       # ARRAY: R[a] = [R[a] .. R[a+b-1]]、ARRAY2: R[a] = [R[b] .. R[b+c-1]] (配列は回路が作る、vm.c の OP_ARRAY)
-      when Op::ARRAY then b.zero? ? empty_array(i, a) : trap_op(i)
-      when Op::ARRAY2 then c.zero? ? empty_array(i, a) : trap_op(i)
+      when Op::ARRAY then b <= A_EMBED ? small_array(i, a, a, b) : trap_op(i)
+      when Op::ARRAY2 then c <= A_EMBED ? small_array(i, a, b, c) : trap_op(i)
+      when Op::GETIV then getiv(i, a, r32(r32(@f.irep + I_SYMS) + b * WORD))
+      when Op::SETIV then setiv(i, a, r32(r32(@f.irep + I_SYMS) + b * WORD))
       # ARYCAT (vm.c): R[a] が nil なら splat(R[a+1])、そうでなければ R[a] にその場で足す。ARYPUSH: R[a] にその場で R[a+1..a+b] を足す。
       # 回路は Array 同士だけ。splat が to_a を送る時 (mrb_ary_splat) と R[a] が Array でない時 (mrb_ensure_array_type) は罠
       when Op::ARYCAT then arycat(i, a)
@@ -1005,6 +1007,8 @@ module FpgaV2
         want = (flags & 3) == PROC_IVGET ? 0 : 1 # reader は MRB_PROC_NOARG、writer は mrb_get_arg1
         return trap_call("__fpga_raise_argnum", [int(wlen(n)), int(want), int(want)], above: a + wlen(n) + 2) unless wlen(n) == want
         @stats[:attr] += 1
+        return if attr_fast(r32(pr + P_BODY), a, wlen(n), dst.nil? ? a : dst)
+
         args = [reg(a), [TAG_SYM, r32(pr + P_BODY)]]
         args << reg(a + 1) if n == 1
         trap_call(n == 1 ? "__fpga_op_ivset" : "__fpga_op_ivget", args, resume: cont_value(dst.nil? ? a : dst), above: a + n + 2)
@@ -1074,7 +1078,7 @@ module FpgaV2
     # --- task と fiber の context の stack と ci を伸ばす (vm.c の stack_extend と cipush の realloc、D140)
     # 今積んだフレーム (Ruby のフレームか、名前で送った firmware の def) の窓の上に余り (STACK_RESERVE と CI_RESERVE) が無ければ、
     # フレームを頭から走らせる前に罠 __fpga_op_stack_extend を呼ぶ (C の cipush の後の stack_extend と同じ所)。keep は残すレジスタの数。
-    # firmware の helper (__fpga_) と罠のフレームは余りの中で走る (C の関数は C のスタックで走る)。root の context は像の固定の領域 (D81)
+    # firmware の helper (__fpga_) と罠のフレームは余りの中で走る (C の関数は C のスタックで走る)。root の context も同じ (始めの領域だけ像の中、D81)
     #: (Integer) -> bool
     def frame_check(keep)
       return false if @f.fw && fpga_sym?(@f.mid)
@@ -1108,7 +1112,6 @@ module FpgaV2
     def extend_ctx(room, resume, above:)
       need = (@f.base - @stbase) / VALUE + room + STACK_RESERVE
       return false if @stbase + need * VALUE <= @stend && @f.addr + (CI_RESERVE + 1) * CI_SIZE <= @ciend
-      return false if @ctx == r32(At::ROOT_C)
 
       @stats[:stack_extend] += 1
       frames = (@f.addr - r32(@ctx + CTX_CIBASE)) / CI_SIZE + 1 + CI_RESERVE
@@ -1232,8 +1235,8 @@ module FpgaV2
         args = ary_values(rval(1))
         argc = args.size
       end
-      # rest の配列を作る (確保) のは、空で速い道の条件に合う時だけ回路。始める前に決める (計画 S6 §5.1)
-      if r == 1 && (argc > m1 + o + m2 || !obj_alloc_fast?)
+      # rest の配列を作る (確保) のは、要素が枠の中に入り速い道の条件に合う時だけ回路。始める前に決める (計画 S6 §5.1)
+      if r == 1 && (argc > m1 + o + m2 + A_EMBED || !obj_alloc_fast?)
         return trap_call("__fpga_op_enter_kw", [int(aspec), int(@f.argc)], above: above)
       end
       regs = Array.new(len, NIL)
@@ -1242,12 +1245,12 @@ module FpgaV2
         mlen = m1 < argc ? argc - m1 : 0 if argc < m1 + m2
         args[0, argc - mlen].each_with_index { |v, k| regs[k] = v } # m1 と o の前から
         args[argc - mlen, mlen].each_with_index { |v, k| regs[len - m2 + k] = v } # 後ろの必須
-        regs[m1 + o] = new_array_fast if r == 1
+        regs[m1 + o] = new_array_fast([]) if r == 1
         @pc_next += (argc - m1 - m2) * 3 if o.positive? && argc > m1 + m2 # 渡された省略可能の数だけ初期値の JMP の表を飛ばす
       else
         rnum = r == 1 ? argc - m1 - o - m2 : 0 # 残りが無ければ余りの引数は捨てる (strict でないブロック)
         args[0, m1 + o].each_with_index { |v, k| regs[k] = v }
-        regs[m1 + o] = new_array_fast if r == 1 # rnum は 0 (上で決めた)
+        regs[m1 + o] = new_array_fast(args[m1 + o, rnum]) if r == 1
         args[m1 + o + rnum, m2].each_with_index { |v, k| regs[m1 + o + r + k] = v } if m2.positive? && argc - m2 > m1
         @pc_next += o * 3
       end
@@ -1370,7 +1373,7 @@ module FpgaV2
       c = gc_color(v)
       return unless c.anybits?(GC_WHITES) && c != GC_RED
 
-      if r32(At::GC_STATE) == MRB_GC_STATE_MARK
+      if r32(At::GC_STATE) == MRB_GC_STATE_MARK || !r32(At::GC_GENERATIONAL).zero?
         gc_paint(v, GC_GRAY) # add_gray_list
         gray_push(v)
       else
@@ -1417,20 +1420,107 @@ module FpgaV2
       raise Error, "object allocation while the GC is collecting (plan S6 section 3.5: firmware has no RData dfree)" unless r32(At::GC_COLLECTING).zero?
     end
 
-    # 空の配列 (ary_new_capa(0): 枠だけ、中身の番地 0、容量 0)。速い道の条件を確かめてから
-    #: () -> Array[Integer]
-    def new_array_fast
+    # 要素が A_EMBED 個までの配列 (ary_new_capa: 中身は枠の中、空なら番地 0 と容量 0)。速い道の条件を確かめてから
+    #: (Array[Array[Integer]]) -> Array[Integer]
+    def new_array_fast(vals)
       no_alloc_while_collecting!
       @stats[:array_alloc] += 1
-      obj(obj_alloc(Tt::ARRAY, r32(@core + CORE_ARRAY * WORD)))
+      o = obj_alloc(Tt::ARRAY, r32(@core + CORE_ARRAY * WORD))
+      n = vals.size
+      if n.positive?
+        w32(o + A_LEN, n)
+        w32(o + A_CAPA, A_EMBED)
+        w32(o + A_PTR, o + A_EMBED_AT)
+        vals.each_with_index { |v, k| wv(o + A_EMBED_AT + k * VALUE, v) }
+      end
+      obj(o)
     end
 
-    # ARRAY / ARRAY2 の要素 0 個: 速い道に乗れば回路、乗らなければ命令ごと罠
-    #: (Decoded, Integer) -> void
-    def empty_array(i, a)
+    # ARRAY / ARRAY2 の要素が A_EMBED 個まで: 速い道に乗れば回路、乗らなければ命令ごと罠
+    #: (Decoded, Integer, Integer, Integer) -> void
+    def small_array(i, a, from, n)
       return trap_op(i) unless obj_alloc_fast?
 
-      setreg(a, new_array_fast)
+      setreg(a, new_array_fast((0...n).map { |k| reg(from + k) }))
+    end
+
+    # --- インスタンス変数 (variable.c の mrb_iv_get / mrb_iv_set)。枠に iv の表を持つ型 (obj_iv_p) の、表にある名前は回路で引く
+    # iv の表の行 (無ければ 0)
+    # C: src/variable.c iv_get (D06)
+    #: (Integer, Integer) -> Integer
+    def iv_row(o, sym)
+      t = r32(o + IV)
+      return 0 if t.zero?
+
+      capa = r32(t + MT_CAPA)
+      rows = r32(t + MT_ROWS)
+      k = sym & (capa - 1)
+      n = 0
+      while n < capa
+        e = r32(rows + k * IV_ENTRY)
+        return rows + k * IV_ENTRY if e == sym
+        return 0 if e == MT_EMPTY
+
+        k = (k + 1) & (capa - 1)
+        n += 1
+      end
+      0
+    end
+
+    # C: src/variable.c obj_iv_p
+    #: (Integer, Integer) -> bool
+    def iv_obj?(tag, v) = tag == TAG_OBJ && tt_of(v).between?(Tt::OBJECT, Tt::EXCEPTION)
+
+    # 値を置いてよい、表にある行 (frozen、新しい名前、枠に表の無い型は 0 で、罠が扱う)
+    #: (Integer, Integer, Integer) -> Integer
+    def iv_slot(tag, v, sym)
+      return 0 if !iv_obj?(tag, v) || (r32(v + H_FLAGS) & H_FROZEN) != 0
+
+      iv_row(v, sym)
+    end
+
+    # C: src/vm.c OP_GETIV
+    #: (Decoded, Integer, Integer) -> void
+    def getiv(i, a, sym)
+      return trap_op(i) unless iv_obj?(rtag(0), rval(0))
+
+      row = iv_row(rval(0), sym)
+      row.zero? ? set_nil(a) : copyv(wreg_at(a), row + 4)
+    end
+
+    # C: src/vm.c OP_SETIV
+    #: (Decoded, Integer, Integer) -> void
+    def setiv(i, a, sym)
+      row = iv_slot(rtag(0), rval(0), sym)
+      return trap_op(i) if row.zero?
+
+      copyv(row + 4, reg_at(a))
+      field_write_barrier_value(rval(0), rtag(a), rval(a))
+    end
+
+    # attr_reader / attr_writer を回路で。扱えない時は false
+    # C: src/class.c mrb_attr_reader (D15)
+    #: (Integer, Integer, Integer, Integer) -> bool
+    def attr_fast(sym, a, n, dst)
+      if n.zero?
+        return false unless iv_obj?(rtag(a), rval(a))
+
+        row = iv_row(rval(a), sym)
+        row.zero? ? set_nil(dst) : copyv(wreg_at(dst), row + 4)
+      else
+        o = rval(a)
+        row = iv_slot(rtag(a), o, sym)
+        return false if row.zero?
+
+        copyv(row + 4, reg_at(a + 1))
+        field_write_barrier_value(o, rtag(a + 1), rval(a + 1))
+        copyv(wreg_at(dst), reg_at(a + 1))
+      end
+      if !@f.fw && task_stopped? # C の関数の戻り
+        @f.pc = @pc_next
+        vm_exec_leave(TAG_NIL, 0)
+      end
+      true
     end
 
     # irep に catch handler があるか (vm.c の irep->clen > 0)
@@ -1858,6 +1948,7 @@ module FpgaV2
       when Prim::SHL then set_int(a, shift_left(x, y))
       when Prim::SHR then set_int(a, shift_left(x, -y))
       when Prim::REM then set_int(a, remainder(x, y))
+      when Prim::CLZ then set_int(a, 32 - (x & 0xFFFF_FFFF).bit_length) # 下の 32bit の、上の 0 の数
       when Prim::COPY # 記憶の写し (dst, src, n)
         put_bytes(x, bytes_at(y, rval(a + 3)))
         set_nil(a)

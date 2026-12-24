@@ -21,6 +21,7 @@ module FpgaV2
       def __fpga_xor(a, b) = s64(a ^ b)
       def __fpga_shl(a, b) = s64(a << b)
       def __fpga_shr(a, b) = a >> b
+      def __fpga_clz(a) = 32 - (a & 0xFFFF_FFFF).bit_length
       def __fpga_copy(dst, src, n) = (@mem[dst, n] = @mem.byteslice(src, n); nil)
       def __fpga_fill(dst, byte, n) = (@mem[dst, n] = byte.chr.b * n if n.positive?; nil)
       def __fpga_image(k) = __fpga_ld32(k * Layout::WORD)

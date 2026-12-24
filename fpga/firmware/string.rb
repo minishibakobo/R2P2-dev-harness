@@ -1217,7 +1217,19 @@ class Object
   # 容量を capacity バイトにする (mrb_realloc と同じく、前の中身は収まるだけ写す)
   # C: src/string.c resize_capa
   def __fpga_str_resize_capa(s, capacity)
-    buf = __fpga_realloc(__fpga_ld32(s + 16), capacity + 1) # L:S_PTR
+    buf = __fpga_ld32(s + 16) # L:S_PTR
+    if buf == s + 24 # L:S_EMBED_AT
+      if capacity <= 39 # L:S_EMBED
+        capa = 39 # L:S_EMBED
+      else
+        capa = capacity
+        buf = __fpga_malloc(capacity + 1)
+        __fpga_copy(buf, s + 24, 40) # L:S_EMBED_AT 枠の中から外へ
+      end
+    else
+      capa = capacity
+      buf = __fpga_realloc(buf, capacity + 1)
+    end
     # C の heap の道は realloc だけで NUL を書かない (容量に直に書いた中身が残る、base64 の encode など)。
     # 縮めて長さが容量を超える時だけ長さを詰める (C は mrb_str_resize がすぐ後に長さと NUL を書く)
     len = __fpga_ld32(s + 8) # L:S_LEN
@@ -1227,7 +1239,7 @@ class Object
     end
     __fpga_st32(s + 8, len) # L:S_LEN
     __fpga_st32(s + 16, buf) # L:S_PTR
-    __fpga_st32(s + 12, capacity) # L:S_CAPA
+    __fpga_st32(s + 12, capa) # L:S_CAPA
   end
 
   # C: src/string.c mrb_str_resize
@@ -1272,13 +1284,20 @@ class Object
     __fpga_check_frozen(a)
     return str1 if a == __fpga_addr(str2)
     len = __fpga_ld32(__fpga_addr(str2) + 8) # L:S_LEN
-    buf = __fpga_malloc(len + 1)
+    old = __fpga_ld32(a + 16) # L:S_PTR
+    if len <= 39 # L:S_EMBED
+      buf = a + 24 # L:S_EMBED_AT
+      capa = 39 # L:S_EMBED
+    else
+      buf = __fpga_malloc(len + 1)
+      capa = len
+    end
     __fpga_copy(buf, __fpga_ld32(__fpga_addr(str2) + 16), len) # L:S_PTR
     __fpga_st8(buf + len, 0)
-    __fpga_free(__fpga_ld32(a + 16)) # L:S_PTR
+    __fpga_free(old) unless old == a + 24 # L:S_EMBED_AT
     __fpga_st32(a + 16, buf) # L:S_PTR
     __fpga_st32(a + 8, len) # L:S_LEN
-    __fpga_st32(a + 12, len) # L:S_CAPA
+    __fpga_st32(a + 12, capa) # L:S_CAPA
     __fpga_str_enc_copy(str1, str2) # RSTR_ENC_CR_COPY
     str1
   end

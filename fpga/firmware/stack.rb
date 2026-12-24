@@ -5,7 +5,6 @@ class Object
   # C: none (D140)
   def __fpga_stack_reserve
     c = __fpga_image(0) # L:IMG_c
-    return nil if c == __fpga_image(1) # L:IMG_root_c root の context は固定の領域 (D81)
     ci = __fpga_ld32(c + 12) # L:CTX_CI
     need = __fpga_shr(__fpga_ld32(ci + 16) - __fpga_ld32(c + 4), 4) + 512 # L:CI_STACK L:CTX_STBASE L:STACK_RESERVE (VALUE の 16 バイトは 4 bit)
     frames = __fpga_shr(ci - __fpga_ld32(c + 16), 6) + 48 # L:CTX_CIBASE L:CI_RESERVE (CI_SIZE の 64 は 6 bit)
@@ -77,8 +76,8 @@ class Object
       __fpga_st32(c + 16, newci) # L:CTX_CIBASE
       __fpga_st32(c + 20, ciend) # L:CTX_CIEND
     end
-    __fpga_free(oldbase) if size > oldsize
-    __fpga_free(oldci) if n > oldn
+    __fpga_free(oldbase) if size > oldsize && oldbase >= __fpga_image(1085) # L:IMG_heap_start root の始めの領域は像の中 (D81)
+    __fpga_free(oldci) if n > oldn && oldci >= __fpga_image(1085) # L:IMG_heap_start
     __fpga_op_stack_err if size > 262016 # L:MRB_STACK_MAX
     nil
   end

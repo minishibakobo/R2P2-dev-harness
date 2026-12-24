@@ -41,6 +41,7 @@ class Object
     __fpga_init_regexp # picoruby-regexp の mrb_picoruby_regexp_gem_init の実行時の所 (core の mrblib の後、D174)
     __fpga_gc_arena_restore(0)
     __fpga_builtin_op_init # mrb_open_core の bootstrapping の後
+    __fpga_gc_region_init
     __fpga_st32(1111 * 4, __fpga_image(1113)) if __fpga_image(1113) > 0 # L:IMG_gc_stress L:IMG_gc_stress_programs L:WORD stress を起動の後から (D87)
     # picoruby-bin-picoruby の main: 最後の 1 本の前は -r の library で、root の context で順に走らせる (mrb_lib_run の mrb_top_run)。
     # 最後の 1 本は main の task にし (mrc_create_task)、scheduler を回す (mrb_task_run)。終わったら task の結果の例外を出す
@@ -411,11 +412,16 @@ end
   # C: src/string.c mrb_str_new
   def __fpga_str_new(ptr, len)
     s = __fpga_slot(__fpga_addr(__fpga_core(9)), 18) # L:CORE_STRING L:TT_STRING
-    buf = __fpga_malloc(len + 1)
+    if len <= 39 # L:S_EMBED
+      buf = s + 24 # L:S_EMBED_AT
+      __fpga_st32(s + 12, 39) # L:S_CAPA L:S_EMBED
+    else
+      buf = __fpga_malloc(len + 1)
+      __fpga_st32(s + 12, len) # L:S_CAPA
+    end
     __fpga_copy(buf, ptr, len)
     __fpga_st8(buf + len, 0)
     __fpga_st32(s + 8, len) # L:S_LEN
-    __fpga_st32(s + 12, len) # L:S_CAPA
     __fpga_st32(s + 16, buf) # L:S_PTR
     __fpga_obj(s)
   end

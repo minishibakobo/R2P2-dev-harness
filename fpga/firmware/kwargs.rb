@@ -41,12 +41,17 @@ class Object
     elsif __fpga_tag(kdict) > 0 # L:TAG_NIL
       __fpga_gc_protect_value(kdict)
     end
-    # *rest があって後ろの必須も **opt も無く、引数が足りている strict な Proc: 前の引数はもう在るべき所にあり、残りを配列 1 つにするだけ
+    # *rest があって後ろの必須も **opt も無く、引数が足りている Proc (strict でなければ、1 つの配列を広げない時): 前の引数はもう在るべき所にあり、残りを配列 1 つにするだけ
     # (C は argv と regs のまま memmove する。下の道は作業用の配列に写す)
-    if r > 0 && m2 == 0 && kd == 0 && argc >= m1 + o && __fpga_and(__fpga_ld32(__fpga_ld32(ci + 8) + 24), 256) > 0 # L:CI_PROC L:P_FLAGS L:PROC_STRICT
+    if r > 0 && m2 == 0 && argc >= m1 + o && (len == 1 || argc > 1 || __fpga_and(__fpga_ld32(__fpga_ld32(ci + 8) + 24), 256) > 0) # L:CI_PROC L:P_FLAGS L:PROC_STRICT
       __fpga_setreg(len, __fpga_ary_new_from_regs(argc - m1 - o, m1 + o + 1))
-      __fpga_setreg(len + 1, blk)
-      return __fpga_enter_finish(ci, len, len < 15 ? len : 15, len + 1, o)
+      __fpga_setreg(len + kd + 1, blk)
+      n = len < 15 ? len : 15
+      if kd > 0
+        __fpga_setreg(len + 1, __fpga_tag(kdict) == 0 ? __fpga_hash_new_capa(0) : kdict) # L:TAG_NIL
+        n = __fpga_or(n, 16) # L:CI_KW_BIT ci->kw = TRUE
+      end
+      return __fpga_enter_finish(ci, len, n, len + kd + 1, o)
     end
     argv = []
     k = 1

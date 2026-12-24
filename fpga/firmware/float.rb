@@ -1379,6 +1379,7 @@ class Object
   def __fpga_cmpnum(v1, v2)
     t1 = __fpga_tag(v1)
     t2 = __fpga_tag(v2)
+    return v1 > v2 ? 1 : (v1 < v2 ? -1 : 0) if t1 == 3 && t2 == 3 # L:TAG_INT L:TAG_INT
     if t1 == 3 && t2 == 5 # L:TAG_INT L:TAG_FLOAT
       c = __fpga_int_float_cmp(v1, __fpga_int(v2)) # cmpnum_int_float
       return c == -2 ? -3 : c
@@ -1389,11 +1390,6 @@ class Object
       return 0 - c # cmpnum_rev
     end
     if t1 == 3 # L:TAG_INT
-      if t2 == 3 # L:TAG_INT
-        return 1 if v1 > v2
-        return -1 if v1 < v2
-        return 0
-      end
       x = __fpga_f64_from_int(v1)
     else
       x = __fpga_as_float(v1)
