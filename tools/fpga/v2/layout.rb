@@ -560,7 +560,6 @@ module FpgaV2
     MRB_CALL_LEVEL_MAX = 512
     CONT_NONE    = 0 # 普通の戻り (呼んだ側の R[a] か dst へ)
     CONT_ADVANCE = 1 # 罠の命令を終えて次へ
-    CONT_SEND    = 2 # 探索の罠の続き (見つかれば呼ぶ、無ければ method_missing)
     CONT_VALUE   = 3 # 罠の結果を R[a] へ (attr)
     CONT_BOOT    = 4 # 起動 (戻ったら止まる)
     CONT_RUN     = 5 # __fpga_run (結果を dst へ)

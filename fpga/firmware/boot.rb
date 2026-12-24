@@ -307,50 +307,6 @@ end
     0
   end
 
-  # --- メソッドの探索の罠 (class.c の mrb_method_search_vm)。cls から親へ、実行時の表、ROM の表の順に引く。
-  # 見つかればメソッド表の値 (Proc の番地 | 可視性) を cache に入れて返す。無いか undef (値 0、mruby の MRB_MT_REMOVED) なら nil
-  # (回路が method_missing を引き直す)。
-  # 自分がまた罠に入らないよう、中では命令と __fpga_* だけを使う (!= や ! はメソッドの呼び出しになるので使わない)
-  # C: src/class.c mrb_method_search_vm (D05)
-  def __fpga_trap_lookup(cls, sym)
-    c = __fpga_addr(cls)
-    s = __fpga_addr(sym)
-    while c > 0
-      off = 12 # L:C_MT、次は 16 # L:C_ROM
-      while off < 20
-        t = __fpga_ld32(c + off)
-        if t > 0
-          capa = __fpga_ld32(t + 4) # L:MT_CAPA
-          rows = __fpga_ld32(t + 8) # L:MT_ROWS
-          i = __fpga_and(s, capa - 1)
-          n = 0
-          while n < capa
-            e = __fpga_ld32(rows + i * 8) # L:MT_ENTRY
-            if e == 4294967295 # L:MT_EMPTY
-              n = capa
-            elsif e == s
-              pr = __fpga_ld32(rows + i * 8 + 4)
-              return nil if pr == 0 # undef: 親をたどらずに無い
-              if pr == 4 # L:MT_REMOVED remove_method の印: この class の ROM の表は引かずに親へ
-                n = capa
-                off = 16 # L:C_ROM 下の off += 4 で 20 になり、内の輪を抜ける
-                next
-              end
-              __fpga_mcache_fill(__fpga_addr(cls), s, pr, c) # c は見つかったクラス (mrb_vm_find_method の *cp)
-              return pr
-            else
-              i = __fpga_and(i + 1, capa - 1)
-              n += 1
-            end
-          end
-        end
-        off += 4
-      end
-      c = __fpga_ld32(c + 8) # L:C_SUPER
-    end
-    nil
-  end
-
   # --- メソッド表 (class.c の mt)。開番地法、詰め率 3/4 を超えたら倍の行の並びに写す (見出しは同じ番地のまま)
   # C: src/class.c mt_put (D05)
   def __fpga_mt_set(t, sym, val)

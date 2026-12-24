@@ -86,11 +86,11 @@ class Object
     end
   end
 
-  # 命令の罠のフレームか (D11 の続きの種類が CONT_ADVANCE、CONT_SEND、CONT_VALUE、CONT_KWSEND、CONT_BLKSEND、CONT_ENTER)
+  # 命令の罠のフレームか (D11 の続きの種類が CONT_ADVANCE、CONT_VALUE、CONT_KWSEND、CONT_BLKSEND、CONT_ENTER)
   # C: none (D105)
   def __fpga_task_trap_frame_p(ci)
     k = __fpga_ld8(ci + 3) # L:CI_CONT
-    k == 1 || k == 2 || k == 3 || k == 6 || k == 7 || k == 8 # L:CONT_ADVANCE L:CONT_SEND L:CONT_VALUE L:CONT_KWSEND L:CONT_BLKSEND L:CONT_ENTER
+    k == 1 || k == 3 || k == 6 || k == 7 || k == 8 # L:CONT_ADVANCE L:CONT_VALUE L:CONT_KWSEND L:CONT_BLKSEND L:CONT_ENTER
   end
 
   # 走っている task (root の context なら 0)。mrb->c は task の mrb_task の中の c か、task が走らせている fiber。fiber の context は
