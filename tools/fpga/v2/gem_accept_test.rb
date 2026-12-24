@@ -35,7 +35,9 @@ class FpgaV2GemAcceptTest < Minitest::Test
     assert GA.not_run?(rows, "picoruby-regexp", "RegexpBackrefTest#test_backtracking_limit_raises")
     refute GA.not_run?(rows, "picoruby-regexp", "RegexpBackrefTest#test_recursive_call_nested_too_deep")
     refute GA.not_run?(rows, "picoruby-time", "TimeTest#test_now_is_reasonably_recent")
-    assert GA.not_run?(GA.scope, "picoruby-regexp", "RegexpBackrefTest#test_backtracking_limit_raises")
+    key = "RegexpBackrefTest#test_backtracking_limit_raises"
+    assert GA.not_run?(GA.active_scope(native: false), "picoruby-regexp", key)
+    refute GA.not_run?(GA.active_scope(native: true), "picoruby-regexp", key) # native なら走らせて比べる
   end
 
   def test_classes_lists_tests_in_file_order

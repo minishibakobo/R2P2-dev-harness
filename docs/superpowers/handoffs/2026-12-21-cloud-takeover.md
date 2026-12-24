@@ -65,7 +65,7 @@ cloud の環境で要ったこと:
 | #62 | D143、集合の演算、mruby の test の C の helper、`instance_eval` の中の task の切り替え、終わった task の余りを返す |
 | #63 | 別の cloud の session (branch `claude/v2-ref-speed`) が、参照を Spinel で native でも走らせた ([計画](../plans/2026-12-23-fpga-v2-ref-speed.md))。数はその session が測った物で、この session では測り直していない |
 
-accept は範囲内 1,876 が全部 host と同じ。範囲外は 12 行 (`fpga/v2/accept/scope.tsv`: D31 が 4、D32 が 2、D116 が 5、D188 が 1)。D116 の 5 行は `rake fpga:v2:accept_heavy` でだけ確かめられる。小さいヒープは 6 行が収まらない (`scope_small.tsv`)。
+accept は範囲内 1,876 が全部 host と同じ。範囲外は 12 行 (`fpga/v2/accept/scope.tsv`: D31 が 4、D32 が 2、D116 が 5、D188 が 1)。D116 の 5 行は、Spinel があれば accept の全数が一緒に回す (無ければ `rake fpga:v2:accept_heavy`)。小さいヒープは 6 行が収まらない (`scope_small.tsv`)。
 
 残っている作業 (どれも始めていない):
 
