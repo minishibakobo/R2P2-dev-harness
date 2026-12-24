@@ -26,7 +26,7 @@ class Object
         else
           __fpga_method_proc_new(ci, nirep)
         end
-    __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 256)) if __fpga_and(c, 1) == 1 # L:P_FLAGS L:PROC_STRICT
+    __fpga_st32(p + 12, __fpga_or(__fpga_ld32(p + 12), 256)) if __fpga_and(c, 1) == 1 # L:P_FLAGS L:PROC_STRICT
     __fpga_setreg(a, __fpga_obj(p))
   end
 
@@ -36,7 +36,7 @@ class Object
     tc = __fpga_cref_class(ci)
     tc = __fpga_ci_tclass(ci) if tc == 0
     p = __fpga_proc_new(irep, tc, flags)
-    __fpga_st32(p + 12, __fpga_ld32(ci + 8)) # L:P_UPPER L:CI_PROC
+    __fpga_st32(p + 24, __fpga_ld32(ci + 8)) # L:P_UPPER L:CI_PROC
     p
   end
 
@@ -45,10 +45,10 @@ class Object
   def __fpga_cref_class(ci)
     p = __fpga_ld32(ci + 8) # L:CI_PROC
     while p > 0
-      f = __fpga_ld32(p + 24) # L:P_FLAGS
+      f = __fpga_ld32(p + 12) # L:P_FLAGS
       return 0 if __fpga_and(f, 3) > 0 # MRB_PROC_CFUNC_P
       break if __fpga_and(f, 49152) == 16384 # L:PROC_CREF があり MRB_PROC_GIVEN (32768) が無い
-      p = __fpga_ld32(p + 12) # L:P_UPPER
+      p = __fpga_ld32(p + 24) # L:P_UPPER
     end
     return 0 if p == 0
     __fpga_proc_target_class(p)
@@ -59,10 +59,10 @@ class Object
   def __fpga_definee_class(ci)
     return __fpga_ci_tclass(ci) if __fpga_and(__fpga_ld8(ci + 2), 16) > 0 # L:CI_VIS L:CI_GIVEN_CLASS_BIT
     p = __fpga_ld32(ci + 8) # L:CI_PROC
-    while p > 0 && __fpga_and(__fpga_ld32(p + 24), 3) == 0 # L:P_FLAGS MRB_PROC_CFUNC_P
-      return __fpga_proc_target_class(p) if __fpga_and(__fpga_ld32(p + 24), 16384) > 0 # L:PROC_CREF
+    while p > 0 && __fpga_and(__fpga_ld32(p + 12), 3) == 0 # L:P_FLAGS MRB_PROC_CFUNC_P
+      return __fpga_proc_target_class(p) if __fpga_and(__fpga_ld32(p + 12), 16384) > 0 # L:P_FLAGS L:PROC_CREF
       return __fpga_ld32(__fpga_proc_env(p) + 0) if __fpga_given_class_env_p(p) # L:H_CLASS MRB_PROC_ENV(p)->c
-      p = __fpga_ld32(p + 12) # L:P_UPPER
+      p = __fpga_ld32(p + 24) # L:P_UPPER
     end
     0
   end
@@ -96,7 +96,7 @@ class Object
     given = __fpga_definee_class(ci)
     if given > 0 && (given == __fpga_ld32(p + 20)) == false # L:P_TCLASS
       __fpga_st32(p + 20, given) # L:P_TCLASS
-      __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 32768)) # L:P_FLAGS MRB_PROC_GIVEN
+      __fpga_st32(p + 12, __fpga_or(__fpga_ld32(p + 12), 32768)) # L:P_FLAGS MRB_PROC_GIVEN
     end
     p
   end
@@ -105,7 +105,7 @@ class Object
   # C: src/proc.c closure_setup
   def __fpga_closure_setup(ci, p)
     e = __fpga_ci_env(ci)
-    up = __fpga_ld32(p + 12) # L:P_UPPER
+    up = __fpga_ld32(p + 24) # L:P_UPPER
     if e == 0 && up > 0
       tc = __fpga_ci_tclass(ci)
       e = __fpga_env_new(ci, __fpga_u16(__fpga_ld32(up + 8) + 0), __fpga_ld32(ci + 16), tc) # up->body.irep->nlocals L:P_BODY L:I_NLOCALS L:CI_STACK
@@ -113,7 +113,7 @@ class Object
     end
     if e > 0
       __fpga_st32(p + 16, e) # L:P_ENV
-      __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 1024)) # L:P_FLAGS L:PROC_ENVSET
+      __fpga_st32(p + 12, __fpga_or(__fpga_ld32(p + 12), 1024)) # L:P_FLAGS L:PROC_ENVSET
       __fpga_field_write_barrier(p, e)
     end
   end
@@ -129,8 +129,8 @@ class Object
     vis = __fpga_and(__fpga_ld8(ci + 2), 15) # MRB_ENV_COPY_FLAGS_FROM_CI L:CI_VIS
     flags = nstacks + bidx * 256 + vis * 65536 # MRB_ENV_SET_LEN / MRB_ENV_SET_BIDX / flags の 16〜19bit
     pr = __fpga_ld32(ci + 8) # L:CI_PROC
-    if tc > 0 && pr > 0 && __fpga_and(__fpga_ld32(pr + 24), 3) == 0 # L:P_FLAGS MRB_PROC_CFUNC_P
-      given = __fpga_and(__fpga_ld8(ci + 2), 16) > 0 || (__fpga_and(__fpga_ld32(pr + 24), 16384) == 0 && __fpga_given_class_env_p(pr)) # L:CI_VIS L:CI_GIVEN_CLASS_BIT L:PROC_CREF
+    if tc > 0 && pr > 0 && __fpga_and(__fpga_ld32(pr + 12), 3) == 0 # L:P_FLAGS MRB_PROC_CFUNC_P
+      given = __fpga_and(__fpga_ld8(ci + 2), 16) > 0 || (__fpga_and(__fpga_ld32(pr + 12), 16384) == 0 && __fpga_given_class_env_p(pr)) # L:P_FLAGS L:CI_VIS L:CI_GIVEN_CLASS_BIT L:PROC_CREF
       flags += 16384 if given # MRB_ENV_SET_GIVEN_CLASS (flags の bit 14)
     end
     __fpga_st32(e + 4, __fpga_or(__fpga_and(__fpga_ld32(e + 4), 1792), __fpga_shl(flags, 12) + 20)) # L:H_FLAGS L:H_FLAGS_SHIFT L:TT_ENV (gc の色は残す)
@@ -151,7 +151,7 @@ class Object
 
   # C: include/mruby/proc.h MRB_PROC_ENV
   def __fpga_proc_env(p)
-    __fpga_and(__fpga_ld32(p + 24), 1024) > 0 ? __fpga_ld32(p + 16) : 0 # L:P_FLAGS L:PROC_ENVSET L:P_ENV
+    __fpga_and(__fpga_ld32(p + 12), 1024) > 0 ? __fpga_ld32(p + 16) : 0 # L:P_FLAGS L:PROC_ENVSET L:P_ENV
   end
 
   # C: src/proc.c mrb_proc_eql
@@ -160,11 +160,11 @@ class Object
     return false unless __fpga_tag(b) == 7 && __fpga_tt(__fpga_addr(b)) == 16 # L:TAG_OBJ L:TT_PROC
     p1 = __fpga_addr(a)
     p2 = __fpga_addr(b)
-    p1 = __fpga_ld32(p1 + 12) while p1 > 0 && __fpga_and(__fpga_ld32(p1 + 24), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
-    p2 = __fpga_ld32(p2 + 12) while p2 > 0 && __fpga_and(__fpga_ld32(p2 + 24), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
+    p1 = __fpga_ld32(p1 + 24) while p1 > 0 && __fpga_and(__fpga_ld32(p1 + 12), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
+    p2 = __fpga_ld32(p2 + 24) while p2 > 0 && __fpga_and(__fpga_ld32(p2 + 12), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
     return false if p1 == 0 || p2 == 0
-    c1 = __fpga_and(__fpga_ld32(p1 + 24), 3) > 0 # L:P_FLAGS MRB_PROC_CFUNC_P (primitive と attr)
-    c2 = __fpga_and(__fpga_ld32(p2 + 24), 3) > 0 # L:P_FLAGS
+    c1 = __fpga_and(__fpga_ld32(p1 + 12), 3) > 0 # L:P_FLAGS MRB_PROC_CFUNC_P (primitive と attr)
+    c2 = __fpga_and(__fpga_ld32(p2 + 12), 3) > 0 # L:P_FLAGS
     return false unless c1 == c2
     return false unless __fpga_ld32(p1 + 8) == __fpga_ld32(p2 + 8) # L:P_BODY
     return true if c1
@@ -174,10 +174,10 @@ class Object
   # 引数の数 (irep の最初の OP_ENTER の aspec から。C の関数の Proc は caspec が無いので -1)。p は Proc の番地
   # C: src/proc.c mrb_proc_arity
   def __fpga_proc_arity(p)
-    p = __fpga_ld32(p + 12) while p > 0 && __fpga_and(__fpga_ld32(p + 24), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
+    p = __fpga_ld32(p + 24) while p > 0 && __fpga_and(__fpga_ld32(p + 12), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
     return 0 if p == 0
-    return 0 if __fpga_and(__fpga_ld32(p + 24), 3) == 2 # L:P_FLAGS L:PROC_IVGET attr_reader は MRB_PROC_NOARG
-    return -1 unless __fpga_and(__fpga_ld32(p + 24), 3) == 0 # L:P_FLAGS L:PROC_IREP MRB_PROC_CFUNC_P (primitive と attr)
+    return 0 if __fpga_and(__fpga_ld32(p + 12), 3) == 2 # L:P_FLAGS L:PROC_IVGET attr_reader は MRB_PROC_NOARG
+    return -1 unless __fpga_and(__fpga_ld32(p + 12), 3) == 0 # L:P_FLAGS L:PROC_IREP MRB_PROC_CFUNC_P (primitive と attr)
     irep = __fpga_ld32(p + 8) # L:P_BODY
     return 0 if irep == 0
     pc = __fpga_ld32(irep + 8) # L:I_ISEQ
@@ -192,7 +192,7 @@ class Object
     min = ma + pa
     min += 1 if key > 0 && __fpga_irep_keyreq_p(irep, aspec)
     return 0 - (min + 1) if ra > 0
-    return 0 - (min + 1) if __fpga_and(__fpga_ld32(p + 24), 256) > 0 && (ma + op + pa + kw == min) == false # L:P_FLAGS L:PROC_STRICT
+    return 0 - (min + 1) if __fpga_and(__fpga_ld32(p + 12), 256) > 0 && (ma + op + pa + kw == min) == false # L:P_FLAGS L:PROC_STRICT
     min
   end
 
@@ -366,9 +366,9 @@ class Object
   # C: src/proc.c mrb_proc_copy
   def __fpga_proc_copy(a, b)
     return if __fpga_ld32(a + 8) > 0 # L:P_BODY
-    __fpga_st32(a + 24, __fpga_ld32(b + 24)) # L:P_FLAGS
+    __fpga_st32(a + 12, __fpga_ld32(b + 12)) # L:P_FLAGS
     __fpga_st32(a + 8, __fpga_ld32(b + 8)) # L:P_BODY
-    __fpga_st32(a + 12, __fpga_ld32(b + 12)) # L:P_UPPER
+    __fpga_st32(a + 24, __fpga_ld32(b + 24)) # L:P_UPPER
     __fpga_st32(a + 16, __fpga_ld32(b + 16)) # L:P_ENV
     __fpga_st32(a + 20, __fpga_ld32(b + 20)) # L:P_TCLASS
     irep = __fpga_lvspace_irep(a)
@@ -401,7 +401,7 @@ class Proc
   def initialize_copy(proc)
     __fpga_raise(ArgumentError, "not a proc") unless __fpga_tag(proc) == 7 && __fpga_tt(__fpga_addr(proc)) == 16 # L:TAG_OBJ L:TT_PROC check_proc
     __fpga_proc_copy(__fpga_addr(self), __fpga_addr(proc))
-    __fpga_st32(__fpga_addr(self) + 24, __fpga_or(__fpga_ld32(__fpga_addr(self) + 24), 512)) # L:P_FLAGS L:PROC_ORPHAN
+    __fpga_st32(__fpga_addr(self) + 12, __fpga_or(__fpga_ld32(__fpga_addr(self) + 12), 512)) # L:P_FLAGS L:PROC_ORPHAN
     self
   end
 
@@ -414,8 +414,8 @@ class Proc
     proc = __fpga_obj(p)
     __fpga_sendv(proc, :initialize, [], proc, true)
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI
-    if __fpga_and(__fpga_ld32(p + 24), 256) == 0 && ci > __fpga_cibase && __fpga_proc_env(p) == __fpga_ld32(ci - 64 + 24) # L:P_FLAGS L:PROC_STRICT L:CI_SIZE L:CI_U
-      __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 512)) # L:P_FLAGS L:PROC_ORPHAN
+    if __fpga_and(__fpga_ld32(p + 12), 256) == 0 && ci > __fpga_cibase && __fpga_proc_env(p) == __fpga_ld32(ci - 64 + 24) # L:P_FLAGS L:PROC_STRICT L:CI_SIZE L:CI_U
+      __fpga_st32(p + 12, __fpga_or(__fpga_ld32(p + 12), 512)) # L:P_FLAGS L:PROC_ORPHAN
     end
     proc
   end
@@ -438,7 +438,7 @@ class Object
   # C: mrbgems/mruby-proc-ext/src/proc.c mrb_proc_source_location
   def __fpga_proc_source_location(p)
     return nil if __fpga_bt_cfunc_p(p) # MRB_PROC_CFUNC_P
-    p = __fpga_ld32(p + 12) if __fpga_and(__fpga_ld32(p + 24), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS L:P_UPPER
+    p = __fpga_ld32(p + 24) if __fpga_and(__fpga_ld32(p + 12), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS L:P_UPPER
     __fpga_debug_file_line(__fpga_ld32(p + 8), 0) # L:P_BODY mrb_assoc_new(filename, line)
   end
 end
@@ -446,7 +446,7 @@ end
 class Proc
   # C: mrbgems/mruby-proc-ext/src/proc.c proc_lambda_p
   def lambda?
-    __fpga_and(__fpga_ld32(__fpga_addr(self) + 24), 256) > 0 # L:P_FLAGS L:PROC_STRICT
+    __fpga_and(__fpga_ld32(__fpga_addr(self) + 12), 256) > 0 # L:P_FLAGS L:PROC_STRICT
   end
 
   # C: mrbgems/mruby-proc-ext/src/proc.c proc_source_location
@@ -471,7 +471,7 @@ class Proc
         __fpga_str_cat_str(str, __fpga_int_to_cstr(__fpga_aref(loc, 1), 10)) # mrb_str_concat(mrb, str, mrb_fixnum_value(line))
       end
     end
-    __fpga_str_cat_str(str, " (lambda)") if __fpga_and(__fpga_ld32(p + 24), 256) > 0 # L:P_FLAGS L:PROC_STRICT
+    __fpga_str_cat_str(str, " (lambda)") if __fpga_and(__fpga_ld32(p + 12), 256) > 0 # L:P_FLAGS L:PROC_STRICT
     __fpga_str_cat_str(str, ">")
     str
   end
@@ -498,11 +498,11 @@ class Object
   # firmware の def の引数を caspec の代わりにし、名前は無い (D186)
   # C: mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters (D186)
   def __fpga_proc_parameters(pr)
-    while __fpga_and(__fpga_ld32(pr + 24), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS
-      pr = __fpga_ld32(pr + 12) # L:P_UPPER
+    while __fpga_and(__fpga_ld32(pr + 12), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS
+      pr = __fpga_ld32(pr + 24) # L:P_UPPER
       return [] if pr == 0
     end
-    return [] if __fpga_and(__fpga_ld32(pr + 24), 3) > 0 # L:P_FLAGS primitive と attr
+    return [] if __fpga_and(__fpga_ld32(pr + 12), 3) > 0 # L:P_FLAGS primitive と attr
     cfunc = __fpga_bt_cfunc_p(pr) # MRB_PROC_CFUNC_P
     irep = __fpga_ld32(pr + 8) # L:P_BODY
     return [] if irep == 0
@@ -511,7 +511,7 @@ class Object
     return [] if (lv == 0 && cfunc == false) || (__fpga_ld8(iseq) == 57) == false # L:OP_ENTER
     aspec = __fpga_shr(__fpga_u32(iseq + 1), 8) # PEEK_W(irep->iseq+1) (3 バイト)
     nlv = __fpga_u16(irep + 0) - 1 # L:I_NLOCALS
-    req = cfunc == false && __fpga_and(__fpga_ld32(pr + 24), 256) > 0 ? :req : :opt # L:P_FLAGS L:PROC_STRICT
+    req = cfunc == false && __fpga_and(__fpga_ld32(pr + 12), 256) > 0 ? :req : :opt # L:P_FLAGS L:PROC_STRICT
     ma = __fpga_and(__fpga_shr(aspec, 18), 31) # MRB_ASPEC_REQ
     oa = __fpga_and(__fpga_shr(aspec, 13), 31) # MRB_ASPEC_OPT
     ra = __fpga_and(__fpga_shr(aspec, 12), 1) # MRB_ASPEC_REST

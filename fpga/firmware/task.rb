@@ -1088,7 +1088,7 @@ class Object
     t = __fpga_data_check_get_ptr(task, 2) # L:DATA_TYPE_TASK
     return nil if t == 0
     c = t + 72 # L:TK_C
-    pr = __fpga_ld32(pr + 12) while pr > 0 && __fpga_and(__fpga_ld32(pr + 24), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
+    pr = __fpga_ld32(pr + 24) while pr > 0 && __fpga_and(__fpga_ld32(pr + 12), 8192) > 0 # L:P_UPPER L:P_FLAGS L:PROC_ALIAS
     irep = pr == 0 || __fpga_bt_cfunc_p(pr) ? 0 : __fpga_ld32(pr + 8) # L:P_BODY
     if irep > 0 && __fpga_ld32(c + 4) > 0 && __fpga_ld32(c + 12) > 0 # L:CTX_STBASE L:CTX_CI
       off = __fpga_shr(__fpga_ld32(__fpga_ld32(c + 12) + 16) - __fpga_ld32(c + 4), 4) # L:CTX_CI L:CI_STACK L:CTX_STBASE (VALUE の 16 バイトは 4 bit)

@@ -348,7 +348,7 @@ module Kernel
         end
       end
       break if __fpga_svar_own_scope_p(pr) # MRB_PROC_LVAR_BOUNDARY_P
-      pr = __fpga_ld32(pr + 12) # L:P_UPPER
+      pr = __fpga_ld32(pr + 24) # L:P_UPPER
     end
     __fpga_hash_keys(vars)
   end
@@ -460,13 +460,13 @@ class Module
     c = 0
     ary = []
     while proc > 0
-      unless __fpga_and(__fpga_ld32(proc + 24), 32768) > 0 # L:P_FLAGS MRB_PROC_GIVEN_P
+      unless __fpga_and(__fpga_ld32(proc + 12), 32768) > 0 # L:P_FLAGS MRB_PROC_GIVEN_P
         c2 = __fpga_proc_target_class(proc)
         c2 = __fpga_image(5) if c2 == 0 # L:IMG_object_class
         c = c2 if c == 0
         __fpga_mod_const_at(c2, ary)
       end
-      proc = __fpga_ld32(proc + 12) # L:P_UPPER
+      proc = __fpga_ld32(proc + 24) # L:P_UPPER
     end
     c = __fpga_image(5) if c == 0 # L:IMG_object_class
     while c > 0
@@ -483,8 +483,8 @@ class Module
     proc = __fpga_ld32(__fpga_ld32(__fpga_image(0) + 12) - 64 + 8) # L:IMG_c L:CTX_CI L:CI_SIZE L:CI_PROC callee proc (mrb->c->ci[-1].proc)
     c = 0
     ary = []
-    while proc > 0 && __fpga_and(__fpga_ld32(proc + 24), 3) == 0 # L:P_FLAGS !MRB_PROC_CFUNC_P
-      f = __fpga_ld32(proc + 24) # L:P_FLAGS
+    while proc > 0 && __fpga_and(__fpga_ld32(proc + 12), 3) == 0 # L:P_FLAGS !MRB_PROC_CFUNC_P
+      f = __fpga_ld32(proc + 12) # L:P_FLAGS
       if __fpga_and(f, 2048) > 0 && __fpga_and(f, 32768) == 0 # L:PROC_SCOPE MRB_PROC_GIVEN_P
         c2 = __fpga_proc_target_class(proc)
         unless c2 == c
@@ -492,7 +492,7 @@ class Module
           __fpga_ary_push(ary, __fpga_obj(c))
         end
       end
-      proc = __fpga_ld32(proc + 12) # L:P_UPPER
+      proc = __fpga_ld32(proc + 24) # L:P_UPPER
     end
     ary
   end

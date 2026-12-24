@@ -14,7 +14,7 @@ u dst: :n, imm: 3
 u dst: :link
 u dst: :cont2
 u dst: :ret_pc, a: :pcn
-u dst: :t4, **k(L::CONT_ADVANCE << 32)
+u dst: :t4, imm: L::CONT_ADVANCE
 u dst: :t0, a: :opnum, jmp: :trap_go
 # 終えたら次の命令へ進む罠 (続きは CONT_ADVANCE)
 label :trap_advance
@@ -22,12 +22,13 @@ u dst: :fcall
 u dst: :link
 u dst: :cont2
 u dst: :ret_pc, a: :pcn
-u dst: :t4, **k(L::CONT_ADVANCE << 32), jmp: :trap_go
-# 罠を呼ぶ (trap_call)。来る時: w 窓 (引数は置いてある)、n、t0 罠の番号、t4 続きの種類 << 32、fcall は続きの CI_CFCALL、link と cont2 は続きの語 {CI_CA, CI_CN} と {CI_CSYM, CI_CRET}、ret_pc
+u dst: :t4, imm: L::CONT_ADVANCE, jmp: :trap_go
+# 罠を呼ぶ (trap_call)。来る時: w 窓 (引数は置いてある)、n、t0 罠の番号、t4 続きの種類、fcall は続きの CI_CFCALL、link と cont2 は続きの語 {CI_CA, CI_CN} と {CI_CSYM, CI_CRET}、ret_pc
 label :trap_go
 u dst: :resumed
 u op: :shl, dst: :t1, a: :t0, imm: 3
-u dst: :t1, a: :t1, b: :traps
+u mem: :ld32, **img(:hw_traps)
+u dst: :t1, a: :t1, b: :mem
 u mem: :ld32, a: :t1
 u dst: :t7, a: :mem, jmp: %i[z trap_none]
 u mem: :ld32, a: :t1, imm: 4
@@ -44,15 +45,19 @@ u dst: :t6, a: :mem
 u dst: :dst
 u dst: :t0
 u dst: :t5
-u op: :or, dst: :t4, a: :t4, **k(L::CINFO_DIRECT << 48)
+u op: :or, dst: :t4, a: :t4, **k(L::CINFO_DIRECT << 16)
 u call: :push
-u mem: :st32, a: :ci, imm: L::CI_CFCALL, b: :fcall
+u mem: :stc32, imm: L::CI_CFCALL, b: :fcall
 u mem: :st64, a: :ci, imm: L::CI_CA, b: :link
 u mem: :st64, a: :ci, imm: L::CI_CSYM, b: :cont2
-u a: :iseq, unit: :setpc
 u done: true
 label :trap_none
 u unit: :err, jmp: :trap_none
+
+# 今のフレームの頭へ
+label :to_start
+u mem: :ld32, a: :irep, imm: L::I_ISEQ
+u a: :mem, unit: :setpc, ret: true
 
 # 罠の窓: w = R[max(nregs + 1, t1)]
 label :trap_window
@@ -97,7 +102,7 @@ u a: :t0, b: :base, val: %i[wrx alu], jmp: :ret_next
 label :cont_enter                                        # 伸ばした後: 引数の後ろを nil にして、フレームを頭から
 u mem: :ld32, a: :ci, imm: L::CI_SIZE + L::CI_CA
 u dst: :t0, a: :mem
-u a: :iseq, unit: :setpc
+u call: :to_start
 u mem: :ld16, a: :irep, imm: L::I_NREGS
 u op: :sub, dst: :t1, a: :mem, b: :t0, jmp: %i[z cont_enter_go]
 u a: :t1, jmp: %i[neg cont_enter_go]
@@ -108,7 +113,7 @@ u a: :t0, val: %i[wrt alu nil]
 u dst: :t0, a: :t0, imm: L::VALUE
 u dst: :t1, a: :t1, imm: -1, jmp: %i[nz cont_enter_nil]
 label :cont_enter_go
-u jmp: %i[nfw jumped]
+u jmp: %i[look jumped]
 u done: true
 
 # 活性化の終わり (R4): arena を保存した所へ戻し、protect の印があれば返す値を積む
@@ -134,16 +139,14 @@ u jmp: :ret_next
 
 # ai = activation_ai(ci): ci から下で一番近い SKIP のフレームの CI_AI、無ければ cibase の CI_AI
 label :activation
-u mem: :ld32, a: :ctx, imm: L::CTX_CIBASE
-u dst: :t1, a: :mem
 u dst: :t0, a: :ci
 label :activation_look
-u op: :sub, a: :t0, b: :t1, jmp: %i[ltu activation_base]
+u op: :sub, a: :t0, b: :cibase, jmp: %i[ltu activation_base]
 u mem: :ld8, a: :t0, imm: L::CI_CCI
 u a: :mem, imm: -L::CINFO_SKIP, jmp: %i[z activation_at]
 u dst: :t0, a: :t0, imm: -L::CI_SIZE, jmp: :activation_look
 label :activation_base
-u dst: :t0, a: :t1
+u dst: :t0, a: :cibase
 u mem: :ld32, a: :t0, imm: L::CI_AI
 u dst: :ai, a: :mem, ret: :z
 label :activation_at
@@ -156,7 +159,7 @@ label :cipop
 u mem: :ld32, a: :ci, imm: L::CI_U
 u dst: :t0, a: :mem, jmp: %i[z cipop_blk]
 u mem: :ld32, a: :t0, imm: L::H_FLAGS
-u op: :andi, dst: :t1, a: :mem, imm: 0xFF
+u op: :and, dst: :t1, a: :mem, imm: 0xFF
 u a: :t1, imm: -L::TT[:ENV], jmp: %i[nz cipop_blk]
 u mem: :ld32, a: :t0, imm: L::E_CXT
 u a: :mem, jmp: %i[z cipop_blk]
@@ -172,11 +175,11 @@ u op: :bfx, a: :t1, imm: 1 << 6 | 10, ret: :z
 u mem: :ld32, a: :ci, imm: L::CI_U - L::CI_SIZE
 u dst: :t2, a: :mem, ret: :z
 u mem: :ld32, a: :t2, imm: L::H_FLAGS
-u op: :andi, dst: :t3, a: :mem, imm: 0xFF
+u op: :and, dst: :t3, a: :mem, imm: 0xFF
 u a: :t3, imm: -L::TT[:ENV], ret: :nz
 u mem: :ld32, a: :t0, imm: L::P_ENV
 u op: :sub, a: :mem, b: :t2, ret: :nz
-u op: :ori, dst: :t1, a: :t1, imm: L::PROC_ORPHAN
+u op: :or, dst: :t1, a: :t1, imm: L::PROC_ORPHAN
 u mem: :st32, a: :t0, imm: L::P_FLAGS, b: :t1, ret: true
 
 # t0 の ci の env を閉じると確保が要るか (env_to_close?)。答えは t0 (0 なら要らない)。t1〜t4 を使う
@@ -185,15 +188,14 @@ u mem: :ld32, a: :t0, imm: L::CI_U
 u dst: :t1, a: :mem, jmp: %i[z env_no]
 u mem: :ld32, a: :t1, imm: L::H_FLAGS
 u dst: :t2, a: :mem
-u op: :andi, dst: :t3, a: :t2, imm: 0xFF
+u op: :and, dst: :t3, a: :t2, imm: 0xFF
 u a: :t3, imm: -L::TT[:ENV], jmp: %i[nz env_no]
 u mem: :ld32, a: :t1, imm: L::E_CXT
 u a: :mem, jmp: %i[z env_no]
 u op: :bfx, a: :t2, imm: 8 << 6 | L::H_FLAGS_SHIFT, ret: :nz # 中身がある (t0 は 0 でない)
 u mem: :ld32, a: :ctx, imm: L::CTX_SVARS
 u dst: :t3, a: :mem, jmp: %i[z env_scope]
-u mem: :ld32, a: :ctx, imm: L::CTX_CIBASE
-u op: :sub, dst: :t4, a: :t0, b: :mem
+u op: :sub, dst: :t4, a: :t0, b: :cibase
 u op: :shr, dst: :t4, a: :t4, imm: 4
 u mem: :ld32, a: :t3, b: :t4
 u a: :mem, ret: :nz
@@ -203,7 +205,7 @@ u dst: :t1, a: :mem, jmp: %i[z env_no]
 u op: :sub, a: :t1, b: :heap, jmp: %i[ltu env_no]
 u mem: :ld32, a: :t1, imm: L::P_FLAGS
 u dst: :t2, a: :mem
-u op: :andi, a: :t2, imm: 3, jmp: %i[nz env_no]
+u op: :and, a: :t2, imm: 3, jmp: %i[nz env_no]
 u op: :bfx, a: :t2, imm: 2 << 6 | 10, ret: :z            # PROC_ENVSET と PROC_SCOPE のどちらも無い
 label :env_no
 u dst: :t0, ret: true
@@ -263,7 +265,7 @@ u dst: :t3, a: :t3, b: :t1
 u op: :bfx, dst: :t1, a: :opb, imm: 1 << 6 | 4
 u dst: :t3, a: :t3, b: :t1, imm: 1                       # 1 + offset
 u op: :shl, dst: :t4, a: :t3, imm: 4
-u op: :andi, dst: :t0, a: :opb, imm: 0xF, jmp: %i[nz blkpush_up]
+u op: :and, dst: :t0, a: :opb, imm: 0xF, jmp: %i[nz blkpush_up]
 u a: :base, b: :t4, val: %i[rdx alu], jmp: :blkpush_go
 label :blkpush_up
 u dst: :t0, a: :t0, imm: -1, call: :uvenv_go
@@ -287,7 +289,7 @@ label :BLKCALL
 u val: %i[rdx a]
 u jmp: %i[xnobj op_missing]
 u mem: :ld32, a: :xp, imm: L::H_FLAGS
-u op: :andi, dst: :t0, a: :mem, imm: 0xFF
+u op: :and, dst: :t0, a: :mem, imm: 0xFF
 u a: :t0, imm: -L::TT[:PROC], jmp: %i[nz op_missing]
 u dst: :w, a: :base, b: :a16
 u dst: :n, a: :opb
@@ -306,10 +308,9 @@ u dst: :link, imm: 0
 u jmp: %i[nfw blkcall_level]
 u op: :sub, a: :t6, b: :heap, jmp: %i[ltu blkcall_push]
 u call: :activation_word
-u op: :bfx, dst: :t5, a: :t5, imm: 31 << 6 | 32          # yield は protect しない
-u op: :shl, dst: :t5, a: :t5, imm: 32
+u op: :bfx, dst: :t5, a: :t5, imm: 31 << 6               # yield は protect しない
 u dst: :ai, a: :t2
-u dst: :t4, **k(L::CINFO_SKIP << 48), jmp: :blkcall_push
+u dst: :t4, **k(L::CINFO_SKIP << 16), jmp: :blkcall_push
 label :blkcall_level
 u call: :level_check
 u a: :t0, jmp: %i[nz call_deep]
@@ -320,7 +321,7 @@ u dst: :fcall, a: :n, imm: 1                             # 残すレジスタ (n
 label :block_start                                       # fcall 個より上を nregs まで nil にして、フレームを頭から
 u dst: :t1, a: :fcall, call: :check_room
 u a: :t0, jmp: %i[nz call_extend]
-u a: :iseq, unit: :setpc
+u call: :to_start
 u dst: :t0, a: :fcall
 u mem: :ld16, a: :irep, imm: L::I_NREGS
 u op: :sub, dst: :t1, a: :mem, b: :t0, jmp: %i[z cont_enter_go]
@@ -363,8 +364,8 @@ u mem: :st32, a: :ci, imm: L::CI_U, b: :found
 u mem: :st32, a: :ci, imm: L::CI_PROC, b: :t7
 u dst: :proc, a: :t7, call: :load_irep
 u jmp: %i[fw block_start]                                # firmware の Proc には印を付けない (yield)
-u mem: :ld32, a: :ctx, imm: L::CTX_CIBASE                # 下のフレームが firmware なら SKIP (R1)
-u op: :sub, a: :mem, b: :ci, jmp: %i[geu block_start]
+u op: :sub, a: :cibase, b: :ci,                          # 下のフレームが firmware なら SKIP (R1)
+  jmp: %i[geu block_start]
 u mem: :ld32, a: :ci, imm: L::CI_PROC - L::CI_SIZE
 u mem: :ld32, a: :mem, imm: L::P_BODY
 u op: :sub, a: :mem, b: :heap, jmp: %i[geu block_start]

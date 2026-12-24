@@ -43,7 +43,7 @@ class Object
     end
     # *rest があって後ろの必須も **opt も無く、引数が足りている Proc (strict でなければ、1 つの配列を広げない時): 前の引数はもう在るべき所にあり、残りを配列 1 つにするだけ
     # (C は argv と regs のまま memmove する。下の道は作業用の配列に写す)
-    if r > 0 && m2 == 0 && argc >= m1 + o && (len == 1 || argc > 1 || __fpga_and(__fpga_ld32(__fpga_ld32(ci + 8) + 24), 256) > 0) # L:CI_PROC L:P_FLAGS L:PROC_STRICT
+    if r > 0 && m2 == 0 && argc >= m1 + o && (len == 1 || argc > 1 || __fpga_and(__fpga_ld32(__fpga_ld32(ci + 8) + 12), 256) > 0) # L:CI_PROC L:P_FLAGS L:PROC_STRICT
       __fpga_setreg(len, __fpga_ary_new_from_regs(argc - m1 - o, m1 + o + 1))
       __fpga_setreg(len + kd + 1, blk)
       n = len < 15 ? len : 15
@@ -61,7 +61,7 @@ class Object
     end
     moved = false
     pr = __fpga_ld32(ci + 8) # L:CI_PROC
-    if __fpga_and(__fpga_ld32(pr + 24), 256) > 0 # L:P_FLAGS L:PROC_STRICT
+    if __fpga_and(__fpga_ld32(pr + 12), 256) > 0 # L:P_FLAGS L:PROC_STRICT
       if argc < m1 + m2 || (r == 0 && argc > len)
         return __fpga_op_argc(argc, m1 + m2, r == 0 ? m1 + o + m2 : -1) # argnum_error
       end

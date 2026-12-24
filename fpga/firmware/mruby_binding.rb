@@ -33,10 +33,10 @@ class Object
   def __fpga_binding_proc_new_lvspace(upper, env)
     lvspace = __fpga_slot(__fpga_image(8), 16) # L:IMG_proc_class L:TT_PROC
     __fpga_st32(lvspace + 8, __fpga_binding_irep_new_lvspace) # L:P_BODY
-    __fpga_st32(lvspace + 12, upper) # L:P_UPPER
+    __fpga_st32(lvspace + 24, upper) # L:P_UPPER
     if env > 0
       __fpga_st32(lvspace + 16, env) # L:P_ENV
-      __fpga_st32(lvspace + 24, __fpga_or(__fpga_ld32(lvspace + 24), 1024)) # L:P_FLAGS L:PROC_ENVSET
+      __fpga_st32(lvspace + 12, __fpga_or(__fpga_ld32(lvspace + 12), 1024)) # L:P_FLAGS L:PROC_ENVSET
     end
     lvspace
   end
@@ -69,7 +69,7 @@ class Object
       count += 1
       __fpga_raise(RuntimeError, "too many upper procs for local variables (mruby limitation; maximum is 20)") if count > 20 # BINDING_UPPER_MAX
       break if __fpga_svar_own_scope_p(proc) # MRB_PROC_LVAR_BOUNDARY_P
-      proc = __fpga_ld32(proc + 12) # L:P_UPPER
+      proc = __fpga_ld32(proc + 24) # L:P_UPPER
     end
   end
 
@@ -126,7 +126,7 @@ class Object
       end
       break if __fpga_svar_own_scope_p(proc) # MRB_PROC_LVAR_BOUNDARY_P
       env = __fpga_proc_env(proc)
-      proc = __fpga_ld32(proc + 12) # L:P_UPPER
+      proc = __fpga_ld32(proc + 24) # L:P_UPPER
     end
     0
   end
@@ -235,7 +235,7 @@ class Binding
     if __fpga_and(__fpga_shr(__fpga_ld32(src_env + 4), 12), 255) < 2 # L:H_FLAGS L:H_FLAGS_SHIFT MRB_ENV_LEN
       # when local variables of src are self only
       env = __fpga_ld32(src_proc + 16) # L:P_ENV
-      lvspace = __fpga_binding_proc_new_lvspace(__fpga_ld32(src_proc + 12), env) # L:P_UPPER binding_wrap_lvspace
+      lvspace = __fpga_binding_proc_new_lvspace(__fpga_ld32(src_proc + 24), env) # L:P_UPPER binding_wrap_lvspace
       env = __fpga_binding_env_new_lvspace(env)
     else
       __fpga_binding_check_proc_upper_count(src_proc)
@@ -294,7 +294,7 @@ class Binding
       stack = __fpga_ld32(env + 8) # L:E_STACK
       return __fpga_field_write_barrier_value(env, obj) if e >= stack && e < stack + __fpga_and(__fpga_shr(__fpga_ld32(env + 4), 12), 255) * 16 # L:H_FLAGS L:H_FLAGS_SHIFT L:VALUE MRB_ENV_LEN
       env = __fpga_proc_env(proc)
-      proc = __fpga_ld32(proc + 12) # L:P_UPPER
+      proc = __fpga_ld32(proc + 24) # L:P_UPPER
     end
   end
 
@@ -311,7 +311,7 @@ class Binding
   # C: mrbgems/mruby-binding/src/binding.c binding_source_location
   def source_location
     return __fpga_iv_get(self, __fpga_addr(:source_location)) if __fpga_iv_defined(self, __fpga_addr(:source_location))
-    up = __fpga_ld32(__fpga_binding_extract_proc(self) + 12) # L:P_UPPER
+    up = __fpga_ld32(__fpga_binding_extract_proc(self) + 24) # L:P_UPPER
     loc = nil
     if up > 0 && __fpga_bt_cfunc_p(up) == false
       pc = __fpga_binding_extract_pc(self)

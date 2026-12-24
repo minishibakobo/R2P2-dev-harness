@@ -16,24 +16,33 @@ module FpgaV2
     WIDTH = 72
     DEPTH = 2048
     # 名前 → [下の bit, 幅]
-    FIELDS = { target: [0, 11], cond: [11, 5], seq: [16, 3], unit: [19, 4], vtag: [23, 4], vsel: [27, 3], val: [30, 3], mem: [33, 4],
-               imm: [37, 12], b: [49, 6], a: [55, 6], op: [61, 4], dst: [65, 5] }.freeze
+    FIELDS = { target: [0, 11], cond: [11, 5], seq: [16, 3], unit: [19, 5], vtag: [24, 3], vsel: [27, 3], val: [30, 3], mem: [33, 4],
+               imm: [37, 12], b: [49, 6], a: [55, 6], op: [61, 4], dst: [65, 5], light: [70, 1] }.freeze
 
     # 作業のレジスタ (0〜31)
-    REGS = %i[z base ci proc irep iseq ctx stbase stend ciend ai heap cont2 resumed core traps
+    REGS = %i[z base ci proc irep syms ctx stbase stlim cilim ai heap cont2 resumed cibase cifast
               t0 t1 t2 t3 t4 t5 t6 t7 w sym n ret_pc dst found fcall link].freeze
-    # レジスタのほかの読み元 (32〜)
-    SRCS = %i[mem xt xp yt yp opa opb opc a16 b16 c16 sb sbc sa pcn pc0 int_q mc_val mc_found opnum k b4].freeze
-    OPS = %i[add sub and or xor shl shr sar bfx clz andi ori].freeze
-    # val は値の口 (rdx / rdy 読み、wrx / wry 写し、wrt 決まった tag、wrb 条件を true / false に、wrg tag は x の値) (16 バイト)、vsel はその番地: 今のフレームの R[a]、R[a+1]、R[a+2]、R[b]、R[b+1]、R[c]、R[0] か演算器の結果
+    # レジスタのほかの読み元 (32〜)。mem は読みの結果 (64 bit)、memh / meml はその上と下の 32 bit
+    SRCS = %i[mem meml memh xt xp yt yp opa opb opc a16 b16 cn sb sbc sa pcn pc0 int_q mc_val mc_proc mc_found opnum k b4 imm].freeze
+    OPS = %i[mov add sub and or xor shl shr sar bfx clz ivrow].freeze # ivrow は (a & (b - 1)) * 20 (iv の表の行の番地の差。b は行の数)
+    HEAVY = %i[add sub shl shr sar bfx clz].freeze # 今届いた読みの結果を、その cycle には使えない演算
+    # val は値の口 (rdx / rdy 読み、wrx / wry 写し、wrt 決まった tag、wrb 条件を true / false に、wrg tag は x の値) (16 バイト)、
+    # vsel はその番地: 今のフレームの R[a]、R[a+1]、R[a+2]、R[b]、R[b+1]、R[a+c+1] (n1)、R[0] か、a + b (alu)
     VALS = %i[none rdx rdy wrx wry wrt wrb wrg].freeze
-    VSELS = %i[a a1 a2 b b1 c self alu].freeze
+    VSELS = %i[a a1 a2 b b1 n1 self alu].freeze
     TAGS = { nil: 0, false: 1, true: 2, int: 3, sym: 4, float: 5, undef: 6, obj: 7 }.freeze
-    MEMS = %i[none ld8 ld16 ld32 ld64 st8 st32 st64].freeze
+    # ldc (64 bit)、ldc8、ldc32、stc ({a, b} の下の 32 bit ずつ)、stc32 (b) の番地は ci + imm。ほかの読みは a + b、書きは a + imm
+    MEMS = %i[none ld8 ld16 ld32 ld64 st8 st32 st64 ldc ldc8 ldc32 stc stc32].freeze
+    STORES = %i[st8 st32 st64 stc stc32].freeze
+    BY_CI = %i[ldc ldc8 ldc32 stc stc32].freeze
     SEQS = %i[next jmp call ret done jmpd table jmpq].freeze
-    CONDS = %i[always z nz neg nneg ltu geu lts ges mchit mcmiss fw nfw badint xbadint badadd xbadadd int_err
+    # mcodd はメソッドの cache が外れたか、見つかった物に可視性の印がある
+    CONDS = %i[always z nz neg nneg ltu geu lts ges mcmiss mcodd fw nfw badint xbadint badadd xbadadd int_err cbig prim look noiv more
                xfalsy xtruthy xnil xnnil xobj xnobj].freeze
-    UNITS = %i[none setpc mc_look mc_fill mc_clear mc_clear_id int setfw halt err putc setx].freeze
+    # look は、Ruby のフレームで、task の切り替えの印を見直す必要がある (下の unit calm)。noiv は a の下の 8 bit (型) が、枠に iv の表を持つ型でない
+    TAG_CONDS = %i[always xfalsy xtruthy xnil xnnil xobj xnobj].freeze
+    ON_RESULT = %i[z nz neg nneg ltu geu lts ges].freeze # noiv は a を直に見る
+    UNITS = %i[none setpc mc_look mc_fill mc_clear mc_clear_id int setfw halt err putc setx pt_look pt_fill flush wsize calm count].freeze # count と more: 回数を入れ、more は最後の 1 回まで真 (見るたびに 1 減る)
 
     L = Layout
     Insn = Struct.new(:fields, :where, keyword_init: true)
@@ -71,8 +80,29 @@ module FpgaV2
       { b: :k, imm: @consts.index(v) }
     end
 
-    def u(op: :add, dst: nil, a: :z, b: :z, imm: 0, mem: :none, val: nil, unit: :none, tag: nil, **seq)
-      f = { op: index(OPS, op), dst: dst ? index(REGS, dst) : 0, a: src(a), b: src(b), imm: imm & 0xFFF, mem: index(MEMS, mem), unit: index(UNITS, unit) }
+    # b を書かなければ imm が b になる (書く物なら 0)。両方ある足し算 (a + b + imm) は 2 つのマイクロ命令に分ける
+    def u(op: nil, dst: nil, a: :z, b: nil, imm: 0, mem: :none, val: nil, unit: :none, tag: nil, **seq)
+      raise Error, "one way to go: #{seq}" if seq.size > 1
+      kind, arg = seq.first
+      cond, to = %i[done ret table].include?(kind) ? [arg == true ? :always : arg] : arg.is_a?(Array) ? arg : [:always, arg]
+      store = STORES.include?(mem) || (val && val[1] == :alu && %i[wrt wrb wrg].include?(val[0]))
+      op ||= (b || imm != 0) && !store && !BY_CI.include?(mem) ? :add : :mov
+      if op == :add && b && b != :k && imm != 0 && !store && a != :k && !BY_CI.include?(mem)
+        raise Error, "a + b + imm needs dst" if !dst || mem != :none || (val && val[1] == :alu)
+        first, rest = b == dst ? [b, a] : [a, b]
+        u(dst: dst, a: first, imm: imm)
+        a, b, imm = dst, rest, 0
+      end
+      tested = %i[z nz].include?(cond) && !dst && unit == :none && (!val || val[1] == :alu || !%i[wrt wrb].include?(val[0])) && mem == :none
+      if tested && op == :sub && b then op = :xor
+      elsif tested && op == :add && !b && imm.negative? then op, imm = :xor, -imm
+      elsif tested && op == :bfx # いくつかの bit が 0 か: 回さずに and で見る
+        mask = ((1 << (imm >> 6)) - 1) << (imm & 63)
+        op = :and
+        mask < 2048 ? imm = mask : (b, imm = k(mask).values_at(:b, :imm))
+      end
+      b ||= store ? :z : :imm unless op == :bfx
+      f = { op: index(OPS, op), dst: dst ? index(REGS, dst) : 0, a: src(a), b: src(b || :z), imm: imm & 0xFFF, mem: index(MEMS, mem), unit: index(UNITS, unit) }
       raise Error, "imm #{imm} does not fit in 12 bits" unless op == :bfx ? imm.between?(0, 4095) : imm.between?(-2048, 2047)
       if val
         f[:val] = index(VALS, val[0])
@@ -80,18 +110,29 @@ module FpgaV2
         f[:vtag] = TAGS.fetch(val[2]) if val[2]
       end
       f[:vtag] = TAGS.fetch(tag) if tag # setx: x に決まった tag と演算の結果
-      raise Error, "one way to go: #{seq}" if seq.size > 1
-      kind, arg = seq.first
       f[:seq] = index(SEQS, kind || :next)
-      case kind
-      when nil then nil
-      when :done, :ret, :table then f[:cond] = index(CONDS, arg == true ? :always : arg)
-      else
-        cond, to = arg.is_a?(Array) ? arg : [:always, arg]
-        f[:cond] = index(CONDS, cond)
-        f[:target] = to
-      end
-      @code << Insn.new(fields: f, where: caller_locations(1, 1).first.then { |l| "#{File.basename(l.path)}:#{l.lineno}" })
+      f[:cond] = index(CONDS, cond) if kind
+      f[:target] = to if to
+      used = dst || (kind && ON_RESULT.include?(cond)) || %i[wsize setx putc].include?(unit) || (val && val[0] == :wrt && val[1] != :alu)
+      f[:light] = used && HEAVY.include?(op) ? 0 : 1
+      check(op, a, b, imm, mem, val, unit, kind, cond, store, dst)
+      @code << Insn.new(fields: f, where: caller_locations(1, 9).find { |l| l.path != __FILE__ }.then { |l| "#{File.basename(l.path)}:#{l.lineno}" })
+    end
+
+    # 回路が守ってくれない組み合わせ
+    def check(op, a, b, imm, mem, val, unit, kind, cond, store, dst)
+      agu = mem != :none || unit == :setpc
+      raise Error, "setpc and mem share the adder" if mem != :none && unit == :setpc
+      raise Error, "#{cond} needs op sub" if %i[ltu geu lts ges].include?(cond) && op != :sub
+      raise Error, "jmpq takes a tag condition, not #{cond}" if kind == :jmpq && !TAG_CONDS.include?(cond)
+      raise Error, "squash does not stop #{mem} #{unit}" if %i[jmpd jmpq].include?(kind) && (mem != :none || !(unit == :none || (kind == :jmpq && unit == :setpc)))
+      raise Error, "squash stops only writes to the stack" if %i[jmpd jmpq].include?(kind) && (dst || (val && %i[rdx rdy].include?(val[0])))
+      raise Error, "jmpd takes an integer condition, not #{cond}" if kind == :jmpd && !%i[badadd xbadadd].include?(cond)
+      raise Error, "the condition #{cond} of done" if kind == :done && cond != :always && val&.first != :wrb
+      raise Error, "imm is used twice" if imm != 0 && (op == :bfx || op == :shl) && (agu || (val && val[1] == :alu))
+      raise Error, "k and an offset" if BY_CI.include?(mem) && [a, b].include?(:k)
+      raise Error, "mc_look takes sym" if unit == :mc_look && ![:imm, nil].include?(b)
+      raise Error, "store and address" if store && mem != :none && val && val[1] == :alu
     end
 
     def index(list, name) = list.index(name) || raise(Error, "no #{name} in #{list.first(4).join(' ')} ...")
@@ -118,16 +159,21 @@ module FpgaV2
 
     # 回路が読む package (欄の名前と番号、定数、入口の表)
     def package(prim_names)
+      rows = prim_names.map { |n| Image.sym_hash(n) >> 4 & 1023 } # 回路の pt_mem の行
+      raise Error, "two primitives share a row of the table: change the bits (rite_v2_core.sv pt_mem)" unless rows.uniq.size == rows.size
       o = +"`timescale 1ns / 1ps\n// tools/fpga/v2/ucode.rb の生成物 (rake fpga:v2:ucode)。手で変えない\npackage rite_v2_ucode_pkg;\n"
       o << "  localparam int UW = #{WIDTH};\n  localparam int UDEPTH = #{DEPTH};\n"
-      o << "  typedef struct packed {\n    logic [#{WIDTH - 1}:70] spare;\n"
+      o << "  typedef struct packed {\n    logic [#{WIDTH - 1}:71] spare;\n"
       FIELDS.sort_by { |_, (at, _)| -at }.each { |n, (_, w)| o << "    logic #{"[#{w - 1}:0] " if w > 1}#{n};\n" }
       o << "  } uop_t;\n"
       { "R" => REGS, "S" => SRCS, "O" => OPS, "V" => VALS, "VS" => VSELS, "M" => MEMS, "Q" => SEQS, "C" => CONDS, "U" => UNITS }.each do |p, list|
         base = p == "S" ? 32 : 0
-        width = { "R" => 6, "S" => 6, "O" => 4, "V" => 3, "VS" => 3, "M" => 4, "Q" => 3, "C" => 5, "U" => 4 }[p]
+        width = { "R" => 6, "S" => 6, "O" => 4, "V" => 3, "VS" => 3, "M" => 4, "Q" => 3, "C" => 5, "U" => 5 }[p]
         list.each_with_index { |n, i| o << "  localparam logic [#{width - 1}:0] #{p}_#{n.to_s.upcase} = #{width}'d#{base + i};\n" }
       end
+      { TT_IV_LO: Layout::TT[:OBJECT], TT_IV_HI: Layout::TT[:EXCEPTION], CTX_STATUS: Layout::CTX_STATUS, SWITCHING: Layout::IMG.fetch(:task_switching) * Layout::WORD }.each { |n, v| o << "  localparam logic [31:0] #{n} = 32'd#{v};\n" }
+      # 手順が a と b に使う読み元 (使わない物の配線を作らない)
+      %i[a b].each { |n| o << "  localparam logic [63:0] USED_#{n.upcase} = 64'h#{format('%016x', @code.map { |i| i.fields[n] }.uniq.sum { |s| 1 << s })};\n" }
       o << table_function("const_at", 6, 64, @consts.map { |c| format("64'h%016x", c) })
       o << table_function("op_entry", 7, 11, dispatch.map { |e| "11'd#{e}" })
       o << table_function("prim_entry", 6, 11, prims(prim_names).map { |e| "11'd#{e}" })

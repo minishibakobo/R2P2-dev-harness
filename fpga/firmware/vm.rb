@@ -129,7 +129,7 @@ class Object
   # OP_SYMBOL: R[a] = Pool[b] の文字列のシンボル (pool の文字列は {TAG_UNDEF, 長さ << 32 | 番地})
   # C: src/vm.c OP_SYMBOL
   def __fpga_op_SYMBOL(a, b, c)
-    v = __fpga_ldv(__fpga_ld32(__fpga_irep + 12) + b * 16) # L:I_POOL L:VALUE
+    v = __fpga_ldv(__fpga_ld32(__fpga_irep + 20) + b * 16) # L:I_POOL L:VALUE
     __fpga_setreg(a, __fpga_mkval(4, __fpga_intern(__fpga_lo(v), __fpga_hi(v)))) # L:TAG_SYM
   end
 
@@ -151,7 +151,7 @@ class Object
   # OP_ERR: LocalJumpError (Pool[a] の文言)
   # C: src/vm.c OP_ERR
   def __fpga_op_ERR(a, b, c)
-    v = __fpga_ldv(__fpga_ld32(__fpga_irep + 12) + a * 16) # L:I_POOL L:VALUE
+    v = __fpga_ldv(__fpga_ld32(__fpga_irep + 20) + a * 16) # L:I_POOL L:VALUE
     __fpga_raise(LocalJumpError, __fpga_str_new(__fpga_lo(v), __fpga_hi(v)))
   end
 
@@ -164,7 +164,7 @@ class Object
   def __fpga_uvenv(up)
     p = __fpga_proc
     while up > 0
-      p = __fpga_ld32(p + 12) # L:P_UPPER
+      p = __fpga_ld32(p + 24) # L:P_UPPER
       return 0 if p == 0
       up -= 1
     end

@@ -4,7 +4,7 @@
 class Object
   # C: src/vm.c svar_own_scope_p
   def __fpga_svar_own_scope_p(p)
-    f = __fpga_ld32(p + 24) # L:P_FLAGS
+    f = __fpga_ld32(p + 12) # L:P_FLAGS
     __fpga_and(f, 2048) > 0 && (__fpga_and(f, 1024) == 0 || __fpga_and(f, 16384) > 0) # L:PROC_SCOPE L:PROC_ENVSET L:PROC_CREF MRB_PROC_LVAR_BOUNDARY_P
   end
 
@@ -13,7 +13,7 @@ class Object
     e = __fpga_proc_env(p)
     return 0 if e == 0
     while true
-      up = __fpga_ld32(p + 12) # L:P_UPPER
+      up = __fpga_ld32(p + 24) # L:P_UPPER
       return e if up == 0 || __fpga_bt_cfunc_p(up) || __fpga_svar_own_scope_p(up)
       upenv = __fpga_proc_env(up)
       return e if upenv == 0
@@ -25,7 +25,7 @@ class Object
   # C: src/vm.c svar_scopeless_frame_p
   def __fpga_svar_scopeless_frame_p(ci)
     p = __fpga_ld32(ci + 8) # L:CI_PROC
-    p > 0 && __fpga_bt_cfunc_p(p) == false && __fpga_and(__fpga_ld32(p + 24), 2048) == 0 && __fpga_and(__fpga_ld32(p + 24), 1024) == 0 # L:P_FLAGS L:PROC_SCOPE L:P_FLAGS L:PROC_ENVSET
+    p > 0 && __fpga_bt_cfunc_p(p) == false && __fpga_and(__fpga_ld32(p + 12), 2048) == 0 && __fpga_and(__fpga_ld32(p + 12), 1024) == 0 # L:P_FLAGS L:PROC_SCOPE L:P_FLAGS L:PROC_ENVSET
   end
 
   # 閉じた env の svar の slot の番地 (0 は無し)
@@ -73,7 +73,7 @@ class Object
         while true
           base = __fpga_ld32(c + 16) # L:CTX_CIBASE
           rp = __fpga_ld32(base + 8) # L:CI_PROC
-          if rp > 0 && __fpga_bt_cfunc_p(rp) == false && __fpga_and(__fpga_ld32(rp + 24), 2048) == 0 && __fpga_svar_scope_env(rp) == e # L:P_FLAGS L:PROC_SCOPE
+          if rp > 0 && __fpga_bt_cfunc_p(rp) == false && __fpga_and(__fpga_ld32(rp + 12), 2048) == 0 && __fpga_svar_scope_env(rp) == e # L:P_FLAGS L:PROC_SCOPE
             __fpga_st32(1124 * 4, base) # L:IMG_svar_owner L:WORD
             __fpga_st32(1125 * 4, c) # L:WORD
             return

@@ -172,7 +172,7 @@ class Object
     pr = __fpga_and(__fpga_search(__fpga_image(5), __fpga_addr(:__fpga_errno_tab)), -4) # L:IMG_object_class 可視性の bit を除く
     ir = __fpga_ld32(pr + 8) # L:P_BODY
     return nil if i >= __fpga_ld32(ir + 16) # L:I_PLEN
-    v = __fpga_ldv(__fpga_ld32(ir + 12) + i * 16) # L:I_POOL L:VALUE
+    v = __fpga_ldv(__fpga_ld32(ir + 20) + i * 16) # L:I_POOL L:VALUE
     p = __fpga_lo(v)
     n = p
     n += 1 until __fpga_ld8(n) == 0

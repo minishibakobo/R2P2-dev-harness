@@ -6,54 +6,119 @@
 ARGC = 24 << 6     # n の下 24bit (引数の数) を取る bfx
 KWBIT = 1 << 6 | 24
 
-{ SEND: 0, SEND0: 0, SSEND: 1, SSEND0: 1 }.each do |name, self_call|
-  label name
-  if name.end_with?("0")
-    u dst: :n
-  else
-    u op: :sub, a: :opc, **k(15), jmp: [:geu, :"#{name}_slow"]
-    u dst: :n, a: :opc
-  end
-  u dst: :w, a: :base, b: :a16
-  u op: :shl, dst: :t0, a: :n, imm: 4
-  if self_call == 1
-    u val: %i[rdx self]
-    u val: %i[wrx a]
-  end
-  u dst: :t0, a: :t0, b: :w
-  u a: :t0, imm: 16, val: %i[wrt alu nil]                # ブロックの枠
-  u mem: :ld32, a: :irep, imm: L::I_SYMS
-  u mem: :ld32, a: :mem, b: :b4
-  u dst: :sym, a: :mem
-  u dst: :fcall, imm: self_call
-  u dst: :ret_pc, a: :pcn, jmp: :dispatch0
-  next if name.end_with?("0")
-  label :"#{name}_slow"                                  # 引数が 15 個以上 (配列) か、キーワードがある
-  u dst: :fcall, imm: self_call
-  u dst: :found, jmp: self_call == 1 ? :send_self : :send_full
+# 一番多い形 (引数が 14 個まで、キーワードとブロックが無い、結果は R[a] へ) は、作業のレジスタを使わずに命令の operand から直に進む。
+# 途中で合わない物に出会ったら :call_full で始めからやり直す (それまでに書いた物は、やり直しても同じ物)。
+# x は受け手、t7 は Proc、mem は {P_BODY, P_FLAGS}
+%i[SEND SEND0].each { |name| label name }                # SEND0 の opc は 0
+u mem: :ld32, a: :syms, b: :b4, val: %i[rdx a], jmp: %i[cbig SEND_slow]
+u dst: :sym, a: :mem
+u mem: :ld32, a: :xp, val: %i[wrt n1 nil], jmp: %i[xnobj send_imm] # ブロックの枠を nil に
+label :send_look
+u a: :mem, unit: :mc_look
+u op: :mov, dst: :t7, a: :mc_proc, mem: :ld64, imm: L::P_BODY, jmp: %i[mcodd call_full]
+u dst: :w, a: :base, b: :a16
+u op: :mov, dst: :found, a: :mc_found, mem: :stc32, imm: L::CI_PC, b: :pcn, jmp: :call_fast
+%i[SSEND SSEND0].each { |name| label name }
+u mem: :ld32, a: :syms, b: :b4, val: %i[rdx a1], jmp: %i[cbig SSEND_slow]
+u dst: :sym, a: :mem, unit: :pt_look, val: %i[rdy a2]    # primitive は名前だけで決まるので、すぐ飛ぶ (引数は x と y に)
+u dst: :w, a: :base, b: :a16, table: :prim
+u val: %i[rdx self]
+u mem: :ld32, a: :xp, val: %i[wrx a], jmp: %i[xnobj ssend_imm]
+label :ssend_look
+u a: :mem, unit: :mc_look, val: %i[wrt n1 nil]
+u op: :mov, dst: :t7, a: :mc_proc, mem: :ld64, imm: L::P_BODY, jmp: %i[mcmiss call_full]
+u op: :mov, dst: :found, a: :mc_found, mem: :stc32, imm: L::CI_PC, b: :pcn
+label :call_fast
+u op: :and, a: :meml, **k(L::PROC_ALIAS | 3), jmp: %i[nz call_attr_fast]
+u op: :sub, a: :ci, b: :cifast, jmp: %i[geu call_full]
+u op: :mov, dst: :t6, a: :memh, mem: :ld16, imm: L::I_NREGS, jmp: %i[fw call_fast_fw]
+label :call_fast_go
+u op: :shl, dst: :t1, a: :mem, imm: 4                    # 新しい窓の上に余りがあるか
+u dst: :t1, a: :t1, b: :w
+u op: :sub, a: :stlim, b: :t1, jmp: %i[ltu call_full]
+u dst: :ci, a: :ci, imm: L::CI_SIZE
+u op: :mov, dst: :irep, a: :t6, mem: :ld64, imm: L::I_ISEQ, unit: :setfw
+u mem: :stc, dst: :base, a: :w, b: :memh, imm: L::CI_STACK
+u a: :memh, unit: :setpc
+u dst: :syms, a: :meml
+u mem: :stc, a: :cn, b: :sym, imm: L::CI_N
+u mem: :stc, dst: :proc, a: :t7, imm: L::CI_PROC
+u mem: :stc, a: :found, b: :opc, imm: L::CI_U
+u mem: :st32, a: :ctx, imm: L::CTX_CI, b: :ci
+u mem: :ld32, a: :ctx, imm: L::CTX_SVARS                 # cipush: c->svars[ci - c->cibase] = NULL
+u mem: :stc, a: :mem, imm: L::CI_CDST, jmp: %i[nz call_fast_svars] # ふつうは 0 なので、そのまま {CI_CDST, CI_CFCALL} の 0 に
+label :call_fast_ai
+u mem: :stc, imm: L::CI_AI, jmp: %i[look jumped]
+u done: true
+label :call_fast_fw                                      # firmware から呼べるのは helper (名前が __fpga_) だけ。ほかは印が要る
+u op: :and, a: :mc_val, imm: 4, jmp: %i[z call_full]
+u jmp: :call_fast_go
+label :call_fast_svars
+u dst: :t1, a: :mem
+u mem: :stc, imm: L::CI_CDST
+u op: :sub, dst: :t2, a: :ci, b: :cibase
+u op: :shr, dst: :t2, a: :t2, imm: 4                     # ci の大きさ 64 を語 4 に
+u dst: :t1, a: :t1, b: :t2
+u mem: :st32, a: :t1, jmp: :call_fast_ai
+
+# attr_reader で受け手が普通の物なら、iv の表を引くだけ
+label :call_attr_fast
+u op: :xor, dst: :t2, a: :meml, imm: L::PROC_IVGET
+u op: :and, a: :t2, **k(L::PROC_ALIAS | 3), jmp: %i[nz call_full]
+u op: :mov, dst: :t1, a: :memh
+u op: :mov, a: :opc, jmp: %i[nz call_full]
+u mem: :ld8, a: :xp, imm: L::H_FLAGS + 3
+u a: :mem, jmp: %i[noiv call_full]
+u call: :iv_row
+u a: :t0, jmp: %i[z attr_fast_nil]
+u a: :t0, imm: 4, val: %i[rdy alu]
+u val: %i[wry a], jmp: %i[look jumped]
+u done: true
+label :attr_fast_nil
+u val: %i[wrt a nil], jmp: %i[look jumped]
+u done: true
+
+# 全部の形に合う道へ: 呼び出しの約束のレジスタを揃えて引き直す
+%i[send ssend].each do |k|          # 即値の受け手のクラスは、組み込みのクラスの表から
+  label :"#{k}_imm"
+  u op: :shl, dst: :t0, a: :xt, imm: 2
+  u mem: :ld32, **img(:core_classes)
+  u mem: :ld32, a: :t0, b: :mem, jmp: :"#{k}_look"
 end
+label :call_full
+u dst: :fcall, imm: 1
+%w[SSEND SSEND0].each { |n| u(a: :opnum, imm: -Ops::NAMES.index(n), jmp: %i[z call_full_go]) }
+u dst: :fcall
+label :call_full_go
+u dst: :n, a: :opc
+u dst: :w, a: :base, b: :a16
+u dst: :ret_pc, a: :pcn, jmp: :dispatch0
+label :SEND_slow                                         # 引数が 15 個以上 (配列) か、キーワードがある
+u dst: :fcall
+u dst: :found, jmp: :send_full
+label :SSEND_slow
+u dst: :fcall, imm: 1
+u dst: :found, jmp: :send_self
 
 # --- 引いて呼ぶ
 label :dispatch0
 u dst: :dst
 label :dispatch
 u a: :w, val: %i[rdx alu]
-u jmp: %i[xnobj dispatch_imm]
-u mem: :ld32, a: :xp, imm: L::H_CLASS
+u mem: :ld32, a: :xp, jmp: %i[xnobj dispatch_imm]
 u dst: :t0, a: :mem
 label :dispatch_class
-u a: :t0, b: :sym, unit: :mc_look
-u jmp: %i[mcmiss search]
-u dst: :found, a: :mc_found, jmp: %i[z do_prim]
-u dst: :link, a: :mc_val
+u a: :t0, unit: :mc_look
+u dst: :link, a: :mc_val, jmp: %i[mcmiss search]
+u dst: :found, a: :mc_found
 label :call_entry
-u op: :andi, a: :link, imm: 3, jmp: %i[nz visibility]
+u op: :and, a: :link, imm: 3, jmp: %i[nz visibility]
 label :call_proc
-u op: :andi, dst: :t7, a: :link, imm: -8
+u op: :and, dst: :t7, a: :link, imm: -8
 u mem: :ld32, a: :t7, imm: L::P_FLAGS
 u dst: :t1, a: :mem
 u op: :bfx, a: :t1, imm: 1 << 6 | 13, jmp: %i[nz call_alias]
-u op: :andi, dst: :t2, a: :t1, imm: 3, jmp: %i[nz call_attr]
+u op: :and, dst: :t2, a: :t1, imm: 3, jmp: %i[nz call_attr]
 
 # --- フレームを積む (kind :call、via :send)
 u mem: :ld32, a: :t7, imm: L::P_BODY
@@ -67,9 +132,8 @@ u dst: :t0
 u dst: :t4
 u dst: :t5
 u a: :yt, imm: -L::TAG_OBJ, jmp: %i[nz call_noblk]
-u mem: :ld32, a: :yp, imm: L::H_FLAGS
-u op: :andi, dst: :t2, a: :mem, imm: 0xFF
-u a: :t2, imm: -L::TT[:PROC], jmp: %i[nz call_noblk]
+u mem: :ld8, a: :yp, imm: L::H_FLAGS + 3
+u a: :mem, imm: -L::TT[:PROC], jmp: %i[nz call_noblk]
 u op: :bfx, dst: :t0, a: :yp, imm: 32 << 6
 label :call_noblk
 u jmp: %i[nfw call_level]
@@ -77,18 +141,17 @@ u jmp: %i[nfw call_level]
 u op: :sub, a: :t6, b: :heap, jmp: %i[ltu call_fw_fw]
 u call: :activation_word
 u dst: :ai, a: :t2
-u dst: :t4, **k(L::CINFO_SKIP << 48)
+u dst: :t4, **k(L::CINFO_SKIP << 16)
 u a: :fcall, imm: -3, jmp: %i[neg call_push]             # yield (3) は protect しない、4 はクラスを与えた印も
-u op: :shl, dst: :t5, a: :t5, imm: 1
-u op: :shr, dst: :t5, a: :t5, imm: 1
+u op: :bfx, dst: :t5, a: :t5, imm: 31 << 6
 label :call_given
 u a: :fcall, imm: -4, jmp: %i[nz call_push]
-u op: :or, dst: :t4, a: :t4, **k((L::CI_VISIBILITY_BREAK_BIT | L::CI_GIVEN_CLASS_BIT) << 40), jmp: :call_push
+u op: :or, dst: :t4, a: :t4, **k((L::CI_VISIBILITY_BREAK_BIT | L::CI_GIVEN_CLASS_BIT) << 8), jmp: :call_push
 label :call_fw_fw
 u op: :bfx, a: :link, imm: 1 << 6 | 2, jmp: %i[nz call_push]
 u a: :fcall, imm: -3, jmp: %i[nneg call_given]
 u call: :activation_word
-u dst: :t4, **k(L::CINFO_DIRECT << 48), jmp: :call_push
+u dst: :t4, **k(L::CINFO_DIRECT << 16), jmp: :call_push
 # ci の深さ (MRB_CALL_LEVEL_MAX)。呼んだ側が Ruby の時だけ見る
 label :call_level
 u dst: :t1, a: :t0, call: :level_check
@@ -106,10 +169,10 @@ u dst: :t1, a: :t1, b: :t2, imm: 2                       # keep: 残すレジス
 u dst: :fcall, a: :t1
 u call: :check_room
 u a: :t0, jmp: %i[nz call_extend]
-label :frame_go                                          # 積んだフレームを頭から
+label :frame_go                                          # 積んだフレームを頭から (取り出しの行き先は push が変えた)
 u a: :resumed, jmp: %i[nz frame_resumed]
 label :frame_start
-u a: :iseq, unit: :setpc, jmp: %i[nfw jumped]
+u jmp: %i[look jumped]
 u done: true
 
 # attr_reader / attr_writer (attr_fast)。x に受け手、t2 に種類 (2 読み、3 書き)、t7 に Proc
@@ -119,7 +182,7 @@ u a: :t0, imm: -L::PROC_IVGET, jmp: %i[nz attr_argnum]
 u jmp: %i[xnobj attr_trap]
 u mem: :ld32, a: :xp, imm: L::H_FLAGS
 u dst: :t6, a: :mem
-u op: :andi, dst: :t0, a: :t6, imm: 0xFF
+u op: :and, dst: :t0, a: :t6, imm: 0xFF
 u dst: :t0, a: :t0, imm: -L::TT[:OBJECT]
 u op: :sub, a: :t0, **k(L::TT[:EXCEPTION] - L::TT[:OBJECT] + 1), jmp: %i[geu attr_trap]
 u mem: :ld32, a: :t7, imm: L::P_BODY
@@ -132,10 +195,11 @@ u a: :dst, jmp: %i[nz attr_dst]
 u a: :w, val: %i[wry alu], jmp: :attr_end
 label :attr_dst
 u op: :shl, dst: :t0, a: :dst, imm: 4
-u a: :t0, b: :base, imm: -L::VALUE, val: %i[wry alu]
+u dst: :t0, a: :t0, imm: -L::VALUE
+u a: :t0, b: :base, val: %i[wry alu]
 label :attr_end
 u dst: :resumed
-u jmp: %i[nfw jumped]
+u jmp: %i[look jumped]
 u done: true
 label :attr_nil
 u unit: :setx, tag: :nil
@@ -143,7 +207,8 @@ u a: :dst, jmp: %i[nz attr_nil_dst]
 u a: :w, val: %i[wrx alu], jmp: :attr_end
 label :attr_nil_dst
 u op: :shl, dst: :t0, a: :dst, imm: 4
-u a: :t0, b: :base, imm: -L::VALUE, val: %i[wrx alu], jmp: :attr_end
+u dst: :t0, a: :t0, imm: -L::VALUE
+u a: :t0, b: :base, val: %i[wrx alu], jmp: :attr_end
 label :attr_write
 u op: :bfx, a: :t6, imm: 1 << 6 | 11, jmp: %i[nz attr_trap]
 u a: :t0, jmp: %i[z attr_trap]
@@ -161,25 +226,23 @@ u dst: :t1, a: :t2
 label :check_room2
 u op: :shl, dst: :t2, a: :t1, imm: 4
 u dst: :t2, a: :t2, b: :base
-u dst: :t2, a: :t2, **k(L::STACK_RESERVE * L::VALUE)
-u op: :sub, a: :stend, b: :t2, jmp: %i[ltu check_room_no]
-u dst: :t2, a: :ci, **k((L::CI_RESERVE + 1) * L::CI_SIZE)
-u op: :sub, a: :ciend, b: :t2, jmp: %i[ltu check_room_no]
+u dst: :t2, a: :t2, imm: -16 * L::VALUE                  # stlim が余計に引いた分
+u op: :sub, a: :stlim, b: :t2, jmp: %i[ltu check_room_no]
+u op: :sub, a: :cilim, b: :ci, jmp: %i[ltu check_room_no]
 u dst: :t0, ret: true
 label :check_room_no
 u dst: :t0, imm: 1, ret: true
 
-# CI_AI の語 (上の 32bit に (arena_idx + 1) | protect)。t2 は arena_idx
+# CI_AI の語 (arena_idx + 1) | protect を t5 に。t2 は arena_idx
 label :activation_word
 u mem: :ld32, **img(:gc_arena_idx)
 u dst: :t2, a: :mem
 u dst: :t5, a: :t2, imm: 1
-u op: :or, dst: :t5, a: :t5, **k(L::CI_AI_PROTECT)
-u op: :shl, dst: :t5, a: :t5, imm: 32, ret: true
+u op: :or, dst: :t5, a: :t5, **k(L::CI_AI_PROTECT), ret: true
 
-# mrb_callinfo を 1 つ積む (write_ci)。来る時: t7 Proc、t6 irep、t0 blk、t4 見出しの {0, cci, vis, cont} << 32、t5 CI_AI の語、found は target_class
+# mrb_callinfo を 1 つ積む (write_ci)。来る時: t7 Proc、t6 irep、t0 blk、t4 見出しの {0, cci, vis, cont}、t5 CI_AI の語、found は target_class
 label :push
-u mem: :st32, a: :ci, imm: L::CI_PC, b: :ret_pc
+u mem: :stc32, imm: L::CI_PC, b: :ret_pc
 u dst: :ci, a: :ci, imm: L::CI_SIZE
 u op: :bfx, dst: :t2, a: :n, imm: ARGC
 u dst: :t3, a: :t2
@@ -191,46 +254,29 @@ u op: :bfx, dst: :t1, a: :n, imm: KWBIT
 u op: :shl, dst: :t1, a: :t1, imm: 4
 u op: :or, dst: :t3, a: :t3, b: :t1
 label :push_n
-u op: :shl, dst: :t3, a: :t3, imm: 56
+u op: :shl, dst: :t3, a: :t3, imm: 24
 u op: :or, dst: :t4, a: :t4, b: :t3
-u op: :or, dst: :t4, a: :t4, b: :sym
-u mem: :st64, a: :ci, imm: L::CI_N, b: :t4
-u op: :shl, dst: :t1, a: :t7, imm: 32
-u op: :or, dst: :t1, a: :t1, b: :t0
-u mem: :st64, a: :ci, imm: L::CI_PROC, b: :t1
-u mem: :ld32, a: :t6, imm: L::I_ISEQ
-u dst: :iseq, a: :mem
-u op: :shl, dst: :t1, a: :w, imm: 32
-u op: :or, dst: :t1, a: :t1, b: :iseq
-u mem: :st64, a: :ci, imm: L::CI_STACK, b: :t1
-u op: :shl, dst: :t1, a: :found, imm: 32
-u op: :or, dst: :t1, a: :t1, b: :t2
-u mem: :st64, a: :ci, imm: L::CI_U, b: :t1
-u mem: :st64, a: :ci, imm: L::CI_CA
-u mem: :st64, a: :ci, imm: L::CI_CSYM
-u op: :shl, dst: :t1, a: :dst, imm: 32
-u mem: :st64, a: :ci, imm: L::CI_CDST, b: :t1
-u mem: :st64, a: :ci, imm: L::CI_AI, b: :t5
+u mem: :stc, a: :t4, b: :sym, imm: L::CI_N
+u mem: :stc, dst: :proc, a: :t7, b: :t0, imm: L::CI_PROC
+u mem: :stc, a: :found, b: :t2, imm: L::CI_U
+u mem: :stc, a: :dst, imm: L::CI_CDST
+u mem: :stc, a: :t5, imm: L::CI_AI
+u op: :mov, dst: :irep, a: :t6, mem: :ld64, imm: L::I_ISEQ, unit: :setfw
+u mem: :stc, dst: :base, a: :w, b: :memh, imm: L::CI_STACK
+u a: :memh, unit: :setpc
+u dst: :syms, a: :meml
 u mem: :st32, a: :ctx, imm: L::CTX_CI, b: :ci
-u dst: :proc, a: :t7
-u dst: :base, a: :w
-u dst: :irep, a: :t6
-u op: :sub, a: :t6, b: :heap, unit: :setfw
 u mem: :ld32, a: :ctx, imm: L::CTX_SVARS                 # cipush: c->svars[ci - c->cibase] = NULL
 u dst: :t1, a: :mem, ret: :z
-u mem: :ld32, a: :ctx, imm: L::CTX_CIBASE
-u op: :sub, dst: :t2, a: :ci, b: :mem
+u op: :sub, dst: :t2, a: :ci, b: :cibase
 u op: :shr, dst: :t2, a: :t2, imm: 4                     # ci の大きさ 64 を語 4 に
 u dst: :t1, a: :t1, b: :t2
 u mem: :st32, a: :t1, ret: true
 
-# --- 探索 (method_owner、method_in)。来る時: t0 クラス、sym。cache に入れて call_entry か do_prim へ
+# --- 探索 (method_owner、method_in)。来る時: t0 クラス、sym。cache に入れて call_entry へ (primitive なら do_prim へ)
 label :search
-u mem: :ld32, **img(:prims)                              # 特権の primitive か
-u dst: :t2, a: :mem, call: :table_get
-u a: :t4, jmp: %i[z search_fpga]
-u a: :t3, unit: :mc_fill                                 # found が 0 の行は primitive
-u dst: :t0, a: :t3, jmp: :prim_go
+u a: :sym, unit: :pt_look                                # 特権の primitive か
+u jmp: %i[prim do_prim]
 label :search_fpga                                       # 名前が __fpga_ で始まるか: t7 に印 (4 か 0)
 u call: :fpga_name
 label :search_from
@@ -276,7 +322,15 @@ u dst: :t1, a: :t1, b: :mem
 u mem: :ld32, a: :t1, imm: 4
 u a: :mem, imm: -7, ret: :neg
 u mem: :ld32, a: :t1
-u dst: :t1, a: :mem
+u dst: :t1, a: :mem                                      # 像の中の名前は 4 バイト境界にある
+u op: :and, a: :t1, imm: 3, jmp: %i[nz fpga_name_bytes]
+u mem: :ld32, a: :t1
+u op: :sub, a: :mem, **k("__fp".unpack1("N")), ret: :nz
+u mem: :ld32, a: :t1, imm: 4
+u op: :shr, dst: :t1, a: :mem, imm: 8
+u op: :sub, a: :t1, **k("\0ga_".unpack1("N")), ret: :nz
+u dst: :t7, imm: 4, ret: true
+label :fpga_name_bytes
 "__fpga_".each_byte.with_index do |c, i|
   u mem: :ld8, a: :t1, imm: i
   u a: :mem, imm: -c, ret: :nz
@@ -307,34 +361,41 @@ u dst: :t3, a: :mem, ret: true
 # 即値の受け手: 組み込みのクラスの表
 label :dispatch_imm
 u op: :shl, dst: :t0, a: :xt, imm: 2
-u mem: :ld32, a: :t0, b: :core
+u mem: :ld32, **img(:core_classes)
+u mem: :ld32, a: :t0, b: :mem
 u dst: :t0, a: :mem, jmp: :dispatch_class
 
-# --- ENTER。引数の数だけで決まる一番多い形は、並べ直さない
+# --- ENTER。必須の引数だけ (7 個まで) で、数が合い、キーワードが無い形は、並べ直さない
 label :ENTER
+u op: :and, a: :opa, **k(1 << 23 | 0b11 << 21 | (1 << 18) - 1 & ~1), jmp: %i[nz enter_any] # noblock、m1 の上 2 bit、o、r、m2、k、kd
+u mem: :ldc8, imm: L::CI_N
+u op: :bfx, dst: :sym, a: :opa, imm: 5 << 6 | 18
+u op: :xor, a: :mem, b: :sym, jmp: %i[nz enter_any]
+u dst: :t0, a: :sym, imm: 2                               # ブロックの後ろを nlocals まで nil
+label :enter_clear
+u mem: :ld16, a: :irep, imm: L::I_NLOCALS
+u op: :shl, dst: :t1, a: :t0, imm: 4
+u op: :sub, a: :mem, b: :t0, unit: :count, jmp: %i[z enter_end]
+u op: :sub, a: :t0, b: :mem, jmp: %i[ges enter_end]
+u dst: :t0, a: :t1, b: :base
+u dst: :t0, a: :t0, imm: -L::VALUE
+label :clear_loop                                         # 番地は、足した後の t0
+u op: :add, dst: :t0, a: :t0, b: :imm, imm: L::VALUE, val: %i[wrt alu nil], jmp: %i[more clear_loop]
+label :enter_end
+u done: true
+
+label :enter_any
 u op: :bfx, dst: :t0, a: :opa, imm: 1 << 6 | 23           # noblock (&nil)
 u op: :bfx, dst: :t1, a: :opa, imm: 6 << 6 | 1            # k と kd
 u op: :or, a: :t0, b: :t1, jmp: %i[nz enter_kw]
-u mem: :ld8, a: :ci, imm: L::CI_N
-u op: :andi, a: :mem, imm: L::CI_KW_BIT, jmp: %i[nz enter_kw]
-u mem: :ld32, a: :ci, imm: L::CI_ARGC
+u mem: :ldc8, imm: L::CI_N
+u op: :and, a: :mem, imm: L::CI_KW_BIT, jmp: %i[nz enter_kw]
+u mem: :ldc32, imm: L::CI_ARGC
 u dst: :n, a: :mem                                        # argc
 u op: :bfx, dst: :sym, a: :opa, imm: 5 << 6 | 18          # m1
 u op: :bfx, a: :opa, imm: 11 << 6 | 7, jmp: %i[nz enter_args] # o、r、m2
 u op: :sub, a: :n, b: :sym, jmp: %i[nz enter_args]
-u dst: :t0, a: :sym, imm: 2                               # ブロックの後ろを nlocals まで nil
-label :enter_clear
-u mem: :ld16, a: :irep, imm: L::I_NLOCALS
-u op: :sub, dst: :t1, a: :mem, b: :t0, jmp: %i[z enter_end]
-u a: :t1, jmp: %i[neg enter_end]
-u op: :shl, dst: :t0, a: :t0, imm: 4
-u dst: :t0, a: :t0, b: :base
-label :clear_loop
-u a: :t0, val: %i[wrt alu nil]
-u dst: :t0, a: :t0, imm: L::VALUE
-u dst: :t1, a: :t1, imm: -1, jmp: %i[nz clear_loop]
-label :enter_end
-u done: true
+u dst: :t0, a: :sym, imm: 2, jmp: :enter_clear
 
 # 並べ直す道 (enter_args)。n 渡された数、sym m1、found o、dst r、link m1 + o、w 置いた後の引数の枠の数、ret_pc 引数の並びの番地
 label :enter_args
@@ -358,7 +419,7 @@ u a: :n, imm: -1, jmp: %i[nz enter_rest]
 u a: :ret_pc, val: %i[rdy alu]
 u a: :yt, imm: -L::TAG_OBJ, jmp: %i[nz enter_rest]
 u mem: :ld32, a: :yp, imm: L::H_FLAGS
-u op: :andi, dst: :t0, a: :mem, imm: 0xFF
+u op: :and, dst: :t0, a: :mem, imm: 0xFF
 u a: :t0, imm: -L::TT[:ARRAY], jmp: %i[nz enter_rest]
 u mem: :ld32, a: :yp, imm: L::A_LEN
 u dst: :n, a: :mem
@@ -433,9 +494,9 @@ u dst: :n, imm: 3
 u dst: :t0, imm: trap_no(:__fpga_op_argc), jmp: :trap_advance
 # 罠 __fpga_op_enter_kw(aspec, argc)
 label :enter_kw
-u mem: :ld32, a: :ci, imm: L::CI_ARGC
+u mem: :ldc32, imm: L::CI_ARGC
 u dst: :n, a: :mem
-u mem: :ld8, a: :ci, imm: L::CI_N
+u mem: :ldc8, imm: L::CI_N
 u op: :bfx, dst: :t1, a: :mem, imm: 1 << 6 | 4
 u dst: :t1, a: :t1, b: :n, imm: 2, call: :trap_window
 u a: :w, imm: 16, b: :opa, val: %i[wrt alu int]
@@ -448,21 +509,51 @@ label :RETURN
 u val: %i[rdx a], jmp: :return_op
 label :RETSELF
 u val: %i[rdx self], jmp: :return_op
-# x の値を返す (return_op)。catch があるか、閉じると確保の要る env があれば罠
+# x の値を返す (return_op)。一番多い形: env も catch も渡したブロックも無く、一番下のフレームでなく、続き、置き場所、活性化の印が無い。
+# 合わなければ :ret_any (まだ何も書いていない)
 label :return_op
+u mem: :ldc, imm: L::CI_U
+u op: :mov, dst: :t1, a: :memh, mem: :ld8, imm: L::H_FLAGS + 3, jmp: %i[z ret_any]
+u a: :mem, imm: -L::TT[:ENV], jmp: %i[z ret_any]
+u mem: :ld32, a: :irep, imm: L::I_CLEN
+u a: :mem, mem: :ldc, imm: L::CI_PROC, jmp: %i[nz ret_any], op: :mov
+u a: :meml, mem: :ldc, imm: L::CI_N, jmp: %i[nz ret_any], op: :mov
+u op: :and, dst: :t6, a: :memh, imm: 0xFF
+u mem: :ldc, imm: L::CI_CDST
+u op: :or, dst: :t6, a: :t6, b: :memh, mem: :ldc, imm: L::CI_AI
+u op: :or, a: :t6, b: :memh, jmp: %i[nz ret_any]
+u op: :sub, a: :ci, b: :cibase, jmp: %i[z ret_any]
+u dst: :ci, a: :ci, imm: -L::CI_SIZE
+u mem: :st32, a: :ctx, imm: L::CTX_CI, b: :ci
+u mem: :ldc, imm: L::CI_STACK
+u dst: :base, a: :memh, val: %i[wrx self]                # 値は終わったフレームの R[0] (呼んだ側の R[a]) へ
+u a: :meml, unit: :setpc
+u mem: :ldc32, imm: L::CI_PROC
+u op: :mov, dst: :proc, a: :mem, mem: :ld32, imm: L::P_BODY
+u op: :mov, dst: :irep, a: :mem, mem: :ld32, imm: L::I_SYMS, unit: :setfw, jmp: %i[fw ret_from_fw]
+u dst: :syms, a: :mem
+u mem: :st32, **img_store(:gc_arena_idx, :ai)            # R3: Ruby のフレームへ戻ったら arena を戻す
+u done: true
+label :ret_from_fw
+u dst: :syms, a: :mem
+u jmp: %i[fw ret_done]
+u mem: :st32, **img_store(:gc_arena_idx, :ai)
+u jmp: %i[look jumped]                                     # C の関数から Ruby へ: RETURN_IF_TASK_STOPPED
+u done: true
+
+label :ret_any
 u mem: :ld32, a: :irep, imm: L::I_CLEN
 u a: :mem, jmp: %i[nz return_trap]
 u dst: :t0, a: :ci, call: :env_to_close
 u a: :t0, jmp: %i[nz return_trap]
 label :ret_pop                                            # 値 x を返す (ret)
 u call: :cipop
-u mem: :ld32, a: :ctx, imm: L::CTX_CIBASE
-u op: :sub, a: :ci, b: :mem, jmp: %i[z ret_base]
-u mem: :ld32, a: :ci, imm: L::CI_AI
+u op: :sub, a: :ci, b: :cibase, jmp: %i[z ret_base]
+u mem: :ldc32, imm: L::CI_AI
 u dst: :t5, a: :mem                                       # 保存した ai
-u mem: :ld32, a: :ci, imm: L::CI_N                        # {n, cci, vis, cont}
+u mem: :ldc32, imm: L::CI_N                               # {n, cci, vis, cont}
 u dst: :t6, a: :mem
-u mem: :ld32, a: :ci, imm: L::CI_CDST
+u mem: :ldc32, imm: L::CI_CDST
 u dst: :dst, a: :mem
 u dst: :w, a: :base
 u dst: :t7, jmp: %i[nfw ret_from_ruby]                    # t7: 終わったフレームが firmware か
@@ -471,22 +562,24 @@ label :ret_from_ruby
 u dst: :ci, a: :ci, imm: -L::CI_SIZE
 u mem: :st32, a: :ctx, imm: L::CTX_CI, b: :ci
 u call: :load_frame
-u op: :andi, dst: :t4, a: :t6, imm: 0xFF                  # cont
+u op: :and, dst: :t4, a: :t6, imm: 0xFF                   # cont
 u a: :t4, jmp: %i[nz ret_cont]
 label :ret_value
 u a: :dst, jmp: %i[nz ret_dst]
 u a: :w, val: %i[wrx alu], jmp: :ret_ai
 label :ret_dst
 u op: :shl, dst: :t0, a: :dst, imm: 4
-u a: :t0, b: :base, imm: -L::VALUE, val: %i[wrx alu]
+u dst: :t0, a: :t0, imm: -L::VALUE
+u a: :t0, b: :base, val: %i[wrx alu]
 label :ret_ai
 u a: :t5, jmp: %i[nz ret_saved]
 u jmp: %i[fw ret_next]
 u mem: :st32, **img_store(:gc_arena_idx, :ai)             # R3: Ruby のフレームへ戻ったら arena を戻す
 label :ret_next
-u mem: :ld32, a: :ci, imm: L::CI_PC
+u mem: :ldc32, imm: L::CI_PC
 u a: :mem, unit: :setpc, jmp: %i[fw ret_done]
-u a: :t7, jmp: %i[nz jumped]                              # C の関数から Ruby へ: RETURN_IF_TASK_STOPPED
+u a: :t7, jmp: %i[z ret_done]
+u jmp: %i[look jumped]                                    # C の関数から Ruby へ: RETURN_IF_TASK_STOPPED
 label :ret_done
 u done: true
 

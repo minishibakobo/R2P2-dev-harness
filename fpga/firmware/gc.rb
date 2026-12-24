@@ -462,7 +462,7 @@ class Object
     __fpga_st32(obj + 4, __fpga_or(__fpga_and(f, -1793), 1024)) # L:H_FLAGS paint_black (GC_BLACK << 8)
     __fpga_gc_mark(__fpga_ld32(obj + 0)) # L:H_CLASS
     if tt == 16 # L:TT_PROC 一番多いので先に見る (C は switch)
-      __fpga_gc_mark(__fpga_ld32(obj + 12)) # L:P_UPPER
+      __fpga_gc_mark(__fpga_ld32(obj + 24)) # L:P_UPPER
       __fpga_gc_mark(__fpga_ld32(obj + 16)) # L:P_ENV
       __fpga_gc_mark(__fpga_ld32(obj + 20)) # L:P_TCLASS e.env と e.target_class は C では同じ共用体 (D135)
       return 2 if __fpga_image(1109) == 0 # L:IMG_gc_giv_proc
@@ -556,7 +556,7 @@ class Object
     n += 1 if __fpga_and(__fpga_ld8(ci + 0), 16) > 0 # L:CI_N L:CI_KW_BIT
     nregs = n + 2 # ci_bidx + 1
     pr = __fpga_ld32(ci + 8) # L:CI_PROC
-    if pr > 0 && __fpga_and(__fpga_ld32(pr + 24), 3) == 0 # L:P_FLAGS L:PROC_IREP
+    if pr > 0 && __fpga_and(__fpga_ld32(pr + 12), 3) == 0 # L:P_FLAGS L:PROC_IREP
       ir = __fpga_ld32(pr + 8) # L:P_BODY
       if ir > 0
         rn = __fpga_u16(ir + 2) # L:I_NREGS
@@ -1016,7 +1016,7 @@ class Object
   # 参照の数を数えて返すのはこの irep だけ (D130)
   # C: none (D130)
   def __fpga_lvspace_irep(p)
-    return 0 if __fpga_and(__fpga_ld32(p + 24), 8195) > 0 # L:P_FLAGS PROC_IREP でない (下の 2bit) か L:PROC_ALIAS (8192)
+    return 0 if __fpga_and(__fpga_ld32(p + 12), 8195) > 0 # L:P_FLAGS PROC_IREP でない (下の 2bit) か L:PROC_ALIAS (8192)
     irep = __fpga_ld32(p + 8) # L:P_BODY
     irep > 0 && __fpga_and(__fpga_ld32(irep + 48), 256) > 0 ? irep : 0 # L:I_REFCNT (語の下から 2 つ目の byte が I_FLAGS、MRB_ISEQ_NO_FREE)
   end

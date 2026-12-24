@@ -12,11 +12,10 @@ u val: %i[rdx self]
 u val: %i[wrx a]
 label :send_full
 u dst: :w, a: :base, b: :a16
-u mem: :ld32, a: :irep, imm: L::I_SYMS
-u mem: :ld32, a: :mem, b: :b4
+u mem: :ld32, a: :syms, b: :b4
 u dst: :sym, a: :mem
 u dst: :ret_pc, a: :pcn
-u op: :andi, dst: :n, a: :opc, imm: 15
+u op: :and, dst: :n, a: :opc, imm: 15
 u op: :bfx, dst: :t5, a: :opc, imm: 4 << 6 | 4, jmp: %i[z send_kw]
 u a: :t5, imm: -15, jmp: %i[nz send_kwpack]
 u dst: :t5, imm: 1
@@ -35,7 +34,7 @@ u a: :t6, val: %i[rdx alu]
 u jmp: %i[xnil send_blk_ok]
 u jmp: %i[xnobj send_blk_trap]
 u mem: :ld32, a: :xp, imm: L::H_FLAGS
-u op: :andi, dst: :t0, a: :mem, imm: 0xFF
+u op: :and, dst: :t0, a: :mem, imm: 0xFF
 u a: :t0, imm: -L::TT[:PROC], jmp: %i[nz send_blk_trap]
 label :send_blk_ok
 u a: :n, imm: -15, jmp: %i[z send_splat]
@@ -50,10 +49,9 @@ u mem: :ld32, a: :xp, imm: L::A_LEN
 u dst: :n, a: :mem
 u op: :shl, dst: :t1, a: :n, imm: 4                      # spread_check: a + len + 4 と余り
 u dst: :t1, a: :t1, b: :w
-u dst: :t1, a: :t1, **k((4 + L::STACK_RESERVE) * L::VALUE)
-u op: :sub, a: :stend, b: :t1, jmp: %i[ltu splat_extend]
-u dst: :t1, a: :ci, **k((L::CI_RESERVE + 1) * L::CI_SIZE)
-u op: :sub, a: :ciend, b: :t1, jmp: %i[ltu splat_extend]
+u dst: :t1, a: :t1, **k((4 - 16) * L::VALUE)
+u op: :sub, a: :stlim, b: :t1, jmp: %i[ltu splat_extend]
+u op: :sub, a: :cilim, b: :ci, jmp: %i[ltu splat_extend]
 u mem: :ld32, a: :xp, imm: L::A_PTR
 u dst: :t1, a: :mem
 u op: :shl, dst: :t3, a: :t5, imm: 4
@@ -87,7 +85,8 @@ u op: :shr, dst: :t0, a: :t0, imm: 4
 u op: :shl, dst: :link, a: :t0, imm: 32
 u op: :or, dst: :link, a: :link, b: :n
 u op: :shl, dst: :cont2, a: :sym, imm: 32
-u op: :sub, dst: :t0, a: :ret_pc, b: :iseq
+u mem: :ld32, a: :irep, imm: L::I_ISEQ
+u op: :sub, dst: :t0, a: :ret_pc, b: :mem
 u op: :or, dst: :cont2, a: :cont2, b: :t0, ret: true
 # 罠 __fpga_op_ensure_block(枠の番号)。続きは CONT_BLKSEND
 label :send_blk_trap
@@ -99,7 +98,7 @@ u op: :sub, dst: :t0, a: :w, b: :base, call: :cont_words
 u dst: :t1, a: :t3, imm: 1, call: :trap_window
 u a: :w, imm: 16, b: :t3, val: %i[wrt alu int]
 u dst: :n, imm: 1
-u dst: :t4, **k(L::CONT_BLKSEND << 32)
+u dst: :t4, imm: L::CONT_BLKSEND
 u dst: :t0, imm: trap_no(:__fpga_op_ensure_block), jmp: :trap_go
 # 罠 __fpga_op_kwpack(a, n, nk, ブロックがあるか)。続きは CONT_KWSEND
 label :send_kwpack
@@ -120,7 +119,7 @@ u a: :w, imm: 64, val: %i[wrt alu false]
 label :kwpack_cont
 u dst: :t0, a: :a16, call: :cont_words
 u dst: :n, imm: 4
-u dst: :t4, **k(L::CONT_KWSEND << 32)
+u dst: :t4, imm: L::CONT_KWSEND
 u dst: :t0, imm: trap_no(:__fpga_op_kwpack), jmp: :trap_go
 
 # ブロックを Proc に、キーワードを Hash にした後の SEND (resume_trap)
@@ -134,10 +133,12 @@ u dst: :t0, a: :mem
 u mem: :ld32, a: :ci, imm: L::CI_SIZE + L::CI_CSYM
 u dst: :sym, a: :mem
 u mem: :ld32, a: :ci, imm: L::CI_SIZE + L::CI_CRET
-u dst: :ret_pc, a: :mem, b: :iseq
+u dst: :ret_pc, a: :mem
+u mem: :ld32, a: :irep, imm: L::I_ISEQ
+u dst: :ret_pc, a: :ret_pc, b: :mem
 u mem: :ld32, a: :ci, imm: L::CI_SIZE + L::CI_CFCALL
 u dst: :fcall, a: :mem
-u op: :andi, dst: :n, a: :t0, imm: 0xFF
+u op: :and, dst: :n, a: :t0, imm: 0xFF
 u dst: :found, imm: 1
 u dst: :resumed, imm: 1
 u a: :ret_pc, unit: :setpc
@@ -147,5 +148,4 @@ u dst: :t5, imm: 1, jmp: :send_kw
 # 罠の続きの SEND が Ruby のフレームを積んだ: 罠の戻り (R3) の arena の戻しが、ここで起きる
 label :frame_resumed
 u dst: :resumed, jmp: %i[fw frame_start]
-u mem: :st32, **img_store(:gc_arena_idx, :ai)
-u jmp: :frame_start
+u mem: :st32, **img_store(:gc_arena_idx, :ai), jmp: :frame_start

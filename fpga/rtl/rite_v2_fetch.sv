@@ -77,12 +77,13 @@ module rite_v2_fetch
   assign valid   = run && avail >= {1'b0, len} && n != 0;
 
   // --- 先読み
+  // i_req は受けた状態だけから決める (take は演算の結果に依るので、使うと組み合わせの道が cache まで伸びる)
   logic shift, got;
   logic [1:0] n_after;
   assign shift   = take && valid && pc_next[31:3] != pc_q[31:3]; // 1 命令は 8 バイト以下なので、またぐのは 1 つまで
   assign got     = i_valid && pend && !drop;
   assign n_after = n - {1'b0, shift} + {1'b0, got};
-  assign i_req   = jump || (run && {1'b0, n_after} + {2'd0, pend && !got && !drop} < 3'd2);
+  assign i_req   = jump || (run && n + {1'b0, pend && !drop} < 2'd2);
   assign i_addr  = jump ? target[31:3] : fa;
 
   always_ff @(posedge clk or negedge rst_n)

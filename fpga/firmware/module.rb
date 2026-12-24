@@ -16,7 +16,7 @@ class Object
 
   # C: src/class.c check_visibility_break
   def __fpga_check_visibility_break(p, c, ci, env)
-    return true if p == 0 || __fpga_ld32(p + 12) == 0 || __fpga_and(__fpga_ld32(p + 24), 2048) > 0 || __fpga_proc_env(p) == 0 # L:P_UPPER L:P_FLAGS L:PROC_SCOPE MRB_PROC_ENV_P
+    return true if p == 0 || __fpga_ld32(p + 24) == 0 || __fpga_and(__fpga_ld32(p + 12), 2048) > 0 || __fpga_proc_env(p) == 0 # L:P_UPPER L:P_FLAGS L:PROC_SCOPE MRB_PROC_ENV_P
     if env > 0
       return (__fpga_ld32(__fpga_proc_env(p) + 0) == c) == false || __fpga_and(__fpga_ld32(env + 4), 1073741824) > 0 # L:H_CLASS L:H_FLAGS MRB_ENV_VISIBILITY_BREAK_P (flags の bit 18)
     end
@@ -27,7 +27,7 @@ class Object
   def __fpga_find_visibility_env(p, c)
     while true
       env = __fpga_proc_env(p)
-      p = __fpga_ld32(p + 12) # L:P_UPPER
+      p = __fpga_ld32(p + 24) # L:P_UPPER
       return env if __fpga_check_visibility_break(p, c, 0, env)
     end
   end
@@ -68,7 +68,7 @@ class Object
         __fpga_st32(sci + 24, e) # L:CI_U
         if __fpga_proc_env(pr) == 0
           __fpga_st32(pr + 16, e) # L:P_ENV
-          __fpga_st32(pr + 24, __fpga_or(__fpga_ld32(pr + 24), 1024)) # L:P_FLAGS L:PROC_ENVSET
+          __fpga_st32(pr + 12, __fpga_or(__fpga_ld32(pr + 12), 1024)) # L:P_FLAGS L:PROC_ENVSET
           __fpga_field_write_barrier(pr, e)
         end
       end
@@ -93,12 +93,12 @@ class Object
   # クラス変数の入れ物: upper の鎖の一番近い cref (クラスを与えられた MRB_PROC_GIVEN と特異クラスは飛ばす)。無ければ Object
   # C: src/variable.c cv_scope_class
   def __fpga_cv_scope_class(p)
-    while p > 0 && __fpga_and(__fpga_ld32(p + 24), 3) == 0 # L:P_FLAGS MRB_PROC_CFUNC_P
-      if __fpga_and(__fpga_ld32(p + 24), 16384) > 0 && __fpga_and(__fpga_ld32(p + 24), 32768) == 0 # L:P_FLAGS L:PROC_CREF MRB_PROC_GIVEN
+    while p > 0 && __fpga_and(__fpga_ld32(p + 12), 3) == 0 # L:P_FLAGS MRB_PROC_CFUNC_P
+      if __fpga_and(__fpga_ld32(p + 12), 16384) > 0 && __fpga_and(__fpga_ld32(p + 12), 32768) == 0 # L:P_FLAGS L:PROC_CREF MRB_PROC_GIVEN
         c = __fpga_proc_target_class(p)
         return c if c > 0 && (__fpga_tt(c) == 11) == false # L:TT_SCLASS
       end
-      p = __fpga_ld32(p + 12) # L:P_UPPER
+      p = __fpga_ld32(p + 24) # L:P_UPPER
     end
     __fpga_image(5) # L:IMG_object_class
   end
@@ -220,11 +220,11 @@ class Object
     __fpga_raise(ArgumentError, "tried to create Proc object without a block") if __fpga_tag(blk) == 0 # L:TAG_NIL
     __fpga_raise(ArgumentError, "not a proc") unless __fpga_tag(blk) == 7 && __fpga_tt(__fpga_addr(blk)) == 16 # L:TAG_OBJ L:TT_PROC check_proc
     b = __fpga_addr(blk)
-    return blk if __fpga_and(__fpga_ld32(b + 24), 256) > 0 # L:P_FLAGS L:PROC_STRICT
+    return blk if __fpga_and(__fpga_ld32(b + 12), 256) > 0 # L:P_FLAGS L:PROC_STRICT
     p = __fpga_slot(__fpga_ld32(b + 0), 16) # L:H_CLASS L:TT_PROC
-    __fpga_st32(p + 24, __fpga_or(__fpga_ld32(b + 24), 256)) # L:P_FLAGS L:PROC_STRICT
+    __fpga_st32(p + 12, __fpga_or(__fpga_ld32(b + 12), 256)) # L:P_FLAGS L:PROC_STRICT
     __fpga_st32(p + 8, __fpga_ld32(b + 8)) # L:P_BODY
-    __fpga_st32(p + 12, __fpga_ld32(b + 12)) # L:P_UPPER
+    __fpga_st32(p + 24, __fpga_ld32(b + 24)) # L:P_UPPER
     __fpga_st32(p + 16, __fpga_ld32(b + 16)) # L:P_ENV
     __fpga_st32(p + 20, __fpga_ld32(b + 20)) # L:P_TCLASS
     __fpga_obj(p)
@@ -536,7 +536,7 @@ class Object
     __fpga_raise(ArgumentError, "no block given") if __fpga_tag(blk) == 0 # L:TAG_NIL
     p = __fpga_slot(__fpga_image(8), 16) # L:IMG_proc_class L:TT_PROC
     __fpga_proc_copy(p, __fpga_addr(blk))
-    __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 256)) # L:P_FLAGS L:PROC_STRICT
+    __fpga_st32(p + 12, __fpga_or(__fpga_ld32(p + 12), 256)) # L:P_FLAGS L:PROC_STRICT
     __fpga_mod_define_method_scoped(c, mid, p, vis)
   end
 end

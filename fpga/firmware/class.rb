@@ -473,15 +473,15 @@ class Object
   # C: src/variable.c mrb_vm_const_get_noraise
   def __fpga_vm_const_get_noraise(ci, sym, load)
     c = __fpga_vm_const_base(ci)
-    pr = __fpga_ld32(__fpga_ld32(ci + 8) + 12) # L:CI_PROC L:P_UPPER autoload の間に ci が動く (D140) ので先に読む
+    pr = __fpga_ld32(__fpga_ld32(ci + 8) + 24) # L:CI_PROC L:P_UPPER autoload の間に ci が動く (D140) ので先に読む
     row = __fpga_const_lookup(c, sym, load)
     return row if row > 0
-    while pr > 0 && __fpga_ld32(pr + 12) > 0 # L:P_UPPER
+    while pr > 0 && __fpga_ld32(pr + 24) > 0 # L:P_UPPER
       if __fpga_lexical_scope_p(pr)
         row = __fpga_const_lookup(__fpga_proc_class(pr), sym, load)
         return row if row > 0
       end
-      pr = __fpga_ld32(pr + 12) # L:P_UPPER
+      pr = __fpga_ld32(pr + 24) # L:P_UPPER
     end
     if __fpga_tt(c) == 11 # L:TT_SCLASS
       o = __fpga_const_get_nohook(c, sym, true, load)
@@ -519,10 +519,10 @@ class Object
   # クラスや メソッドの本体 (MRB_PROC_SCOPE) は字句の scope、ブロックは入れ物が upper と違う時だけ。与えられた (GIVEN) Proc は違う
   # C: src/variable.c lexical_scope_p
   def __fpga_lexical_scope_p(p)
-    f = __fpga_ld32(p + 24) # L:P_FLAGS
+    f = __fpga_ld32(p + 12) # L:P_FLAGS
     return false if __fpga_and(f, 32768) > 0 && __fpga_and(f, 3) == 0 # MRB_PROC_GIVEN_P
     return true if __fpga_and(f, 2048) > 0 # L:PROC_SCOPE
-    (__fpga_proc_class(p) == __fpga_proc_class(__fpga_ld32(p + 12))) == false # L:P_UPPER
+    (__fpga_proc_class(p) == __fpga_proc_class(__fpga_ld32(p + 24))) == false # L:P_UPPER
   end
 
   # 見つからない定数: const_missing が Module のもの (mrb_mod_const_missing) なら NameError、ほかは const_missing を送る
@@ -773,7 +773,7 @@ class Object
   def __fpga_op_EXEC(a, b, c)
     cls = __fpga_reg(a)
     pr = __fpga_proc_new(__fpga_ld32(__fpga_ld32(__fpga_irep + 28) + b * 4), __fpga_addr(cls), 18432) # L:I_REPS (OP_EXEC: MRB_PROC_SCOPE | MRB_PROC_CREF)
-    __fpga_st32(pr + 12, __fpga_proc) # L:P_UPPER
+    __fpga_st32(pr + 24, __fpga_proc) # L:P_UPPER
     __fpga_field_write_barrier(pr, __fpga_proc)
     __fpga_field_write_barrier(pr, __fpga_addr(cls)) # MRB_PROC_SET_TARGET_CLASS
     __fpga_setreg(a, __fpga_invoke(cls, pr, nil, nil, nil))
@@ -1027,7 +1027,7 @@ class Object
   # C: src/vm.c vm_define_method
   def __fpga_vm_define_method(tc, ir, b, c, vis)
     p = __fpga_method_proc_new(__fpga_ci, __fpga_ld32(__fpga_ld32(ir + 28) + c * 4)) # L:I_REPS
-    __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 256)) # L:P_FLAGS L:PROC_STRICT
+    __fpga_st32(p + 12, __fpga_or(__fpga_ld32(p + 12), 256)) # L:P_FLAGS L:PROC_STRICT
     mid = __fpga_irep_sym(ir, b)
     __fpga_define(tc, mid, p, vis)
     __fpga_method_added(tc, mid)
@@ -1110,12 +1110,12 @@ class Object
     m = owner == 0 ? 0 : __fpga_search(owner, b)
     __fpga_name_error(b, "undefined method '%n' for class %C", [__fpga_mkval(4, b), __fpga_obj(c)]) if m == 0 # L:TAG_SYM
     p = __fpga_and(m, -4) # L:VIS_MASK (~3)
-    if __fpga_bt_cfunc_p(p) == false && __fpga_and(__fpga_ld32(p + 24), 8192) == 0 # L:P_FLAGS L:PROC_ALIAS
+    if __fpga_bt_cfunc_p(p) == false && __fpga_and(__fpga_ld32(p + 12), 8192) == 0 # L:P_FLAGS L:PROC_ALIAS
       pnew = __fpga_slot(__fpga_image(8), 16) # L:IMG_proc_class L:TT_PROC MRB_OBJ_ALLOC(mrb, MRB_TT_PROC, mrb->proc_class)
       __fpga_st32(pnew + 8, b) # L:P_BODY body.mid
-      __fpga_st32(pnew + 12, p) # L:P_UPPER
+      __fpga_st32(pnew + 24, p) # L:P_UPPER
       __fpga_st32(pnew + 20, owner) # L:P_TCLASS e.target_class
-      __fpga_st32(pnew + 24, __fpga_or(__fpga_ld32(pnew + 24), 8192)) # L:P_FLAGS L:PROC_ALIAS
+      __fpga_st32(pnew + 12, __fpga_or(__fpga_ld32(pnew + 12), 8192)) # L:P_FLAGS L:PROC_ALIAS
       m = pnew + __fpga_and(m, 3) # L:VIS_MASK MRB_METHOD_SET_VISIBILITY
     end
     __fpga_method_raw(c, a, m)

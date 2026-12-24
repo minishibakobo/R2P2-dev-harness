@@ -788,8 +788,12 @@ def fpga_synth_gate(names, device)
   names.each do |name|
     t = FpgaSynth::TARGETS.fetch(name) { raise "unknown synth target #{name} (#{FpgaSynth::TARGETS.keys.join(', ')})" }
     budget = t[:budget].fetch(device)
+    if name == "rite_v2_core" # マイクロ命令の記憶と package は生成物
+      require_relative "../tools/fpga/v2/core_sim"
+      FpgaV2::CoreSim.write_ucode
+    end
     r = FpgaSynth.run(files: t[:files].map { |f| File.join(HARNESS_ROOT, f) }, top: t[:top], params: t[:params] || {},
-                      blackbox: t[:blackbox] || [], device: device)
+                      blackbox: t[:blackbox] || [], flatten: t[:flatten] || false, device: device)
     puts FpgaSynth.report(r, budget)
     over << name unless r.over(budget).empty?
   end

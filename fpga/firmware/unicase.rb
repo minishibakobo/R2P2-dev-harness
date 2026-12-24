@@ -8,7 +8,7 @@ class Object
   # C: src/unicase.c case_tables
   def __fpga_case_table(kind)
     pr = __fpga_and(__fpga_search(__fpga_image(5), __fpga_addr(:__fpga_uni_case_data)), -4) # L:IMG_object_class 可視性の bit を除く
-    pool = __fpga_ld32(__fpga_ld32(pr + 8) + 12) # L:P_BODY L:I_POOL
+    pool = __fpga_ld32(__fpga_ld32(pr + 8) + 20) # L:P_BODY L:I_POOL
     if kind == 0
       r = 1
       m = 2
@@ -44,7 +44,7 @@ class Object
   # C: src/unicase.h uni_case_pool
   def __fpga_uni_case_pool
     pr = __fpga_and(__fpga_search(__fpga_image(5), __fpga_addr(:__fpga_uni_case_data)), -4) # L:IMG_object_class 可視性の bit を除く
-    __fpga_lo(__fpga_ldv(__fpga_ld32(__fpga_ld32(pr + 8) + 12))) # L:P_BODY L:I_POOL
+    __fpga_lo(__fpga_ldv(__fpga_ld32(__fpga_ld32(pr + 8) + 20))) # L:P_BODY L:I_POOL
   end
 
   # p から n バイト、下の桁から

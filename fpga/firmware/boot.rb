@@ -200,9 +200,9 @@ class Object
     __fpga_st32(ir + 0, nlocals * 65536 + nregs) # L:I_NLOCALS (u16 nlocals、u16 nregs)
     __fpga_st32(ir + 4, ilen) # L:I_ILEN
     __fpga_st32(ir + 8, iseq) # L:I_ISEQ
-    __fpga_st32(ir + 12, pool) # L:I_POOL
+    __fpga_st32(ir + 20, pool) # L:I_POOL
     __fpga_st32(ir + 16, plen) # L:I_PLEN
-    __fpga_st32(ir + 20, syms) # L:I_SYMS
+    __fpga_st32(ir + 12, syms) # L:I_SYMS
     __fpga_st32(ir + 24, slen) # L:I_SLEN
     reps = __fpga_malloc((rlen > 0 ? rlen : 1) * 4)
     __fpga_st32(ir + 28, reps) # L:I_REPS
@@ -357,10 +357,10 @@ end
   def __fpga_proc_new(irep, target, flags)
     pr = __fpga_slot(__fpga_addr(__fpga_core(10)), 16) # L:CORE_PROC L:TT_PROC
     __fpga_st32(pr + 8, irep) # L:P_BODY
-    __fpga_st32(pr + 12, 0)
-    __fpga_st32(pr + 16, 0)
+    __fpga_st32(pr + 24, 0) # L:P_UPPER
+    __fpga_st32(pr + 16, 0) # L:P_ENV
     __fpga_st32(pr + 20, target) # L:P_TCLASS
-    __fpga_st32(pr + 24, flags) # L:P_FLAGS
+    __fpga_st32(pr + 12, flags) # L:P_FLAGS
     pr
   end
 
@@ -384,14 +384,14 @@ end
 
   # C: include/mruby/irep.h mrb_irep
   def __fpga_irep_sym(ir, k)
-    __fpga_ld32(__fpga_ld32(ir + 20) + k * 4) # L:I_SYMS
+    __fpga_ld32(__fpga_ld32(ir + 12) + k * 4) # L:I_SYMS
   end
 
   # --- 命令の罠 (vm.c の OP_*)。a, b, c は命令の operand、__fpga_reg / __fpga_setreg は罠を起こしたフレームのレジスタ
   # OP_STRING: R[a] = str_dup(Pool[b])
   # C: src/vm.c OP_STRING
   def __fpga_op_STRING(a, b, c)
-    v = __fpga_ldv(__fpga_ld32(__fpga_irep + 12) + b * 16) # L:I_POOL
+    v = __fpga_ldv(__fpga_ld32(__fpga_irep + 20) + b * 16) # L:I_POOL
     __fpga_setreg(a, __fpga_str_new(__fpga_lo(v), __fpga_hi(v)))
   end
 

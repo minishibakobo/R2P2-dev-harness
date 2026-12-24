@@ -3,12 +3,19 @@
 # R[self] の iv の行を探す (iv_row)。来る時: x に self (物)、t1 に sym。答え: t0 に行の番地 (無ければ 0)
 label :iv_row
 u mem: :ld32, a: :xp, imm: L::IV
-u dst: :t2, a: :mem, jmp: %i[z iv_none]
-u mem: :ld32, a: :t2, imm: L::MT_CAPA
+u op: :mov, dst: :t2, a: :mem, mem: :ld32, imm: L::MT_CAPA, jmp: %i[z iv_none]
+u op: :ivrow, dst: :t0, a: :t1, b: :mem                # 1 つ目の行で当たることが多い
+u mem: :ld32, a: :t2, imm: L::MT_ROWS
+u dst: :t0, a: :t0, b: :mem, mem: :ld32
+u op: :sub, a: :mem, b: :t1, ret: :z
+u op: :sub, a: :mem, **k(L::MT_EMPTY), jmp: %i[z iv_none]
+u mem: :ld32, a: :t2, imm: L::MT_CAPA                  # 外れたら、次の行から順に
 u dst: :t3, a: :mem, imm: -1                           # 行の数 - 1
 u mem: :ld32, a: :t2, imm: L::MT_ROWS
 u dst: :t2, a: :mem
 u op: :and, dst: :t4, a: :t1, b: :t3
+u dst: :t4, a: :t4, imm: 1
+u op: :and, dst: :t4, a: :t4, b: :t3
 label :iv_probe
 u op: :shl, dst: :t0, a: :t4, imm: 2                   # 行は 20 バイト (IV_ENTRY)
 u op: :shl, dst: :t5, a: :t4, imm: 4
@@ -23,18 +30,17 @@ u dst: :t0, ret: true
 
 # x の物が枠に iv の表を持つ型か (obj_iv_p: OBJECT〜EXCEPTION)。違えば :op_missing へ。t6 に見出しの語
 label :iv_type
-u jmp: %i[xnobj op_missing]
+u mem: :ld32, a: :syms, b: :b4, jmp: %i[xnobj op_missing]
+u dst: :t1, a: :mem
 u mem: :ld32, a: :xp, imm: L::H_FLAGS
-u dst: :t6, a: :mem
-u op: :andi, dst: :t0, a: :t6, imm: 0xFF
-u dst: :t0, a: :t0, imm: -L::TT[:OBJECT]
-u op: :sub, a: :t0, **k(L::TT[:EXCEPTION] - L::TT[:OBJECT] + 1), jmp: %i[geu op_missing]
-u mem: :ld32, a: :irep, imm: L::I_SYMS
-u mem: :ld32, a: :mem, b: :b4
-u dst: :t1, a: :mem, ret: true
+u a: :mem, jmp: %i[noiv op_missing]
+u dst: :t6, a: :mem, ret: true
 
 label :GETIV
-u val: %i[rdx self], call: :iv_type
+u mem: :ld32, a: :syms, b: :b4, val: %i[rdx self]
+u dst: :t1, a: :mem, jmp: %i[xnobj op_missing]
+u mem: :ld8, a: :xp, imm: L::H_FLAGS + 3
+u a: :mem, jmp: %i[noiv op_missing]
 u call: :iv_row
 u a: :t0, jmp: %i[z getiv_nil]
 u a: :t0, imm: 4, val: %i[rdy alu]
@@ -55,20 +61,29 @@ u done: true
 # R[a] = R[a][R[a+1]]、GETIDX0 は R[a] = R[b][0]。Array そのもの (idx_class[0]) と整数は回路で、Hash と String そのものは罠、ほかは [] を送る
 label :GETIDX0
 u val: %i[rdx b]
-u a: :z, dst: :t7                                        # 添字
+u dst: :t7                                        # 添字
 u jmp: %i[xnobj idx0_send]
 u dst: :t6, jmp: :idx_look                               # t6: 0 なら GETIDX0
-label :GETIDX
-u val: %i[rdx a]
-u val: %i[rdy a1]
-u jmp: %i[xnobj idx_send]
+label :GETIDX                                            # Array そのものと、0 以上で長さの中の整数は、ここだけで終わる
+u val: %i[rdx a], mem: :ld32, **img(:idx_class)
+u dst: :t2, a: :mem, val: %i[rdy a1]
+u mem: :ld32, a: :xp, imm: L::H_CLASS, jmp: %i[xnobj idx_send]
+u op: :sub, a: :mem, b: :t2, jmp: %i[nz idx_any]
+u a: :yt, imm: -L::TAG_INT, jmp: %i[nz idx_any]
+u mem: :ld32, a: :xp, imm: L::A_LEN
+u op: :shl, dst: :t0, a: :yp, imm: 4
+u op: :sub, a: :yp, b: :mem, jmp: %i[geu idx_any]        # 負の添字もここに
+u mem: :ld32, a: :xp, imm: L::A_PTR
+u a: :mem, b: :t0, val: %i[rdy alu]
+u val: %i[wry a], done: true
+label :idx_any
 u dst: :t6, imm: 1
 u dst: :t7, a: :yp
 label :idx_look
 u mem: :ld32, a: :xp, imm: L::H_CLASS
 u dst: :t0, a: :mem
 u mem: :ld32, a: :xp, imm: L::H_FLAGS
-u op: :andi, dst: :t1, a: :mem, imm: 0xFF
+u op: :and, dst: :t1, a: :mem, imm: 0xFF
 u a: :t1, imm: -L::TT[:ARRAY], jmp: %i[nz idx_other]
 u mem: :ld32, **img(:idx_class)
 u op: :sub, a: :mem, b: :t0, jmp: %i[nz idx_send_any]
@@ -94,7 +109,7 @@ u a: :t6, jmp: %i[z idx_builtin]
 u a: :yt, imm: -L::TAG_INT, jmp: %i[z idx_builtin]
 u a: :yt, imm: -L::TAG_OBJ, jmp: %i[nz idx_send]
 u mem: :ld32, a: :yp, imm: L::H_FLAGS
-u op: :andi, dst: :t1, a: :mem, imm: 0xFF
+u op: :and, dst: :t1, a: :mem, imm: 0xFF
 u a: :t1, imm: -L::TT[:STRING], jmp: %i[z idx_builtin]
 u a: :t1, imm: -L::TT[:RANGE], jmp: %i[nz idx_send]
 label :idx_builtin                                       # そのクラスそのもの (idx_class[t2 / 4]) なら罠
@@ -118,7 +133,7 @@ u mem: :ld32, a: :xp, imm: L::H_CLASS
 u dst: :t0, a: :mem
 u mem: :ld32, a: :xp, imm: L::H_FLAGS
 u dst: :t6, a: :mem
-u op: :andi, dst: :t1, a: :t6, imm: 0xFF
+u op: :and, dst: :t1, a: :t6, imm: 0xFF
 u a: :t1, imm: -L::TT[:ARRAY], jmp: %i[nz setidx_other]
 u dst: :t2, imm: 3 * 4
 u dst: :t2, a: :t2, **img(:idx_class)
@@ -149,12 +164,12 @@ u dst: :t4, a: :yp
 u val: %i[rdy a2]
 u a: :yt, imm: -L::TAG_OBJ, jmp: %i[nz setidx_send]
 u mem: :ld32, a: :yp, imm: L::H_FLAGS
-u op: :andi, dst: :t1, a: :mem, imm: 0xFF
+u op: :and, dst: :t1, a: :mem, imm: 0xFF
 u a: :t1, imm: -L::TT[:STRING], jmp: %i[nz setidx_send]
 u a: :t3, imm: -L::TAG_INT, jmp: %i[z setidx_builtin]
 u a: :t3, imm: -L::TAG_OBJ, jmp: %i[nz setidx_send]
 u mem: :ld32, a: :t4, imm: L::H_FLAGS
-u op: :andi, dst: :t1, a: :mem, imm: 0xFF
+u op: :and, dst: :t1, a: :mem, imm: 0xFF
 u a: :t1, imm: -L::TT[:STRING], jmp: %i[z setidx_builtin]
 u a: :t1, imm: -L::TT[:RANGE], jmp: %i[nz setidx_send]
 label :setidx_builtin

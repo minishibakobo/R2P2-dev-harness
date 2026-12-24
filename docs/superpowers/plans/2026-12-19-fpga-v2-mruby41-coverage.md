@@ -465,6 +465,12 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 57. 段 C の始まり: マイクロプログラム式のコアの回路 (2026-12-24、cloud)。状態、cycle の数、まだ無い手順は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md) の「今の状態」
    - 参照の途中の記憶から回路を始め、命令ごとに {pc, ci}、最後に記憶の全部を比べる (`rake fpga:v2:core`、`core_test.rb`)。2 つの負荷の 60,000 命令ずつが一致
    - 回路が番号で引く表 (罠の Proc と、命令が送るシンボル) を像に足した (`hw_traps`、`hw_syms`)
+58. コアの組み直し: 深さと速さ (2026-12-24、cloud)。形と数は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md) の「今の状態」。
+    cycle / 命令は `game_while` 9.5 → 5.3、`game_each` 18.7 → 7.4、段数は 57 → 31、LUT はほぼ同じ (10,393)
+   - 突き合わせは 2 つの負荷の 60,000 命令 (待ちあり・なし) と、`fpga/v2/programs/` の 24 本のうち 21 本の 20,000 命令が一致。残り 3 本は、まだ無い手順で ERROR で止まる
+   - Proc と irep の欄の並べ替えで、firmware の番地の数字を直した。`# L:` の注釈の検査が漏れを 1 つ見つけ (accept の helper)、注釈の無かった 3 行は手で見つけて注釈を足した
+   - `ref.rb` の時刻由来の状態のため、途中の記憶は実行のたびに少し違う。突き合わせの失敗を再現する時は、失敗した時の `start.hex` を取っておく
+   - 全数 (4 core): accept 1,876 / 1,876 と D116 の 5 / 5、小さいヒープ、gem_accept 656 / 656 (212 秒)、fuzz 100、check 24 本、stress[inc]、stress[minor] (130 秒)、pins、`*_test.rb` が合格
 7. (済、2026-12-21) 段 3 で写した gem の大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。写す前に見積もった表:
 
    | gem | C | mrblib | test | host で OK | メモ |

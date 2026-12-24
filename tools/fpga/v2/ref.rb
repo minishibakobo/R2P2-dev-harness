@@ -630,15 +630,27 @@ module FpgaV2
       when Op::SEND then send_op(a, irep_sym(@f.irep, b), c, false, :no)
       when Op::SENDB then send_op(a, irep_sym(@f.irep, b), c, true, :no)
       when Op::SSEND
+        sym = irep_sym(@f.irep, b)
+        prim = c < 15 ? @prim_of[sym].to_i : -1
+        if prim >= 0 # primitive は名前だけで決まる。受け手とブロックの枠は書かない
+          @n_prim += 1
+          return prim_call(prim, a, c)
+        end
         move(a, 0)
-        send_op(a, irep_sym(@f.irep, b), c, false, :self)
+        send_op(a, sym, c, false, :self)
       when Op::SSENDB
         move(a, 0)
         send_op(a, irep_sym(@f.irep, b), c, true, :self)
       when Op::SEND0 then send_op(a, irep_sym(@f.irep, b), 0, false, :no)
       when Op::SSEND0
+        sym = irep_sym(@f.irep, b)
+        prim = @prim_of[sym].to_i
+        if prim >= 0
+          @n_prim += 1
+          return prim_call(prim, a, 0)
+        end
         move(a, 0)
-        send_op(a, irep_sym(@f.irep, b), 0, false, :self)
+        send_op(a, sym, 0, false, :self)
       when Op::ENTER then enter(a)
       when Op::RETURN then return_op(rtag(a), rval(a))
       when Op::RETURN_BLK # env のある strict でないブロックは罠 (vm.c の OP_RETURN_BLK)。ほかは RETURN と同じ
@@ -1182,7 +1194,9 @@ module FpgaV2
     # mrb_callinfo を 1 つ書いて今のフレームにする (ctx->ci も)
     #: (Integer, Integer, Integer, Integer, Symbol, Cont, Integer?, Integer, Integer?) -> void
     def write_ci(ci, pr, stack, mid, kind, resume, dst, n, tclass)
-      @m.clear(0, ci, CI_SIZE)
+      # 罠の続きの語 (CI_CA〜CI_CRET) は、続きのある時だけ意味を持つので消さない
+      @m.clear(0, ci, CI_CA)
+      @m.clear(0, ci + CI_CDST, CI_SIZE - CI_CDST)
       w8(ci + CI_CCI, kind == :call ? CINFO_NONE : CINFO_DIRECT)
       w32(ci + CI_MID, mid)
       w32(ci + CI_PROC, pr)
@@ -1209,6 +1223,10 @@ module FpgaV2
     #: (Integer, Cont) -> void
     def write_cont(ci, resume)
       w8(ci + CI_CONT, cont_code(resume.kind))
+      w32(ci + CI_CA, 0)
+      w32(ci + CI_CN, 0)
+      w32(ci + CI_CSYM, 0)
+      w32(ci + CI_CRET, 0)
       return w32(ci + CI_CFCALL, resume.a) if resume.kind == :advance
 
       w32(ci + CI_CA, resume.a)
