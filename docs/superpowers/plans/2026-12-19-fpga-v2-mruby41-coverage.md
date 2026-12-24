@@ -454,6 +454,11 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 比べるプログラム `gc_minor.rb` (古い物に新しい物を入れる、枠の中と外の境目、`*rest` の block と `**kw`、frozen の iv)
    - 全数 (4 core): accept 1,876 / 1,876 と D116 の 5 / 5 で 34 秒 (起動の後の命令 13.7 億)、小さいヒープ 1,874 / 1,876 (違う 2 件は `scope_small.tsv`) で 48 秒、gem_accept 656 / 656 で 128 秒、
      fuzz 100 / 100、check 24 本、stress[inc]、stress[minor] (89 秒)、pins、`fpga:rite:check`、`*_test.rb` 16 本 (57 秒) も合格
+55. 段 B の cloud の分: cache と PSRAM の口の回路 `rite_mem` (2026-12-24、cloud)。数は [Chromatic での設計](../specs/2026-12-24-fpga-v2-chromatic-design.md) の「記憶の回路を書いて測った数」
+   - 検査: 乱数の読み書き 40 万回 × 4 通り (画面の合成と分け合う時も) を影の記憶と比べ、最後に書き戻して PSRAM の中身も比べる。回路を 7 通りに壊すと 6 通りで落ちた。
+     落ちなかった 1 つは、読みと書き戻しが同時に待った時の順番で、今の作りでは同時に待つことが起きない
+   - `rake fpga:v2:cost` (1 回の操作と 1 frame の命令の数) と `rake fpga:v2:mem` (記憶の待ち) を足した。負荷は `fpga/v2/loads/`
+   - 板で確かめる物 (Mac): 上流の `RAMPORTCOUNT` を 6 にして口をつなぐ、実際の待ち、`no_rw_check` を GowinSynthesis がどう扱うか
 7. (済、2026-12-21) 段 3 で写した gem の大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。写す前に見積もった表:
 
    | gem | C | mrblib | test | host で OK | メモ |
