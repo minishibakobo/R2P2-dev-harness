@@ -477,7 +477,11 @@ module FpgaV2
       [:task_scheduler_hook, 1], [:task_scheduler_hook_ud, 1],
       # mrb_notimplement_m の Proc の番地 (MRB_METHOD_NOTIMPL_P が比べる)。像を作る時に置く
       # C: src/class.c mrb_notimplement_m
-      [:notimplement_m, 1]
+      [:notimplement_m, 1],
+      # mrb_state.idx_class (添字の命令の近道が答えてよいクラス、MRB_IDX_OP_* の順。再定義されたら 0) と idx_builtin (起動の時のメソッド表の値の
+      # 並び、8 語の番地。0 は起動の途中)
+      # C: include/mruby.h mrb_state
+      [:idx_class, 8], [:idx_builtin, 1]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze

@@ -438,6 +438,11 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - 原因: `bt_backtrack` の写しが、戻るたびに `[pc, pos]` の Array を返していた。`regex_exec_at` が戻るまで arena に残るので、後方参照のある pattern は戻った数だけヒープを使った。C は bool とポインタ
    - 直し: 真偽だけを返し、戻り先は今取り出した枠から読む。test は 51.2 億命令で host と同じ。比べるプログラム `regexp_backtrack.rb` (直す前は小さいヒープで NoMemoryError) の命令は 8,630 万 → 1,997 万
    - 全数 (4 core): accept 1,876 / 1,876 と D116 の 5 / 5 で 88 秒、小さいヒープ 1,870 / 1,876 (違う 6 件は `scope_small.tsv`) で 97 秒、gem_accept 656 / 656 で 130 秒、fuzz 100 / 100 で 11 秒、stress[inc] 36 秒、check 9 秒、pins 3 秒、`*_test.rb` 16 本は 3 本ずつ並べて 61 秒。通しで約 7 分
+53. 添字と `*args` の値段を下げた (2026-12-24、cloud)。理由と測った数は [Chromatic での設計](../specs/2026-12-24-fpga-v2-chromatic-design.md)
+   - `vm_op_getidx` / `vm_op_getidx0` / `vm_op_setidx` の近道を写した。`mrb_state.idx_class` と `idx_builtin` を像に足し、`Array#[]` などが再定義されたらやめる。Array と整数は参照 (回路) が答え、Hash と String は罠で `mrb_hash_get` / `mrb_str_aref` ほかを直接呼ぶ
+   - `*rest` を受ける ENTER が作る配列を 3 つから 1 つに (C と同じ)。`Array#[]` と `[]=` は `*args` をやめた。引数無しの `push` も frozen なら例外にする (C の `ary_modify`)
+   - 比べるプログラム `index_ops.rb` (再定義、子クラス、frozen、範囲の外)、`rest_args.rb`
+   - 全数 (4 core): accept 1,876 / 1,876 と D116 の 5 / 5 で 57 秒 (命令 36.3 億 → 24.7 億)、小さいヒープ 1,870 / 1,876 (違う 6 件は `scope_small.tsv`) で 75 秒、gem_accept 656 / 656 で 132 秒、fuzz 100 / 100、check、stress[inc]、pins、`*_test.rb` 16 本 (67 秒) も合格
 7. (済、2026-12-21) 段 3 で写した gem の大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。写す前に見積もった表:
 
    | gem | C | mrblib | test | host で OK | メモ |

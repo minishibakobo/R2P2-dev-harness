@@ -12,9 +12,10 @@ class Array
   # push / << (array.c の mrb_ary_push): 容量が足りなければ倍の領域に写す
   # C: src/array.c mrb_ary_push_m
   def push(*vals)
+    __fpga_check_frozen(__fpga_addr(self)) # ary_modify (引数が無くても)
     k = 0
     while k < __fpga_alen(vals)
-      __fpga_push1(__fpga_aref(vals, k))
+      __fpga_ary_push(self, __fpga_aref(vals, k))
       k += 1
     end
     self
@@ -38,11 +39,9 @@ class Array
 
   # [] / slice: 整数、Range、(添字, 長さ)
   # C: src/array.c mrb_ary_aget
-  def [](*args)
-    __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
+  def [](index, len = __fpga_undef) # MRB_ARGS_ARG(1,1)。添字 1 つの時に配列を作らない
     alen = __fpga_alen(self)
-    index = __fpga_aref(args, 0)
-    if __fpga_alen(args) == 1
+    if __fpga_tag(len) == 6 # L:TAG_UNDEF mrb_get_argc(mrb) == 1
       if __fpga_tag(index) == 7 && __fpga_tt(__fpga_addr(index)) == 19 # L:TAG_OBJ L:TT_RANGE
         bl = __fpga_range_beg_len(index, alen, true)
         return nil unless bl
@@ -50,9 +49,8 @@ class Array
       end
       return __fpga_ary_ref(self, __fpga_ary_index(index))
     end
-    __fpga_raise_argnum(__fpga_alen(args), 2, 2) unless __fpga_alen(args) == 2 # mrb_get_args の oi
     i = __fpga_ary_index(index)
-    len = __fpga_as_int(__fpga_aref(args, 1))
+    len = __fpga_as_int(len)
     i += alen if i < 0
     return nil if i < 0 || alen < i
     return nil if len < 0
@@ -65,11 +63,12 @@ class Array
 
   # []= : 整数か Range と値、(添字, 長さ, 値)
   # C: src/array.c mrb_ary_aset
-  def []=(*args)
-    __fpga_check_argc(args, 2, 3) # MRB_ARGS_ARG(2,1)
-    if __fpga_alen(args) == 2
-      v1 = __fpga_aref(args, 0)
-      v2 = __fpga_aref(args, 1)
+  def []=(v1, v2, v3 = __fpga_undef) # MRB_ARGS_ARG(2,1)
+    if __fpga_tag(v3) == 6 # L:TAG_UNDEF mrb_get_argc(mrb) == 2
+      if __fpga_tag(v1) == 3 # L:TAG_INT 整数は mrb_range_beg_len の MRB_RANGE_TYPE_MISMATCH
+        __fpga_ary_set(self, v1, v2)
+        return v2
+      end
       bl = __fpga_range_beg_len(v1, __fpga_alen(self), false)
       if bl == nil # MRB_RANGE_TYPE_MISMATCH
         __fpga_ary_set(self, __fpga_ary_index(v1), v2)
@@ -80,9 +79,7 @@ class Array
       end
       return v2
     end
-    __fpga_raise_argnum(__fpga_alen(args), 3, 3) unless __fpga_alen(args) == 3 # mrb_get_args の ooo
-    v3 = __fpga_aref(args, 2)
-    __fpga_ary_splice(self, __fpga_ary_index(__fpga_aref(args, 0)), __fpga_ary_index(__fpga_aref(args, 1)), v3)
+    __fpga_ary_splice(self, __fpga_ary_index(v1), __fpga_ary_index(v2), v3)
     v3
   end
 

@@ -41,6 +41,13 @@ class Object
     elsif __fpga_tag(kdict) > 0 # L:TAG_NIL
       __fpga_gc_protect_value(kdict)
     end
+    # *rest があって後ろの必須も **opt も無く、引数が足りている strict な Proc: 前の引数はもう在るべき所にあり、残りを配列 1 つにするだけ
+    # (C は argv と regs のまま memmove する。下の道は作業用の配列に写す)
+    if r > 0 && m2 == 0 && kd == 0 && argc >= m1 + o && __fpga_and(__fpga_ld32(__fpga_ld32(ci + 8) + 24), 256) > 0 # L:CI_PROC L:P_FLAGS L:PROC_STRICT
+      __fpga_setreg(len, __fpga_ary_new_from_regs(argc - m1 - o, m1 + o + 1))
+      __fpga_setreg(len + 1, blk)
+      return __fpga_enter_finish(ci, len, len < 15 ? len : 15, len + 1, o)
+    end
     argv = []
     k = 1
     while k <= argc
@@ -114,10 +121,16 @@ class Object
       __fpga_setreg(kw_pos, kdict)
       n = __fpga_or(n, 16) # L:CI_KW_BIT ci->kw = TRUE
     end
+    __fpga_enter_finish(ci, len, n, blk_pos, skip)
+  end
+
+  # ENTER の終わり: 引数の数、渡された省略可能の初期値を飛ばす pc、ブロックの後ろを nil に
+  # C: src/vm.c vm_op_enter
+  def __fpga_enter_finish(ci, len, n, blk_pos, skip)
     __fpga_st8(ci + 0, n) # L:CI_N
     __fpga_st32(ci + 28, len) # L:CI_ARGC (D12)
     __fpga_st32(ci + 20, __fpga_ld32(ci + 20) + skip * 3) if skip > 0 # L:CI_PC 渡された省略可能の初期値を飛ばす (JMP 3 バイト)
-    nlocals = __fpga_u16(__fpga_ld32(pr + 8) + 0) # L:P_BODY L:I_NLOCALS
+    nlocals = __fpga_u16(__fpga_ld32(__fpga_ld32(ci + 8) + 8) + 0) # L:CI_PROC L:P_BODY L:I_NLOCALS
     k = blk_pos + 1
     while k < nlocals # stack_clear
       __fpga_setreg(k, nil)

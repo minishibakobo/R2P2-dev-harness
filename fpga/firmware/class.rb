@@ -896,8 +896,48 @@ class Object
     __fpga_st32(1095 * 4, w) # L:IMG_bop_redefined L:WORD
   end
 
+  # --- 添字の命令 (GETIDX、GETIDX0、SETIDX) の近道の印 (class.c の idx_op_*、mrb_state.idx_class)
+  # C: src/class.c idx_op_class
+  def __fpga_idx_op_class(slot)
+    return __fpga_image(10) if slot == 0 || slot == 3 # L:IMG_array_class MRB_IDX_OP_ARY_AREF MRB_IDX_OP_ARY_ASET
+    return __fpga_image(11) if slot == 1 || slot == 4 # L:IMG_hash_class MRB_IDX_OP_HASH_AREF MRB_IDX_OP_HASH_ASET
+    __fpga_image(9) # L:IMG_string_class
+  end
+
+  # C: src/class.c idx_op_mid
+  def __fpga_idx_op_mid(slot)
+    return __fpga_addr(:+) if slot == 6 # MRB_IDX_OP_STR_ADD
+    return __fpga_addr(:==) if slot == 7 # MRB_IDX_OP_STR_EQ
+    slot < 3 ? __fpga_addr(:[]) : __fpga_addr(:[]=) # MRB_IDX_OP_ARY_ASET
+  end
+
+  # C: src/class.c idx_op_arm
+  def __fpga_idx_op_arm(slot)
+    c = __fpga_idx_op_class(slot)
+    e = __fpga_search(c, __fpga_idx_op_mid(slot))
+    return if e == 0 || __fpga_and(e, -4) >= __fpga_image(1085) # L:IMG_heap_start MRB_METHOD_UNDEF_P、MRB_METHOD_FUNC_P でない
+    __fpga_st32(__fpga_image(1147) + slot * 4, e) # L:IMG_idx_builtin L:WORD
+    __fpga_st32((1139 + slot) * 4, c) # L:IMG_idx_class L:WORD
+  end
+
+  # C: src/class.c idx_op_refresh
+  def __fpga_idx_op_refresh(slot)
+    b = __fpga_ld32(__fpga_image(1147) + slot * 4) # L:IMG_idx_builtin L:WORD
+    return if b == 0
+    c = __fpga_idx_op_class(slot)
+    __fpga_st32((1139 + slot) * 4, __fpga_search(c, __fpga_idx_op_mid(slot)) == b ? c : 0) # L:IMG_idx_class L:WORD
+  end
+
   # C: src/class.c mrb_builtin_op_init
   def __fpga_builtin_op_init
+    idx = __fpga_malloc(8 * 4) # L:WORD MRB_IDX_OP_SLOT_COUNT (C は mrb_state の中の並び、D18)
+    __fpga_fill(idx, 0, 8 * 4) # L:WORD
+    __fpga_st32(1147 * 4, idx) # L:IMG_idx_builtin L:WORD
+    k = 0
+    while k < 8
+      __fpga_idx_op_arm(k)
+      k += 1
+    end
     tbl = __fpga_malloc(19 * 4) # L:WORD MRB_BOP_SLOT_COUNT (C は mrb_state の中の並び、D18)
     k = 0
     while k < 19
@@ -916,6 +956,11 @@ class Object
   # C: src/class.c mrb_builtin_op_update
   def __fpga_builtin_op_update(mid)
     return if __fpga_image(1096) == 0 # L:IMG_bop_builtin mrb->bootstrapping
+    k = 0
+    while k < 8
+      __fpga_idx_op_refresh(k) if mid == 0 || mid == __fpga_idx_op_mid(k)
+      k += 1
+    end
     k = 0
     while k < 19
       __fpga_bop_refresh(k) if mid == 0 || mid == __fpga_bop_mid(k)

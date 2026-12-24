@@ -11,6 +11,45 @@ class Object
     __fpga_setreg(a, __fpga_ary_ref(v, c))
   end
 
+  # OP_GETIDX: R[a] = R[a][R[a+1]]。回路が Array と整数の添字を答え、ここへ来るのは Hash と String そのもの (idx_class) だけ
+  # C: src/vm.c vm_op_getidx
+  def __fpga_op_GETIDX(a, b, c)
+    ai = __fpga_gc_arena_save
+    v = __fpga_reg(a)
+    v = __fpga_tt(__fpga_addr(v)) == 18 ? __fpga_str_aref(v, __fpga_reg(a + 1), __fpga_undef) : __fpga_hash_get(v, __fpga_reg(a + 1)) # L:TT_STRING
+    __fpga_setreg(a, v)
+    __fpga_gc_arena_restore(ai)
+  end
+
+  # OP_GETIDX0: R[a] = R[b][0]
+  # C: src/vm.c vm_op_getidx0
+  def __fpga_op_GETIDX0(a, b, c)
+    ai = __fpga_gc_arena_save
+    v = __fpga_reg(b)
+    v = __fpga_tt(__fpga_addr(v)) == 18 ? __fpga_str_aref(v, 0, __fpga_undef) : __fpga_hash_get(v, 0) # L:TT_STRING
+    __fpga_setreg(a, v)
+    __fpga_gc_arena_restore(ai)
+  end
+
+  # OP_SETIDX: R[a][R[a+1]] = R[a+2]、R[a] = R[a+2]。Array は回路が答えない所 (範囲の外、frozen)
+  # C: src/vm.c vm_op_setidx
+  def __fpga_op_SETIDX(a, b, c)
+    ai = __fpga_gc_arena_save
+    v = __fpga_reg(a)
+    i = __fpga_reg(a + 1)
+    x = __fpga_reg(a + 2)
+    t = __fpga_tt(__fpga_addr(v))
+    if t == 17 # L:TT_ARRAY
+      __fpga_ary_set(v, i, x)
+    elsif t == 18 # L:TT_STRING
+      __fpga_str_aset(v, i, __fpga_undef, x)
+    else
+      __fpga_hash_set(v, i, x)
+    end
+    __fpga_setreg(a, x)
+    __fpga_gc_arena_restore(ai)
+  end
+
   # C: src/array.c mrb_ary_ref
   def __fpga_ary_ref(ary, n)
     len = __fpga_alen(ary)
