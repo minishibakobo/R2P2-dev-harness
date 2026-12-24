@@ -80,6 +80,12 @@ module FpgaV2
     MRB_HEAP_PAGE_SIZE = 128
     # C: src/gc.c mrb_heap_page
     HEAP_PAGE = HP_OBJECTS + MRB_HEAP_PAGE_SIZE * SLOT
+    # C: include/mruby/gc.h mrb_heap_region
+    HR_BASE = 0
+    HR_SIZE = 4
+    HR_PAGE_COUNT = 8
+    HR_NEXT = 12
+    HEAP_REGION_SIZE = 16
 
     # tt (mruby の enum mrb_vtype と同じ番号、value.h の MRB_VTYPE_FOREACH の並び)
     # C: include/mruby/value.h MRB_VTYPE_FOREACH
@@ -162,6 +168,10 @@ module FpgaV2
     S_LEN  = 8
     S_CAPA = 12
     S_PTR  = 16
+    # 短い中身は枠の中に置く (string.h の RSTRING_EMBED。S_PTR は枠の中の番地)。S_EMBED は NUL を除くバイト数
+    # C: include/mruby/string.h RSTRING_EMBED_LEN_MAX (D04)
+    S_EMBED_AT = 24
+    S_EMBED = 39
     # 文字列の encoding の印 (string.h の MRB_STR_ENCODING_SHIFT は 11、BINARY は 1)。flags の bit 11 は見出しの語の bit 23。
     # coderange の印 (flags の bit 9〜10) は持たない (D111)
     # C: include/mruby/string.h MRB_STR_ENCODING_BINARY
@@ -171,6 +181,10 @@ module FpgaV2
     A_LEN  = 8
     A_CAPA = 12
     A_PTR  = 16
+    # 短い中身は枠の中に置く (array.h の MRB_ARY_EMBED。A_PTR は枠の中の番地)
+    # C: include/mruby/array.h MRB_ARY_EMBED_LEN_MAX (D04)
+    A_EMBED_AT = 32
+    A_EMBED = 2
     # C: src/array.c ARY_DEFAULT_LEN
     ARY_DEFAULT_LEN = 4
     # RRange (range.h、MRB_NO_BOXING なので MRB_RANGE_EMBED でない形): edges (beg と end の値 2 つの領域の番地)、excl。
@@ -445,7 +459,7 @@ module FpgaV2
       [:giv, 1],
       # stress (D87): N 回の確保ごとに mrb_full_gc (C の MRB_GC_STRESS は毎回で N = 1 が同じ)。0 は無し。像だけの欄 (D18)。
       # gc_stress_programs: 起動 (mrblib まで) の後、プログラムの前に firmware が gc_stress へ写す N (計画 S6 §9.2 の「起動の後から」)。
-      # gc_stress_incremental: 1 なら stress は full GC でなく incremental の 1 step (像の step_limit は 16)
+      # gc_stress_incremental: 1 なら stress は full GC でなく incremental の 1 step (step_limit 16、generational 無し) か minor GC の 1 周 (generational)
       # C: none (D87)
       [:gc_stress, 1], [:gc_stress_count, 1], [:gc_stress_programs, 1], [:gc_stress_incremental, 1],
       # picoruby-env の rp2040 の port の static (TZ の秒の西への差、picoruby-time が読む)。像だけの欄 (D18、計画 S7-2)

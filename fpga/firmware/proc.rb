@@ -44,10 +44,13 @@ class Object
   # C: src/proc.c mrb_vm_cref_class
   def __fpga_cref_class(ci)
     p = __fpga_ld32(ci + 8) # L:CI_PROC
-    while p > 0 && __fpga_and(__fpga_ld32(p + 24), 3) == 0 && (__fpga_and(__fpga_ld32(p + 24), 16384) == 0 || __fpga_and(__fpga_ld32(p + 24), 32768) > 0) # L:P_FLAGS MRB_PROC_CFUNC_P L:PROC_CREF MRB_PROC_GIVEN
+    while p > 0
+      f = __fpga_ld32(p + 24) # L:P_FLAGS
+      return 0 if __fpga_and(f, 3) > 0 # MRB_PROC_CFUNC_P
+      break if __fpga_and(f, 49152) == 16384 # L:PROC_CREF があり MRB_PROC_GIVEN (32768) が無い
       p = __fpga_ld32(p + 12) # L:P_UPPER
     end
-    return 0 if p == 0 || __fpga_and(__fpga_ld32(p + 24), 3) > 0 # L:P_FLAGS
+    return 0 if p == 0
     __fpga_proc_target_class(p)
   end
 
@@ -258,7 +261,7 @@ class Object
   def __fpga_ci_env(ci)
     u = __fpga_ld32(ci + 24) # L:CI_U
     return 0 if u == 0
-    __fpga_tt(u) == 20 ? u : 0 # L:TT_ENV
+    __fpga_and(__fpga_ld32(u + 4), 255) == 20 ? u : 0 # L:H_FLAGS L:TT_ENV
   end
 
 # スタックを指している env を閉じる: 中身を確保して写す (長さ 0 なら中身無し)。noraise の道 (確保できない時) は写し元どおり

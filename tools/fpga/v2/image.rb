@@ -18,12 +18,12 @@ module FpgaV2
     # ヒープの used は accept の一番大きい file (range) の終わりで 2.0 MB (2026-12-23)
     MEM_SIZE = 32 * 1024 * 1024
     SYM_CAPA = 65_536
-    STACK_VALUES = 65_536 # VM のスタック (値の並び)
-    CI_FRAMES = 4096 # mrb_context の ci の並びの数 (1 つは layout.rb の CI_SIZE バイト)
+    STACK_VALUES = 1024 # root の VM のスタックの始めの大きさ (値の並び、D81)。起動で使うのは 210
+    CI_FRAMES = 128 # root の ci の並びの始めの数 (D81)。起動で使うのは 29。1 つは layout.rb の CI_SIZE バイト
     # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
     POOL_BASE = 8 * 1024 * 1024
-    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 486,152 バイト、2026-12-22) の約 4 倍
-    SMALL_HEAP = 2092 * 1024
+    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 486,152 バイト、2026-12-22) の約 4 倍の 2,092 KB と、起動の終わりに足す region (D189) の 129 KB
+    SMALL_HEAP = 2221 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
     # mrb_init_exception ...) と同じ親。mrblib が定義するもの (Comparable、NameError、NoMethodError、StopIteration) と include は mrblib がする
@@ -100,7 +100,7 @@ module FpgaV2
       __fpga_int __fpga_hi __fpga_lo __fpga_image __fpga_reg __fpga_setreg __fpga_irep __fpga_tclass __fpga_and __fpga_or
       __fpga_xor __fpga_shl __fpga_shr __fpga_copy __fpga_core __fpga_rem __fpga_proc
       __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id __fpga_fill __fpga_vm_exec
-      __fpga_exec_irep __fpga_ctx_switch __fpga_ctx_move
+      __fpga_exec_irep __fpga_ctx_switch __fpga_ctx_move __fpga_clz
     ].freeze
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)
@@ -110,7 +110,8 @@ module FpgaV2
 
     # heap_size: estalloc の pool の大きさ (小さいヒープの像、計画 S6 §9.3)。既定は記憶の残り全部
     # gc_stress: stress の N (D87)。gc_stress_boot が偽なら起動 (mrblib まで) の後から、真なら起動から (計画 S6 §9.2 の「起動」の集合)。
-    # gc_stress_incremental: stress を incremental の 1 step にする (step_limit 16、計画 S6 §9.2 の incremental の stress)
+    # gc_stress_incremental: true なら stress を incremental の 1 step にする (step_limit 16、generational 無し、計画 S6 §9.2 の incremental の stress)。
+    # :minor なら generational のまま、stress を mrb_incremental_gc 1 回 (minor GC の 1 周) にする (write barrier の漏れを見つける)
     def initialize(firmware:, mrblib: nil, programs: [], heap_size: nil, gc_stress: 0, gc_stress_boot: false, gc_stress_incremental: false)
       @fw_bin = firmware
       @heap_end = heap_size ? POOL_BASE + heap_size : MEM_SIZE
@@ -549,7 +550,7 @@ end
       end
     end
 
-    # gc.c の mrb_gc_init (arena、heap page 1 枚、ratio)。generational は無し (D21)
+    # gc.c の mrb_gc_init (arena、heap page 1 枚、ratio、generational)
     # C: src/gc.c mrb_gc_init
     def gc_init
       gc_w(:gc_arena, palloc(MRB_GC_ARENA_SIZE * WORD))
@@ -560,7 +561,12 @@ end
       gc_w(:gc_step_ratio, DEFAULT_GC_STEP_RATIO)
       gc_w(:gc_malloc_threshold, MRB_GC_MALLOC_THRESHOLD)
       gc_w(:gc_auto_step, 1)
-      gc_w(:gc_step_limit, 16) if @gc_stress_incremental # incremental の stress の一歩は小さく (計画 S6 §9.2、D87)
+      if @gc_stress_incremental == true # incremental の stress: 一歩を小さく (計画 S6 §9.2、D87)。minor GC は 1 周を一度に終えるので generational を切る
+        gc_w(:gc_step_limit, 16)
+      else
+        gc_w(:gc_generational, 1)
+        gc_w(:gc_full, 1)
+      end
     end
 
     # プログラムの表 ({番地, 大きさ} の並び) と、その後ろに .mrb のバイト列 (4 バイト境界)。at は表を置く番地

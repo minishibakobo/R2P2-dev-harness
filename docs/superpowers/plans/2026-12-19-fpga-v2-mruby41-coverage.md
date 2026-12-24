@@ -99,7 +99,7 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 
 - **test 専用の C の helper (D31、syntax.rb の TestNotImplement):** 板の機能ではなく比べるための道具なので、accept の側で用意した (48.)。
 - **D140 (task 1 つに固定の約 320 KB):** C は realloc で伸ばしているので、それを写して直す。板の RAM も減る。
-- **profile の違い (D21 の minor GC が無い、D33 の GC.stat の値):** 外している assert はほぼ無い。板の build 設定の違いとして残す。
+- **profile の違い (D33 の GC.stat の値。minor GC は 54. で写した):** 外している assert はほぼ無い。板の build 設定の違いとして残す。
 
 ## 段の順 (案)
 
@@ -443,6 +443,17 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - `*rest` を受ける ENTER が作る配列を 3 つから 1 つに (C と同じ)。`Array#[]` と `[]=` は `*args` をやめた。引数無しの `push` も frozen なら例外にする (C の `ary_modify`)
    - 比べるプログラム `index_ops.rb` (再定義、子クラス、frozen、範囲の外)、`rest_args.rb`
    - 全数 (4 core): accept 1,876 / 1,876 と D116 の 5 / 5 で 57 秒 (命令 36.3 億 → 24.7 億)、小さいヒープ 1,870 / 1,876 (違う 6 件は `scope_small.tsv`) で 75 秒、gem_accept 656 / 656 で 132 秒、fuzz 100 / 100、check、stress[inc]、pins、`*_test.rb` 16 本 (67 秒) も合格
+54. 段 A を終えた: 世代別 GC、枠の中の配列と文字列、iv の近道 (2026-12-24、cloud)。値段の表は [Chromatic での設計](../specs/2026-12-24-fpga-v2-chromatic-design.md)。
+    ゲームの形の負荷は 1 frame 47,772 → 4,130 命令 (`while`)、354,649 → 70,261 命令 (`each` と block)
+   - minor GC を写した (D21 を消した)。空いた枠が GC_STEP_SIZE より少ないと、C の「枠が尽きたら full GC」が先に来て minor が 1 度も走らない。
+     起動の終わりに `mrb_gc_add_region` で page 16 枚を足した (D189)。write barrier の漏れは、確保ごとに minor GC を 1 周する `rake fpga:v2:stress[minor]` で見る
+   - root の context の始めのスタックを 1,024 値と ci 128 に縮め、ほかの context と同じく伸ばす (D81)。初め固定のまま縮めたら、`-r` で読む accept の file が root で深く走って落ちた
+   - 前からあった不具合を直した: C の関数の写しの中で切り替わった task (D184) を再開した時、内側のフレームの `CI_AI` が古い arena の位置のままで、
+     戻る時に arena を古い中身まで広げうる。メソッド cache が外れた時だけ `arena_idx < ai` で見つかる。再開の時に下げる (`__fpga_task_rebase_ai`)
+   - 小さいヒープの pool を、足した枠の分だけ広げた (2,092 → 2,221 KB)。`scope_small.tsv` の 6 行のうち 4 行が host と同じになり、外した
+   - 比べるプログラム `gc_minor.rb` (古い物に新しい物を入れる、枠の中と外の境目、`*rest` の block と `**kw`、frozen の iv)
+   - 全数 (4 core): accept 1,876 / 1,876 と D116 の 5 / 5 で 34 秒 (起動の後の命令 13.7 億)、小さいヒープ 1,874 / 1,876 (違う 2 件は `scope_small.tsv`) で 48 秒、gem_accept 656 / 656 で 128 秒、
+     fuzz 100 / 100、check 24 本、stress[inc]、stress[minor] (89 秒)、pins、`fpga:rite:check`、`*_test.rb` 16 本 (57 秒) も合格
 7. (済、2026-12-21) 段 3 で写した gem の大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。写す前に見積もった表:
 
    | gem | C | mrblib | test | host で OK | メモ |

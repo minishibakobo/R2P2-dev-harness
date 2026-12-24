@@ -832,7 +832,7 @@ namespace :fpga do
       v2_programs(heap_size: args[:heap] == "small" ? FpgaV2::Image::SMALL_HEAP : nil)
     end
 
-    desc "GC stress (plan S6 section 9.2, D87): boot with a full GC on every allocation, then fpga/v2/programs with stress N from the end of boot, with the GC checks (rake fpga:v2:stress[inc] for one incremental step per allocation)"
+    desc "GC stress (plan S6 section 9.2, D87): boot with a full GC on every allocation, then fpga/v2/programs with stress N from the end of boot, with the GC checks (rake fpga:v2:stress[inc] for one incremental step per allocation, stress[minor] for one minor GC per allocation)"
     task :stress, [:n] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/build"
       n, inc = FpgaV2::Build.stress_arg(args[:n] || 1)
@@ -841,7 +841,7 @@ namespace :fpga do
       raise "boot under stress printed #{out.inspect}" unless out.empty?
 
       st = ref.stats
-      puts format("ok   boot (stress #{inc ? 'inc' : 1})  %12d insns  gc %d freed %d E %d  %.0f s", ref.steps, st[:gc], st[:gc_freed], st[:stress_alloc],
+      puts format("ok   boot (stress #{inc ? args[:n] : 1})  %12d insns  gc %d freed %d E %d  %.0f s", ref.steps, st[:gc], st[:gc_freed], st[:stress_alloc],
                   Process.clock_gettime(Process::CLOCK_MONOTONIC) - t)
       v2_programs(gc_stress: n, gc_stress_incremental: inc)
     end

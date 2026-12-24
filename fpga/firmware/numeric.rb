@@ -10,22 +10,22 @@ class Integer
     __fpga_raisef(ArgumentError, "invalid radix %i", [base]) if base < 2 || 36 < base
     x = self
     return "0" if x == 0
-    digits = "0123456789abcdefghijklmnopqrstuvwxyz" # mrb_digitmap
-    dp = __fpga_ld32(__fpga_addr(digits) + 16) # L:S_PTR
     neg = x < 0
-    buf = __fpga_temp_alloc(66) # char buf[MRB_INT_BIT+1] (D84)
-    k = 66
+    size = base < 4 ? 66 : 40 # char buf[MRB_INT_BIT+1] (D84)。4 進より上は 32 桁と符号までなので、枠の中に収まる大きさで足りる
+    buf = __fpga_temp_alloc(size)
+    k = size
     until x == 0
       d = __fpga_rem(x, base) # 負の数なら -(base-1)..0
       x = (x - d) / base
       k -= 1
-      __fpga_st8(buf + k, __fpga_ld8(dp + (neg ? 0 - d : d)))
+      d = 0 - d if neg
+      __fpga_st8(buf + k, d < 10 ? 48 + d : 87 + d) # mrb_digitmap
     end
     if neg
       k -= 1
       __fpga_st8(buf + k, 45)
     end
-    __fpga_str_new(buf + k, 66 - k)
+    __fpga_str_new(buf + k, size - k)
   end
 
   alias inspect to_s # numeric.c は to_s と inspect に同じ関数 int_to_s を置く
@@ -320,6 +320,8 @@ class Integer
 
   # C: src/numeric.c num_lt
   def <(other)
+    a = self # self が受け手だと SSEND になる
+    return a < other if __fpga_tag(other) == 3 # L:TAG_INT 整数同士は回路の比較
     n = __fpga_cmpnum(self, other)
     return false if n == -3
     __fpga_raisef(ArgumentError, "comparison of %t with %t failed", [self, other]) if n == -2 # cmperr
@@ -328,6 +330,8 @@ class Integer
 
   # C: src/numeric.c num_le
   def <=(other)
+    a = self # self が受け手だと SSEND になる
+    return a <= other if __fpga_tag(other) == 3 # L:TAG_INT 整数同士は回路の比較
     n = __fpga_cmpnum(self, other)
     return false if n == -3
     __fpga_raisef(ArgumentError, "comparison of %t with %t failed", [self, other]) if n == -2
@@ -336,6 +340,8 @@ class Integer
 
   # C: src/numeric.c num_gt
   def >(other)
+    a = self # self が受け手だと SSEND になる
+    return a > other if __fpga_tag(other) == 3 # L:TAG_INT 整数同士は回路の比較
     n = __fpga_cmpnum(self, other)
     return false if n == -3
     __fpga_raisef(ArgumentError, "comparison of %t with %t failed", [self, other]) if n == -2
@@ -344,6 +350,8 @@ class Integer
 
   # C: src/numeric.c num_ge
   def >=(other)
+    a = self # self が受け手だと SSEND になる
+    return a >= other if __fpga_tag(other) == 3 # L:TAG_INT 整数同士は回路の比較
     n = __fpga_cmpnum(self, other)
     return false if n == -3
     __fpga_raisef(ArgumentError, "comparison of %t with %t failed", [self, other]) if n == -2

@@ -262,6 +262,7 @@ class.rb Object#__fpga_singleton	src/class.c prepare_singleton_class	barrier fre
 class.rb Object#__fpga_singleton_class_ptr	src/class.c mrb_singleton_class_ptr	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_slot	src/gc.c mrb_obj_alloc_core	barrier free realloc	arena_restore arena_save barrier free realloc register	
 class.rb Object#__fpga_tbl_delete	src/variable.c iv_del (D06)		free	
+class.rb Object#__fpga_tbl_free_rows	src/variable.c iv_free (D06)	free	free	
 class.rb Object#__fpga_tbl_set	src/variable.c iv_put (D06)	realloc	free	realloc
 class.rb Object#__fpga_undef_method	src/class.c undef_method	barrier free realloc	arena_restore arena_save barrier free realloc	
 class.rb Object#__fpga_vm_const_base	src/variable.c mrb_vm_const_get	arena_restore arena_save barrier free protect realloc		arena_restore arena_save barrier free protect realloc
@@ -439,6 +440,7 @@ float.rb Object#__fpga_str_bad_float	src/string.c mrb_str_len_to_dbl	free	arena_
 float.rb Object#__fpga_str_len_to_dbl	src/string.c mrb_str_len_to_dbl	free	arena_restore arena_save barrier free realloc	
 float.rb String#to_f	src/string.c mrb_str_to_f	free	arena_restore arena_save barrier free realloc	
 gc.rb Object#__fpga_calloc	src/gc.c mrb_calloc		arena_restore arena_save barrier free realloc	
+gc.rb Object#__fpga_clear_all_old	src/gc.c clear_all_old	barrier free	arena_restore arena_save barrier free realloc register	
 gc.rb Object#__fpga_field_write_barrier_value	include/mruby.h mrb_field_write_barrier_value		barrier	
 gc.rb Object#__fpga_full_gc	src/gc.c mrb_full_gc	barrier free	arena_restore arena_save barrier free realloc register	
 gc.rb Object#__fpga_gc_arena_keep	src/gc.c gc_arena_keep (D91)	realloc	realloc	

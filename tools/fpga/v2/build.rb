@@ -70,8 +70,8 @@ module FpgaV2
     end
 
     # stress が効いているか (計画 S6 §9.2): GC の数 (stat gc) が max(1, E / N の半分) 以上。E は stress が始まってからの枠の確保 (stat stress_alloc)
-    # rake の gc_stress の引数: 数は N、"inc" は incremental の stress (確保ごとに 1 step、N = 1)。[N, incremental か]
-    def stress_arg(a) = a.to_s == "inc" ? [1, true] : [a.to_i, false]
+    # rake の gc_stress の引数: 数は N、"inc" は incremental の stress (確保ごとに 1 step、N = 1)、"minor" は確保ごとに minor GC。[N, true か :minor か false]
+    def stress_arg(a) = { "inc" => [1, true], "minor" => [1, :minor] }.fetch(a.to_s) { [a.to_i, false] }
 
     def stress_gc_ok?(stats, n) = stats[:gc].to_i >= [1, stats[:stress_alloc].to_i / n / 2].max
 

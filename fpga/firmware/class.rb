@@ -25,8 +25,8 @@ class Object
   # --- iv の表 (layout.rb の IV: 見出し {数, 容量, 行}、行 {シンボル, 値 16 バイト})
   # C: src/variable.c iv_new (D06)
   def __fpga_tbl_new(capa)
-    t = __fpga_malloc(12) # L:MT_HEAD
-    rows = __fpga_malloc(capa * 20) # L:IV_ENTRY
+    t = __fpga_malloc(12 + capa * 20) # L:MT_HEAD L:IV_ENTRY 始めの行は見出しの後ろに続けて置く (C の iv_new は 1 度に取る)
+    rows = t + 12 # L:MT_HEAD
     k = 0
     while k < capa
       __fpga_st32(rows + k * 20, 4294967295) # L:MT_EMPTY
@@ -56,6 +56,12 @@ class Object
     0
   end
 
+  # 行の並びを返す (見出しに続けて取った始めの行は見出しと一緒に返る)
+  # C: src/variable.c iv_free (D06)
+  def __fpga_tbl_free_rows(t, rows)
+    __fpga_free(rows) unless rows == t + 12 # L:MT_HEAD
+  end
+
   # C: src/variable.c iv_put (D06)
   def __fpga_tbl_set(t, sym, v)
     count = __fpga_ld32(t + 0)
@@ -77,7 +83,7 @@ class Object
         __fpga_tbl_set(t, e, __fpga_ldv(old + k * 20 + 4)) if e < 4294967295
         k += 1
       end
-      __fpga_free(old)
+      __fpga_tbl_free_rows(t, old)
       count = __fpga_ld32(t + 0)
       capa *= 2
     end
@@ -179,7 +185,7 @@ class Object
       __fpga_tbl_set(t, e, __fpga_ldv(old + k * 20 + 4)) if e < 4294967295 && (e == sym) == false # L:IV_ENTRY L:MT_EMPTY
       k += 1
     end
-    __fpga_free(old)
+    __fpga_tbl_free_rows(t, old)
     val
   end
 
@@ -553,7 +559,7 @@ class Object
       __fpga_tbl_set(t, e, __fpga_ldv(old + k * 20 + 4)) if e < 4294967295 && (e == sym) == false
       k += 1
     end
-    __fpga_free(old)
+    __fpga_tbl_free_rows(t, old)
   end
 
   # OP_SETCONST: 定数 Syms[b] = R[a] (今のクラスに)

@@ -39,8 +39,13 @@ class Array
 
   # [] / slice: 整数、Range、(添字, 長さ)
   # C: src/array.c mrb_ary_aget
-  def [](index, len = __fpga_undef) # MRB_ARGS_ARG(1,1)。添字 1 つの時に配列を作らない
-    alen = __fpga_alen(self)
+  def [](index, len = __fpga_mkval(6, 0)) # L:TAG_UNDEF MRB_ARGS_ARG(1,1)。添字 1 つの時に配列を作らない
+    a = __fpga_addr(self)
+    alen = __fpga_ld32(a + 8) # L:A_LEN
+    if __fpga_tag(index) == 3 && __fpga_tag(len) == 6 # L:TAG_INT L:TAG_UNDEF mrb_ary_ref
+      index += alen if index < 0
+      return index < 0 || index >= alen ? nil : __fpga_ldv(__fpga_ld32(a + 16) + index * 16) # L:A_PTR L:VALUE
+    end
     if __fpga_tag(len) == 6 # L:TAG_UNDEF mrb_get_argc(mrb) == 1
       if __fpga_tag(index) == 7 && __fpga_tt(__fpga_addr(index)) == 19 # L:TAG_OBJ L:TT_RANGE
         bl = __fpga_range_beg_len(index, alen, true)
@@ -486,16 +491,26 @@ class Array
 
   # C: src/array.c mrb_ary_cmp
   def <=>(ary2)
-    return 0 if __fpga_tag(ary2) == __fpga_tag(self) && __fpga_int(ary2) == __fpga_int(self) # mrb_obj_equal
-    return nil unless __fpga_tag(ary2) == 7 && __fpga_tt(__fpga_addr(ary2)) == 17 # L:TAG_OBJ L:TT_ARRAY
+    return nil unless __fpga_tag(ary2) == 7 # L:TAG_OBJ
+    p = __fpga_addr(self)
+    q = __fpga_addr(ary2)
+    return 0 if p == q # mrb_obj_equal
+    return nil unless __fpga_and(__fpga_ld32(q + 4), 255) == 17 # L:H_FLAGS L:TT_ARRAY
     i = 0
-    while i < __fpga_alen(self) && i < __fpga_alen(ary2)
-      n = __fpga_cmp(__fpga_aref(self, i), __fpga_aref(ary2, i))
-      return nil if n == -2
-      return n unless n == 0
+    while i < __fpga_ld32(p + 8) && i < __fpga_ld32(q + 8) # L:A_LEN (要素の <=> が配列を変えうるので毎回読む)
+      a = __fpga_ldv(__fpga_ld32(p + 16) + i * 16) # L:A_PTR L:VALUE
+      b = __fpga_ldv(__fpga_ld32(q + 16) + i * 16) # L:A_PTR L:VALUE
+      if __fpga_tag(a) == 3 && __fpga_tag(b) == 3 # L:TAG_INT L:TAG_INT mrb_cmp の整数同士
+        return 1 if a > b
+        return -1 if a < b
+      else
+        n = __fpga_cmp(a, b)
+        return nil if n == -2
+        return n unless n == 0
+      end
       i += 1
     end
-    len = __fpga_alen(self) - __fpga_alen(ary2)
+    len = __fpga_ld32(p + 8) - __fpga_ld32(q + 8) # L:A_LEN
     return 0 if len == 0
     len > 0 ? 1 : -1
   end
@@ -1194,6 +1209,11 @@ class Object
   def __fpga_ary_expand_capa(a, len)
     capa = __fpga_ld32(a + 12) # L:A_CAPA
     __fpga_ary_check_too_big(len, 0)
+    ptr = __fpga_ld32(a + 16) # L:A_PTR
+    if ptr == 0 && len <= 2 # L:A_EMBED
+      __fpga_st32(a + 16, a + 32) # L:A_PTR L:A_EMBED_AT
+      return __fpga_st32(a + 12, 2) # L:A_CAPA L:A_EMBED
+    end
     capa = 4 if capa < 4 # L:ARY_DEFAULT_LEN
     while capa < len
       if capa <= 268435455 / 2 # ARY_MAX_SIZE
@@ -1204,7 +1224,12 @@ class Object
     end
     __fpga_raise(ArgumentError, "array size too big") if capa > 268435455 # ARY_MAX_SIZE ary_too_big
     capa = 131072 if capa > 131072 # MRB_ARY_LENGTH_MAX: a push into spare capacity checks nothing, so the capacity itself must not pass the limit
-    buf = __fpga_realloc(__fpga_ld32(a + 16), capa * 16) # L:A_PTR L:VALUE
+    if ptr == a + 32 # L:A_EMBED_AT 枠の中から外へ
+      buf = __fpga_malloc(capa * 16) # L:VALUE
+      __fpga_copy(buf, ptr, 32) # A_EMBED 個
+    else
+      buf = __fpga_realloc(ptr, capa * 16) # L:VALUE
+    end
     __fpga_st32(a + 16, buf) # L:A_PTR
     __fpga_st32(a + 12, capa) # L:A_CAPA
   end
@@ -1220,7 +1245,10 @@ class Object
   def __fpga_ary_new_capa(capa)
     __fpga_ary_check_too_big(capa, 0)
     a = __fpga_slot(__fpga_addr(__fpga_core(8)), 17) # L:CORE_ARRAY L:TT_ARRAY
-    if capa > 0 # MRB_ARY_EMBED は無い (D04)
+    if capa > 0 && capa <= 2 # L:A_EMBED
+      __fpga_st32(a + 16, a + 32) # L:A_PTR L:A_EMBED_AT
+      __fpga_st32(a + 12, 2) # L:A_CAPA L:A_EMBED
+    elsif capa > 0
       __fpga_st32(a + 16, __fpga_malloc(capa * 16)) # L:A_PTR L:VALUE
       __fpga_st32(a + 12, capa) # L:A_CAPA
     end
@@ -2116,9 +2144,7 @@ class Object
       kv = __fpga_ldv(a + i * 16) # L:VALUE
       key = __fpga_int(kv)
       j = i - 1
-      while j >= 0
-        jv = __fpga_ldv(a + j * 16) # L:VALUE
-        break unless __fpga_int(jv) > key
+      while j >= 0 && __fpga_int(jv = __fpga_ldv(a + j * 16)) > key # L:VALUE
         __fpga_stv(a + (j + 1) * 16, jv) # L:VALUE
         j -= 1
       end
@@ -2187,9 +2213,7 @@ class Object
     while i < size
       key = __fpga_ldv(a + i * 16) # L:VALUE
       j = i - 1
-      while j >= 0
-        jv = __fpga_ldv(a + j * 16) # L:VALUE
-        break unless __fpga_str_cmp(jv, key) > 0
+      while j >= 0 && __fpga_str_cmp(jv = __fpga_ldv(a + j * 16), key) > 0 # L:VALUE
         __fpga_stv(a + (j + 1) * 16, jv) # L:VALUE
         j -= 1
       end
@@ -2296,9 +2320,7 @@ class Object
       key = __fpga_ldv(a + i * 16) # L:VALUE
       j = i - 1
       __fpga_gc_protect_value(key) # Protect key from GC - it's temporarily out of the array during sort
-      while j >= 0
-        jv = __fpga_ldv(a + j * 16) # L:VALUE
-        break unless __fpga_sort_cmp(ary, jv, key, &blk)
+      while j >= 0 && __fpga_sort_cmp(ary, jv = __fpga_ldv(a + j * 16), key, &blk) # L:VALUE
         __fpga_stv(a + (j + 1) * 16, jv) # L:VALUE
         j -= 1
       end

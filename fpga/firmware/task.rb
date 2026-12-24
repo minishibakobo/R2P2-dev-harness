@@ -335,6 +335,27 @@ class Object
     __fpga_ldv(t + 40) # L:TK_SELF
   end
 
+  # 前の slice が C の関数の写しの中 (D184) で終わった task のフレームは、その時の arena の位置を CI_AI に持つ。今の slice の
+  # mrb_vm_exec の ai が下なら、そこへ下げる (C は ci を置き換えるので内側の ai が無い。上のままだと、戻る時に arena を古い中身まで広げる)
+  # C: none (D82)
+  def __fpga_task_rebase_ai(t)
+    ai = __fpga_image(1074) + 1 # L:IMG_gc_arena_idx CI_AI は ai + 1
+    c = __fpga_image(0) # L:IMG_c task の context か、その中で resume した fiber の context
+    while c > 0
+      ci = __fpga_ld32(c + 12) # L:CTX_CI
+      base = __fpga_ld32(c + 16) # L:CTX_CIBASE
+      while ci >= base
+        w = __fpga_ld32(ci + 56) # L:CI_AI
+        protect = __fpga_and(w, 2147483648) # L:CI_AI_PROTECT
+        __fpga_st32(ci + 56, ai + protect) if w - protect > ai # L:CI_AI
+        ci -= 64 # L:CI_SIZE
+      end
+      break if c == t + 72 # L:TK_C
+      c = __fpga_ld32(c + 0) # L:CTX_PREV
+      c = t + 72 if c == 0 # L:TK_C resumer の無い fiber の根 (D183)
+    end
+  end
+
   # 走らせる task の Task#raise を受け (raise の来る所が IMMEDIATE か、待ちから起こされた時)、mrb_vm_exec で task の ci から続ける。
   # mrb_vm_exec は mrb->task.raise があれば止まった所から上げる。捕まらなかった例外は結果になる (vm.c の L_RAISE が cibase で値として返す)
   # C: mrbgems/mruby-task/src/task.c execute_task_vm
@@ -346,6 +367,7 @@ class Object
       __fpga_st32(t + 112, 0) # L:TK_RAISE
     end
     __fpga_st8(t + 9, 0) # L:TK_RAISE_WOKEN
+    __fpga_task_rebase_ai(t)
     __fpga_stv(t + 56, __fpga_vm_exec(pr, pc)) # L:TK_RESULT
     exc = __fpga_ld32(3 * 4) # L:IMG_exc L:WORD
     if exc > 0

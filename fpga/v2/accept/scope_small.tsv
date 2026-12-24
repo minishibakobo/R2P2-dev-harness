@@ -3,8 +3,4 @@
 # ここに無い範囲内の assert はどれも host と同じでなければならない。ここにあって host と同じになった行は rake が知らせるので外す
 # (決め方は docs/fpga-v2-accept-method.md)
 array	Array grown from an odd capacity stops at the length limit	Crash
-array-ext-array	Array set operations keep keys reachable from #hash alive	Crash
-basicobject	super in a BasicObject method finds no method	Crash
-range	Range#to_a with a Float end	Crash
-range	Range#to_a keeps the Integer objects it makes across minor GCs	Crash
 string-ext-string	String character patterns handle long offsets and receiver aliases	Crash
