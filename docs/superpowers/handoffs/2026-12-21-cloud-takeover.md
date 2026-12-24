@@ -51,6 +51,35 @@ cloud の環境で要ったこと:
 - `LANG=C.UTF-8` が無いと、firmware_test ほか日本語の注釈を読む道具が US-ASCII で落ちる
 - 長い検査は別の git worktree (vendor と build を main checkout への symlink で共有) で `ruby tools/fpga/rake_built.rb` で回す。作業中の checkout で回すと、途中で書き換えた firmware を読んで止まる (一度そうなった)
 
+## cloud の session を閉じた時の状態 (2026-12-24)
+
+この doc を受け取った cloud の session (branch `claude/r2p2-dev-harness-handoff-yc5np8`) は閉じた。作業は全部 main にある (先頭 a053832)。上の「cloud の session でしたこと」は PR #46 までで、その後は次のとおり。数と所要時間はカバー率の計画の 16. から 51. にある。
+
+| PR | 中身 |
+|---|---|
+| #47、#48 | metaprog の C の残り、sprintf の浮動小数点、object-ext、proc-ext。Fiber、Enumerator、enum-lazy |
+| #49 | accept の合否を tag の表に。gcov で test の届く範囲を測る |
+| #55、#56、#57 | Machine.sleep、task の中の Fiber、syntax.rb、irep の局所変数の名前 |
+| #58 | host の PicoRuby の `local_variables` の不具合を patch で避けた |
+| #60、#61 | mruby-method、mruby-binding、欠けていた名前、検査の起動を 1 回に。task と fiber の stack を伸ばす (D140) |
+| #62 | D143、集合の演算、mruby の test の C の helper、`instance_eval` の中の task の切り替え、終わった task の余りを返す |
+| #63 | 別の cloud の session (branch `claude/v2-ref-speed`) が、参照を Spinel で native でも走らせた ([計画](../plans/2026-12-23-fpga-v2-ref-speed.md))。数はその session が測った物で、この session では測り直していない |
+
+accept は範囲内 1,876 が全部 host と同じ。範囲外は 12 行 (`fpga/v2/accept/scope.tsv`: D31 が 4、D32 が 2、D116 が 5、D188 が 1)。D116 の 5 行は `rake fpga:v2:accept_heavy` でだけ確かめられる。小さいヒープは 6 行が収まらない (`scope_small.tsv`)。
+
+残っている作業 (どれも始めていない):
+
+1. **設計の形の回路に要る物。** 参照と firmware は、primitive `__fpga_ctx_switch` と `__fpga_ctx_move`、stack の余りを確かめて `__fpga_op_stack_extend` を呼ぶ罠 (D140)、走っている間も進む tick で `__fpga_task_irq` を呼ぶ所 (D100、カバー率の計画の 44.) を使う。RTL は無い。今の rite_core には要らない (上の「cloud の session でしたこと」の説明のとおり)
+2. **参照に無い名前 153 (2026-12-23 の `coverage.tsv` の `n`)。** 多い順に mruby-io 90、picoruby-machine 18、picoruby-io-console 6、picoruby-irq 5。ほかの gem は 3 以下。mruby-io と mruby-dir は D106 と D150、eval は D30 で、今は作らないと決めてある。持ち主のクラスごと無い `noowner` の 559 は、板の周辺機器の gem (psg、dfu、uart ほか) と mruby-io、mruby-dir が大半
+3. **確かめが付いていない読み:** `Binding#local_variable_set` の write barrier (`docs/issues/mruby-binding-barrier.md`、host では再現していない)
+4. **Mac で見る物:** 下の「Mac に戻った時にすること」、Spinel の macOS での build (高速化の計画の「次にすること」)、Mac でだけ落ちる `synth_test` の `test_adder_depth_is_the_depth_unit`
+
+作業で分かった、次も使う事:
+- 起動の像や test に「終わった task の context の大きさ」を見る所を足さない。終わった task は余りを返す (D140)。走っている間の大きさは `stack_test.rb` の `PeakSize` の形で測る
+- 小さいヒープで落ちた時は、`ref` の記憶にある estalloc の block を頭から辿り、生きている量、空きの合計、空きの数、一番大きい空きを出すと、足りないのか割れているのかが分かる。確保に失敗した所は、`write_ci` を上書きして `__fpga_raise_nomemory` のフレームが積まれるのを見る
+- 確かめる test の file を `-r` で読むと root の context で走り、main のプログラムは task で走る。`Task.run` は task の中では何もしないので、比べるプログラムでは `join` を使う
+- container は作業の途中で再起動することがある。長い検査は 1 本ごとに終わりを file に書いておくと、続きから回せる
+
 ## Mac に戻った時にすること (2026-12-22)
 
 main を取り込んだ後に、上から順に:
