@@ -28,6 +28,43 @@ class FpgaV2CoreTest < Minitest::Test
     end
   end
 
+  # 比べるプログラム (fpga/v2/programs) の途中から。まだ無い手順に出会う物は、違う答えを出さずに ERROR で止まること
+  MISSING = %w[basics errno globals_splat].freeze # context の一番下の戻り、task を動かす primitive
+  def test_the_programs_run_like_the_reference
+    FpgaV2::CoreSim.sim_bin
+    FpgaV2::Build.booted(heap_size: FpgaV2::CoreSim::HEAP)
+    files = Queue.new
+    Dir[File.join(FpgaV2::CoreSim::ROOT, "fpga/v2/programs/*.rb")].sort.each { |f| files << f }
+    files.close
+    Dir.mktmpdir do |dir|
+      Array.new(4) do
+        Thread.new do
+          out = []
+          while (f = files.pop)
+            name = File.basename(f, ".rb")
+            out << [name, FpgaV2::CoreSim.check(File.read(f), File.join(dir, name), skip: 30_000, count: 10_000)]
+          end
+          out
+        end
+      end.flat_map(&:value).each do |name, r|
+        MISSING.include?(name) ? assert_match(/ERROR at insn/, r.text, name) : assert(r.ok, "#{name}: #{r.text}")
+      end
+    end
+  end
+
+  # 部品: 乗除は Lean のテストベクトル、stack の窓は乱数の読み書き
+  %w[rite_v2_int rite_v2_window].each do |name|
+    define_method("test_#{name}") do
+      Dir.mktmpdir do |dir|
+        root = FpgaV2::CoreSim::ROOT
+        o, st = Open3.capture2e("verilator", "--binary", "--timing", "-O3", "-Wno-fatal", "--Mdir", dir, "--top-module", "#{name}_tb", "-o", "tb", "#{root}/fpga/rtl/#{name}.sv", "#{root}/fpga/tb/#{name}_tb.sv")
+        assert st.success?, o
+        o, = Open3.capture2e("#{dir}/tb", "+VECTORS=#{root}/fpga/lean/vectors/int64.txt")
+        assert_includes o, "PASS"
+      end
+    end
+  end
+
   # マイクロ命令: 飛び先が全部あり、記憶に収まり、名前の無い命令は罠へ行く
   def test_microcode_assembles
     m = FpgaV2::CoreSim.ucode

@@ -89,6 +89,10 @@ TARGETS = {
   # 命令とデータの cache と PSRAM の口 (設計 doc 2026-12-24 の段 B)
   "rite_mem" => { files: %w[fpga/rtl/rite_mem_port.sv fpga/rtl/rite_icache.sv fpga/rtl/rite_dcache.sv fpga/rtl/rite_mem.sv], top: "rite_mem",
                   budget: { gw5a: { lut: 1300, ff: 400, bsram: 10, depth: DEPTH_100MHZ } } },
+  # v2 のコア (マイクロプログラム式、設計 doc 2026-12-24 core-microarch)。package は rake が先に作る。乗算器は DSP に入る。
+  # 段数は作業のレジスタを FF と mux で作った時の数 (分散 RAM の読みより深く出る)
+  "rite_v2_core" => { files: %w[build/fpga/v2core/rite_v2_ucode_pkg.sv fpga/rtl/rite_v2_int.sv fpga/rtl/rite_v2_window.sv fpga/rtl/rite_v2_fetch.sv fpga/rtl/rite_v2_core.sv], top: "rite_v2_core",
+                      blackbox: %w[rite_v2_mul32], flatten: true, budget: { gw5a: { lut: 10_500, ff: 1600, bsram: 18, depth: 31 } } },
   # mruby のバイトコードを直接実行する回路 (ROM は blackbox)。段数は下の部品 (rite_int) の中を数えない。gw5a の LUT は、
   # rite_core と装置の予算 12,114 (docs/superpowers/plans/2026-12-16-chromatic-rite.md の「資源の予算」) から決めた:
   # C3b の実合成 6,823 (装置込み) に、64bit の Integer の増分 (yosys で約 3,700) を足しても予算に入る所
@@ -112,8 +116,9 @@ DEVICES = %i[gw5a cycloneiv].freeze
     !sv2v.nil? && system("which #{yosys} > /dev/null 2>&1")
   end
 
-  # files の SystemVerilog を合成して数える。params は top の parameter、blackbox は中身を数えない module の名前
-  def run(files:, top:, params: {}, blackbox: [], device: :cycloneiv, timeout: 1200)
+  # files の SystemVerilog を合成して数える。params は top の parameter、blackbox は中身を数えない module の名前。
+  # flatten は、段数を階層を平らにして数える (平らにしないと、下の module の入力から出力までを 1 段と見て、無い輪を数えることがある)
+  def run(files:, top:, params: {}, blackbox: [], flatten: false, device: :cycloneiv, timeout: 1200)
     raise Error, "sv2v and yosys are required (rake fpga:setup)" unless available?
     Dir.mktmpdir("fpga-synth") do |dir|
       v = File.join(dir, "top.v")
@@ -122,7 +127,7 @@ DEVICES = %i[gw5a cycloneiv].freeze
       File.write(v, out)
       read = "read_verilog -sv #{v}; " + blackbox.map { |b| "blackbox #{b}; " }.join +
              params.map { |k, val| "chparam -set #{k} #{val} #{top}; " }.join + "hierarchy -top #{top}; "
-      return run_gowin(dir, read, top, blackbox, timeout) if device == :gw5a
+      return run_gowin(dir, read, top, blackbox, timeout, flatten: flatten) if device == :gw5a
 
       mem_json = File.join(dir, "mem.json")
       yosys!(dir, "#{read}proc; flatten; opt; memory -nomap; opt; write_json #{mem_json}", timeout)
@@ -137,11 +142,11 @@ DEVICES = %i[gw5a cycloneiv].freeze
     end
   end
 
-def run_gowin(dir, read, top, blackbox, timeout)
+def run_gowin(dir, read, top, blackbox, timeout, flatten: false)
   net = File.join(dir, "gowin.json")
   ltp = File.join(dir, "ltp.txt")
   yosys!(dir, "#{read}synth_gowin -top #{top}; write_json #{net}", timeout)
-  yosys!(dir, "#{read}synth -top #{top} -lut 4; tee -o #{ltp} ltp -noff", timeout)
+  yosys!(dir, "#{read}synth #{'-flatten ' if flatten}-top #{top} -lut 4; tee -o #{ltp} ltp -noff", timeout)
   count_gowin(JSON.parse(File.read(net)), top: top, blackbox: blackbox, depth: File.read(ltp)[/length=(\d+)/, 1].to_i)
 end
 

@@ -240,7 +240,7 @@ class Object
   # ROM の Proc (firmware) は C の関数のフレーム (MRB_PROC_CFUNC_P)
   # C: include/mruby/proc.h MRB_PROC_CFUNC_P (D41)
   def __fpga_bt_cfunc_p(pr)
-    pr < __fpga_image(1085) || __fpga_and(__fpga_ld32(pr + 24), 3) > 0 # L:IMG_heap_start L:P_FLAGS PROC_IREP でない
+    pr < __fpga_image(1085) || __fpga_and(__fpga_ld32(pr + 12), 3) > 0 # L:IMG_heap_start L:P_FLAGS PROC_IREP でない
   end
 
   # 記憶の ci の pc (次の命令の番地) から、irep の中の今の命令の位置 (&ci->pc[-1] - irep->iseq)

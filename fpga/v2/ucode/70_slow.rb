@@ -10,19 +10,19 @@ u a: :t0, imm: -L::GC_BLACK, ret: :nz
 u mem: :ld32, a: :yp, imm: L::H_FLAGS
 u dst: :t1, a: :mem
 u op: :bfx, dst: :t0, a: :t1, imm: 3 << 6 | L::H_COLOR_SHIFT
-u op: :andi, a: :t0, imm: L::GC_WHITES, ret: :z
+u op: :and, a: :t0, imm: L::GC_WHITES, ret: :z
 u a: :t0, imm: -L::GC_RED, ret: :z
 u mem: :ld32, **img(:gc_state)
 u a: :mem, imm: -L::MRB_GC_STATE_MARK, jmp: %i[z barrier_gray]
 u mem: :ld32, **img(:gc_generational)
 u a: :mem, jmp: %i[nz barrier_gray]
-u op: :andi, dst: :t2, a: :t2, imm: ~(7 << L::H_COLOR_SHIFT) # 入れ物を今の白に戻す
+u op: :and, dst: :t2, a: :t2, imm: ~(7 << L::H_COLOR_SHIFT) # 入れ物を今の白に戻す
 u mem: :ld32, **img(:gc_current_white_part)
 u op: :shl, dst: :t0, a: :mem, imm: L::H_COLOR_SHIFT
 u op: :or, dst: :t2, a: :t2, b: :t0
 u mem: :st32, a: :t7, imm: L::H_FLAGS, b: :t2, ret: true
 label :barrier_gray                                      # 値を灰色に (GC_GRAY は 0)
-u op: :andi, dst: :t1, a: :t1, imm: ~(7 << L::H_COLOR_SHIFT)
+u op: :and, dst: :t1, a: :t1, imm: ~(7 << L::H_COLOR_SHIFT)
 u mem: :st32, a: :yp, imm: L::H_FLAGS, b: :t1
 u op: :bfx, dst: :t2, a: :yp, imm: 32 << 6
 label :gray_push                                         # t2 を gray stack に
@@ -42,7 +42,7 @@ u mem: :ld32, a: :t7, imm: L::H_FLAGS
 u dst: :t1, a: :mem
 u op: :bfx, dst: :t0, a: :t1, imm: 3 << 6 | L::H_COLOR_SHIFT
 u a: :t0, imm: -L::GC_BLACK, ret: :nz
-u op: :andi, dst: :t1, a: :t1, imm: ~(7 << L::H_COLOR_SHIFT)
+u op: :and, dst: :t1, a: :t1, imm: ~(7 << L::H_COLOR_SHIFT)
 u mem: :st32, a: :t7, imm: L::H_FLAGS, b: :t1
 u dst: :t2, a: :t7, jmp: :gray_push
 
@@ -52,7 +52,7 @@ u val: %i[rdy a1]
 u val: %i[rdx a]
 u a: :yt, imm: -L::TAG_OBJ, jmp: %i[nz op_missing_restore]
 u mem: :ld32, a: :yp, imm: L::H_FLAGS
-u op: :andi, dst: :t0, a: :mem, imm: 0xFF
+u op: :and, dst: :t0, a: :mem, imm: 0xFF
 u a: :t0, imm: -L::TT[:ARRAY], jmp: %i[nz op_missing_restore]
 u mem: :ld32, a: :yp, imm: L::A_LEN
 u dst: :t6, a: :mem                                      # 数
@@ -93,7 +93,7 @@ label :ary_room
 u dst: :t0, imm: 1
 u a: :xt, imm: -L::TAG_OBJ, ret: :nz
 u mem: :ld32, a: :xp, imm: L::H_FLAGS
-u op: :andi, dst: :t1, a: :mem, imm: 0xFF
+u op: :and, dst: :t1, a: :mem, imm: 0xFF
 u a: :t1, imm: -L::TT[:ARRAY], ret: :nz
 u mem: :ld32, a: :xp, imm: L::A_LEN
 u dst: :t3, a: :mem
@@ -143,7 +143,7 @@ u ret: true
 
 # 可視性 (vm.c の L_SENDB_SYM)。self への呼び出しは見ない。演算の命令は、受け手が今の self なら見ない
 label :visibility
-u op: :andi, dst: :t6, a: :link, imm: 3
+u op: :and, dst: :t6, a: :link, imm: 3
 u a: :fcall, imm: -1, jmp: %i[z call_proc]
 u val: %i[rdy self]
 u a: :fcall, imm: -2, jmp: %i[nz vis_look]
@@ -156,7 +156,8 @@ u mem: :ld32, a: :yp, imm: L::H_CLASS
 u dst: :t0, a: :mem, jmp: :vis_kind
 label :vis_imm
 u op: :shl, dst: :t0, a: :yt, imm: 2
-u mem: :ld32, a: :t0, b: :core
+u mem: :ld32, **img(:core_classes)
+u mem: :ld32, a: :t0, b: :mem
 u dst: :t0, a: :mem
 label :vis_kind
 u mem: :ld32, a: :found, imm: L::C_MT
@@ -204,7 +205,7 @@ u mem: :ld32, a: :t0, imm: L::H_FLAGS
 u dst: :t1, a: :mem
 u op: :bfx, a: :t1, imm: 1 << 6 | 30, jmp: %i[z alias_up]
 label :alias_origin
-u op: :andi, dst: :t1, a: :t1, imm: 0xFF
+u op: :and, dst: :t1, a: :t1, imm: 0xFF
 u dst: :t2, a: :t0
 u a: :t1, imm: -L::TT[:MODULE], jmp: %i[z alias_module]
 u a: :t1, imm: -L::TT[:ICLASS], jmp: %i[nz alias_owner]
@@ -215,7 +216,7 @@ u dst: :t3, a: :found
 label :alias_look
 u a: :t3, jmp: %i[z alias_absent]
 u mem: :ld32, a: :t3, imm: L::H_FLAGS
-u op: :andi, dst: :t4, a: :mem, imm: 0xFF
+u op: :and, dst: :t4, a: :mem, imm: 0xFF
 u a: :t4, imm: -L::TT[:ICLASS], jmp: %i[nz alias_next]
 u mem: :ld32, a: :t3, imm: L::H_CLASS
 u op: :sub, a: :mem, b: :t2, jmp: %i[z alias_iclass]
@@ -234,8 +235,7 @@ u op: :or, dst: :link, a: :link, b: :t7, jmp: :call_proc
 
 # ci の深さが MRB_CALL_LEVEL_MAX に届くか (ci_level)。t0 が 0 でなければ深すぎる
 label :level_check
-u mem: :ld32, a: :ctx, imm: L::CTX_CIBASE
-u op: :sub, dst: :t2, a: :ci, b: :mem
+u op: :sub, dst: :t2, a: :ci, b: :cibase
 u op: :shr, dst: :t2, a: :t2, imm: 6
 u mem: :ld32, a: :ctx, imm: L::CTX_FIB
 u dst: :t3, a: :mem, jmp: %i[z level_go]
@@ -255,7 +255,7 @@ label :trap_ret_pc                                        # 次の命令へ進�
 u dst: :fcall
 u dst: :link
 u dst: :cont2
-u dst: :t4, **k(L::CONT_ADVANCE << 32), jmp: :trap_go
+u dst: :t4, imm: L::CONT_ADVANCE, jmp: :trap_go
 
 # attr: 引数の数が違う罠と、回路で扱えない時の罠 (続きは CONT_VALUE)
 label :attr_argnum
@@ -282,7 +282,7 @@ u a: :w, imm: L::VALUE, val: %i[rdy alu], call: :call_above
 u a: :w, imm: 16, val: %i[wrx alu]
 u a: :w, imm: 32, b: :t5, val: %i[wrt alu sym]
 u dst: :fcall
-u dst: :t4, **k(L::CONT_VALUE << 32)
+u dst: :t4, imm: L::CONT_VALUE
 u a: :n, jmp: %i[nz attr_trap_set]
 u dst: :n, imm: 2
 u dst: :t0, imm: trap_no(:__fpga_op_ivget), jmp: :trap_go
@@ -298,8 +298,7 @@ u op: :shr, dst: :t2, a: :t2, imm: 4
 u dst: :t2, a: :t2, b: :t1, imm: L::STACK_RESERVE
 u a: :w, imm: 16, b: :ctx, val: %i[wrt alu int]
 u a: :w, imm: 32, b: :t2, val: %i[wrt alu int]
-u mem: :ld32, a: :ctx, imm: L::CTX_CIBASE
-u op: :sub, dst: :t2, a: :ci, b: :mem
+u op: :sub, dst: :t2, a: :ci, b: :cibase
 u op: :shr, dst: :t2, a: :t2, imm: 6
 u dst: :t2, a: :t2, imm: 1 + L::CI_RESERVE
 u a: :w, imm: 48, b: :t2, val: %i[wrt alu int]
@@ -311,8 +310,9 @@ u dst: :w, a: :base, b: :t2, call: :extend_args
 u op: :shl, dst: :link, a: :fcall, imm: 32
 u dst: :cont2
 u dst: :fcall
-u dst: :ret_pc, a: :iseq
-u dst: :t4, **k(L::CONT_ENTER << 32), jmp: :trap_go
+u mem: :ld32, a: :irep, imm: L::I_ISEQ
+u dst: :ret_pc, a: :mem
+u dst: :t4, imm: L::CONT_ENTER, jmp: :trap_go
 label :window_extend                                      # primitive の引数の配列のため (args_check): 伸ばしてからこの命令をやり直す
 u dst: :t5, a: :t2
 u dst: :t1, call: :trap_window                            # t2 は nregs + 1
@@ -321,9 +321,9 @@ u dst: :ret_pc, a: :pc0, jmp: :trap_ret_pc
 label :splat_extend                                       # SEND の配列のため: 続きは CONT_BLKSEND
 u dst: :t7, a: :n                                         # 配列の長さ
 u op: :shl, dst: :t6, a: :t5, imm: 24
-u op: :ori, dst: :n, a: :t6, imm: 15
+u op: :or, dst: :n, a: :t6, imm: 15
 u op: :sub, dst: :t0, a: :w, b: :base, call: :cont_words
 u op: :shr, dst: :t3, a: :link, imm: 32                   # a
 u dst: :t1, a: :t3, b: :t5, imm: 3, call: :trap_window
 u dst: :t1, a: :t3, b: :t7, imm: 4, call: :extend_args
-u dst: :t4, **k(L::CONT_BLKSEND << 32), jmp: :trap_go
+u dst: :t4, imm: L::CONT_BLKSEND, jmp: :trap_go

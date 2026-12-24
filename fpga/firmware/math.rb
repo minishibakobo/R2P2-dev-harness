@@ -12,7 +12,7 @@ class Object
   def __fpga_libm_tab(sym, i)
     pr = __fpga_and(__fpga_search(__fpga_image(5), __fpga_addr(sym)), -4) # L:IMG_object_class 可視性の bit を除く
     ir = __fpga_ld32(pr + 8) # L:P_BODY
-    a = __fpga_lo(__fpga_ldv(__fpga_ld32(ir + 12) + i * 16)) # L:I_POOL L:VALUE
+    a = __fpga_lo(__fpga_ldv(__fpga_ld32(ir + 20) + i * 16)) # L:I_POOL L:VALUE
     __fpga_or(__fpga_shl(__fpga_ld32(a), 32), __fpga_ld32(a + 4))
   end
 

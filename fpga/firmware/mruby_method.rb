@@ -163,12 +163,12 @@ class Object
       end
     end
     __fpga_method_str_concat(str, name)
-    if __fpga_tag(proc) > 0 && __fpga_and(__fpga_ld32(__fpga_addr(proc) + 24), 8192) > 0 # L:TAG_NIL L:P_FLAGS L:PROC_ALIAS
+    if __fpga_tag(proc) > 0 && __fpga_and(__fpga_ld32(__fpga_addr(proc) + 12), 8192) > 0 # L:TAG_NIL L:P_FLAGS L:PROC_ALIAS
       p = __fpga_addr(proc)
       mid = 0
-      while __fpga_and(__fpga_ld32(p + 24), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS
+      while __fpga_and(__fpga_ld32(p + 12), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS
         mid = __fpga_ld32(p + 8) # L:P_BODY body.mid
-        p = __fpga_ld32(p + 12) # L:P_UPPER
+        p = __fpga_ld32(p + 24) # L:P_UPPER
       end
       __fpga_str_cat_str(str, "(")
       __fpga_str_cat_str(str, __fpga_sym_str(mid))
@@ -248,8 +248,8 @@ class Object
       p = __fpga_slot(__fpga_image(8), 16) # L:IMG_proc_class L:TT_PROC
       __fpga_proc_copy(p, __fpga_addr(proc))
       # a method made from an alias runs under the class it is defined in
-      __fpga_st32(p + 20, 0) if __fpga_and(__fpga_ld32(p + 24), 8192) > 0 # L:P_TCLASS L:P_FLAGS L:PROC_ALIAS
-      __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 256)) # L:P_FLAGS L:PROC_STRICT
+      __fpga_st32(p + 20, 0) if __fpga_and(__fpga_ld32(p + 12), 8192) > 0 # L:P_TCLASS L:P_FLAGS L:PROC_ALIAS
+      __fpga_st32(p + 12, __fpga_or(__fpga_ld32(p + 12), 256)) # L:P_FLAGS L:PROC_STRICT
     end
     __fpga_mod_define_method_scoped(c, mid, p, vis)
   end

@@ -245,10 +245,10 @@ module FpgaV2
     # RProc (proc.h): irep の番地か primitive の番号、上の Proc、env、target_class、flags
     # C: include/mruby/proc.h RProc (D15)
     P_BODY   = 8
-    P_UPPER  = 12
+    P_UPPER  = 24
     P_ENV    = 16
     P_TCLASS = 20
-    P_FLAGS  = 24
+    P_FLAGS  = 12
     PROC_IREP = 0 # flags の下位 2bit: 本体の種類
     PROC_PRIM = 1
     PROC_IVGET = 2 # attr_reader (本体はシンボル @x)
@@ -373,9 +373,9 @@ module FpgaV2
     I_NREGS   = 2
     I_ILEN    = 4  # iseq のバイト数
     I_ISEQ    = 8  # iseq の番地 (.mrb の中を指す)
-    I_POOL    = 12 # pool (VALUE の並び。文字列は RString ではなく {長さ, 番地} の印を持つ、下の POOL_STR)
+    I_POOL    = 20 # pool (VALUE の並び。文字列は RString ではなく {長さ, 番地} の印を持つ、下の POOL_STR)
     I_PLEN    = 16
-    I_SYMS    = 20 # シンボルの番号 (u32) の並び
+    I_SYMS    = 12 # シンボルの番号 (u32) の並び
     I_SLEN    = 24
     I_REPS    = 28 # 子 irep の番地 (u32) の並び
     I_RLEN    = 32

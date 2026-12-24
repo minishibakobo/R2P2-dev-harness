@@ -2590,7 +2590,7 @@ class Object
   def __fpga_succ_alnum_run(cp)
     return [0, 0] if cp < 128
     pr = __fpga_and(__fpga_search(__fpga_image(5), __fpga_addr(:__fpga_str_alnum_data)), -4) # L:IMG_object_class
-    v = __fpga_ldv(__fpga_ld32(__fpga_ld32(pr + 8) + 12)) # L:P_BODY L:I_POOL
+    v = __fpga_ldv(__fpga_ld32(__fpga_ld32(pr + 8) + 20)) # L:P_BODY L:I_POOL
     tab = __fpga_lo(v)
     lo = 0
     hi = __fpga_hi(v) / 4

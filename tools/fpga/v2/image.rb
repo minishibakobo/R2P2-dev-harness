@@ -429,7 +429,7 @@ end
         w32(syms + k * WORD, intern(@mem.byteslice(p + 2, len)))
         p += 2 + len + 1
       end
-      ir = alloc(IREP, 4)
+      ir = alloc(IREP, 8)
       w16(ir + I_NLOCALS, nlocals)
       w16(ir + I_NREGS, nregs)
       w32(ir + I_ILEN, ilen)
@@ -477,7 +477,7 @@ end
     def build_proc_call
       code = alloc(4, 4)
       @mem.setbyte(code, Ops::NAMES.index("CALL"))
-      ir = alloc(IREP, 4)
+      ir = alloc(IREP, 8)
       w16(ir + I_NLOCALS, 0)
       w16(ir + I_NREGS, 2)
       w32(ir + I_ILEN, 1)

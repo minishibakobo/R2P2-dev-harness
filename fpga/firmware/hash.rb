@@ -1041,7 +1041,7 @@ class Object
   # C: src/hash.c hash_set_default_proc
   def __fpga_hash_set_default_proc(hash, proc)
     p = __fpga_addr(proc)
-    if __fpga_and(__fpga_ld32(p + 24), 256) > 0 # L:P_FLAGS L:PROC_STRICT
+    if __fpga_and(__fpga_ld32(p + 12), 256) > 0 # L:P_FLAGS L:PROC_STRICT
       n = __fpga_proc_arity(p)
       unless n == 2 || (n < 0 && n >= -3)
         n = 0 - n - 1 if n < 0

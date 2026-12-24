@@ -398,7 +398,7 @@ class Object
   # C: src/vm.c UNWIND_ENSURE
   def __fpga_ci_catch(ci, filter)
     pr = __fpga_ld32(ci + 8) # L:CI_PROC
-    return 0 if pr == 0 || __fpga_and(__fpga_ld32(pr + 24), 3) > 0 # L:P_FLAGS MRB_PROC_CFUNC_P (primitive と attr)
+    return 0 if pr == 0 || __fpga_and(__fpga_ld32(pr + 12), 3) > 0 # L:P_FLAGS MRB_PROC_CFUNC_P (primitive と attr)
     ir = __fpga_ld32(pr + 8) # L:P_BODY
     return 0 if __fpga_ld32(ir + 40) < 1 # L:I_CLEN
     __fpga_catch_find(ir, __fpga_ld32(ci + 20) - __fpga_ld32(ir + 8), filter) # L:CI_PC L:I_ISEQ
@@ -563,10 +563,10 @@ class Object
   def __fpga_op_BREAK(a, b, c)
     ci = __fpga_ci
     pr = __fpga_ld32(ci + 8) # L:CI_PROC
-    f = __fpga_ld32(pr + 24) # L:P_FLAGS
+    f = __fpga_ld32(pr + 12) # L:P_FLAGS
     return __fpga_op_return(__fpga_reg(a)) if __fpga_and(f, 256) > 0 # L:PROC_STRICT L_OP_RETURN_BODY
     if __fpga_and(f, 512) == 0 && __fpga_and(f, 1024) > 0 && __fpga_ld32(__fpga_ld32(pr + 16) + 12) == __fpga_image(0) # L:PROC_ORPHAN L:PROC_ENVSET L:P_ENV L:E_CXT L:IMG_c
-      dst = __fpga_ld32(pr + 12) # L:P_UPPER
+      dst = __fpga_ld32(pr + 24) # L:P_UPPER
       k = ci
       base = __fpga_cibase
       while k > base
@@ -583,13 +583,13 @@ class Object
     ci = __fpga_ci
     env = __fpga_ld32(ci + 24) # L:CI_U
     dst = __fpga_ld32(ci + 8) # L:CI_PROC
-    while __fpga_ld32(dst + 12) > 0 # L:P_UPPER top_proc
-      break if __fpga_and(__fpga_ld32(dst + 24), 2048 + 256) > 0 # L:P_FLAGS L:PROC_SCOPE L:PROC_STRICT
+    while __fpga_ld32(dst + 24) > 0 # L:P_UPPER top_proc
+      break if __fpga_and(__fpga_ld32(dst + 12), 2048 + 256) > 0 # L:P_FLAGS L:PROC_SCOPE L:PROC_STRICT
       env = __fpga_ld32(dst + 16) # L:P_ENV
-      dst = __fpga_ld32(dst + 12) # L:P_UPPER
+      dst = __fpga_ld32(dst + 24) # L:P_UPPER
     end
     # A lambda or a block installed by define_method is where the return lands, and the frame it runs in is the one that holds env
-    if __fpga_and(__fpga_ld32(dst + 24), 1024) == 0 || __fpga_and(__fpga_ld32(dst + 24), 2048 + 256) > 0 || # L:P_FLAGS L:PROC_ENVSET L:PROC_SCOPE L:PROC_STRICT
+    if __fpga_and(__fpga_ld32(dst + 12), 1024) == 0 || __fpga_and(__fpga_ld32(dst + 12), 2048 + 256) > 0 || # L:P_FLAGS L:PROC_ENVSET L:PROC_SCOPE L:PROC_STRICT
        __fpga_ld32(__fpga_ld32(dst + 16) + 12) == __fpga_image(0) # L:P_ENV L:E_CXT L:IMG_c
       k = ci
       base = __fpga_cibase

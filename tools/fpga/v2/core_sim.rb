@@ -9,7 +9,7 @@ module FpgaV2
   module CoreSim
     ROOT = File.expand_path("../../..", __dir__)
     BUILD = File.join(ROOT, "build/fpga/v2core")
-    RTL = %w[rite_int_pkg rite_int rite_v2_fetch rite_v2_core].map { |n| "fpga/rtl/#{n}.sv" }.freeze
+    RTL = %w[rite_v2_int rite_v2_window rite_v2_fetch rite_v2_core].map { |n| "fpga/rtl/#{n}.sv" }.freeze
     TB = "fpga/tb/rite_v2_core_tb.sv"
     HEAP = 5 * 1024 * 1024 # 板の 8 MB に収まる pool
     POOL_PHYS = 2 << 20
@@ -20,14 +20,20 @@ module FpgaV2
 
     def ucode = @ucode ||= Ucode.build
 
-    def sim_bin
+    # マイクロ命令の記憶の中身と package を置く (変わった時だけ)
+    def write_ucode
       pkg = File.join(BUILD, "rite_v2_ucode_pkg.sv")
       hex = File.join(BUILD, "ucode.hex")
-      out = File.join(BUILD, "verilator/rite_v2_core_tb")
       FileUtils.mkdir_p BUILD
       File.write(hex, ucode.hex) unless File.file?(hex) && File.read(hex) == ucode.hex
       text = ucode.package(Image::PRIMS)
       File.write(pkg, text) unless File.file?(pkg) && File.read(pkg) == text
+      [pkg, hex]
+    end
+
+    def sim_bin
+      pkg, hex = write_ucode
+      out = File.join(BUILD, "verilator/rite_v2_core_tb")
       srcs = [pkg, *RTL.map { |f| File.join(ROOT, f) }, File.join(ROOT, TB)]
       return out if File.file?(out) && srcs.all? { |s| File.mtime(s) <= File.mtime(out) }
 

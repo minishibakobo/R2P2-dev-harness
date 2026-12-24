@@ -85,7 +85,7 @@ class Object
     __fpga_st32(e + 8, stack) # L:E_STACK
     __fpga_st32(e + 4, __fpga_or(__fpga_ld32(e + 4), 4096)) # L:H_FLAGS MRB_ENV_SET_LEN(e, 1) (長さは語の bit 12 から)
     __fpga_st32(p + 16, e) # L:P_ENV
-    __fpga_st32(p + 24, __fpga_or(__fpga_ld32(p + 24), 1024)) # L:P_FLAGS L:PROC_ENVSET
+    __fpga_st32(p + 12, __fpga_or(__fpga_ld32(p + 12), 1024)) # L:P_FLAGS L:PROC_ENVSET
     __fpga_field_write_barrier(p, e)
     __fpga_obj(p)
   end

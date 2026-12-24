@@ -336,7 +336,7 @@ class Fiber
     __fpga_str_cat_str(s, __fpga_ptr_to_str(__fpga_addr(self)))
     unless status == 5 # L:FIBER_TERMINATED
       p = __fpga_ld32(__fpga_ld32(c + 16) + 8) # L:CTX_CIBASE L:CI_PROC
-      unless __fpga_bt_cfunc_p(p) || __fpga_and(__fpga_ld32(p + 24), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS
+      unless __fpga_bt_cfunc_p(p) || __fpga_and(__fpga_ld32(p + 12), 8192) > 0 # L:P_FLAGS L:PROC_ALIAS
         loc = __fpga_debug_file_line(__fpga_ld32(p + 8), 0) # L:P_BODY mrb_debug_get_position
         unless __fpga_tag(loc) == 0 # L:TAG_NIL
           __fpga_str_cat_str(s, " ")

@@ -360,9 +360,9 @@ class Object
     p = __fpga_ld32(ci + 8) # L:CI_PROC
     e = 0
     while p > 0
-      break if __fpga_and(__fpga_ld32(p + 24), 2048) > 0 # L:P_FLAGS L:PROC_SCOPE
+      break if __fpga_and(__fpga_ld32(p + 12), 2048) > 0 # L:P_FLAGS L:PROC_SCOPE
       e = __fpga_proc_env(p)
-      p = __fpga_ld32(p + 12) # L:P_UPPER
+      p = __fpga_ld32(p + 24) # L:P_UPPER
     end
     return false if p == 0
     if e > 0

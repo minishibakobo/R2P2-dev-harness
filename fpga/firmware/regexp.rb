@@ -3213,7 +3213,7 @@ class Object
     end
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI
     p = __fpga_proc_new(__fpga_ld32(e + 8), __fpga_ci_tclass(ci), 256) # L:P_BODY L:PROC_STRICT mrb_proc_new と MRB_PROC_STRICT
-    __fpga_st32(p + 12, __fpga_ld32(ci + 8)) # L:P_UPPER L:CI_PROC p->upper = ci->proc
+    __fpga_st32(p + 24, __fpga_ld32(ci + 8)) # L:P_UPPER L:CI_PROC p->upper = ci->proc
     __fpga_exec_irep(self_, __fpga_obj(p), args, blk)
   end
 

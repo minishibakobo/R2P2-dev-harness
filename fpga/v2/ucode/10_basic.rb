@@ -1,48 +1,81 @@
 # 始まりと、レジスタだけで終わる命令
 #
-# レジスタの約束: base 今のフレームの R[0] の番地、ci、proc、irep、iseq (今のフレーム)、ctx と stbase / stend / ciend (今の context)、
-# ai (今の活性化の arena の位置)、heap (像の終わり)、core (組み込みのクラスの表)、traps (罠の表)。
+# レジスタの約束: base 今のフレームの R[0] の番地、ci、proc、irep、syms (今のフレーム)、ctx と stbase / stlim / cilim / cibase / cifast (今の context)、
+# ai (今の活性化の arena の位置)、heap (像の終わり)。
 # t0〜t7 と w (呼び出しの窓の番地)、sym、n (引数の数と CALL_KW)、ret_pc、dst、found、fcall、link は手順の間だけ
 
 # 起動: 今の context の一番上の ci から続ける (番地 0)
 label :start
-u mem: :ld32, a: :z, **img(:heap_start)
-u dst: :heap, a: :mem, mem: :none
-u mem: :ld32, a: :z, **img(:core_classes)
-u dst: :core, a: :mem
-u mem: :ld32, **img(:hw_traps)
-u dst: :traps, a: :mem
-u mem: :ld32, a: :z, **img(:c)
+u mem: :ld32, **img(:heap_start)
+u dst: :heap, a: :mem
+u call: :prim_table
+u mem: :ld32, **img(:c)
 u dst: :ctx, a: :mem
 u call: :load_ctx
 u mem: :ld32, a: :ctx, imm: L::CTX_CI
 u dst: :ci, a: :mem
 u call: :load_frame
-u mem: :ld32, a: :ci, imm: L::CI_PC
+u mem: :ldc32, imm: L::CI_PC
 u a: :mem, unit: :setpc
 u done: true
 
-# context の境
+# 名前 → primitive の番号の表 (回路の中) を、像の表 prims (mtable) から作る
+label :prim_table
+u mem: :ld32, **img(:prims)
+u dst: :t0, a: :mem
+u mem: :ld32, a: :t0, imm: L::MT_CAPA
+u dst: :t1, a: :mem
+u mem: :ld32, a: :t0, imm: L::MT_ROWS
+u dst: :t0, a: :mem
+label :prim_row
+u mem: :ld32, a: :t0
+u dst: :t2, a: :mem
+u mem: :ld32, a: :t0, imm: 4
+u dst: :t3, a: :mem
+u op: :sub, a: :t2, **k(L::MT_EMPTY), jmp: %i[z prim_next]
+u a: :t2, b: :t3, unit: :pt_fill
+label :prim_next
+u dst: :t0, a: :t0, imm: L::MT_ENTRY
+u dst: :t1, a: :t1, imm: -1, jmp: %i[nz prim_row]
+u ret: true
+
+# context の境。stlim と cilim は、呼び出しの余り (STACK_RESERVE、CI_RESERVE) を引いた物で、stlim は速い道のためにさらに 16 個引く。
+# cifast は、ci がこれより下なら、積んでも cilim にも深さの上限 (MRB_CALL_LEVEL_MAX) にも届かない所
 label :load_ctx
+u unit: :flush
 u mem: :ld32, a: :ctx, imm: L::CTX_STBASE
 u dst: :stbase, a: :mem
 u mem: :ld32, a: :ctx, imm: L::CTX_STEND
-u dst: :stend, a: :mem
+u dst: :stlim, a: :mem
+u op: :sub, a: :stlim, b: :stbase, unit: :wsize
+u op: :sub, dst: :stlim, a: :stlim, **k((L::STACK_RESERVE + 16) * L::VALUE)
 u mem: :ld32, a: :ctx, imm: L::CTX_CIEND
-u dst: :ciend, a: :mem, ret: true
+u dst: :cilim, a: :mem
+u op: :sub, dst: :cilim, a: :cilim, **k((L::CI_RESERVE + 1) * L::CI_SIZE)
+u mem: :ld32, a: :ctx, imm: L::CTX_CIBASE
+u dst: :cibase, a: :mem
+u dst: :cifast, a: :cibase, **k((L::MRB_CALL_LEVEL_MAX - 1) * L::CI_SIZE)
+u mem: :ld32, a: :ctx, imm: L::CTX_FIB
+u dst: :t3, a: :mem, jmp: %i[z ctx_fast]
+u mem: :ld32, a: :t3, imm: L::H_FLAGS
+u op: :bfx, a: :mem, imm: 1 << 6 | 12, jmp: %i[nz ctx_fast] # FIBER_BORROWED
+u mem: :ld32, a: :ctx, imm: L::FIBER_CTX_BASE_LEVEL
+u op: :shl, dst: :t3, a: :mem, imm: 6
+u op: :sub, dst: :cifast, a: :cifast, b: :t3
+label :ctx_fast
+u op: :sub, a: :cilim, b: :cifast, ret: :geu
+u dst: :cifast, a: :cilim, ret: true
 
-# ci のフレームの proc、irep、iseq、base (Ci.new)
+# ci のフレームの proc、irep、syms、base (Ci.new)
 label :load_frame
-u mem: :ld32, a: :ci, imm: L::CI_STACK
-u dst: :base, a: :mem
-u mem: :ld32, a: :ci, imm: L::CI_PROC
+u mem: :ldc, imm: L::CI_STACK
+u dst: :base, a: :memh, mem: :ldc32, imm: L::CI_PROC
 u dst: :proc, a: :mem
 label :load_irep # proc は済み
 u mem: :ld32, a: :proc, imm: L::P_BODY
-u dst: :irep, a: :mem
-u op: :sub, a: :irep, b: :heap, unit: :setfw
-u mem: :ld32, a: :irep, imm: L::I_ISEQ
-u dst: :iseq, a: :mem, ret: true
+u dst: :irep, a: :mem, unit: :setfw
+u mem: :ld32, a: :irep, imm: L::I_SYMS
+u dst: :syms, a: :mem, ret: true
 
 label :NOP
 u done: true
@@ -73,8 +106,7 @@ u val: %i[wrt a true], done: true
 label :LOADFALSE
 u val: %i[wrt a false], done: true
 label :LOADSYM
-u mem: :ld32, a: :irep, imm: L::I_SYMS
-u mem: :ld32, a: :mem, b: :b4
+u mem: :ld32, a: :syms, b: :b4
 u a: :mem, val: %i[wrt a sym], done: true
 
 # pool: UNDEF の印は文字列 (nil) か、64bit に収まらない数 (罠)
@@ -91,24 +123,24 @@ u unit: :err, jmp: :loadl_big
 
 # --- 飛ぶ命令。Ruby のフレームでは、飛んだ先で task の切り替えを見る
 label :JMP
-u a: :pcn, b: :sa, unit: :setpc, jmp: %i[nfw jumped]
+u a: :pcn, b: :sa, unit: :setpc, jmp: %i[look jumped]
 u done: true
 { JMPIF: :xfalsy, JMPNOT: :xtruthy, JMPNIL: :xnnil }.each do |name, stay|
   label name
   u val: %i[rdx a]
   u a: :pcn, b: :sb, unit: :setpc, jmpq: [stay, :stay]
-  u jmp: %i[nfw jumped]
+  u jmp: %i[look jumped]
   u done: true
 end
 label :stay
 u done: true
-# RETURN_IF_TASK_STOPPED (task_check): mrb->task.switching か、context が STOPPED
+# RETURN_IF_TASK_STOPPED (task_check): mrb->task.switching か、context が STOPPED。どちらも 0 と見たら、次に書かれるまで見ない (calm)
 label :jumped
 u mem: :ld32, **img(:task_switching)
 u a: :mem, jmp: %i[nz task_maybe]
 u mem: :ld32, a: :ctx, imm: L::CTX_STATUS
 u a: :mem, imm: -L::TASK_STOPPED, jmp: %i[z task_maybe]
-u done: true
+u unit: :calm, done: true
 
 # --- 整数の演算。整数同士でないか、再定義されたか、桁があふれたら遅い道
 label :ADD
@@ -124,12 +156,12 @@ u op: :sub, a: :xp, b: :yp, val: %i[wrt a int], jmpd: %i[badadd SUB_slow]
   u val: %i[rdx a]
   u op: op, a: :xp, b: imm, val: %i[wrt a int], jmpd: [:xbadadd, :"#{name}_slow"]
 end
-{ MUL: 2, DIV: 3 }.each do |name, op| # rite_int の I_MUL、I_DIV
+{ MUL: 0, DIV: 1 }.each do |name, op| # rite_v2_int の op
   label name
   u val: %i[rdx a]
   u val: %i[rdy a1]
   u jmp: [:badint, :"#{name}_slow"]
-  u a: :xp, b: :yp, imm: op, unit: :int
+  u imm: op, unit: :int
   u jmp: [:int_err, :"#{name}_over"]
   u a: :int_q, val: %i[wrt a int], done: true
 end
