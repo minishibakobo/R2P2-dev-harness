@@ -23,7 +23,8 @@ module FpgaRiteImage
     %w[AND &], %w[OR |], %w[RSHIFT >>], %w[EQQ ===], %w[NOT !], %w[READ read],
     %w[LCD LCD], %w[PUT put],
     %w[PSG PSG], %w[DRIVER Driver], %w[HASH Hash], %w[DRUM_CHANNEL DRUM_CHANNEL], %w[CHIP_CLOCK CHIP_CLOCK],
-    %w[SAMPLE_RATE SAMPLE_RATE], %w[SELECT_PWM select_pwm], %w[SEND_REG send_reg], %w[MUTE mute], %w[NIL_P nil?]
+    %w[SAMPLE_RATE SAMPLE_RATE], %w[SELECT_PWM select_pwm], %w[SEND_REG send_reg], %w[MUTE mute], %w[NIL_P nil?],
+    %w[MOD %], %w[XOR ^], %w[REV ~], %w[LSHIFT <<], %w[NEQ !=]
   ].freeze
 
   # [SV の名前, superclass, mtc (メソッドの表を持つクラス、nil は自分), 特異クラス, 外側, 種類, 名前の sym (SV の名前)]
@@ -76,7 +77,12 @@ module FpgaRiteImage
     ["F_SEND_REG",     "picoruby-psg src/mruby/psg.c mrb_driver_send_reg"],
     ["F_MUTE",         "picoruby-psg src/mruby/psg.c mrb_driver_mute"],
     ["F_NIL_P_FALSE",  "kernel.c mrb_false (Kernel#nil?)"],
-    ["F_NIL_P_TRUE",   "object.c mrb_true (NilClass#nil?)"]
+    ["F_NIL_P_TRUE",   "object.c mrb_true (NilClass#nil?)"],
+    ["F_MOD",          "numeric.c int_mod"],
+    ["F_XOR",          "numeric.c int_xor"],
+    ["F_REV",          "numeric.c int_rev (Integer#~)"],
+    ["F_LSHIFT",       "numeric.c int_lshift"],
+    ["F_NEQ",          "class.c neq_proc (BasicObject#!=、mruby では EQ と ! のバイトコード)"]
   ].freeze
 
   # [クラス, 名前, 関数, private]
@@ -84,6 +90,7 @@ module FpgaRiteImage
     ["CLASS",   "NEW",             "F_NEW",         false],
     ["BASIC",   "INITIALIZE",      "F_DO_NOTHING",  true],
     ["BASIC",   "NOT",             "F_NOT",         false],
+    ["BASIC",   "NEQ",             "F_NEQ",         false],
     ["MODULE",  "MODULE_FUNCTION", "F_MODFUNC",     false],
     ["MODULE",  "ATTR_READER",     "F_ATTR_READER", false],
     ["KERNEL",  "EQQ",             "F_EQQ",         false],
@@ -91,6 +98,10 @@ module FpgaRiteImage
     ["INTEGER", "AND",             "F_AND",         false],
     ["INTEGER", "OR",              "F_OR",          false],
     ["INTEGER", "RSHIFT",          "F_RSHIFT",      false],
+    ["INTEGER", "LSHIFT",          "F_LSHIFT",      false],
+    ["INTEGER", "XOR",             "F_XOR",         false],
+    ["INTEGER", "REV",             "F_REV",         false],
+    ["INTEGER", "MOD",             "F_MOD",         false],
     ["GPIO",    "UINIT",           "F_UINIT",       false],
     ["GPIO",    "WRITE",           "F_WRITE",       false],
     ["GPIO",    "READ",            "F_READ",        false],

@@ -44,6 +44,11 @@ package rite_image_pkg;
   localparam logic [SW-1:0] N_SEND_REG = SW'(35);  // send_reg
   localparam logic [SW-1:0] N_MUTE = SW'(36);  // mute
   localparam logic [SW-1:0] N_NIL_P = SW'(37);  // nil?
+  localparam logic [SW-1:0] N_MOD = SW'(38);  // %
+  localparam logic [SW-1:0] N_XOR = SW'(39);  // ^
+  localparam logic [SW-1:0] N_REV = SW'(40);  // ~
+  localparam logic [SW-1:0] N_LSHIFT = SW'(41);  // <<
+  localparam logic [SW-1:0] N_NEQ = SW'(42);  // !=
   // クラス (0 は無い)
   localparam logic [CW-1:0] C_BASIC = CW'(1);
   localparam logic [CW-1:0] C_OBJECT = CW'(2);
@@ -89,5 +94,10 @@ package rite_image_pkg;
   localparam logic [FW-1:0] F_MUTE = FW'(17);  // picoruby-psg src/mruby/psg.c mrb_driver_mute
   localparam logic [FW-1:0] F_NIL_P_FALSE = FW'(18);  // kernel.c mrb_false (Kernel#nil?)
   localparam logic [FW-1:0] F_NIL_P_TRUE = FW'(19);  // object.c mrb_true (NilClass#nil?)
+  localparam logic [FW-1:0] F_MOD = FW'(20);  // numeric.c int_mod
+  localparam logic [FW-1:0] F_XOR = FW'(21);  // numeric.c int_xor
+  localparam logic [FW-1:0] F_REV = FW'(22);  // numeric.c int_rev (Integer#~)
+  localparam logic [FW-1:0] F_LSHIFT = FW'(23);  // numeric.c int_lshift
+  localparam logic [FW-1:0] F_NEQ = FW'(24);  // class.c neq_proc (BasicObject#!=、mruby では EQ と ! のバイトコード)
 endpackage
 /* verilator lint_on UNUSEDPARAM */

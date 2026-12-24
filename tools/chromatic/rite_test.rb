@@ -67,7 +67,7 @@ class ChromaticRiteTest < Minitest::Test
       ChromaticRite.apply!(tree(d), rom_hex: ROM)
       paths = read(d, "evt1_x2.gprj").scan(/<File path="([^"]+)"/).flatten
       rite = paths.grep(%r{\Asrc/rite/})
-      assert_equal %w[rite_image_pkg.sv rite_mmio_pkg.sv rite_ram.sv rite_rom.sv rite_core.sv rite_mmio.sv chromatic_rite_video.sv chromatic_rite_psg.sv chromatic_rite_emu.sv rom.hex font8x16.hex], rite.map { |p| File.basename(p) }
+      assert_equal %w[rite_image_pkg.sv rite_mmio_pkg.sv rite_int_pkg.sv rite_ram.sv rite_rom.sv rite_int.sv rite_core.sv rite_mmio.sv chromatic_rite_video.sv chromatic_rite_psg.sv chromatic_rite_emu.sv rom.hex font8x16.hex], rite.map { |p| File.basename(p) }
       assert_operator paths.index(rite.last), :<, paths.index("src/top.v")
       rite.each { |p| assert File.file?(File.join(d, p)), p }
     end

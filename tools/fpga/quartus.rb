@@ -30,7 +30,7 @@ module FpgaQuartus
   end
 
   # rite_core の top が使う RTL だけ (v1 の mrb_* は入れない)
-  RITE_SOURCES = %w[rite_image_pkg.sv rite_mmio_pkg.sv rite_rom.sv rite_ram.sv rite_core.sv rite_mmio.sv boards/peridot_air_rite_top.sv].freeze
+  RITE_SOURCES = %w[rite_image_pkg.sv rite_mmio_pkg.sv rite_int_pkg.sv rite_rom.sv rite_ram.sv rite_int.sv rite_core.sv rite_mmio.sv boards/peridot_air_rite_top.sv].freeze
 
   def rite_sources
     RITE_SOURCES.map { |n| File.join(RTL_DIR, n) }
