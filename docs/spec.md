@@ -652,6 +652,11 @@ mruby のバイトコード (`.mrb`、RITE0400) を、ソフト VM ではなく�
 乖離は [fpga-divergence.md](fpga-divergence.md) にまとめた (正しさの基準、命令、実行時のモデル、gem とプレリュード、資源)。
 作りはその表を正本に計画し直した: [v2 の計画](superpowers/plans/2026-09-27-fpga-v2.md)、[v2 の設計](superpowers/specs/2026-09-27-fpga-v2-core-design.md)
 (速い道は回路、残りは mruby ソースコードの firmware、mrblib はそのまま、100 MHz をねらう)。
+**参照 v2 は native でも走る。** `tools/fpga/v2/ref.rb` は 1 つのソースで、CRuby がそのまま走らせることも、Spinel (matz の AOT compiler) で native にすることもできる。
+`vendor/spinel` があれば `Ref#run` と `Ref#boot` が自動で native の process に任せ (`ref_native.rb`、program は `build/fpga/v2ref/`)、無ければそう知らせて CRuby で走る。結果は同じで、速さが 25〜35 倍違う。
+test が `Ref` の method を差し替えた時も CRuby で走る。Spinel は Linux (gcc) で確かめ、macOS では確かめていない。
+`ref.rb` を変える時の書き方の決まり (型を混ぜない、`send` を使わない、64bit を越えない) と記録は [高速化の計画](superpowers/plans/2026-12-23-fpga-v2-ref-speed.md)。
+
 **完成形** (mruby ネイティブのマイコンボード: R2P2 と同じ使い方、代表の動作の Lチカ、完成の条件 M1〜M5) は [v2 の計画の §1〜§5](superpowers/plans/2026-09-27-fpga-v2.md)、
 mruby との違いの一覧は [乖離表](fpga-v2-deviations.md)、accept の合否とテストの範囲の測り方 (先行事例ごと) は [accept の方法](fpga-v2-accept-method.md)。以下は v1 の記述で、v1 のコードを消す時に消す。
 
@@ -666,8 +671,8 @@ fpga/corpus/*.rb --mrbc--> .mrb --mrb2rom.rb (PicoRuby)--> ROM (48bit/命令, $r
 
 | タスク | 意味 |
 |---|---|
-| `rake fpga:setup` | 足りないシミュレータを入れる。macOS は `brew install verilator icarus-verilog surfer`、Linux は `apt-get install -y verilator iverilog` (root でなければ sudo) |
-| `rake fpga:doctor` | verilator / iverilog / vvp / surfer の有無と版。必須が欠けていれば落ちる |
+| `rake fpga:setup` | 足りないシミュレータを入れる。macOS は `brew install verilator icarus-verilog surfer`、Linux は `apt-get install -y verilator iverilog` (root でなければ sudo)。Linux では参照 v2 用の Spinel も `vendor/spinel` に build する (版は `tools/fpga/v2/setup_spinel.sh` の `REV`) |
+| `rake fpga:doctor` | verilator / iverilog / vvp / surfer と Spinel の有無と版。必須が欠けていれば落ちる |
 | `rake fpga:test` | 下の `test:fpga` + `fpga:tb` + `fpga:check` + `fpga:emu:check` + ファズ 300 本。CI の `fpga` job が回す |
 | `rake test:fpga` | `tools/fpga/*_test.rb` (minitest)。シミュレータ不要。picoruby が要るものは無ければ skip。CI の `host` job でも回す |
 | `rake fpga:tb` | `fpga/tb/*_tb.sv` を全部、Verilator と Icarus の両方で回す |

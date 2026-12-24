@@ -35,7 +35,7 @@ class FpgaV2StackTest < Minitest::Test
     def peak = @peak ||= [0, 0]
 
     def extend_ctx(...)
-      if @ctx != r32(FpgaV2::Ref::ROOT_C_AT)
+      if @ctx != r32(FpgaV2::At::ROOT_C)
         now = [(@stend - @stbase) / VALUE, (@ciend - r32(@ctx + CTX_CIBASE)) / CI_SIZE]
         @peak = peak.zip(now).map(&:max)
       end

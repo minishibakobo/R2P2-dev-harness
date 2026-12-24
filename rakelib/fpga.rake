@@ -178,10 +178,12 @@ namespace :fpga do
     # 並べる本数と YJIT (参照インタプリタの速さ)。本数は CPU の数・cgroup の割り当て・記憶から決まる (FPGA_JOBS で上書き)
     puts format("%-10s %d (cpus %d, memory %s MB)", "jobs", FpgaParallel.jobs, FpgaParallel.cpus, FpgaParallel.mem_mb || "?")
     puts format("%-10s %s", "yjit", defined?(RubyVM::YJIT) ? "on (#{RUBY_VERSION})" : "missing (optional, #{RUBY_VERSION} was built without YJIT; build Ruby with rustc present)")
+    spinel = File.join(HARNESS_ROOT, "vendor", "spinel", "bin", "spinel")
+    puts format("%-10s %s", "spinel", File.executable?(spinel) ? "ok (the v2 reference runs native)" : "missing (optional, the v2 reference runs on CRuby, 25 to 35 times slower; tools/fpga/v2/setup_spinel.sh)")
     require_fpga_tools!
   end
 
-  desc "Install the FPGA simulators (brew on macOS, apt-get on Linux)"
+  desc "Install the FPGA simulators (brew on macOS, apt-get on Linux) and, on Linux, build Spinel for the v2 reference"
   task :setup do
     missing = fpga_missing_tools(required_only: false)
     cmd = fpga_install_command(missing)
@@ -193,6 +195,11 @@ namespace :fpga do
     end
     puts FPGA_SURFER_LINUX_HINT if fpga_os == :linux && !fpga_tool?("surfer")
     fpga_install_sv2v if fpga_os == :linux && FpgaSynth.sv2v.nil?
+    # 参照 v2 を native にする Spinel (版は script が固定)。無くても CRuby で走るので、失敗しても止めない。macOS では確かめていない。
+    # CI の fpga:setup は HDL のテストベンチのためで、参照 v2 を走らせないので省く
+    if fpga_os == :linux && !ENV["CI"] && !system(File.join(HARNESS_ROOT, "tools", "fpga", "v2", "setup_spinel.sh"))
+      warn "could not build Spinel; the v2 reference will run on CRuby"
+    end
     Rake::Task["fpga:doctor"].invoke
   end
 
