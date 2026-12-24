@@ -53,6 +53,7 @@ module rite_core_tb;
   logic [31:0] last;
   logic        trace;
   longint      cycle;
+  integer      sp_max, reg_max;
 
   task automatic log_pins();
     if (pins !== last) begin
@@ -106,6 +107,8 @@ module rite_core_tb;
     n_seen = 0;
     trace = $test$plusargs("TRACE");
     cycle = 0;
+    sp_max = 0;
+    reg_max = 0;
     repeat (3) @(posedge clk);
     rst_n = 1'b1;
     last = 32'hFFFF_FFFF;  // 起動の時の水準 (全部入力で pull_down 無し)
@@ -113,6 +116,8 @@ module rite_core_tb;
       @(posedge clk);
       cycle++;
       #1;
+      if (32'(dut.sp) > sp_max) sp_max = 32'(dut.sp);
+      if (dut.in_clr && 32'(dut.clr_end) > reg_max) reg_max = 32'(dut.clr_end);
       if (trace && dut.in_exec) $display("insn %0d %0d %0d %0d", cycle, ms_now, dut.op_pc, dut.op);
       log_pins();
       while (next_stim < n_stim && stim_ms[next_stim] <= ms_now) begin
@@ -125,6 +130,10 @@ module rite_core_tb;
       log_lcd();
       log_psg();
     end
+    // 表をどこまで使ったか (使った数 / 上限)。sp_max は枠の一番深い所
+    $display("tables sym %0d/%0d names %0d/%0d irep %0d/%0d reps %0d/%0d class %0d/%0d method %0d/%0d const %0d/%0d object %0d/%0d ivar %0d/%0d frame %0d/%0d reg %0d/%0d",
+             dut.sym_n, dut.NSYM, dut.sm_n, dut.NSMAP, dut.ir_n, dut.NIREP, dut.rep_n, dut.NREPS, dut.cls_n, dut.NCLS, dut.mt_n, dut.NMT,
+             dut.co_n, dut.NCONST, dut.ob_n, dut.NOBJ, dut.iv_n, dut.NIV, sp_max, dut.NCI, reg_max, dut.NREG);
     $display("end halted=%0d error=%0d op=%0d pc=%0d", halted, error, error_op, error_pc);
     // $finish の後も続ける simulator (Verilator) があるので、比べる所は if の中に置く
     if (expect_file != "none") begin

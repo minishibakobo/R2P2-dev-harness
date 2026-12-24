@@ -1175,16 +1175,18 @@ namespace :fpga do
     task :check, [:ms] => "fpga:picoruby" do |_t, args|
       require_relative "../tools/fpga/rite_rtl"
       ms = (args[:ms] || FpgaRite::UNTIL_MS).to_i
-      bad = FpgaRite.programs.reject do |rb|
-        r = FpgaRite.check(rb, until_ms: ms)
+      FpgaRite.sim_bin # 並べる前に親で 1 回 build する
+      results = FpgaParallel.map(FpgaRite.programs, timing: "rite_check") { |rb| FpgaRite.check(rb, until_ms: ms) }
+      bad = results.reject do |r|
         status = r.sim.error ? "error op=#{r.sim.op} pc=#{r.sim.pc}" : "#{r.sim.events.size} pin/lcd/psg line(s)"
         puts format("%-4s %-12s %s up to %d ms", r.ok? ? "ok" : "DIFF", r.name, status, ms)
         unless r.ok?
           puts "  #{FpgaRite.first_difference(r.host_events, r.sim.events)}"
         end
+        puts "  #{r.sim.tables}"
         r.ok?
       end
-      raise "differ: #{bad.map { |b| File.basename(b) }.join(' ')}" unless bad.empty?
+      raise "differ: #{bad.map(&:name).join(' ')}" unless bad.empty?
     end
 
     desc "Synthesize rite_core for PERIDOT-Air with Quartus after the Cyclone IV budget check (USER_LED[0] = pin 28, USER_LED[1] = error). e.g. rake fpga:rite:build[fpga/rite/blink.rb]"

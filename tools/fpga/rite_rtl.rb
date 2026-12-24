@@ -30,7 +30,7 @@ module FpgaRite
   RTL = %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_mmio_pkg.sv fpga/rtl/rite_int_pkg.sv fpga/rtl/rite_int.sv fpga/rtl/rite_core.sv fpga/rtl/rite_mmio.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv].freeze
   TB = "fpga/tb/rite_core_tb.sv".freeze
 
-  Sim = Struct.new(:events, :halted, :error, :op, :pc, keyword_init: true)
+  Sim = Struct.new(:events, :tables, :halted, :error, :op, :pc, keyword_init: true)
   Result = Struct.new(:name, :host_events, :sim, keyword_init: true) do
     def ok? = !sim.error && host_events == sim.events
   end
@@ -88,7 +88,7 @@ module FpgaRite
     o, st = Open3.capture2e(sim_bin, *args, chdir: ROOT)
     raise "simulation failed:\n#{o}" unless st.success?
     e = o.lines(chomp: true).filter_map { |l| l.match(END_LINE) }.last or raise "no end line:\n#{o}"
-    Sim.new(events: event_lines(o), halted: e[1] == "1", error: e[2] == "1", op: e[3].to_i, pc: e[4].to_i)
+    Sim.new(events: event_lines(o), tables: o[/^tables (.*)$/, 1], halted: e[1] == "1", error: e[2] == "1", op: e[3].to_i, pc: e[4].to_i)
   end
 
   def host(rb, until_ms: UNTIL_MS, picoruby: FpgaConverter.default_picoruby)

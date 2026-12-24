@@ -67,6 +67,7 @@ C1 で RGB LED を rite_core に渡すと、公式の LED の表示 (充電中�
 | C4 puts | 出口を LCD / FPGA の CDC / ESP32 経由から表で決める | host の PicoRuby と同じ出力 | 目視 | まだ |
 | C5 ESP32 を前段に | R2P2-ESP32 の shell、`.mrb` を QSPI で渡してリセット。純正の電源管理 (`pwrmgr.c`) とメニューが失われる範囲を先に表に | shell から `run` した `.mrb` が rite_core で動く | ESP32 を書き換える承認、USB 抜き差し | まだ |
 | C6a 64bit の Integer | 値を 64bit に。四則、比較、bit 演算、シフト、整数の pool (`LOADL`)、`!=`、`SETUPVAR` | `fpga/rite/int64.rb` | 合成と板 (Mac) | 回路と host は済 (記録 2026-12-24)。Gowin の合成と板はまだ |
+| C6b 表の上限 | 音ゲーで使い切った表を倍に | `fpga/rite/tables.rb` | 合成と板 (Mac) | 回路と host は済 (記録 2026-12-24)。Gowin の合成と板はまだ |
 | C6 以降 | 1 つずつ: PSRAM、Task、method cache、100 MHz、外部 flash から PC なしで起動 | 同上 | 同上 | まだ |
 | L0 値と整数 (並行) | 下の「L0」 | Lean の証明、演算器のテストベクトル | 無し | 進行中 |
 | L1 小ステップ意味論 / L2 メソッド探索 | brief の L トラックのまま | — | 無し | まだ |
@@ -158,11 +159,11 @@ rite_core の予算は「板 × 0.9 − (公式 − EMU)」。EMU は公式の t
 
 | 資源 | GW5A-25 | 公式 (合成) | EMU (合成) | EMU の外 (BSP ほか) | rite_core の予算 | 今 (yosys 0.33 の synth_gowin) |
 |---|---:|---:|---:|---:|---:|---:|
-| Logic (LUT + ALU + ROM16) | 23,040 | 16,137 (14,405 + 1,623 + 109) | 7,515 (6,983 + 532 + 0) | 8,622 | 12,114 | 10,279 (LUT 8,977 + ALU 1,302、2026-12-24) |
-| Register | 23,595 | 8,525 | 3,598 | 4,927 | 16,308 | 2,771 |
-| BSRAM (18 Kbit) | 56 | 44 | 29 | 15 | 35 | 7 (ほかの小さい表は SSRAM 129 個) |
+| Logic (LUT + ALU + ROM16) | 23,040 | 16,137 (14,405 + 1,623 + 109) | 7,515 (6,983 + 532 + 0) | 8,622 | 12,114 | 10,258 (LUT 9,167 + ALU 1,091、2026-12-24) |
+| Register | 23,595 | 8,525 | 3,598 | 4,927 | 16,308 | 3,137 |
+| BSRAM (18 Kbit) | 56 | 44 | 29 | 15 | 35 | 14 (ROM と装置は別。ほかの小さい表は SSRAM 36 個) |
 | DSP | 28 (配置配線の単位) | MULTALU27X18 4、MULT12X12 9、MULTADDALU12X12 3 | MULTALU27X18 4、MULT12X12 2 | MULT12X12 7、MULTADDALU12X12 3 | EMU が使う MULTALU27X18 の 4 個 (64bit の乗算) | 0 |
-| 段数 (`synth -lut 4` の ltp) | — | — | — | — | 13 (100 MHz の目安) | 6 (部品の中を数えない。Integer の演算器 `rite_int` は 22) |
+| 段数 (`synth -lut 4` の ltp) | — | — | — | — | 13 (100 MHz の目安) | 9 (部品の中を数えない。Integer の演算器 `rite_int` は 22) |
 
 - 予算は rite_core とデバイス (C2〜C5) の合計で、余白の 1 割は板全体から先に引いてある
 - DSP は配置配線の報告 (11.5 / 28) と合成の primitive で単位が違うので、換算せず EMU が空ける primitive の数で持つ
@@ -234,3 +235,4 @@ rite_core の予算は「板 × 0.9 − (公式 − EMU)」。EMU は公式の t
 | 2026-12-21 | C3c 音ゲー (Mac) | `fpga/rite/rhythm.rb` を今の rite_core の限りに合わせて書き直した 3 回: (1) top-level の局所変数が 40 近くで irep の nregs が `NREGS_MAX` 32 を超えた、(2) irep が mrblib 22 と合わせて 38 で `NIREP` 32 を超えた、(3) 全 irep の名前の表が mrblib 183 と合わせて 276 で `NSMAP` 256 を超えた (どれも .mrb を読む所で `RITE_GOTO_PERR`、`error_op` は命令でなく ROM のバイト)。命令は mrbc の dump で rite_core の `opnd_bytes` と突き合わせ、`SSEND0` (引数無しの自分のメソッド) だけ無かったので引数を付けた。`rhythm.stim` で host と rtl が 267 行一致 (38.0 秒)。ステップは 120 ms (20 ms × 6、仕事は 1 ms に収まる)。`chromatic:build:rite[fpga/rite/rhythm.rb]` (`tools/fpga/rake_built.rb` 経由) は 231.68 秒。全体は Logic 15,289 / 23,040、Register 8,614、CLS 10,005 / 11,520、BSRAM 52 / 56、DSP 6.5 / 28、8 つの時計の Fmax は全部制約を満たす (pclk 70.086 / 33.555、hclk 75.994 / 16.777 MHz)。`u_emu_system_top` の下は Logic 6,823、Register 4,092、BSRAM 28 / 35 (core 26)。ROM の中身 (10,445 バイト) が 8 KB を超え、合成が 16 KB の ROM を全部置いたので core の BSRAM が 18 → 26 (psg.rb の ROM は 7.9 KB で上の半分が 0 だった)。`flash:sram` 1.91 秒、`bundle exec rake chromatic:fwversion` は書いた直後の 1 回目が CDC のポート無しで落ち、2 回目で `fpga` 18.12 (2.24 秒)。user が遊んで想定どおりに動いた。難易度は難しい (判定の窓は判定線にいる 120 ms だけで、早押しを数えない) |
 | 2026-12-22 | C3d 音ゲーの続き (Mac) | `rhythm.rb`にタイトル画面、2曲目、速さ (NORM 20 ms、FAST 16 msのtick)、判定線の1行手前の早押しを足した。rite_coreは変えない。`mrbc -v`で数えた表は、irep 10 (mrblibと合わせて32 / 32)、名前の対応表71 (mrblibと合わせて254 / 256)、nregsの最大30 / 32、`.mrb` 5,082バイト。`st + 57`はmrbcがADDI (rite_coreに無い) にするので`57 + st`に書いた。`rhythm.stim`は2曲目とFASTを選び、GREAT、早押しのGOOD、遅いGOOD、MISS、違うボタンでMISS、早押しのGREATを押す。hostの行で916、1044、1332、1572、1764、1844 msにそれぞれ出て、早押しで消したノーツのメロディも鳴る。`fpga:rite:hex` 4.92秒 (ほかのappと生成のpackageは変わらず)。`fpga:rite:check`はblink 6、button 18、lcd 1,232、psg 58、rhythm 403行がhostと一致 (197.46秒)。`chromatic:build:rite[fpga/rite/rhythm.rb]`は229.74秒、testbenchはPASS、Logic 15,289 / 23,040、BSRAM 52 / 56、pclkのFmax 70.086 / 33.555 MHz (資源はC3cと同じ。ROMの16 KBを丸ごと置くため)。`chromatic:detect` 0.49秒、`flash:sram` 1.91秒、`chromatic:fwversion`は`fpga` 18.12 (2.19秒)。userが板で遊んで動いた |
 | 2026-12-24 | C6a 64bit の Integer、回路と host (cloud) | 演算器 `fpga/rtl/rite_int.sv` は 32bit の加算器 1 つを 2 回使う (加減算と比較 3 cycle、乗算と除算は 1 bit ずつで約 135 cycle)。除算とシフトは L0 で証明した方式、乗算は絶対値の足し込みで L0 の `HalvesMul` (部分積) とは違うので、証明でなくベクトルで確かめた。`rite_int_tb` が `int64.txt` の 7,560 行 (例外の行も) を Verilator と Icarus の両方で一致。rite_core に足した命令: LOADL (整数だけ)、LOADI32、ADDI、SUB、SUBI、ADDILV、SUBILV、MUL、DIV、LE、GT、GE、SETUPVAR。C の関数: Integer#% ^ ~ <<、BasicObject#!=。RangeError と ZeroDivisionError は例外が無いので error で止まる (`rite_core_test`)。`-@` は mruby では mrblib の numeric.rb なので無い (`0 - x` と書く)。host と一致: blink 6、button 18、lcd 1,232、psg 58、rhythm 403、int64 1,472 行。資源は yosys 0.33 で 6,751 → 10,279 LUT。`fpga:synth[rite_core]` の仮の上限 8,000 を、予算 12,114 から 10,500 に決め直した: 装置込みの実測 6,823 (C3b) に増分約 3,500 を足して約 10,400。**Gowin の実合成と板はまだ** (Mac) |
+| 2026-12-24 | C6b 表の上限、回路と host (cloud) | rite_core の表を広げた: 名前の対応 256 → 512、irep 32 → 64、子 irep 64 → 128、クラス 32 → 64、メソッド 64 → 128、定数 32 → 64、object 16 → 64、ivar 64 → 128、枠 8 → 16 段、レジスタの窓 64 → 128 本 (1 つの irep の nregs は 32 → 64)。名前の種類は 256 のまま (音ゲーで 143)。`tables.rb` が irep 59、名前 268、nregs 54、枠 11 段、クラス 38 を使って host と一致。`fpga:rite:check` は並べて走り (7 本で 75 秒)、表の使った数も出す。音ゲーは名前 254 / 512、irep 32 / 64 になった。資源は LUT 10,279 → 10,258 (定数との大小比較を bit の検査に書き換えて減らした)、BSRAM 7 → 14、SSRAM 129 → 36。装置込みの実測 (C3b の BSRAM 20) に足すと BSRAM は約 31 / 35 で、ROM を 32 KB にする余地 (+8) は無い。LUT の残りも yosys の数では約 1,700 なので、次に大きい物を足す前に Gowin の実測が要る。`attr_reader` の読み手は、`@` を付けた名前を探す回路が要るのでまだ呼べない。**Gowin の実合成と板はまだ** (Mac) |

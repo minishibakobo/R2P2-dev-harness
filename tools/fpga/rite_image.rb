@@ -161,7 +161,7 @@ module FpgaRiteImage
              "/* verilator lint_off UNUSEDPARAM */",
              "package rite_image_pkg;",
              "  localparam int SW = 8;  // sym の番号の幅",
-             "  localparam int CW = 5;  // クラスの番号の幅",
+             "  localparam int CW = 6;  // クラスの番号の幅",
              "  localparam int FW = 5;  // C の関数の番号の幅",
              "  // presym (sym の番号。0 は名前の無い sym)"]
     PRESYM.each { |n, s| lines << "  localparam logic [SW-1:0] N_#{n} = SW'(#{sym_id(n)});  // #{s}" }
