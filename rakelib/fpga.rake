@@ -870,6 +870,18 @@ namespace :fpga do
       FpgaV2::Cost.ops.each { |op, v| puts format("%-24s %8.0f insns", op, v) }
     end
 
+    desc "Lockstep: run the v2 core (RTL, microcode in fpga/v2/ucode) from the middle of a load and compare every instruction and the whole memory with the reference (rake fpga:v2:core[load,count])"
+    task :core, [:load, :count] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/core_sim"
+      require_relative "../tools/fpga/v2/cost"
+      (args[:load] ? [args[:load]] : FpgaV2::Cost.loads).each do |l|
+        r = FpgaV2::CoreSim.check(FpgaV2::Cost.load_source(l, 100_000), File.join(FpgaV2::CoreSim::BUILD, l), skip: 1_500_000, count: (args[:count] || 60_000).to_i)
+        raise "#{l}: #{r.text}" unless r.ok
+
+        puts format("ok   %-12s %d insns, %.2f cycles/insn", l, r.insns, r.cycles.fdiv(r.insns))
+        puts "       " + r.ops.sort_by { |_, (_, c)| -c }.first(12).map { |n, (k, c)| format("%s %.1f%% (%d x %.1f)", n, 100.0 * c / r.cycles, k, c.fdiv(k)) }.join(", ")
+      end
+    end
     desc "Memory waits of the game loads: replay the reference's memory accesses through the caches and the PSRAM port (rite_mem) in Verilator, with and without the video traffic"
     task mem: "fpga:picoruby" do
       require_relative "../tools/fpga/v2/cost"

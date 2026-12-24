@@ -495,7 +495,10 @@ module FpgaV2
       # mrb_state.idx_class (添字の命令の近道が答えてよいクラス、MRB_IDX_OP_* の順。再定義されたら 0) と idx_builtin (起動の時のメソッド表の値の
       # 並び、8 語の番地。0 は起動の途中)
       # C: include/mruby.h mrb_state
-      [:idx_class, 8], [:idx_builtin, 1]
+      [:idx_class, 8], [:idx_builtin, 1],
+      # 回路が番号で引く表: 罠の {Proc の番地, シンボル} (Image::HW_TRAPS) と、命令が名前で送るシンボル (Image::HW_SYMS)
+      # C: none (D11)
+      [:hw_traps, 1], [:hw_syms, 1]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze

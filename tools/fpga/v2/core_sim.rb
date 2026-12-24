@@ -1,0 +1,119 @@
+# v2 のコアの回路 (rite_v2_core) を参照と命令ごとに突き合わせる。参照をプログラムの途中まで走らせ、その記憶から回路を始めて count 命令走らせ、
+# 命令ごとの {pc, ci} と、終わりの記憶の全部を比べる
+require "fileutils"
+require "open3"
+require_relative "build"
+require_relative "ucode"
+
+module FpgaV2
+  module CoreSim
+    ROOT = File.expand_path("../../..", __dir__)
+    BUILD = File.join(ROOT, "build/fpga/v2core")
+    RTL = %w[rite_int_pkg rite_int rite_v2_fetch rite_v2_core].map { |n| "fpga/rtl/#{n}.sv" }.freeze
+    TB = "fpga/tb/rite_v2_core_tb.sv"
+    HEAP = 5 * 1024 * 1024 # 板の 8 MB に収まる pool
+    POOL_PHYS = 2 << 20
+    PHYS_SIZE = 8 << 20
+    class Error < StandardError; end
+
+    module_function
+
+    def ucode = @ucode ||= Ucode.build
+
+    def sim_bin
+      pkg = File.join(BUILD, "rite_v2_ucode_pkg.sv")
+      hex = File.join(BUILD, "ucode.hex")
+      out = File.join(BUILD, "verilator/rite_v2_core_tb")
+      FileUtils.mkdir_p BUILD
+      File.write(hex, ucode.hex) unless File.file?(hex) && File.read(hex) == ucode.hex
+      text = ucode.package(Image::PRIMS)
+      File.write(pkg, text) unless File.file?(pkg) && File.read(pkg) == text
+      srcs = [pkg, *RTL.map { |f| File.join(ROOT, f) }, File.join(ROOT, TB)]
+      return out if File.file?(out) && srcs.all? { |s| File.mtime(s) <= File.mtime(out) }
+
+      FileUtils.rm_rf File.dirname(out)
+      o, st = Open3.capture2e("verilator", "--binary", "--timing", "-Wall", "-Wno-UNUSEDPARAM", "-Wno-UNUSEDSIGNAL", "-Wno-SYNCASYNCNET", "-j", "0", "-O3",
+                              "--Mdir", File.dirname(out), "--top-module", "rite_v2_core_tb", "-o", "rite_v2_core_tb",
+                              "-GUCODE=\"#{hex}\"", "-GBOP_ADDR=#{Layout::IMG.fetch(:bop_redefined) * Layout::WORD}", *srcs)
+      raise Error, "verilator failed:\n#{o}" unless st.success?
+      out
+    end
+
+    # 参照の記憶 → 板の 8 MB (像は 0 から、pool は 2 MB から)
+    def phys_image(mem)
+      low = mem.get_string(0, POOL_PHYS)
+      raise Error, "the image does not fit below the pool" unless mem.get_string(POOL_PHYS, Image::POOL_BASE - POOL_PHYS).count("\0") == Image::POOL_BASE - POOL_PHYS
+      low + mem.get_string(Image::POOL_BASE, PHYS_SIZE - POOL_PHYS)
+    end
+
+    # 0 でない語だけの $readmemh の file
+    def memh(bytes)
+      last = -2
+      out = +""
+      bytes.unpack("Q>*").each_with_index do |w, i|
+        next if w.zero?
+        out << format("@%x\n", i) unless last + 1 == i
+        out << format("%016x\n", w)
+        last = i
+      end
+      out
+    end
+
+    module Trace
+      attr_accessor :lines
+      def step
+        @lines << format("%x %x\n", r32(@f.addr + Layout::CI_PC), @f.addr)
+        super
+      end
+    end
+
+    # src を skip 命令走らせた所から count 命令。dir に始めの記憶、列、終わりの記憶を置く。ai と、pc を比べない ci の番地を返す
+    def record(src, dir, skip:, count:)
+      Build.with_booted([Build.compile_source(src)], max_steps: 4_000_000_000, heap_size: HEAP) do |r|
+        go = lambda do |n|
+          r.max = r.steps + n
+          r.run
+        rescue Ref::Error => e
+          raise unless e.message.start_with?("step limit")
+        end
+        go.(skip)
+        r.instance_variable_set(:@run_insns, 0) # 時刻の割り込みは回路にまだ無い
+        mem = r.instance_variable_get(:@m)
+        ai = r.ai
+        File.write(File.join(dir, "start.hex"), memh(phys_image(mem)))
+        r.extend(Trace)
+        r.lines = []
+        go.(count)
+        File.write(File.join(dir, "trace.txt"), r.lines.join)
+        File.binwrite(File.join(dir, "end.bin"), phys_image(mem))
+        ci = r.instance_variable_get(:@f).addr
+        [ai, (ci...r.instance_variable_get(:@ciend)).step(Layout::CI_SIZE).to_a]
+      end
+    end
+
+    # 回路の答え (:same か、違いの説明) と、命令ごとの cycle {名前 => [数, cycle]}
+    Result = Struct.new(:ok, :text, :insns, :cycles, :ops, keyword_init: true)
+    def check(src, dir, skip:, count:, stall: false)
+      FileUtils.mkdir_p dir
+      ai, frames = record(src, dir, skip: skip, count: count)
+      out = File.join(dir, "out.hex")
+      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+TRACE=#{dir}/trace.txt", "+OUT=#{out}", "+AI=#{ai}", *(stall ? ["+STALL=1"] : []))
+      m = o.match(/^SAME (\d+) insns (\d+) cycles/)
+      return Result.new(ok: false, text: o.gsub(/u (\d+)/) { "u #{$1} #{ucode.where($1.to_i)}" }.strip) unless m
+      ops = o.scan(/^op (\d+) (\d+) (\d+)/).to_h { |i, n, c| [Ops::NAMES[i.to_i], [n.to_i, c.to_i]] }
+      bad = memory_differences(File.binread(File.join(dir, "end.bin")), out, frames)
+      Result.new(ok: bad.empty?, text: bad.empty? ? "same" : "memory differs: #{bad.first(12).join(', ')} (#{bad.size} words)", insns: m[1].to_i, cycles: m[2].to_i, ops: ops)
+    end
+
+    # 走っているフレームと、その上の (もう戻った) フレームの ci->pc は比べない: 参照は命令ごとに書き、回路はレジスタに持って呼ぶ時だけ書く
+    def memory_differences(want, out, frames)
+      skip = frames.to_h { |ci| [(phys(ci) + Layout::CI_PC) / 8, true] }
+      a = want.unpack("Q>*")
+      b = File.foreach(out).reject { |l| l.start_with?("/", "@") }.flat_map { |l| l.split.map(&:hex) }
+      a.each_index.reject { |i| a[i] == b[i] || (skip.key?(i) && (a[i] ^ b[i]) >> 32 == 0) }.map { |i| format("%x: %016x want %016x", logical(i * 8), b[i], a[i]) }
+    end
+
+    def phys(a) = a >= Image::POOL_BASE ? a - Image::POOL_BASE + POOL_PHYS : a
+    def logical(a) = a >= POOL_PHYS ? a - POOL_PHYS + Image::POOL_BASE : a
+  end
+end

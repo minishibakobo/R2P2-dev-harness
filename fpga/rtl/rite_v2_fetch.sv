@@ -1,0 +1,110 @@
+`timescale 1ns / 1ps
+// 命令の取り出しとデコード: 命令の cache から 64 bit ずつ 2 つまで先に読み、pc の所の命令を組み合わせでデコードする (EXT1〜3 も 1 命令として)
+//
+// valid の間、op、a、b、c と、pc、次の pc が出ている。take で次の命令へ、jump で target へ (jump が勝つ)
+module rite_v2_fetch
+  import rite_v2_ucode_pkg::*;
+(
+  input  logic        clk,
+  input  logic        rst_n,
+  input  logic        take,
+  input  logic        jump,
+  input  logic [31:0] target,
+  output logic        valid,
+  output logic [31:0] pc,
+  output logic [31:0] pc_next,
+  output logic [7:0]  op,
+  output logic [23:0] a,
+  output logic [15:0] b,
+  output logic [15:0] c,
+  // 命令の cache
+  output logic        i_req,
+  output logic [31:3] i_addr,
+  input  logic        i_ready,
+  input  logic        i_valid,
+  input  logic [63:0] i_data
+);
+  logic        run;             // 最初の jump の後
+  logic [31:0] pc_q;
+  logic [63:0] d0, d1;          // pc のある 64 bit と、その次
+  logic [1:0]  n;               // 入っている数
+  logic [31:3] fa;              // 次に頼む番地
+  logic        pend, drop;      // 頼んだ物が 1 つ飛んでいる、それは捨てる
+
+  // --- デコード
+  logic [127:0] win;
+  logic [63:0]  w;              // pc から 8 バイト (一番長い命令は EXT1 と LOADI32)
+  logic [4:0]   avail;
+  logic [3:0]   len;
+  logic [1:0]   ext;
+  logic [47:0]  r;              // 命令の番号の後ろ
+  logic         la, lb;         // a と b が 2 バイト
+  assign win   = {d0, d1} << {pc_q[2:0], 3'd0};
+  assign w     = win[127:64];
+  assign avail = {n, 3'd0} - {2'd0, pc_q[2:0]};
+  assign ext   = w[63:56] == OP_EXT1 ? 2'd1 : w[63:56] == OP_EXT2 ? 2'd2 : w[63:56] == OP_EXT3 ? 2'd3 : 2'd0;
+  assign op    = ext != 0 ? w[55:48] : w[63:56];
+  assign r     = ext != 0 ? w[47:0] : w[55:8];
+  assign la    = ext[0];
+  assign lb    = ext[1];
+  always_comb begin
+    a = la ? {8'd0, r[47:32]} : {16'd0, r[47:40]};
+    b = '0;
+    c = '0;
+    len = 4'd1;
+    unique case (op_format(op[6:0]))
+      F_Z:  begin a = '0; len = 4'd1; end
+      F_B:  len = la && !lb ? 4'd3 : 4'd2;                       // EXT3 の後でも b の無い命令の a は 1 バイト (opcode.h の FETCH_B_3)
+      F_BB: begin
+        b = la ? (lb ? r[31:16] : {8'd0, r[31:24]}) : (lb ? r[39:24] : {8'd0, r[39:32]});
+        len = 4'd3 + {3'd0, la} + {3'd0, lb};
+      end
+      F_BBB: begin
+        b = la ? (lb ? r[31:16] : {8'd0, r[31:24]}) : (lb ? r[39:24] : {8'd0, r[39:32]});
+        c = {8'd0, la ? (lb ? r[15:8] : r[23:16]) : (lb ? r[23:16] : r[31:24])};
+        len = 4'd4 + {3'd0, la} + {3'd0, lb};
+      end
+      F_BS:  begin b = la ? r[31:16] : r[39:24]; len = 4'd4 + {3'd0, la}; end
+      F_BSS: begin b = la ? r[31:16] : r[39:24]; c = la ? r[15:0] : r[23:8]; len = 4'd6 + {3'd0, la}; end
+      F_S:   begin a = {8'd0, r[47:32]}; len = 4'd3; end
+      default: begin a = r[47:24]; len = 4'd4; end               // F_W
+    endcase
+    if (op_format(op[6:0]) == F_B && !(la && !lb)) a = {16'd0, r[47:40]};
+    if (ext != 0) len = len + 4'd1;
+  end
+  assign pc      = pc_q;
+  assign pc_next = pc_q + {28'd0, len};
+  assign valid   = run && avail >= {1'b0, len} && n != 0;
+
+  // --- 先読み
+  logic shift, got;
+  logic [1:0] n_after;
+  assign shift   = take && valid && pc_next[31:3] != pc_q[31:3]; // 1 命令は 8 バイト以下なので、またぐのは 1 つまで
+  assign got     = i_valid && pend && !drop;
+  assign n_after = n - {1'b0, shift} + {1'b0, got};
+  assign i_req   = jump || (run && {1'b0, n_after} + {2'd0, pend && !got && !drop} < 3'd2);
+  assign i_addr  = jump ? target[31:3] : fa;
+
+  always_ff @(posedge clk or negedge rst_n)
+    if (!rst_n) begin
+      run <= 1'b0; pc_q <= '0; d0 <= '0; d1 <= '0; n <= '0; fa <= '0; pend <= 1'b0; drop <= 1'b0;
+    end else begin
+      if (i_valid) begin pend <= 1'b0; drop <= 1'b0; end
+      if (jump) begin
+        run  <= 1'b1;
+        pc_q <= target;
+        n    <= '0;
+        fa   <= i_ready ? target[31:3] + 29'd1 : target[31:3];
+        if (i_ready) begin pend <= 1'b1; drop <= 1'b0; end
+        else if (pend && !i_valid) drop <= 1'b1;
+      end else begin
+        if (take && valid) pc_q <= pc_next;
+        if (shift) d0 <= d1;
+        if (got) begin
+          if (n - {1'b0, shift} == 0) d0 <= i_data; else d1 <= i_data;
+        end
+        n <= n_after;
+        if (i_req && i_ready) begin pend <= 1'b1; fa <= fa + 29'd1; end
+      end
+    end
+endmodule

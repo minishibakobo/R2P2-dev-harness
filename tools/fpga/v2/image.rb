@@ -106,6 +106,11 @@ module FpgaV2
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)
     HW_SYMS = %w[+ - * / == < <= > >= [] []= method_missing].freeze
 
+    # 回路が番号で呼ぶ罠 (Object の firmware の def)。命令の罠 __fpga_op_<命令の名前> は命令の番号の所、ほかはその後ろ
+    HW_TRAPS = %w[__fpga_op_overflow __fpga_op_zerodiv __fpga_op_kwpack __fpga_op_ensure_block __fpga_vis_error __fpga_op_stack_err
+                  __fpga_op_stack_extend __fpga_op_enter_kw __fpga_op_argc __fpga_op_return __fpga_op_stop __fpga_op_ivget __fpga_op_ivset
+                  __fpga_raise_argnum __fpga_unwind_close __fpga_obj_alloc_core __fpga_task_irq __fpga_exc_raise].freeze
+
     attr_reader :mem, :syms, :classes, :top
 
     # heap_size: estalloc の pool の大きさ (小さいヒープの像、計画 S6 §9.3)。既定は記憶の残り全部
@@ -581,6 +586,21 @@ end
       rows.ljust([programs.size, 1].max * 8, "\0") + body
     end
 
+    # 罠の表 ({Proc の番地, シンボル} の並び。firmware に無い命令は 0)
+    def hw_traps
+      names = Ops::NAMES.map { |n| "__fpga_op_#{n}" } + HW_TRAPS
+      at = alloc(names.size * 8, 8)
+      names.each_with_index do |n, k|
+        pr = @syms.key?(n) ? mt_get(r32(@classes["Object"] + C_ROM), @syms[n]) : nil
+        raise Error, "firmware must define Object##{n}" if pr.nil? && k >= Ops::NAMES.size
+        next if pr.nil?
+
+        w32(at + k * 8, pr)
+        w32(at + k * 8 + 4, @syms[n])
+      end
+      at
+    end
+
     # --- 全体
     def build
       w32(IMG[:magic] * WORD, IMG_MAGIC.unpack1("N"))
@@ -598,6 +618,9 @@ end
                                              raise(Error, "firmware must define Kernel#__fpga_notimplement_m"))
       core = alloc(CORE_TABLE.size * WORD, 4)
       CORE_TABLE.each_with_index { |n, k| w32(core + k * WORD, @classes.fetch(n)) }
+      traps = hw_traps
+      opsyms = alloc(HW_SYMS.size * WORD, 4)
+      HW_SYMS.each_with_index { |n, k| w32(opsyms + k * WORD, @syms.fetch(n)) }
       main = obj(@classes["Object"], :OBJECT)
       boot = mt_get(r32(@classes["Object"] + C_ROM), @syms.fetch("__fpga_boot") { raise Error, "firmware must define Object#__fpga_boot" }) or
              raise Error, "firmware must define Object#__fpga_boot"
@@ -624,7 +647,7 @@ end
         true_class: "TrueClass", false_class: "FalseClass", nil_class: "NilClass", symbol_class: "Symbol", kernel_module: "Kernel",
         symidx: @syms.size, symtbl: @sym_table, symcapa: SYM_CAPA, eException_class: "Exception", eStandardError_class: "StandardError",
         heap_start: POOL_BASE, heap_end: @heap_end, core_classes: core, fw_entry: boot, programs: progs, nprograms: @programs.size,
-        prims: prims, mrblib: mrblib, version: IMG_VERSION,
+        prims: prims, hw_traps: traps, hw_syms: opsyms, mrblib: mrblib, version: IMG_VERSION,
         gc_stress: @gc_stress_boot ? @gc_stress : 0, gc_stress_programs: @gc_stress, gc_stress_incremental: @gc_stress_incremental ? 1 : 0
       }
       state.each { |k, v| w32(IMG.fetch(k) * WORD, v.is_a?(String) ? @classes.fetch(v) : v) }
