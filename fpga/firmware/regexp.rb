@@ -2181,7 +2181,8 @@ class Object
     true
   end
 
-  # base まで戻る (捕まえと SPLIT の位置を戻しながら)。分かれ道があれば [pc, pos]、無ければ nil (C は bool と *pc *pos)
+  # base まで戻る (捕まえと SPLIT の位置を戻しながら)。分かれ道があれば真で、C の *pc と *pos は今取り出した枠 stk + 12 * sp の 2 語目と 3 語目に残る。
+  # Array で返すと、探索が終わるまで arena に残り、戻った数だけヒープを使う
   # C: picoruby-regexp/lib/regex_engine.c bt_backtrack
   def __fpga_rx_bt_backtrack(bt, base)
     while __fpga_ld32(bt + 20) > base
@@ -2194,10 +2195,10 @@ class Object
       elsif t == 2 # RX_BT_VISIT
         __fpga_st32(__fpga_ld32(bt + 8) + 4 * __fpga_ld32(e + 4), __fpga_ld32(e + 8))
       else
-        return [__fpga_ld32(e + 4), __fpga_ld32(e + 8)]
+        return true
       end
     end
-    nil
+    false
   end
 
   # C: picoruby-regexp/lib/regex_engine.c bt_unwind
@@ -2374,9 +2375,10 @@ class Object
         pc += 1
         next
       end
-      r = __fpga_rx_bt_backtrack(bt, base)
-      return 0 if r == nil
-      pc, pos = r
+      return 0 unless __fpga_rx_bt_backtrack(bt, base)
+      e = __fpga_ld32(bt + 16) + 12 * __fpga_ld32(bt + 20)
+      pc = __fpga_ld32(e + 4)
+      pos = __fpga_ld32(e + 8)
     end
   end
 

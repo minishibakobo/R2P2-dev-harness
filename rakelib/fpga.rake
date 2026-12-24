@@ -996,7 +996,7 @@ namespace :fpga do
            "wrote #{fpga_rel(cov::OUT)}"
     end
 
-    desc "Acceptance: mruby test/t per assert on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:accept, rake fpga:v2:accept[string], rake fpga:v2:accept[gc+hash,64] for stress N 64, rake fpga:v2:accept[,0,small] for the small heap)"
+    desc "Acceptance: mruby test/t per assert on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:accept, rake fpga:v2:accept[string], rake fpga:v2:accept[gc+hash,64] for stress N 64, rake fpga:v2:accept[,0,small] for the small heap). With Spinel the whole run on the normal heap includes accept_heavy"
     task :accept, [:names, :gc_stress, :heap] => ["fpga:picoruby", "fpga:v2:accept_picoruby"] do |_, args|
       require_relative "../tools/fpga/v2/accept"
       acc = FpgaV2::Accept
@@ -1010,9 +1010,14 @@ namespace :fpga do
       t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       boot = FpgaV2::Build.booted(helpers: true, gc_stress: stress, heap_size: heap, gc_stress_incremental: inc) # 起動は親で 1 回
       puts format("v2 accept: booted once, %d insns in %.1f s", boot.steps, Process.clock_gettime(Process::CLOCK_MONOTONIC) - t)
-      results = FpgaParallel.map(names, timing: "accept") do |n|
+      # 長い assert (D116) は、native で走れる時だけ同じ列で回す (CRuby では 2 時間半かかるので accept_heavy に分けたまま)
+      heavy = args[:names].to_s.empty? && stress.zero? && heap.nil? && FpgaV2::Ref::Native.spinel? ? acc.heavy : []
+      results = FpgaParallel.map(heavy + names, timing: "accept") do |n|
+        next acc.check_heavy(n, picoruby: acc::PICORUBY) if n.is_a?(Hash)
+
         acc.check(n, picoruby: acc::PICORUBY, gc_stress: stress, heap_size: heap, max_steps: max, gc_stress_incremental: inc)
       end
+      heavy_results = results.shift(heavy.size)
       dir = File.join(FPGA_BUILD_DIR, "v2accept" + (stress.zero? ? "" : "_stress#{inc ? 'inc' : stress}") + (heap ? "_small" : ""))
       FileUtils.mkdir_p dir
       rows = results.map do |r|
@@ -1045,27 +1050,36 @@ namespace :fpga do
         v[:stale].each { |f, k| puts "  no such assert, take it out of #{list}: #{f}\t#{k}" }
         raise "#{list} names assert(s) that are gone" unless v[:stale].empty?
       end
+      heavy_bad = v2_heavy_report(heavy, heavy_results)
+      v[:differ].each { |f, k, h, r| puts "  differs: #{f}\t#{k}\thost #{h}\tref #{r}" }
+      raise "#{heavy_bad} heavy assert(s) differ from host" if v[:differ].empty? && heavy_bad.positive?
       next if v[:differ].empty?
 
-      v[:differ].each { |f, k, h, r| puts "  differs: #{f}\t#{k}\thost #{h}\tref #{r}" }
       raise "#{v[:differ].size} assert(s) in scope differ from host#{heap ? " on the small heap (not in #{list})" : ''}"
     end
 
-    desc "Acceptance of the asserts too long for fpga:v2:accept (D116 in scope.tsv), one job each (an hour or more; run it after changes to the GC, String, Hash or Array firmware)"
+    # D116 の assert の結果を印字し、host と違う数を返す
+    def v2_heavy_report(rows, results)
+      return 0 if rows.empty?
+
+      bad = rows.zip(results).count do |row, r|
+        puts format("%-16s %-70s host %-6s ref %-6s %8.1fs %11d insns after the boot  %s", row[:file], row[:name][0, 70],
+                    r.rows[0]&.host, r.rows[0]&.ref, r.ref_stats[:sec], r.ref_stats[:own], r.ref_error.to_s[0, 80])
+        r.rows.size != 1 || !r.differ.empty?
+      end
+      puts "v2 accept_heavy: #{rows.size} assert(s), #{rows.size - bad} same as host"
+      bad
+    end
+
+    desc "Acceptance of the asserts too long for one file of fpga:v2:accept (D116 in scope.tsv), one job each (minutes with Spinel, where fpga:v2:accept includes it; hours on CRuby)"
     task accept_heavy: ["fpga:picoruby", "fpga:v2:accept_picoruby"] do
       require_relative "../tools/fpga/v2/accept"
       acc = FpgaV2::Accept
       FpgaV2::Build.booted(helpers: true) # 起動は親で 1 回
       rows = acc.heavy
       results = FpgaParallel.map(rows, timing: "accept_heavy") { |r| acc.check_heavy(r, picoruby: acc::PICORUBY) }
-      bad = rows.zip(results).reject do |row, r|
-        ok = r.rows.size == 1 && r.differ.empty?
-        puts format("%-16s %-70s host %-6s ref %-6s %8.1fs %11d insns after the boot  %s", row[:file], row[:name][0, 70],
-                    r.rows[0]&.host, r.rows[0]&.ref, r.ref_stats[:sec], r.ref_stats[:own], r.ref_error.to_s[0, 80])
-        ok
-      end
-      puts "v2 accept_heavy: #{rows.size} assert(s), #{rows.size - bad.size} same as host"
-      raise "#{bad.size} heavy assert(s) differ from host" unless bad.empty?
+      bad = v2_heavy_report(rows, results)
+      raise "#{bad} heavy assert(s) differ from host" if bad.positive?
     end
 
     desc "Acceptance: board gem tests (picotest) per test method on host PicoRuby vs the v2 reference + firmware (e.g. rake fpga:v2:gem_accept, rake fpga:v2:gem_accept[picoruby-json])"

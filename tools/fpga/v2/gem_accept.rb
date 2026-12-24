@@ -170,15 +170,18 @@ module FpgaV2
       end
     end
 
-    # 範囲外のうち本文を走らせない理由。D116 は参照 v2 の命令の数の上限に収まらず、走らせると同じクラスの後の test が測れなくなる
+    # 範囲外のうち本文を走らせない理由。D116 は参照 v2 の命令の数の上限に収まらず、走らせると CRuby では数時間かかる
     NOT_RUN = %w[D116].freeze
 
     def not_run?(rows, gem, key) = rows.any? { |r| NOT_RUN.include?(r[:code]) && r[:gem] == gem && r[:name] == key }
 
     def out_of_scope?(rows, gem, key) = rows.any? { |r| r[:gem] == gem && (r[:name] == "*" || r[:name] == key || r[:name] == "#{key.split("#", 2)[0]}#*") }
 
+    # D116 は参照が遅いための範囲外なので、native で走れる時は範囲に入れる (最長の RegexpBackrefTest で 51 億命令)
+    def active_scope(native: Ref::Native.spinel?) = native ? scope.reject { |r| r[:code] == "D116" } : scope
+
     # 1 つの gem の test のクラスを全部、host と参照 v2 で走らせて比べる
-    def check(gem, picoruby:, max_steps: 2_000_000_000, scope_rows: scope)
+    def check(gem, picoruby:, max_steps: 10_000_000_000, scope_rows: active_scope)
       test_files(gem).flat_map do |path|
         classes(File.read(path, encoding: "UTF-8")).map do |klass, all|
           tests = all.reject { |t| not_run?(scope_rows, gem, "#{klass}##{t}") }   # host と参照の両方で走らせない

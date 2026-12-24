@@ -31,7 +31,7 @@ FPGA v2 (#4) の目標は「mruby 4.1 相当」。この doc は、参照 v2 (`t
 | 物差し | 数 |
 |---|---|
 | 命令 (vm.c の OP_*) | 119 / 119 が ref.rb にある |
-| mruby の test/t と mruby の gem の test (accept) | 範囲内 1,790 (85 file、2026-12-22)。範囲内は全部 host と同じ |
+| mruby の test/t と mruby の gem の test (accept) | 範囲内 1,876 (85 file、2026-12-23)。範囲内は全部 host と同じ |
 | 名前 (host の 3,075 行) | y 2,363 (77%)、n 153、noowner 559、err 0。2026-12-19 は y 1,268 / 3,073 |
 | 名前、mruby-core | 482 / 482 |
 | 名前、mruby の gem を含めた mruby 全体 | 1,142 / 1,389 (82%)。無い 247 は全部 mruby-io、mruby-dir、mruby-eval の行 |
@@ -39,7 +39,7 @@ FPGA v2 (#4) の目標は「mruby 4.1 相当」。この doc は、参照 v2 (`t
 
 測り直しは 3,075 行を 160 行ずつに分け、別の process の参照 v2 で並べて引く (4 core で 6m20s)。分ける前は 1 本の process で、10 分を超えても終わらなかった。
 
-test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*/test`、70 dir) は、accept に入っているのは mruby-task の 3 file と、下の「段 2 の測定」の 14 file だけ。
+test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*/test`) のうち accept に入っている file は `tools/fpga/v2/accept.rb` の `GEM_TESTS` が正。残っている作業は [handoff](../handoffs/2026-12-21-cloud-takeover.md) の「cloud の session を閉じた時の状態」。
 
 ## 1. 像に入っていない mruby の gem
 
@@ -59,7 +59,7 @@ test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*
 | D32 (backtick) | 2 | syntax.rb の `External command execution.` と codegen.rb の `register window of calls (#3783)`。ほかの syntax.rb の assert は範囲に戻した | backtick は板に無い |
 | D142 (TaskTest を使う task.rb) | 0 | TaskTest は mruby-task の test の C | helper を host と参照の両方に用意してなくした (48.) |
 | D31 (mruby-test の C の helper) | 4 | C の macro、NOFREE の文字列、共有の配列、足した region を直接見る assert | firmware に同じ物が無いので外したまま。ほかは helper を用意してなくした (48.) |
-| D116 (命令の数の上限) | 5 | ref が遅い | `rake fpga:v2:accept_heavy` が 1 件ずつ host と比べる (45.) |
+| D116 (命令の数の上限) | 5 | CRuby の ref が遅い | Spinel があれば accept の全数が一緒に回す。無ければ `rake fpga:v2:accept_heavy` (45.、52.) |
 | D35 (sub / gsub の `` \` `` と `\'`) | 0 | picoruby-regexp を写す前の違い | 範囲に戻した |
 | D188 (ヒープを使い切る) | 1 | 結果がヒープの残りの大きさで変わる | 外したまま (45.) |
 | D143 (timeslice だけで譲る task) | 0 | 参照の時刻は全 task が待つ時だけ進む (D100) | なくした (44.) |
@@ -432,7 +432,13 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - gem_accept 655 / 655 (7 分 26 秒)、fuzz 100 / 100 (1 分 22 秒)、stress[inc] は起動と 20 本が全部通る (26 分 5 秒、`FPGA_JOBS=2` で test の列と並べた)
    - test: gc 17 分 20 秒、ref 7 分 10 秒、stack 6 分 32 秒、math 5 分 15 秒、softfloat 2 分 44 秒、estalloc 1 分 14 秒、ほかは 30 秒以内
    - 落ちたのは ref_test と stack_test の 1 件ずつで、どちらも test が古かった。終わった task の context の大きさを見て「余りがある」「深い分だけ伸びた」と確かめていたが、50. で終わった task は余りを返す。ref_test は、終わった task が C の大きさに戻ることと、suspend した task が余りを持つことを見る。stack_test は走っている間の最大を測る。直した 3 件だけを回して通した (1 分 40 秒と 32 秒)。firmware は b9f80cf から変えていない
-7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
+52. D116 を普段の検査に入れ、隠れていた regexp の不具合を直した (2026-12-24、cloud)
+   - 参照が native で走るようになったので ([計画](2026-12-23-fpga-v2-ref-speed.md))、Spinel がある機械では `fpga:v2:accept` の全数が D116 の 5 件も同じ列で回し、`gem_accept` が `RegexpBackrefTest#test_backtracking_limit_raises` も走らせる。CRuby だけの機械では今までどおり (`accept_heavy` に分ける)
+   - その regexp の test を初めて走らせたら host と違った: host は `RegexpError`、参照は `NoMemoryError` (67.5 億命令)
+   - 原因: `bt_backtrack` の写しが、戻るたびに `[pc, pos]` の Array を返していた。`regex_exec_at` が戻るまで arena に残るので、後方参照のある pattern は戻った数だけヒープを使った。C は bool とポインタ
+   - 直し: 真偽だけを返し、戻り先は今取り出した枠から読む。test は 51.2 億命令で host と同じ。比べるプログラム `regexp_backtrack.rb` (直す前は小さいヒープで NoMemoryError) の命令は 8,630 万 → 1,997 万
+   - 全数 (4 core): accept 1,876 / 1,876 と D116 の 5 / 5 で 88 秒、小さいヒープ 1,870 / 1,876 (違う 6 件は `scope_small.tsv`) で 97 秒、gem_accept 656 / 656 で 130 秒、fuzz 100 / 100 で 11 秒、stress[inc] 36 秒、check 9 秒、pins 3 秒、`*_test.rb` 16 本は 3 本ずつ並べて 61 秒。通しで約 7 分
+7. (済、2026-12-21) 段 3 で写した gem の大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。写す前に見積もった表:
 
    | gem | C | mrblib | test | host で OK | メモ |
    |---|---|---|---|---|---|
