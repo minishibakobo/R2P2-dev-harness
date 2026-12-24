@@ -28,9 +28,9 @@ class FpgaRiteImageTest < Minitest::Test
 
   # 回路の表の大きさ (rite_core.sv の NCLS、NMT、NCONST) と番号の幅 (rite_image_pkg の FW) に収まる
   def test_tables_fit_the_circuit
-    assert_operator FpgaRiteImage::CLASSES.size, :<, 32
-    assert_operator FpgaRiteImage::METHODS.size, :<=, 64
-    assert_operator FpgaRiteImage::CONSTS.size, :<=, 32
+    assert_operator FpgaRiteImage::CLASSES.size, :<, 64
+    assert_operator FpgaRiteImage::METHODS.size, :<=, 128
+    assert_operator FpgaRiteImage::CONSTS.size, :<=, 64
     assert_operator FpgaRiteImage::FUNCS.size, :<=, 32   # FW (C の関数の番号の幅) は 5 bit
   end
 end

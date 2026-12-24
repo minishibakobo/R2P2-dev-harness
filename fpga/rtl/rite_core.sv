@@ -12,7 +12,7 @@
 // - クラス: クラスの表 (superclass、メソッドの表を持つクラス (include の iclass は module)、特異クラス、外側)。
 //   メソッドの探索 (class.c の mrb_method_search_vm) は superclass を辿りメソッドの表を順に見る。method cache は無い
 // - 定数 (variable.c の mrb_vm_const_get): 外側のクラスを辿り、次に superclass を辿る。object の ivar は (object、sym) の表
-// - 呼び出し: vm.c の cipush / OP_RETURN の形。呼ばれた側の R0 は呼んだ側の R[a] (レジスタの窓)。枠は 8 段 (M9K)
+// - 呼び出し: vm.c の cipush / OP_RETURN の形。呼ばれた側の R0 は呼んだ側の R[a] (レジスタの窓)。枠は NCI 段
 // - C の関数 (rite_image_pkg の F_*): Class#new (mrb_instance_new: object を作り initialize を呼ぶ)、gpio.c の _init / set_dir_at /
 //   write / read、picoruby-lcd の lcd.c の put、picoruby-psg の psg.c の Driver.select_pwm / #send_reg / #mute (tick の遅れは 0 だけ)、
 //   Kernel#sleep_ms、Module#module_function / attr_reader、Integer#% & | ^ ~ << >>、Kernel#===、BasicObject#! / !=、Kernel#nil? / NilClass#nil?
@@ -52,8 +52,8 @@ module rite_core
 );
   localparam int AW = $clog2(ROM_BYTES);
   // 表の大きさ
-  localparam int NSYM = 256, NSMAP = 256, NIREP = 32, NREPS = 64, NCLS = 32, NMT = 64, NCONST = 32, NOBJ = 16, NIV = 64,
-                 NCI = 8, NREG = 64, NPD = 4;
+  localparam int NSYM = 256, NSMAP = 512, NIREP = 64, NREPS = 128, NCLS = 64, NMT = 128, NCONST = 64, NOBJ = 64, NIV = 128,
+                 NCI = 16, NREG = 128, NPD = 4;
   // 番地の幅 (XW) と数の幅 (XCW、0..N が入る) は表の大きさから導く (幅の数字を別に持たない)。SW と CW は rite_image_pkg の幅
   localparam int RW  = $clog2(NREG),   RCW  = $clog2(NREG + 1);     // レジスタ (RCW は窓の端 NREG まで持つ)
   localparam int SCW = $clog2(NSYM + 1);                              // sym の数
@@ -68,6 +68,7 @@ module rite_core
   localparam int DW  = $clog2(NCI),    DCW  = $clog2(NCI + 1);       // 呼び出しの枠
   localparam int PDW = $clog2(NPD),    PDCW = $clog2(NPD + 1);       // 読みの stack
   localparam int NREGS_MAX = NREG / 2;                                // 1 つの irep の nregs の上限 (窓は NREG 本の半分まで)
+  localparam int AR = $clog2(NREGS_MAX);                              // operand のレジスタの番号の幅
   localparam logic [RCW-1:0] R_LAST = RCW'(NREG - 1), R_END = RCW'(NREG);
   // 前提を elaboration で確かめる。ROM_BYTES は 2 の冪 (番地が AW bit で回る) で 32768 以下 (error_pc と見出しの size が 16 bit)。
   // SW / CW は表の大きさと合うこと
@@ -75,7 +76,7 @@ module rite_core
   if (ROM_BYTES < 2 || (ROM_BYTES & (ROM_BYTES - 1)) != 0 || ROM_BYTES > 32768) begin : chk_rom_bytes
     $error("rite_core: ROM_BYTES (%0d) must be a power of 2 and at most 32768", ROM_BYTES);
   end
-  if (SW != $clog2(NSYM) || SW != $clog2(NSMAP) || CW != $clog2(NCLS)) begin : chk_pkg_widths
+  if (SW != $clog2(NSYM) || CW != $clog2(NCLS)) begin : chk_pkg_widths
     $error("rite_core: SW / CW of rite_image_pkg do not match the table sizes");
   end
 `endif
@@ -391,7 +392,7 @@ module rite_core
   assign ob = (nopnd == 3'd3) ? acc[15:8] : acc[7:0];
   assign oc = acc[7:0];
   logic [RCW-1:0] abs_a;
-  assign abs_a = RCW'(cur_base) + RCW'(a_q[4:0]);
+  assign abs_a = RCW'(cur_base) + RCW'(a_q[AR-1:0]);
   logic [3:0] n_args;       // SEND の引数の数 (c = n | kw<<4)。SEND0 は 0
   assign n_args = (op == OP_SEND0) ? 4'd0 : oc[3:0];
   logic [3:0] n_kw;         // SEND の keyword 引数の組の数
@@ -402,8 +403,8 @@ module rite_core
   assign kw_base = abs_a[RW-1:0] + RW'(n_args) + RW'(1);
   logic [5:0] send_span;    // SEND が R[a+1] から使うレジスタの数 (引数 + keyword の組 または ブロック)
   assign send_span = 6'(n_args) + (kwf ? 6'({n_kw, 1'b0}) : 6'd1);
-  logic [5:0] blk_off;      // BLKPUSH: m1+r+m2+kd (16=m5:r1:m5:d1:lv4)
-  assign blk_off = 6'(acc[15:11]) + 6'(acc[10]) + 6'(acc[9:5]) + 6'(acc[4]);
+  logic [6:0] blk_off;      // BLKPUSH: m1+r+m2+kd (16=m5:r1:m5:d1:lv4)
+  assign blk_off = 7'(acc[15:11]) + 7'(acc[10]) + 7'(acc[9:5]) + 7'(acc[4]);
   logic [23:0] aspec;       // ENTER (24=n1:m5:o5:r1:m5:k5:d1:b1)
   assign aspec = {a_q, acc[15:0]};
   logic [4:0] as_m1, as_o;
@@ -426,13 +427,13 @@ module rite_core
   assign is_send  = (is_ssend || op == OP_SEND || op == OP_SEND0);
   assign uses_rep = (op == OP_EXEC || op == OP_BLOCK || op == OP_TDEF || op == OP_SDEF);
   assign regop    = (nopnd != 3'd0 && op != OP_JMP && op != OP_ENTER);
-  assign bad_opnd = (regop && (a_q[7:5] != 3'd0 || abs_a + RCW'(2) > R_LAST)) ||
+  assign bad_opnd = (regop && (a_q[7:AR] != '0 || abs_a + RCW'(2) > R_LAST)) ||
                     (uses_sym && ob >= cur_nsym) ||
-                    (op == OP_MOVE && (ob[7:5] != 3'd0 || RCW'(cur_base) + RCW'(ob[4:0]) > R_LAST)) ||
+                    (op == OP_MOVE && (ob[7:AR] != '0 || RCW'(cur_base) + RCW'(ob[AR-1:0]) > R_LAST)) ||
                     (is_send && ((op != OP_SEND0 && (n_kw == 4'd15 || n_args == 4'd15)) || (op == OP_SSENDB && kwf) ||
                                abs_a + RCW'(send_span) > R_LAST)) ||
-                    ((op == OP_GETUPVAR || op == OP_SETUPVAR) && (oc != 8'd0 || !cur_isblk || ob[7:5] != 3'd0 ||
-                                           RCW'(cur_env) + RCW'(ob[4:0]) > R_LAST)) ||
+                    ((op == OP_GETUPVAR || op == OP_SETUPVAR) && (oc != 8'd0 || !cur_isblk || ob[7:AR] != '0 ||
+                                           RCW'(cur_env) + RCW'(ob[AR-1:0]) > R_LAST)) ||
                     (op == OP_BLKPUSH && (acc[3:0] != 4'd0 || RCW'(cur_base) + RCW'(blk_off) + RCW'(1) > R_LAST)) ||
                     (op == OP_BLKCALL && (ob[7:4] != 4'd0 || abs_a + RCW'(ob[3:0]) > R_LAST)) ||
                     (uses_rep && (((op == OP_TDEF || op == OP_SDEF) ? oc : ob) >= 8'(cur_rlen)));
@@ -456,10 +457,11 @@ module rite_core
   /* verilator lint_on UNUSEDSIGNAL */
   assign pr0 = v0.val[31:0];
 
-  // 命令を実行する cycle (テストベンチの +TRACE が見る。回路の中では使わない)
+  // 命令を実行する cycle と、窓を nil で埋める cycle (テストベンチが見る。回路の中では使わない)
   /* verilator lint_off UNUSEDSIGNAL */
-  logic in_exec;
+  logic in_exec, in_clr;
   assign in_exec = (st == S_EXEC) && !rd_wait;
+  assign in_clr  = (st == S_CLR) && !clr_boot;
   /* verilator lint_on UNUSEDSIGNAL */
 
   assign rom_addr  = (st == S_IN3) ? cmp_a : ptr;
@@ -982,7 +984,7 @@ module rite_core
             else if (lk_kind == K_IREP) begin
               // SSEND は R[a] を self にする。ブロックの無い SEND は R[a+n+1] を nil にする
               `RITE_GOTO_CALL_IREP(is_ssend ? CS_SELF : CS_KEEP, recv, op != OP_SSENDB, 1'b0)
-            end else if (lk_kind != K_CFUNC) `RITE_GOTO_ERR               // attr_reader の読み手は R4 で
+            end else if (lk_kind != K_CFUNC) `RITE_GOTO_ERR               // attr_reader の読み手: 名前に @ を付けた sym を探す回路が要る
             else if (kwf && FW'(lk_tgt) != F_NEW) `RITE_GOTO_ERR          // keyword 引数を受ける C の関数は Class#new だけ
             else case (FW'(lk_tgt))
               // mrb_instance_new: object を作り、initialize を探す
@@ -998,7 +1000,7 @@ module rite_core
               F_UINIT:
                 if (n_args == 4'd1 && v1.tag == T_INT) begin
                   `RITE_WA(int_v(64'd0))
-                  if (v1.val < 64'd32) begin
+                  if (v1.val[63:5] == '0) begin
                     io_addr <= MMIO_GPIO_DIR; io_pin <= v1.val[4:0]; io_bit <= 1'b0; io_init <= 1'b1; rd_wait <= 1'b1; st <= S_IORD;
                   end
                 end else `RITE_GOTO_ERR
@@ -1006,14 +1008,14 @@ module rite_core
               F_SET_DIR_AT:
                 if (n_args == 4'd2 && v1.tag == T_INT && v2.tag == T_INT) begin
                   `RITE_WA(int_v(64'd0))
-                  if (v1.val < 64'd32 && (v2.val == 64'(FLAG_IN) || v2.val == 64'(FLAG_OUT))) begin
-                    io_addr <= MMIO_GPIO_DIR; io_pin <= v1.val[4:0]; io_bit <= (v2.val == 64'(FLAG_OUT)); io_init <= 1'b0;
+                  if (v1.val[63:5] == '0 && v2.val[63:2] == '0 && (v2.val[1:0] == 2'(FLAG_IN) || v2.val[1:0] == 2'(FLAG_OUT))) begin
+                    io_addr <= MMIO_GPIO_DIR; io_pin <= v1.val[4:0]; io_bit <= (v2.val[1:0] == 2'(FLAG_OUT)); io_init <= 1'b0;
                     rd_wait <= 1'b1; st <= S_IORD;
                   end
                 end else `RITE_GOTO_ERR
               // gpio.c: mrb_write。0 と 1 だけ。pin は @pin
               F_WRITE:
-                if (n_args == 4'd1 && recv.tag == T_OBJ && v1.tag == T_INT && (v1.val == 64'd0 || v1.val == 64'd1))
+                if (n_args == 4'd1 && recv.tag == T_OBJ && v1.tag == T_INT && v1.val[63:1] == '0)
                   `RITE_CALL_IV(recv.val[OW-1:0], N_AT_PIN, 1'b0, NIL_V, S_WRITE2)
                 else `RITE_GOTO_ERR
               F_READ:
@@ -1047,7 +1049,7 @@ module rite_core
                 if (n_args == 4'd1 && recv.tag == T_CLASS && (|(recv_flags & FL_MODULE)) && v1.tag == T_SYM)
                   `RITE_CALL_MLOOK(recv.val[CW-1:0], v1.val[SW-1:0], S_MF2)
                 else `RITE_GOTO_ERR
-              // attr_reader(sym): 読み手のメソッドを置く (呼ぶのは R4 で)
+              // attr_reader(sym): 読み手のメソッドを置く (呼ぶのは範囲の外。tgt は渡された名前の sym で、@ の付いた ivar の名前ではない)
               F_ATTR_READER:
                 if (n_args == 4'd1 && recv.tag == T_CLASS && v1.tag == T_SYM)
                   `RITE_CALL_MDEF(recv.val[CW-1:0], v1.val[SW-1:0], K_ATTR, v1.val[7:0], 1'b0, S_SYMRET)
@@ -1080,7 +1082,7 @@ module rite_core
             if (tv.tag != T_INT) `RITE_GOTO_ERR
             else begin
               `RITE_WA(int_v(64'd0))
-              if (tv.val < 64'd32) begin
+              if (tv.val[63:5] == '0) begin
                 io_addr <= MMIO_GPIO_OUT; io_pin <= tv.val[4:0]; io_bit <= v1.val[0]; io_init <= 1'b0; rd_wait <= 1'b1; st <= S_IORD;
               end
             end
@@ -1088,7 +1090,7 @@ module rite_core
           // GPIO#read: pin 32 以上は 1 (板のモデルと同じ)。ほかは GPIO_IN を読む (S_READ3)
           S_READ2: begin
             if (tv.tag != T_INT) `RITE_GOTO_ERR
-            else if (tv.val < 64'd32) begin io_addr <= MMIO_GPIO_IN; io_pin <= tv.val[4:0]; rd_wait <= 1'b1; st <= S_READ3; end
+            else if (tv.val[63:5] == '0) begin io_addr <= MMIO_GPIO_IN; io_pin <= tv.val[4:0]; rd_wait <= 1'b1; st <= S_READ3; end
             else begin st <= S_OP; `RITE_WA(int_v(64'd1)) end
           end
           S_READ3: begin st <= S_OP; `RITE_WA(int_v({63'd0, io_rdata[io_pin]})) end
@@ -1106,7 +1108,7 @@ module rite_core
             st <= S_OP;
             if (r_q.tag != T_INT) `RITE_GOTO_ERR
             else begin
-              io_we <= (v1.val < 64'd256) && (v2.val < 64'd256);
+              io_we <= (v1.val[63:8] == '0) && (v2.val[63:8] == '0);
               io_addr <= MMIO_LCD_PUT; io_wdata <= {8'd0, r_q.val[7:0], v2.val[7:0], v1.val[7:0]};
               `RITE_WA(NIL_V)
             end
@@ -1206,7 +1208,7 @@ module rite_core
             else `RITE_CALL_IV(v0.val[OW-1:0], v1.val[SW-1:0], 1'b0, NIL_V, S_IVGET2)
           end
 
-          // cipush: 今の枠を積み、呼ぶ irep の窓へ移る。窓が 64 本を超えるか、枠が 8 段を超えると範囲の外
+          // cipush: 今の枠を積み、呼ぶ irep の窓へ移る。窓が NREG 本を超えるか、枠が NCI 段を超えると範囲の外
           S_CALL: begin ir_ra <= c_irep; rd_wait <= 1'b1; st <= S_CALL2; end
           S_CALL2: begin
             if (c_base + RCW'(ir_q.nregs) > R_END || sp == DCW'(NCI)) `RITE_GOTO_ERR
