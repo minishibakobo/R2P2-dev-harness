@@ -27,7 +27,7 @@ module FpgaRite
   EVENT_LINE = /\A(?:pin \d+ \d+ [01]|lcd \d+ \d+ \d+ \d+|psg \d+ (?:init|reg|mute) \d+ \d+)\z/
   STIM_LINE = /\A(\d+) (\d+) ([01])\z/
   END_LINE = /\Aend halted=(\d) error=(\d) op=(\d+) pc=(\d+)\z/
-  RTL = %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_mmio_pkg.sv fpga/rtl/rite_core.sv fpga/rtl/rite_mmio.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv].freeze
+  RTL = %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_mmio_pkg.sv fpga/rtl/rite_int_pkg.sv fpga/rtl/rite_int.sv fpga/rtl/rite_core.sv fpga/rtl/rite_mmio.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv].freeze
   TB = "fpga/tb/rite_core_tb.sv".freeze
 
   Sim = Struct.new(:events, :halted, :error, :op, :pc, keyword_init: true)

@@ -83,12 +83,15 @@ end
 TARGETS = {
   "counter8" => { files: %w[fpga/rtl/counter8.sv], top: "counter8",
                   budget: { gw5a: { lut: 64, ff: 16, bsram: 0, depth: DEPTH_100MHZ }, cycloneiv: { le: 64, m9k: 0, depth: DEPTH_100MHZ } } },
-  # mruby のバイトコードを直接実行する回路 (ROM は blackbox)。gw5a の仮の予算: GW5A-25 の LUT 23,040 のうち rite_core に 8,000、
-  # BSRAM 56 のうち 24、DSP 28 のうち 4 (64bit の乗算)。残りは BSP (LCD・音・USB・PSRAM・system_monitor) とデバイスと余白。
-  # C0 で公式 v18.14 の実合成の数が取れたら「23,040 × 0.9 − BSP」で決め直す (docs/superpowers/plans/2026-12-16-chromatic-rite.md)。
+  # Integer の演算器。段数は 100 MHz の目安 (13) を超える (32bit の桁上げを LUT だけで数えるため)。Chromatic の pClk は 33.55 MHz
+  "rite_int" => { files: %w[fpga/rtl/rite_int_pkg.sv fpga/rtl/rite_int.sv], top: "rite_int",
+                  budget: { gw5a: { lut: 2400, ff: 300, bsram: 0, depth: 24 }, cycloneiv: { le: 2400, m9k: 0, depth: 24 } } },
+  # mruby のバイトコードを直接実行する回路 (ROM は blackbox)。段数は下の部品 (rite_int) の中を数えない。gw5a の LUT は、
+  # rite_core と装置の予算 12,114 (docs/superpowers/plans/2026-12-16-chromatic-rite.md の「資源の予算」) から決めた:
+  # C3b の実合成 6,823 (装置込み) に、64bit の Integer の増分 (yosys で約 3,700) を足しても予算に入る所
   # cycloneiv は PERIDOT-Air のコアの割り当て (LE 4,000、SDRAM の制御とデバイスに残り)
-  "rite_core" => { files: %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_mmio_pkg.sv fpga/rtl/rite_core.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv], top: "rite_core", blackbox: %w[rite_rom],
-                   budget: { gw5a: { lut: 8000, ff: 6000, bsram: 24, depth: DEPTH_100MHZ }, cycloneiv: { le: 4000, m9k: 15, depth: DEPTH_100MHZ } } }
+  "rite_core" => { files: %w[fpga/rtl/rite_image_pkg.sv fpga/rtl/rite_mmio_pkg.sv fpga/rtl/rite_int_pkg.sv fpga/rtl/rite_int.sv fpga/rtl/rite_core.sv fpga/rtl/rite_rom.sv fpga/rtl/rite_ram.sv], top: "rite_core", blackbox: %w[rite_rom],
+                   budget: { gw5a: { lut: 10_500, ff: 6000, bsram: 24, depth: DEPTH_100MHZ }, cycloneiv: { le: 4000, m9k: 15, depth: DEPTH_100MHZ } } }
 }.freeze
 DEVICES = %i[gw5a cycloneiv].freeze
 

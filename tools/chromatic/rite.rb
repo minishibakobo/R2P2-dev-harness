@@ -10,7 +10,7 @@ module ChromaticRite
   WRAPPER = File.join(ROOT, "fpga", "boards", "chromatic", "chromatic_rite_emu.sv")
   VIDEO = File.join(ROOT, "fpga", "boards", "chromatic", "chromatic_rite_video.sv")
   PSG = File.join(ROOT, "fpga", "boards", "chromatic", "chromatic_rite_psg.sv")
-  RTL = %w[rite_image_pkg rite_mmio_pkg rite_ram rite_rom rite_core rite_mmio].map { |n| File.join(ROOT, "fpga", "rtl", "#{n}.sv") }.freeze
+  RTL = %w[rite_image_pkg rite_mmio_pkg rite_int_pkg rite_ram rite_rom rite_int rite_core rite_mmio].map { |n| File.join(ROOT, "fpga", "rtl", "#{n}.sv") }.freeze
   SOURCES = (RTL + [VIDEO, PSG, WRAPPER]).freeze
   MODULE = "chromatic_rite_emu".freeze
   MINOR = 12

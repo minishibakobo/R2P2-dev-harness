@@ -1441,6 +1441,8 @@ Pico 2 WのPicoRubyとはCPUの層が違う。Pico 2 WではARMのCPUの上でmr
 
 `fpga:synth[rite_core]`はyosysでrite_core単体を論理合成して資源を数える検査で、bitstreamは作らない。
 
+**Integer:** 値は64bitで、mrubyと同じ。演算器は`fpga/rtl/rite_int.sv`で、答えは`fpga/lean/vectors/int64.txt`と突き合わせる (`rake fpga:sim[rite_int_tb]`)。RangeErrorとZeroDivisionErrorになる計算は、例外がまだ無いのでerrorで止まる。`-x`は使えない (`0 - x`と書く)。
+
 **カートリッジ:** wrapperはカートリッジのbus (`CART_A`、`CART_D_IN`、`CART_RD`ほか) を使わない値に固定していて、rite_coreはカートリッジを読まない。
 
 **今の形と設計の形:** 固定の表、回路のCの関数、ROMに焼いたappは、program (Lチカ、ボタン、画面、音) を短い道で動かすための今の反復の形で、設計の形ではない。
