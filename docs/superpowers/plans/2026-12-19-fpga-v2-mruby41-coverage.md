@@ -462,6 +462,9 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 56. メソッドの探索を firmware の罠から回路へ移した (2026-12-24、cloud)。理由と cache の外れの数は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md)。
     罠 `__fpga_trap_lookup`、primitive `__fpga_mcache_fill`、`CONT_SEND` を消した。起動は 1,666 万 → 約 1,350 万命令、`game_each` は 69,860 命令 / frame
    - 全数 (4 core): accept 1,876 / 1,876 と D116 の 5 / 5 (35 秒)、小さいヒープ (48 秒)、gem_accept 656 / 656 (200 秒)、fuzz、check、stress[inc]、stress[minor]、pins、`*_test.rb` 16 本が合格
+57. 段 C の始まり: マイクロプログラム式のコアの回路 (2026-12-24、cloud)。状態、cycle の数、まだ無い手順は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md) の「今の状態」
+   - 参照の途中の記憶から回路を始め、命令ごとに {pc, ci}、最後に記憶の全部を比べる (`rake fpga:v2:core`、`core_test.rb`)。2 つの負荷の 60,000 命令ずつが一致
+   - 回路が番号で引く表 (罠の Proc と、命令が送るシンボル) を像に足した (`hw_traps`、`hw_syms`)
 7. (済、2026-12-21) 段 3 で写した gem の大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。写す前に見積もった表:
 
    | gem | C | mrblib | test | host で OK | メモ |
