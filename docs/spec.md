@@ -1452,10 +1452,10 @@ Pico 2 WのPicoRubyとはCPUの層が違う。Pico 2 WではARMのCPUの上でmr
 | irep、名前、クラス、メソッド、object | 種類ごとの固定の表 (`rite_ram`)。表ごとの行数が上限 | heapと起動の像 ([v2の設計](superpowers/specs/2026-09-27-fpga-v2-core-design.md)の記憶の表、§6)。上限はRAMの大きさ |
 | allocatorとGC | 無い | firmware (estallocの写し、`fpga/firmware/gc.rb`) |
 | Cの関数 | 回路 | 速い道とprimitive (`__fpga_*`) は回路、残りはfirmware (mruby ソースコード) |
-| 記憶の置き場 (Chromatic) | BSRAM | 参照v2の起動とheapはBSRAMに入らず、PSRAMのどこに置くかは未定 (Chromaticの計画の「資源の予算」、反復C6) |
+| 記憶の置き場 (Chromatic) | BSRAM | 参照v2の起動とheapはBSRAMに入らず、PSRAMに置き、cacheをBSRAMに持つ ([Chromaticでの設計](superpowers/specs/2026-12-24-fpga-v2-chromatic-design.md)) |
 | appの渡し方 (Chromatic) | ROMに焼き、合成し直す | 計画の候補はESP32から`.mrb`を渡す (反復C5) と、外部flashから起動 (反復C6) |
 
-今の形から設計の形への移り方 (時期、順、PSRAMの置き場) は、どの計画にもまだ書かれていない。
+今の形から設計の形への移り方 (順、PSRAMの置き場、大きさと速さの見積もり) は[Chromaticでの設計](superpowers/specs/2026-12-24-fpga-v2-chromatic-design.md)にある。
 
 ### ModRetro Chromatic (Codex Edition、2026-12-16〜)
 

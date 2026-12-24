@@ -654,8 +654,6 @@ module FpgaV2
       when Op::STOP then stop
       when Op::ADD, Op::SUB, Op::MUL then arith(i.op, a)
       when Op::DIV then div(a)
-      # GETIDX / GETIDX0 / SETIDX: mruby は Array・Hash・String の近道を持つが、見える意味は [] / []= を送るのと同じ
-      # (再定義も効く)。v2 は送る。近道は Array#[] などを回路の primitive にすることで得る
       # ARRAY: R[a] = [R[a] .. R[a+b-1]]、ARRAY2: R[a] = [R[b] .. R[b+c-1]] (配列は回路が作る、vm.c の OP_ARRAY)
       when Op::ARRAY then b.zero? ? empty_array(i, a) : trap_op(i)
       when Op::ARRAY2 then c.zero? ? empty_array(i, a) : trap_op(i)
@@ -663,12 +661,9 @@ module FpgaV2
       # 回路は Array 同士だけ。splat が to_a を送る時 (mrb_ary_splat) と R[a] が Array でない時 (mrb_ensure_array_type) は罠
       when Op::ARYCAT then arycat(i, a)
       when Op::ARYPUSH then arypush(i, a, b)
-      when Op::GETIDX then send_op(a, @opsyms[Op::GETIDX], 1, false, :op)
-      when Op::GETIDX0
-        copyv(wreg_at(a), reg_at(b))
-        set_int(a + 1, 0)
-        send_op(a, @opsyms[Op::GETIDX], 1, false, :op)
-      when Op::SETIDX then send_op(a, @opsyms[Op::SETIDX], 2, false, :op)
+      when Op::GETIDX then getidx(i, a, a, rtag(a + 1), rval(a + 1))
+      when Op::GETIDX0 then getidx(i, a, b, TAG_INT, 0)
+      when Op::SETIDX then setidx(i, a)
       when Op::ADDI then addi(a, b, Op::ADD)
       when Op::SUBI then addi(a, b, Op::SUB)
       when Op::ADDILV then addilv(a, b, c, Op::ADD)
@@ -2226,6 +2221,73 @@ module FpgaV2
         field_write_barrier_value(ary, rtag(a + k), rval(a + k))
         k += 1
       end
+    end
+
+    # mrb_state.idx_class の k 番目 (MRB_IDX_OP_*): 添字の命令がメソッドを引かずに答えてよいクラス。再定義されていれば 0
+    #: (Integer) -> Integer
+    def idx_class(k) = r32(At::IDX_CLASS + k * WORD)
+
+    # GETIDX / GETIDX0 (vm.c の vm_op_getidx): R[a] = R[b][添字 (tag, n)]。Array そのものと整数は回路で (範囲の外は nil)、Hash と String そのものは
+    # 罠 (mrb_hash_get / mrb_str_aref)、ほか (子クラス、再定義、ほかの型) は [] を送る
+    #: (Decoded, Integer, Integer, Integer, Integer) -> void
+    def getidx(i, a, b, tag, n)
+      if rtag(b) == TAG_OBJ
+        o = rval(b)
+        c = r32(o)
+        case tt_of(o)
+        when Tt::ARRAY
+          if c == idx_class(0) && tag == TAG_INT
+            len = r32(o + A_LEN)
+            n += len if n < 0
+            return n >= 0 && n < len ? copyv(wreg_at(a), r32(o + A_PTR) + n * VALUE) : set_nil(a)
+          end
+        when Tt::HASH then return trap_op(i) if c == idx_class(1)
+        when Tt::STRING then return trap_op(i) if c == idx_class(2) && str_index?(tag, a)
+        end
+      end
+      if i.op == Op::GETIDX0
+        copyv(wreg_at(a), reg_at(b))
+        set_int(a + 1, 0)
+      end
+      send_op(a, @opsyms[Op::GETIDX], 1, false, :op)
+    end
+
+    # String の添字のうち、命令が自分で答える型 (整数、String、Range)
+    #: (Integer, Integer) -> bool
+    def str_index?(tag, a)
+      return true if tag == TAG_INT
+      return false unless tag == TAG_OBJ
+
+      t = tt_of(rval(a + 1))
+      t == Tt::STRING || t == Tt::RANGE
+    end
+
+    # SETIDX (vm.c の vm_op_setidx): R[a][R[a+1]] = R[a+2]、R[a] = R[a+2]。Array そのものと整数で、今ある要素の中で frozen でなければ回路で
+    # (mrb_ary_set)。Array の残り、Hash、String そのものは罠、ほかは []= を送る
+    #: (Decoded, Integer) -> void
+    def setidx(i, a)
+      if rtag(a) == TAG_OBJ
+        o = rval(a)
+        c = r32(o)
+        case tt_of(o)
+        when Tt::ARRAY
+          if c == idx_class(3) && rtag(a + 1) == TAG_INT
+            n = rval(a + 1)
+            len = r32(o + A_LEN)
+            n += len if n < 0
+            return trap_op(i) if n < 0 || n >= len || (r32(o + H_FLAGS) & H_FROZEN) != 0
+
+            copyv(r32(o + A_PTR) + n * VALUE, reg_at(a + 2))
+            field_write_barrier_value(o, rtag(a + 2), rval(a + 2))
+            copyv(wreg_at(a), reg_at(a + 2))
+            return
+          end
+        when Tt::HASH then return trap_op(i) if c == idx_class(4)
+        when Tt::STRING
+          return trap_op(i) if c == idx_class(5) && rtag(a + 2) == TAG_OBJ && tt_of(rval(a + 2)) == Tt::STRING && str_index?(rtag(a + 1), a)
+        end
+      end
+      send_op(a, @opsyms[Op::SETIDX], 2, false, :op)
     end
 
     # 配列の後ろに、番地 src から並ぶ n 個の値を足す (array.c の mrb_ary_push / mrb_ary_concat の容量の中の所。容量を越えるのは罠)

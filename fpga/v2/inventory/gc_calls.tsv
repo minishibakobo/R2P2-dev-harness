@@ -670,6 +670,7 @@ kernel_ext.rb Thread::Backtrace::Location#label	mrbgems/mruby-kernel-ext/src/ker
 kernel_ext.rb Thread::Backtrace::Location#lineno	mrbgems/mruby-kernel-ext/src/kernel.c location_lineno	free realloc		free realloc
 kernel_ext.rb Thread::Backtrace::Location#path	mrbgems/mruby-kernel-ext/src/kernel.c location_path	free realloc		free realloc
 kernel_ext.rb Thread::Backtrace::Location#to_s	mrbgems/mruby-kernel-ext/src/kernel.c location_to_s	free realloc		free realloc
+kwargs.rb Object#__fpga_enter_finish	src/vm.c vm_op_enter	barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 kwargs.rb Object#__fpga_op_KARG	src/vm.c OP_KARG		arena_restore arena_save barrier free realloc	
 kwargs.rb Object#__fpga_op_KEYEND	src/vm.c OP_KEYEND		arena_restore arena_save barrier free realloc	
 kwargs.rb Object#__fpga_op_KEY_P	src/vm.c OP_KEY_P		arena_restore arena_save barrier free realloc	
@@ -1480,6 +1481,9 @@ vm.rb Object#__fpga_op_ARYSPLAT	src/vm.c OP_ARYSPLAT		arena_restore arena_save b
 vm.rb Object#__fpga_op_ASET	src/vm.c OP_ASET		arena_restore arena_save barrier free realloc	
 vm.rb Object#__fpga_op_DEF	src/vm.c OP_DEF		arena_restore arena_save barrier free realloc	
 vm.rb Object#__fpga_op_ERR	src/vm.c OP_ERR		arena_restore arena_save barrier free realloc	
+vm.rb Object#__fpga_op_GETIDX	src/vm.c vm_op_getidx	arena_restore arena_save free	arena_restore arena_save barrier free realloc	
+vm.rb Object#__fpga_op_GETIDX0	src/vm.c vm_op_getidx0	arena_restore arena_save free	arena_restore arena_save barrier free realloc	
 vm.rb Object#__fpga_op_INTERN	src/vm.c OP_INTERN		arena_restore arena_save barrier free realloc	
 vm.rb Object#__fpga_op_MATCHERR	src/vm.c OP_MATCHERR		arena_restore arena_save barrier free realloc	
+vm.rb Object#__fpga_op_SETIDX	src/vm.c vm_op_setidx	arena_restore arena_save barrier free realloc	arena_restore arena_save barrier free realloc	
 vm.rb Object#__fpga_op_TCLASS	src/vm.c OP_TCLASS		arena_restore arena_save barrier free realloc	
