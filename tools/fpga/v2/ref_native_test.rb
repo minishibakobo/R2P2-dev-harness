@@ -109,6 +109,6 @@ class FpgaV2RefNativeTest < Minitest::Test
     assert_equal L::TT.values.max + 1, FpgaV2::Ref::GcCheck::TT_MAXDEFINE
     assert_equal FpgaV2::At::GC_GRAY_STACK + L::MRB_GRAY_STACK_SIZE * L::WORD, FpgaV2::Ref::GcCheck::GRAY_STACK_END
     conts = L.constants.grep(/\ACONT_/).select { |c| FpgaV2::Ref.allocate.trap_cont?(L.const_get(c)) }
-    assert_equal %i[CONT_ADVANCE CONT_BLKSEND CONT_ENTER CONT_KWSEND CONT_SEND CONT_VALUE], conts.sort
+    assert_equal %i[CONT_ADVANCE CONT_BLKSEND CONT_ENTER CONT_KWSEND CONT_VALUE], conts.sort
   end
 end

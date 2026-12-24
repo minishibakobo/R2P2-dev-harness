@@ -459,6 +459,9 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      落ちなかった 1 つは、読みと書き戻しが同時に待った時の順番で、今の作りでは同時に待つことが起きない
    - `rake fpga:v2:cost` (1 回の操作と 1 frame の命令の数) と `rake fpga:v2:mem` (記憶の待ち) を足した。負荷は `fpga/v2/loads/`
    - 板で確かめる物 (Mac): 上流の `RAMPORTCOUNT` を 6 にして口をつなぐ、実際の待ち、`no_rw_check` を GowinSynthesis がどう扱うか
+56. メソッドの探索を firmware の罠から回路へ移した (2026-12-24、cloud)。理由と cache の外れの数は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md)。
+    罠 `__fpga_trap_lookup`、primitive `__fpga_mcache_fill`、`CONT_SEND` を消した。起動は 1,666 万 → 約 1,350 万命令、`game_each` は 69,860 命令 / frame
+   - 全数 (4 core): accept 1,876 / 1,876 と D116 の 5 / 5 (35 秒)、小さいヒープ (48 秒)、gem_accept 656 / 656 (200 秒)、fuzz、check、stress[inc]、stress[minor]、pins、`*_test.rb` 16 本が合格
 7. (済、2026-12-21) 段 3 で写した gem の大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。写す前に見積もった表:
 
    | gem | C | mrblib | test | host で OK | メモ |

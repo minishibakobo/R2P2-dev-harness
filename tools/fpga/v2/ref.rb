@@ -1,8 +1,8 @@
 # v2 のコアの参照 (Ruby コード)。回路がする命令の実行と罠 (設計 §1・§5・§14) を写す。firmware (mruby ソースコード) はこの上で走る。
 #
 # - 記憶は起動の像 (image.rb) のバイト列。値は 16 バイト (layout.rb)。VM のスタックも記憶の中 (firmware の GC が根として読む)
-# - 呼び出し: 特権の primitive の表 (symbol で引く) → メソッドの cache ({クラス, シンボル}) → 外れたら罠 `__fpga_trap_lookup(クラス, シンボル)`。
-#   罠が Proc を返せばそれを呼び、nil なら引数の前に :名前 を入れて method_missing を引き直す (mruby の vm.c の OP_SEND と同じ順)
+# - 呼び出し: 特権の primitive の表 (symbol で引く) → メソッドの cache ({クラス, シンボル}) → 外れたら回路がクラスの表を親へ歩いて探す。
+#   見つからなければ引数の前に :名前 を入れて method_missing を引き直す (mruby の vm.c の OP_SEND と同じ順)
 # - 回路が持たない命令は罠 `__fpga_op_<命令の名前>(a, b, c)`。firmware は `__fpga_reg` / `__fpga_setreg` で罠を起こしたフレームのレジスタを読み書きする
 # - コンソールは __fpga_putc のバイト列
 #
@@ -150,7 +150,7 @@ module FpgaV2
     end
 
     # 罠の続き (延長の語、D11)。kind: :advance 次の命令へ (restore なら arena を戻す命令、R2)、:value 結果を R[a] へ、:enter フレームを頭から
-    # (a は残すレジスタの数)、:send 探索の罠の後の呼び出し、:kwsend / :blksend 引数を整えた後の SEND
+    # (a は残すレジスタの数)、:kwsend / :blksend 引数を整えた後の SEND
     Cont = Struct.new(:kind, :a, :n, :sym, :ret_pc, :dst, :fcall)
     CONT_NEXT = Cont.new(:advance, 0, 0, 0, 0, nil, :no).freeze
     CONT_NEXT_RESTORE = Cont.new(:advance, 1, 0, 0, 0, nil, :no).freeze
@@ -163,7 +163,6 @@ module FpgaV2
     def cont_code(kind)
       case kind
       when :advance then CONT_ADVANCE
-      when :send then CONT_SEND
       when :value then CONT_VALUE
       when :kwsend then CONT_KWSEND
       when :blksend then CONT_BLKSEND
@@ -493,8 +492,8 @@ module FpgaV2
       w32(At::NPROGRAMS, programs.size)
     end
 
-    # 命令の長さの上限 (EXT + 命令 + BSS の 5 バイト)
-    INSN_MAX = 7
+    # 命令の長さの上限 (EXT1 + LOADI32 + 2 バイトの a + 4 バイト)
+    INSN_MAX = 8
 
     # デコードした命令: 命令の番号と名前、オペランド (無いものは 0)、次の pc、回路が実行するか、終えた時に arena を戻すか (R2)。
     # addr、base (iseq の先頭)、w0 と w1 (命令の頭から 8 バイト) は、cache が今も正しいかを調べるため
@@ -921,8 +920,41 @@ module FpgaV2
       @stats[:mcache_miss] += 1
       # firmware の helper (__fpga_、C の関数の直接の呼び出し、D14) を self に呼ぶ所は、self が Object の子でなくても (BasicObject の子)
       # Object の表から引く。C の関数は self のクラスに依らない
-      cls = @object if fcall == :self && fpga_sym?(sym) && !below_object?(cls)
-      trap_call("__fpga_trap_lookup", [obj(cls), [TAG_SYM, sym]], resume: Cont.new(:send, a, n, sym, ret_pc, dst, fcall), above: a + wlen(n) + 2)
+      from = fcall == :self && fpga_sym?(sym) && !below_object?(cls) ? @object : cls
+      found = method_owner(from, sym)
+      return missing(a, n, sym, ret_pc, dst) if found.zero?
+
+      v = method_in(found, sym)
+      @cache[mkey(cls, sym)] = (found << 32) | v
+      call_entry(v, a, n, sym, ret_pc, dst, fcall, found)
+    end
+
+    # クラス c から親へ sym を探し、見つかったクラス (無いか undef なら 0)
+    # C: src/class.c mrb_vm_find_method
+    #: (Integer, Integer) -> Integer
+    def method_owner(c, sym)
+      until c.zero?
+        v = method_in(c, sym)
+        return 0 if v.zero? # undef: 親をたどらずに無い
+        return c unless v == MT_REMOVED
+
+        c = r32(c + C_SUPER)
+      end
+      0
+    end
+
+    # クラス c の表 (実行時の層、次に ROM の層、D05) の sym の値。0 は undef、無ければ MT_REMOVED
+    # (remove_method の印も同じ値で、ROM の表は引かずに親へ進む)
+    #: (Integer, Integer) -> Integer
+    def method_in(c, sym)
+      v = nil
+      t = r32(c + C_MT)
+      v = table_get(t, sym) unless t.zero?
+      return v unless v.nil?
+
+      t = r32(c + C_ROM)
+      v = table_get(t, sym) unless t.zero?
+      v.nil? ? MT_REMOVED : v
     end
 
     # クラス c の親の鎖に Object があるか
@@ -1643,12 +1675,6 @@ module FpgaV2
       when CONT_KWSEND # キーワードを Hash にまとめた後の SEND (ブロックは firmware が kdict の後ろに置いた)
         @pc_next = ret_pc
         send_kw(a, sym, n, true, true, fcall, ret_pc)
-      when CONT_SEND # 探索の罠の結果: メソッド表の値 (Integer) か nil
-        @pc_next = ret_pc
-        return missing(a, n, sym, ret_pc, dst) unless tag == TAG_INT
-
-        e = @cache[mkey(class_of(rtag(a), rval(a)), sym)]
-        call_entry(v, a, n, sym, ret_pc, dst, fcall, e.nil? ? nil : e >> 32)
       end
       nil
     end
@@ -1958,9 +1984,6 @@ module FpgaV2
         set_nil(a)
       when Prim::PUTC
         @console << (x & 0xFF).chr
-        set_nil(a)
-      when Prim::MCACHE_FILL # (cls, sym, メソッド表の値, 見つかったクラス)
-        @cache[mkey(x, y)] = (rval(a + 4) << 32) | rval(a + 3)
         set_nil(a)
       when Prim::MCACHE_CLEAR
         @cache.clear

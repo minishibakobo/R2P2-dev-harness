@@ -148,23 +148,6 @@ class FpgaV2FirmwareTest < Minitest::Test
     assert_equal [], handled - ops
   end
 
-  # 探索の外れの罠は、中で命令と __fpga_* だけを使う (自分がまた外れて罠に入らない、設計 §14)
-  def test_lookup_trap_calls_only_privileged_primitives
-    skip_without_mrbc!
-    img = FpgaV2::Image.new(firmware: FpgaV2::Build.firmware)
-    img.build
-    obj = img.classes.fetch("Object")
-    pr = img.mt_get(img.r32(obj + L::C_ROM), img.syms.fetch("__fpga_trap_lookup"))
-    ir = img.r32(pr + L::P_BODY)
-    sends = []
-    img.each_insn(ir) do |i|
-      sends << img.sym_name(img.irep_sym(ir, i.b)) if i.name.match?(/\AS?SEND/)
-      refute_includes %w[GETIDX GETIDX0 SETIDX STRING ARRAY], i.name, "#{i.name} sends or traps"
-    end
-    refute_empty sends
-    sends.each { |s| assert_includes FpgaV2::Image::PRIMS, s, "__fpga_trap_lookup sends #{s}" } # 回路の primitive だけ (firmware の helper も __fpga_ で始まる)
-  end
-
   # require の gem の表 (D106): firmware の __fpga_prebuilt_gems は build の gem (Build.prebuilt_gems) と同じ並び
   def test_prebuilt_gems_match_the_build
     src = File.read(File.join(FpgaV2::Build::FIRMWARE_DIR, "require.rb"), encoding: "UTF-8")
