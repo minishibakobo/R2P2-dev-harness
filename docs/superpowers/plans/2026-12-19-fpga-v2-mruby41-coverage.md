@@ -31,7 +31,7 @@ FPGA v2 (#4) の目標は「mruby 4.1 相当」。この doc は、参照 v2 (`t
 | 物差し | 数 |
 |---|---|
 | 命令 (vm.c の OP_*) | 119 / 119 が ref.rb にある |
-| mruby の test/t と mruby の gem の test (accept) | 範囲内 1,790 (85 file、2026-12-22)。範囲内は全部 host と同じ |
+| mruby の test/t と mruby の gem の test (accept) | 範囲内 1,876 (85 file、2026-12-23)。範囲内は全部 host と同じ |
 | 名前 (host の 3,075 行) | y 2,363 (77%)、n 153、noowner 559、err 0。2026-12-19 は y 1,268 / 3,073 |
 | 名前、mruby-core | 482 / 482 |
 | 名前、mruby の gem を含めた mruby 全体 | 1,142 / 1,389 (82%)。無い 247 は全部 mruby-io、mruby-dir、mruby-eval の行 |
@@ -39,7 +39,7 @@ FPGA v2 (#4) の目標は「mruby 4.1 相当」。この doc は、参照 v2 (`t
 
 測り直しは 3,075 行を 160 行ずつに分け、別の process の参照 v2 で並べて引く (4 core で 6m20s)。分ける前は 1 本の process で、10 分を超えても終わらなかった。
 
-test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*/test`、70 dir) は、accept に入っているのは mruby-task の 3 file と、下の「段 2 の測定」の 14 file だけ。
+test/t は core だけを見ている。mruby の gem の側の test (`mrbgems/*/test`) のうち accept に入っている file は `tools/fpga/v2/accept.rb` の `GEM_TESTS` が正。残っている作業は [handoff](../handoffs/2026-12-21-cloud-takeover.md) の「cloud の session を閉じた時の状態」。
 
 ## 1. 像に入っていない mruby の gem
 
@@ -432,7 +432,7 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - gem_accept 655 / 655 (7 分 26 秒)、fuzz 100 / 100 (1 分 22 秒)、stress[inc] は起動と 20 本が全部通る (26 分 5 秒、`FPGA_JOBS=2` で test の列と並べた)
    - test: gc 17 分 20 秒、ref 7 分 10 秒、stack 6 分 32 秒、math 5 分 15 秒、softfloat 2 分 44 秒、estalloc 1 分 14 秒、ほかは 30 秒以内
    - 落ちたのは ref_test と stack_test の 1 件ずつで、どちらも test が古かった。終わった task の context の大きさを見て「余りがある」「深い分だけ伸びた」と確かめていたが、50. で終わった task は余りを返す。ref_test は、終わった task が C の大きさに戻ることと、suspend した task が余りを持つことを見る。stack_test は走っている間の最大を測る。直した 3 件だけを回して通した (1 分 40 秒と 32 秒)。firmware は b9f80cf から変えていない
-7. 段 3 の残りの大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。小さい順に写す:
+7. (済、2026-12-21) 段 3 で写した gem の大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。写す前に見積もった表:
 
    | gem | C | mrblib | test | host で OK | メモ |
    |---|---|---|---|---|---|
