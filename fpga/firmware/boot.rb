@@ -26,6 +26,7 @@ class Object
     __fpga_init_encoding # mruby-encoding の mrb_mruby_encoding_gem_init (gem の C の init)
     __fpga_init_math # mruby-math の mrb_mruby_math_gem_init (gem の C の init)
     __fpga_init_gpio # picoruby-gpio の mrb_picoruby_gpio_gem_init (gem の C の init)
+    __fpga_init_psg # picoruby-psg の mrb_picoruby_psg_gem_init (gem の C の init)
     __fpga_gc_arena_restore(0)
     lib = __fpga_image(1092) # L:IMG_mrblib mrb_open の mrb_init_mrblib (init.c、gem の前)
     if lib > 0

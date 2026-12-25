@@ -15,6 +15,8 @@ class FpgaV2SoftFloatTest < Minitest::Test
   ROUND = Fiddle::Function.new(LIBM["round"], [D], D)
   TRUNC = Fiddle::Function.new(LIBM["trunc"], [D], D)
   FMOD = Fiddle::Function.new(LIBM["fmod"], [D, D], D)
+  FMA = Fiddle::Function.new(LIBM["fma"], [D, D, D], D)
+  POW = Fiddle::Function.new(LIBM["pow"], [D, D], D)
   # float の引数に渡すと Fiddle が C の (float) で cast し、ldexpf(x, 0) はその値を返す (CRuby の pack("e") は FLT_MAX を越えると無限大にする)
   LDEXPF = Fiddle::Function.new(LIBM["ldexpf"], [Fiddle::TYPE_FLOAT, Fiddle::TYPE_INT], Fiddle::TYPE_FLOAT)
 
@@ -41,13 +43,13 @@ class FpgaV2SoftFloatTest < Minitest::Test
     list
   end
 
-  # pairs の各組に firmware の helper を当てた結果 (Integer の並び)
-  def run_fw(helper, xs, ys = nil)
+  # 引数の並び (xs、ys ほか) の各組に firmware の helper を当てた結果 (Integer の並び)
+  def run_fw(helper, *args)
     skip_without_mrbc!
-    src = +"xs = [#{xs.join(', ')}]\n"
-    src << "ys = [#{ys.join(', ')}]\n" if ys
-    src << "i = 0\nwhile i < xs.size\n"
-    src << (ys ? "  puts #{helper}(xs[i], ys[i])\n" : "  puts #{helper}(xs[i])\n")
+    src = +""
+    args.each_with_index { |list, k| src << "a#{k} = [#{list.join(', ')}]\n" }
+    src << "i = 0\nwhile i < a0.size\n"
+    src << "  puts #{helper}(#{args.each_index.map { |k| "a#{k}[i]" }.join(', ')})\n"
     src << "  i += 1\nend\n"
     out = FpgaV2::Build.output(src, max_steps: 60_000_000)
     out.lines.map(&:to_i)
@@ -109,22 +111,39 @@ class FpgaV2SoftFloatTest < Minitest::Test
     assert_equal xs.map { |b| flo(b).truncate }, got
   end
 
-  # pow (指数が整数の時だけ写した、D50): 正確な有理数の累乗を最近接の偶数へ丸めたものと同じ。特別な値 (0、無限大、NaN、±1) も
+  # fma: glibc の fma (1 回だけ丸める) と同じ。桁落ち (c が -a*b の近く)、非正規化数、指数の離れた組も
+  def test_fma
+    rng = Random.new(16)
+    xs = operands(rng, 500)
+    ys = operands(rng, 500).shuffle(random: rng)
+    zs = operands(rng, 500).shuffle(random: rng)
+    xs.each_index do |k|
+      p = flo(xs[k]) * flo(ys[k])
+      next unless p.finite? && p != 0
+      zs[k] = (bits(-p) + rng.rand(-3..3)).clamp(-(2**63), 2**63 - 1) if k % 3 == 1
+      zs[k] = bits(p * 2.0**rng.rand(-120..120) * (rng.rand - 0.5)) if k % 3 == 2
+    end
+    got = run_fw("__fpga_f64_fma", xs, ys, zs)
+    want = xs.zip(ys, zs).map { |x, y, z| bits(FMA.call(flo(x), flo(y), flo(z))) }
+    check("__fpga_f64_fma", got, want, xs.zip(ys, zs))
+  end
+
+  # pow (D176): host の glibc の pow (fma の在る CPU) とビットで同じ。特別な値 (0、無限大、NaN、±1)、あふれ、非正規化数の結果も
   def test_pow
     rng = Random.new(13)
     pairs = [[2.0, 63.0], [2.0, -1.0], [2.2, 0.0], [10.0, 23.0], [10.0, -5.0], [3.0, 40.0], [-2.0, 3.0], [-8.0, -3.0],
-             [0.0, -1.0], [-0.0, -3.0], [-0.0, 3.0], [Float::INFINITY, -2.0], [-Float::INFINITY, 3.0], [1.0, Float::NAN],
-             [Float::NAN, 0.0], [-1.0, Float::INFINITY], [0.5, -Float::INFINITY], [1.5, 1e300], [0.9, 2.0**62], [5e-324, 2.0],
-             [1.0000001, 1_000_000.0], [-3.0, 1e20]]
+             [0.0, -1.0], [-0.0, -3.0], [-0.0, 3.0], [-0.0, 2.5], [Float::INFINITY, -2.0], [-Float::INFINITY, 3.0], [-Float::INFINITY, 0.5], [1.0, Float::NAN],
+             [Float::NAN, 0.0], [Float::NAN, 2.0], [-1.0, Float::INFINITY], [0.5, -Float::INFINITY], [0.5, Float::INFINITY], [1.5, 1e300], [0.9, 2.0**62], [0.9, 1e300],
+             [5e-324, 2.0], [5e-324, 0.5], [3e-310, 1.1], [1.0000001, 1_000_000.0], [-3.0, 1e20], [-8.0, 0.5], [2.0, 1e-30], [0.5, 1e-30], [2.0, -1074.0], [2.0, -1075.0],
+             [2.0, 1023.5], [2.0, 1024.0], [-3.0, 647.0], [-3.0, -677.0], [-1.7, -1391.0], [10.0, 308.3], [1.0, 0.3], [2.0, 0.5], [2.0, 11 / 12.0]]
+    128.times { |n| pairs << [2.0, (n - 69) / 12.0] } # 平均律 (picoruby-psg)
     120.times { pairs << [(rng.rand - 0.5) * 10.0**rng.rand(-3..3), rng.rand(-40..40).to_f] }
+    400.times { pairs << [rng.rand * 10.0**rng.rand(-30..30), (rng.rand - 0.5) * 10.0**rng.rand(-3..1)] }
+    100.times { pairs << [2.0 + rng.rand, -(640 + rng.rand * 90)] } # 非正規化数の結果の近く
     xs = pairs.map { |x, _| bits(x) }
     ys = pairs.map { |_, y| bits(y) }
-    got = run_fw("__fpga_f64_pow", xs, ys)
-    want = pairs.map do |x, y|
-      next bits(x**y) unless x.finite? && y.finite? && !x.zero? && y.abs <= 64 # 特別な値と大きな指数は libm
-      bits((x.to_r**y.to_i).to_f) # 正確な値を丸める
-    end
-    check("__fpga_f64_pow", got, want, xs.zip(ys))
+    got = run_fw("__fpga_libm_pow", xs, ys)
+    check("__fpga_libm_pow", got, pairs.map { |x, y| bits(POW.call(x, y)) }, xs.zip(ys))
   end
 
   # (float)d: C の (float) の cast (Fiddle の float の引数) とビットで同じ。NaN は NaN であることだけ

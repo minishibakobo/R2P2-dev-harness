@@ -55,12 +55,13 @@ module FpgaV2
 
     def deviations = @deviations ||= File.read(DEVIATIONS).scan(/^\| (D\d+) \|/).flatten
 
+    # 上流に無い gem (fpga/gems/) は repo の頭からの path
     # 注釈 → [path (絶対), 名前, D 番号] か [nil, nil, D 番号] (none)
     def parse(ann)
       if (m = ann.match(/\Anone \((D\d+)\)\z/))
         [nil, nil, m[1]]
       elsif (m = ann.match(/\A(\S+)\s+(\w+)(?:\s+\((D\d+)\))?\z/))
-        path = [File.join(Inventory::MRUBY_DIR, m[1]), File.join(Inventory::GEMS_DIR, m[1])].find { |p| File.file?(p) }
+        path = [File.join(Inventory::MRUBY_DIR, m[1]), File.join(Inventory::GEMS_DIR, m[1]), File.join(Inventory::ROOT, m[1])].find { |p| File.file?(p) }
         [path || m[1], m[2], m[3]]
       end
     end

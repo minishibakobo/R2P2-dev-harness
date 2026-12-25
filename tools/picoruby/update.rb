@@ -24,6 +24,7 @@ module PicorubyUpdate
     "stress_inc" => "bundle exec rake 'fpga:v2:stress[inc]'",
     "stress_minor" => "bundle exec rake 'fpga:v2:stress[minor]'",
     "pins" => "bundle exec rake fpga:v2:pins",
+    "apps" => "bundle exec rake fpga:v2:apps",
     "rite" => "bundle exec rake fpga:rite:check"
   }.freeze
   # 検査ごとの file 別の数: [範囲内, 合格] の列

@@ -195,6 +195,119 @@ class Object
     __fpga_f64_pack(neg, e + t, m)
   end
 
+  # fma(a, b, c): a * b + c を 1 回だけ丸める。途中の値は 2^62 進の 2 桁 [h, l] で、どちらの項も一番上の桁の近くまで寄せておく
+  # C: none (D50)
+  def __fpga_f64_fma(a, b, c)
+    xa = __fpga_and(a, 9223372036854775807)
+    xb = __fpga_and(b, 9223372036854775807)
+    xc = __fpga_and(c, 9223372036854775807)
+    if xa >= 9218868437227405312 || xb >= 9218868437227405312 || xc >= 9218868437227405312 || xa == 0 || xb == 0
+      return c if xa < 9218868437227405312 && xb < 9218868437227405312 && xc == 9218868437227405312 # 有限の積はあふれさせない
+      return __fpga_f64_add(__fpga_f64_mul(a, b), c)
+    end
+    return __fpga_f64_mul(a, b) if xc == 0
+    neg = ((a < 0) == (b < 0)) == false
+    negc = c < 0
+    ea = __fpga_shr(xa, 52)
+    ma = __fpga_and(xa, 4503599627370495)
+    if ea == 0
+      k = 53 - __fpga_bitlen(ma)
+      ma = __fpga_shl(ma, k)
+      ea = 1 - k
+    else
+      ma += 4503599627370496
+    end
+    eb = __fpga_shr(xb, 52)
+    mb = __fpga_and(xb, 4503599627370495)
+    if eb == 0
+      k = 53 - __fpga_bitlen(mb)
+      mb = __fpga_shl(mb, k)
+      eb = 1 - k
+    else
+      mb += 4503599627370496
+    end
+    ec = __fpga_shr(xc, 52)
+    mc = __fpga_and(xc, 4503599627370495)
+    if ec == 0
+      k = 53 - __fpga_bitlen(mc)
+      mc = __fpga_shl(mc, k)
+      ec = 1 - k
+    else
+      mc += 4503599627370496
+    end
+    ah = __fpga_shr(ma, 27)
+    al = __fpga_and(ma, 134217727)
+    bh = __fpga_shr(mb, 27)
+    bl = __fpga_and(mb, 134217727)
+    mid = ah * bl + al * bh
+    lo = al * bl + __fpga_shl(__fpga_and(mid, 134217727), 27)
+    hi = ah * bh + __fpga_shr(mid, 27) + __fpga_shr(lo, 54)
+    lo = __fpga_and(lo, 18014398509481983) # 2^54 - 1
+    h = __fpga_or(__fpga_shl(hi, 8), __fpga_shr(lo, 46)) # 積を 16 桁上げて 122bit までに
+    l = __fpga_shl(__fpga_and(lo, 70368744177663), 16) # 2^46 - 1
+    e = ea + eb - 2166 # 2150 + 16
+    h2 = __fpga_shl(mc, 7) # c を 69 桁上げて 122bit に
+    l2 = 0
+    e2 = ec - 1144 # 1075 + 69
+    if e < e2 # 指数の大きい方を [h, l] に
+      t = h
+      h = h2
+      h2 = t
+      t = l
+      l = l2
+      l2 = t
+      t = e
+      e = e2
+      e2 = t
+      t = neg
+      neg = negc
+      negc = t
+    end
+    d = e - e2
+    if d >= 124
+      h2 = 0
+      l2 = 1
+    elsif d >= 62
+      lost = l2 > 0 || __fpga_and(h2, __fpga_shl(1, d - 62) - 1) > 0
+      l2 = __fpga_shr(h2, d - 62)
+      l2 = __fpga_or(l2, 1) if lost
+      h2 = 0
+    elsif d > 0
+      lost = __fpga_and(l2, __fpga_shl(1, d) - 1) > 0
+      l2 = __fpga_or(__fpga_shl(__fpga_and(h2, __fpga_shl(1, d) - 1), 62 - d), __fpga_shr(l2, d))
+      l2 = __fpga_or(l2, 1) if lost
+      h2 = __fpga_shr(h2, d)
+    end
+    if neg == negc
+      l += l2
+      h += h2 + __fpga_shr(l, 62)
+      l = __fpga_and(l, 4611686018427387903) # 2^62 - 1
+    else
+      if h < h2 || (h == h2 && l < l2)
+        t = h
+        h = h2
+        h2 = t
+        t = l
+        l = l2
+        l2 = t
+        neg = negc
+      end
+      h -= h2
+      l -= l2
+      if l < 0
+        l += 4611686018427387903 # 2^62 - 1
+        l += 1
+        h -= 1
+      end
+      return 0 if h == 0 && l == 0 # 最近接の丸めでは x - x は +0
+    end
+    return __fpga_f64_pack(neg, e, l) if h == 0
+    n = __fpga_bitlen(h)
+    m = __fpga_or(__fpga_shl(h, 62 - n), __fpga_shr(l, n))
+    m = __fpga_or(m, 1) if __fpga_and(l, __fpga_shl(1, n) - 1) > 0
+    __fpga_f64_pack(neg, e + n, m)
+  end
+
   # a / b。仮数の商を 10bit ずつの割り算で 60bit まで
   # C: none (D50)
   def __fpga_f64_div(a, b)
@@ -437,121 +550,6 @@ class Object
     end
     return __fpga_and(a, -9223372036854775807 - 1) if r == 0
     __fpga_f64_pack(a < 0, eb - 1075, r)
-  end
-
-  # pow (libc)。指数が整数の時は、仮数 128bit の途中の値で累乗 (2 乗と掛け算) し、最後に 1 回だけ丸める。
-  # 負の指数は 1/x を 128bit で作って累乗する。指数が整数でない正の底は log と exp が要るので写していない (止まる)
-  # C: none (D17)
-  def __fpga_f64_pow(x, y)
-    xa = __fpga_and(x, 9223372036854775807)
-    ya = __fpga_and(y, 9223372036854775807)
-    return 4607182418800017408 if ya == 0 # pow(x, ±0) は 1
-    return 4607182418800017408 if x == 4607182418800017408 # pow(1, y) は 1
-    return __fpga_f64_nan2(x, y) if xa > 9218868437227405312 || ya > 9218868437227405312
-    if ya == 9218868437227405312
-      return 4607182418800017408 if x == -4616189618054758400 # pow(-1, ±無限大) は 1
-      c = __fpga_f64_cmp(xa, 4607182418800017408)
-      return 4607182418800017408 if c == 0
-      return (c < 0) == (y < 0) ? 9218868437227405312 : 0
-    end
-    yint = __fpga_f64_floor(y) == y
-    yodd = yint && ya < 4845873199050653696 && __fpga_and(__fpga_f64_to_int(ya), 1) == 1 # |y| < 2^53 の奇数
-    if xa == 0
-      return yodd ? __fpga_or(__fpga_and(x, -9223372036854775807 - 1), 9218868437227405312) : 9218868437227405312 if y < 0
-      return yodd ? x : 0
-    end
-    if xa == 9218868437227405312
-      if x < 0
-        return yodd ? -9223372036854775807 - 1 : 0 if y < 0
-        return yodd ? __fpga_or(-9223372036854775807 - 1, 9218868437227405312) : 9218868437227405312
-      end
-      return y < 0 ? 0 : 9218868437227405312
-    end
-    unless yint
-      return -2251799813685248 if x < 0 # 負の底と整数でない指数は NaN
-      __fpga_halt # 整数でない指数 (log と exp) は写していない
-    end
-    neg = x < 0 && yodd
-    sign = neg ? -9223372036854775807 - 1 : 0
-    if ya >= 4890909195324358656 # |y| >= 2^63 (偶数): |x| と 1 の大小で無限大か 0 (|x| = 1 は 1)
-      c = __fpga_f64_cmp(xa, 4607182418800017408)
-      return 4607182418800017408 if c == 0
-      return (c > 0) == (y > 0) ? 9218868437227405312 : 0
-    end
-    n = __fpga_f64_to_int(ya)
-    ex = __fpga_shr(xa, 52)
-    mx = __fpga_and(xa, 4503599627370495)
-    if ex == 0
-      k = 53 - __fpga_bitlen(mx)
-      mx = __fpga_shl(mx, k)
-      ex = 1 - k
-    else
-      mx += 4503599627370496
-    end
-    b = y < 0 ? __fpga_f128_recip(mx, ex) : [__fpga_shl(mx, 11), 0, ex - 1150, false] # 1075 + 11 + 64
-    r = [-9223372036854775807 - 1, 0, -127, false] # 1 = 2^63 * 2^64 * 2^-127
-    while n > 0
-      r = __fpga_f128_mul(r, b) if __fpga_and(n, 1) == 1
-      n = __fpga_shr(n, 1)
-      if n > 0
-        eb = __fpga_aref(b, 2)
-        return __fpga_or(sign, 9218868437227405312) if eb > 1048576 # 残りの掛け算で必ずあふれる
-        return sign if eb < -1048576 # 必ず 0 へ
-        b = __fpga_f128_mul(b, b)
-      end
-    end
-    rh = __fpga_aref(r, 0)
-    m = __fpga_u64_shr(rh, 2)
-    m = __fpga_or(m, 1) if __fpga_and(rh, 3) > 0 || (__fpga_aref(r, 1) == 0) == false || __fpga_aref(r, 3)
-    __fpga_f64_pack(neg, __fpga_aref(r, 2) + 66, m)
-  end
-
-  # 128bit の仮数の積。x と y は [h, l, e, 不正確]、値は (h * 2^64 + l) * 2^e で h の最上位の bit が立つ。
-  # 上の 128bit だけを残す (捨てた桁が 0 でなければ不正確の印)
-  # C: none (D17)
-  def __fpga_f128_mul(x, y)
-    h1 = __fpga_aref(x, 0)
-    l1 = __fpga_aref(x, 1)
-    h2 = __fpga_aref(y, 0)
-    l2 = __fpga_aref(y, 1)
-    ah = __fpga_mul64(h1, h2, true)
-    al = __fpga_mul64(h1, h2, false)
-    b = __fpga_mul64(h1, l2, true)
-    c = __fpga_mul64(l1, h2, true)
-    inexact = __fpga_aref(x, 3) || __fpga_aref(y, 3) || (l1 == 0) == false || (l2 == 0) == false
-    rl = __fpga_u64_add(al, b)
-    carry = __fpga_u64_lt(rl, al) ? 1 : 0
-    rl2 = __fpga_u64_add(rl, c)
-    carry += 1 if __fpga_u64_lt(rl2, rl)
-    rh = __fpga_u64_add(ah, carry)
-    e = __fpga_aref(x, 2) + __fpga_aref(y, 2) + 128
-    if rh >= 0 # 最上位の bit が立っていなければ 1 桁上げる
-      rh = __fpga_or(__fpga_shl(rh, 1), __fpga_u64_shr(rl2, 63))
-      rl2 = __fpga_shl(rl2, 1)
-      e -= 1
-    end
-    [rh, rl2, e, inexact]
-  end
-
-  # 1 / (mx * 2^(ex - 1075)) を 128bit の仮数で (1 bit ずつの割り算)。mx は 53bit
-  # C: none (D17)
-  def __fpga_f128_recip(mx, ex)
-    h = 0
-    l = 0
-    r = 1
-    n = 0
-    while h >= 0
-      r = __fpga_shl(r, 1)
-      bit = 0
-      if r >= mx
-        r -= mx
-        bit = 1
-      end
-      h = __fpga_or(__fpga_shl(h, 1), __fpga_u64_shr(l, 63))
-      l = __fpga_or(__fpga_shl(l, 1), bit)
-      n += 1
-    end
-    [h, l, 1075 - n - ex, r > 0]
   end
 
   # --- C の uint64_t の演算 (D51)。firmware の Integer は 64bit の符号付きで、+ - * は桁あふれの罠があるので helper で
@@ -1478,7 +1476,7 @@ class Object
       return num if ndigits > fprec
       __fpga_check_num_exact(f)
       return num if __fpga_flo_no_digits_p(f, ndigits)
-      d = __fpga_f64_pow(4621819117588971520, __fpga_f64_from_int(ndigits)) # pow(10, ndigits)
+      d = __fpga_libm_pow(4621819117588971520, __fpga_f64_from_int(ndigits)) # pow(10, ndigits)
       t = __fpga_f64_mul(f, d)
       t = ceil ? __fpga_f64_ceil(t) : __fpga_f64_floor(t)
       if ceil == false # f * d が丸めで 1 つ下の整数に落ちた時は 1 つ上を取る
@@ -1495,7 +1493,7 @@ class Object
         unit = __fpga_int_rounding_unit(ndigits)
         return ceil ? __fpga_int_ceil_by(i, unit) : __fpga_int_floor_by(i, unit) unless unit == 0 # undef
       end
-      d = __fpga_f64_pow(4621819117588971520, __fpga_f64_from_int(0 - ndigits))
+      d = __fpga_libm_pow(4621819117588971520, __fpga_f64_from_int(0 - ndigits))
       f = __fpga_f64_div(f, d)
       f = ceil ? __fpga_f64_ceil(f) : __fpga_f64_floor(f)
       f = __fpga_f64_mul(f, d)
@@ -1682,7 +1680,7 @@ end
 class Float
   # C: src/numeric.c flo_pow
   def **(y)
-    __fpga_float_value(__fpga_f64_pow(__fpga_as_float(self), __fpga_as_float(y)))
+    __fpga_float_value(__fpga_libm_pow(__fpga_as_float(self), __fpga_as_float(y)))
   end
 
   # C: src/numeric.c flo_div

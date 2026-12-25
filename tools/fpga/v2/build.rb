@@ -42,10 +42,11 @@ module FpgaV2
                      mruby-hash-ext mruby-sprintf mruby-enum-ext mruby-enumerator mruby-enum-lazy].freeze
     # 板の gem (PicoRuby の gem、core の gem の後)。C は firmware に写す (計画 S7-1、S7-2)。並びは host の build の gem_init.c の順。
     # gem の mrblib は mruby の lib/mruby/gem.rb と同じく mrblib/**/*.rb を名前の順に
+    # picoruby-lcd は fpga/gems/ にあり、mrblib は無い (C は fpga/firmware/lcd.rb)
     BOARD_GEMS_DIR = File.join(ROOT, "vendor", "picoruby", "mrbgems")
     MRBLIB_BOARD_GEMS = %w[picoruby-mruby picoruby-require picoruby-env picoruby-io-console picoruby-machine picoruby-time picoruby-yaml picoruby-random picoruby-base64 picoruby-json
                            picoruby-marshal picoruby-logger picoruby-regexp picoruby-picotest picoruby-gpio
-                           picoruby-midibase picoruby-midibase-mml picoruby-uri picoruby-picooptparse].freeze
+                           picoruby-midibase picoruby-psg picoruby-midibase-mml picoruby-uri picoruby-picooptparse picoruby-lcd].freeze
     def mrblib_sources
       Dir[File.join(MRBLIB_DIR, "*.rb")].sort + MRBLIB_GEMS.flat_map { |g| Dir[File.join(MRBLIB_GEMS_DIR, g, "mrblib", "**", "*.rb")].sort } +
         MRBLIB_BOARD_GEMS.flat_map { |g| Dir[File.join(BOARD_GEMS_DIR, g, "mrblib", "**", "*.rb")].sort }

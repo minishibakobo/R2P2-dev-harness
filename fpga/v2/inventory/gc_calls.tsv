@@ -684,6 +684,7 @@ kwargs.rb Object#__fpga_op_KEYEND	src/vm.c OP_KEYEND		arena_restore arena_save b
 kwargs.rb Object#__fpga_op_KEY_P	src/vm.c OP_KEY_P		arena_restore arena_save barrier free realloc	
 kwargs.rb Object#__fpga_op_enter_kw	src/vm.c vm_op_enter	barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 kwargs.rb Object#__fpga_op_kwpack	src/vm.c hash_new_from_regs	barrier realloc	arena_restore arena_save barrier free realloc	
+lcd.rb LCD.put	fpga/gems/picoruby-lcd/src/lcd.c mrb_s_put		arena_restore arena_save barrier free realloc	
 machine.rb Machine._reboot_to_bootloader	picoruby-machine/src/mruby/machine.c mrb_s__reboot_to_bootloader		arena_restore arena_save barrier free realloc	
 machine.rb Machine._sleep_gpio	picoruby-machine/src/mruby/machine.c mrb_s__sleep_gpio		arena_restore arena_save barrier free realloc	
 machine.rb Machine._sleep_timer	picoruby-machine/src/mruby/machine.c mrb_s__sleep_timer		arena_restore arena_save barrier free realloc	
@@ -1053,6 +1054,13 @@ proc.rb Proc#inspect	mrbgems/mruby-proc-ext/src/proc.c proc_inspect	barrier free
 proc.rb Proc#parameters	mrbgems/mruby-proc-ext/src/proc.c mrb_proc_parameters	barrier free realloc	arena_restore arena_save barrier free realloc	
 proc.rb Proc#source_location	mrbgems/mruby-proc-ext/src/proc.c proc_source_location		arena_restore arena_save barrier free realloc	
 proc.rb Proc.new	src/proc.c mrb_proc_s_new		arena_restore arena_save barrier free realloc	
+psg.rb Object#__fpga_init_psg	picoruby-psg/src/mruby/psg.c mrb_picoruby_psg_gem_init		arena_restore arena_save barrier free realloc	
+psg.rb Object#__fpga_psg_note_to_period	picoruby-psg/src/mruby/psg.c mrb_psg_s_note_to_period		arena_restore arena_save barrier free realloc	
+psg.rb Object#__fpga_psg_set_tuning	picoruby-psg/src/mruby/psg.c mrb_psg_s_set_tuning		arena_restore arena_save barrier free realloc	
+psg.rb PSG#note_to_period	picoruby-psg/src/mruby/psg.c mrb_psg_s_note_to_period		arena_restore arena_save barrier free realloc	
+psg.rb PSG#set_tuning	picoruby-psg/src/mruby/psg.c mrb_psg_s_set_tuning		arena_restore arena_save barrier free realloc	
+psg.rb PSG.note_to_period	picoruby-psg/src/mruby/psg.c mrb_psg_s_note_to_period		arena_restore arena_save barrier free realloc	
+psg.rb PSG.set_tuning	picoruby-psg/src/mruby/psg.c mrb_psg_s_set_tuning		arena_restore arena_save barrier free realloc	
 random.rb Array#sample	mrbgems/mruby-random/src/random.c mrb_ary_sample	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 random.rb Array#shuffle	mrbgems/mruby-random/src/random.c mrb_ary_shuffle	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	
 random.rb Array#shuffle!	mrbgems/mruby-random/src/random.c mrb_ary_shuffle_bang	arena_restore arena_save barrier free protect realloc	arena_restore arena_save barrier free protect realloc	

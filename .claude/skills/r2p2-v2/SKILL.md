@@ -45,6 +45,8 @@ cp -a $M/vendor/picoruby $M/vendor/spinel vendor/ && cp -a $M/build/fpga/tools b
 `vendor/spinel` が無いと参照が CRuby で走り、25〜35 倍遅い。`picoruby:diff` はどこでも回せる (vendor に触らない)。
 picoruby の build を伴う rake を 2 つ同時に回さない (patch を当てて戻す所が取り合う)。
 
+- app を遊んで確かめる: `rake "fpga:v2:play[fpga/rite/rhythm.rb]"` が 1 枚の HTML を作る。自動の比較は `fpga:v2:apps` (native) と `fpga:v2:play_check` (wasm)
+
 ## A. 上流に追随する
 
 ### A1. 差を見る (1 分以内)

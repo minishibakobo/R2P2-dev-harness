@@ -16,8 +16,8 @@ module FpgaV2
     ACCEPT_DIR = File.join(ROOT, "fpga", "v2", "accept")
     SCOPE = File.join(ACCEPT_DIR, "gem_scope.tsv")
     # 対象の gem (計画 S7-2: C を写した require と env、mrblib だけの json・uri・picooptparse。S7-3: Machine の時間を写した midibase と midibase-mml。S7-4: base64 の C。S7-5: mruby-pack の C と、それを使う yaml と marshal。
-    # S7-8: picoruby-time の C、mruby-random の C と picoruby-random、picotest の Double の C を使う logger。S7-9: picoruby-regexp の C。picoruby-gpio の C (gcov で test が届かないと分かった、2026-12-21)。picoruby-machine の sleep の C (D110))
-    GEMS = %w[picoruby-require picoruby-env picoruby-time picoruby-yaml picoruby-random picoruby-base64 picoruby-json picoruby-marshal picoruby-logger picoruby-regexp picoruby-gpio picoruby-machine picoruby-midibase
+    # S7-8: picoruby-time の C、mruby-random の C と picoruby-random、picotest の Double の C を使う logger。S7-9: picoruby-regexp の C。picoruby-gpio の C (gcov で test が届かないと分かった、2026-12-21)。picoruby-machine の sleep の C (D110)。picoruby-psg の C (D191))
+    GEMS = %w[picoruby-require picoruby-env picoruby-time picoruby-yaml picoruby-random picoruby-base64 picoruby-json picoruby-marshal picoruby-logger picoruby-regexp picoruby-gpio picoruby-machine picoruby-midibase picoruby-psg
               picoruby-midibase-mml picoruby-uri picoruby-picooptparse].freeze
     # 印字の中の今の時刻 (Time#to_s の形、logger の行が書く)。板の時計は 1970 から数え host は実時間なので、両方で伏せて比べる (D160)
     NOW = /-?\d{4,}-\d\d-\d\d \d\d:\d\d:\d\d (?:UTC|[+-]\d{4})/n
@@ -29,7 +29,7 @@ module FpgaV2
       "D160" => /\bTime\.now\b/,
       # 板に SIGINT を捕まえる物が無い (Machine.__trap_sigint は false)
       "D190" => /objects_per_call/, # 1 回の呼び出しが作る物の数
-      "D110" => /SIGINT|__trap_sigint/,
+      "D110" => /SIGINT|__trap_sigint|voice_write, voice, 200/, # 後の物は sleep_ms の間に uptime_us が進むのを待つ (host は進まない)
       # 参照 v2 の命令の数の上限に収まらない後戻り (regexp の engine の上限 1,000 万 step を 3 回)
       "D116" => /\(x\+x\+\)\+y|backtracking limit/,
     }.freeze
