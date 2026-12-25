@@ -72,11 +72,11 @@ u dst: :t0, a: :t0, imm: 16
 u dst: :t4, a: :t4, imm: -1, jmp: %i[nz splat_copy]
 label :splat_tail
 u a: :t5, jmp: %i[z splat_block]
-u a: :t6, unit: :setx, tag: :nil                         # wrg は tag を x の値から取る
+u a: :t6, unit: :setx, tag: :int                         # wrg は tag を x の値から取る
 u a: :t0, b: :t7, val: %i[wrg alu]
 u dst: :t0, a: :t0, imm: 16
 label :splat_block
-u a: :t2, unit: :setx, tag: :nil
+u a: :t2, unit: :setx, tag: :int
 u a: :t0, b: :t3, val: %i[wrg alu], jmp: :send_go
 
 # 続きの語: link に {a, n}、cont2 に {名前, 戻る pc (iseq の中)}。来る時 t0 は a * 16
@@ -109,7 +109,8 @@ label :kwpack_go
 u op: :shl, dst: :t1, a: :t5, imm: 1
 u dst: :t1, a: :t1, b: :t6, imm: 2
 u dst: :t1, a: :t1, b: :opa, call: :trap_window
-u a: :w, imm: 16, b: :opa, val: %i[wrt alu int]
+u dst: :t0, a: :opa
+u a: :w, imm: 16, b: :t0, val: %i[wrt alu int]
 u a: :w, imm: 32, b: :n, val: %i[wrt alu int]
 u a: :w, imm: 48, b: :t5, val: %i[wrt alu int]
 u a: :found, jmp: %i[z kwpack_noblk]

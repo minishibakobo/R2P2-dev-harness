@@ -102,7 +102,7 @@ class Object
     outer = __fpga_image(5) # L:IMG_object_class
     row = __fpga_const_lookup(outer, id, true)
     if row > 0
-      v = __fpga_ldv(row + 4)
+      v = __fpga_ldv(row + 8) # L:IV_VAL
       __fpga_raisef(TypeError, "%n is not a class", [__fpga_mkval(4, id)]) unless __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 9 # L:TAG_SYM L:TAG_OBJ L:TT_CLASS
       if (__fpga_real(__fpga_ld32(__fpga_addr(v) + 8)) == sup) == false # L:C_SUPER
         __fpga_raisef(TypeError, "superclass mismatch for Class %n (%C not %C)", [__fpga_mkval(4, id), __fpga_obj(sup), __fpga_obj(__fpga_real(__fpga_ld32(__fpga_addr(v) + 8)))]) # L:TAG_SYM L:C_SUPER
@@ -122,7 +122,7 @@ class Object
   def __fpga_double_method(*args, &blk)
     mid = __fpga_ld32(__fpga_ld32(__fpga_image(0) + 12) + 4) # L:IMG_c L:CTX_CI L:CI_MID mrb->c->ci->mid
     row = __fpga_tbl_find(__fpga_image(2), __fpga_addr(:$picotest_doubles)) # L:IMG_globals mrb_gv_get
-    doubles = row == 0 ? nil : __fpga_ldv(row + 4)
+    doubles = row == 0 ? nil : __fpga_ldv(row + 8) # L:IV_VAL
     return nil if __fpga_tag(doubles) == 0 # L:TAG_NIL
     self_class = __fpga_addr(__fpga_class_of(self))
     i = __fpga_alen(doubles) - 1

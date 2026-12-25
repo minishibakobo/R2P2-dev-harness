@@ -127,7 +127,7 @@ class BasicObject
       return nil if ci < __fpga_cibase || __fpga_ld32(ci + 8) == 0 # L:CI_PROC
       row = __fpga_vm_const_get_noraise(ci, __fpga_addr(__fpga_aref(path, 0)), len > 1)
       return nil if row == 0
-      outer = __fpga_ldv(row + 4)
+      outer = __fpga_ldv(row + 8) # L:IV_VAL
       i = 1
     else
       outer = start
@@ -456,7 +456,7 @@ class Object
     tab = __fpga_image(1076) # L:IMG_symtbl
     k = 0
     while k < capa
-      sym = __fpga_ld32(rows + k * 20) # L:IV_ENTRY
+      sym = __fpga_ld32(rows + k * 24) # L:IV_ENTRY
       if sym < 4294967295 # L:MT_EMPTY
         s = __fpga_ld32(tab + sym * 8) # mrb_sym_name_len
         len = __fpga_ld32(tab + sym * 8 + 4)

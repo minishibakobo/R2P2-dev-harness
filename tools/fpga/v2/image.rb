@@ -22,8 +22,9 @@ module FpgaV2
     CI_FRAMES = 128 # root の ci の並びの始めの数 (D81)。起動で使うのは 29。1 つは layout.rb の CI_SIZE バイト
     # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
     POOL_BASE = 8 * 1024 * 1024
-    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 486,152 バイト、2026-12-22) の約 4 倍の 2,092 KB と、起動の終わりに足す region (D189) の 129 KB
-    SMALL_HEAP = 2221 * 1024
+    # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 486,152 バイト、2026-12-22) の約 4 倍の 2,092 KB 、起動の終わりに足す region (D189) の 129 KB。
+    # iv の表の行を 24 バイトにして起動の used が 595,056 → 610,480 に増えたので、2,092 KB を同じ比で 2,146 KB に
+    SMALL_HEAP = 2275 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
     # mrb_init_exception ...) と同じ親。mrblib が定義するもの (Comparable、NameError、NoMethodError、StopIteration) と include は mrblib がする
@@ -238,8 +239,8 @@ module FpgaV2
 
     # pool: 実行時に書き換わる表 (クラスの実行時のメソッド表) は estalloc の pool に。ROM の層と primitive の表は像の中
     def mtable(capa = 16, pool: false)
-      head = pool ? palloc(MT_HEAD) : alloc(MT_HEAD, 4)
-      rows = pool ? palloc(capa * MT_ENTRY) : alloc(capa * MT_ENTRY, 4)
+      head = pool ? palloc(MT_HEAD) : alloc(MT_HEAD, 8)
+      rows = pool ? palloc(capa * MT_ENTRY) : alloc(capa * MT_ENTRY, 8)
       capa.times { |i| w32(rows + i * MT_ENTRY, MT_EMPTY) }
       w32(head + MT_COUNT, 0)
       w32(head + MT_CAPA, capa)
@@ -267,7 +268,7 @@ def iv_set(head, sym, tag, v)
   i = (i + 1) & (capa - 1) until [MT_EMPTY, sym].include?(r32(rows + i * IV_ENTRY))
   w32(head + MT_COUNT, r32(head + MT_COUNT) + 1) if r32(rows + i * IV_ENTRY) == MT_EMPTY
   w32(rows + i * IV_ENTRY, sym)
-  wval(rows + i * IV_ENTRY + 4, tag, v)
+  wval(rows + i * IV_ENTRY + IV_VAL, tag, v)
 end
 
     def mt_set(head, sym, val)
@@ -294,7 +295,7 @@ end
       old = r32(head + MT_ROWS)
       ocapa = r32(head + MT_CAPA)
       entries = (0...ocapa).map { |i| [r32(old + i * MT_ENTRY), r32(old + i * MT_ENTRY + 4)] }.reject { |s, _| s == MT_EMPTY }
-      rows = alloc(capa * MT_ENTRY, 4)
+      rows = alloc(capa * MT_ENTRY, 8)
       capa.times { |i| w32(rows + i * MT_ENTRY, MT_EMPTY) }
       w32(head + MT_ROWS, rows)
       w32(head + MT_CAPA, capa)

@@ -25,11 +25,11 @@ class Object
   # --- iv の表 (layout.rb の IV: 見出し {数, 容量, 行}、行 {シンボル, 値 16 バイト})
   # C: src/variable.c iv_new (D06)
   def __fpga_tbl_new(capa)
-    t = __fpga_malloc(12 + capa * 20) # L:MT_HEAD L:IV_ENTRY 始めの行は見出しの後ろに続けて置く (C の iv_new は 1 度に取る)
-    rows = t + 12 # L:MT_HEAD
+    t = __fpga_malloc(16 + capa * 24) # L:MT_HEAD L:IV_ENTRY 始めの行は見出しの後ろに続けて置く (C の iv_new は 1 度に取る)
+    rows = t + 16 # L:MT_HEAD
     k = 0
     while k < capa
-      __fpga_st32(rows + k * 20, 4294967295) # L:MT_EMPTY
+      __fpga_st32(rows + k * 24, 4294967295) # L:MT_EMPTY
       k += 1
     end
     __fpga_st32(t + 0, 0) # L:MT_COUNT
@@ -47,9 +47,9 @@ class Object
     i = __fpga_and(sym, capa - 1)
     n = 0
     while n < capa
-      e = __fpga_ld32(rows + i * 20)
+      e = __fpga_ld32(rows + i * 24)
       return 0 if e == 4294967295
-      return rows + i * 20 if e == sym
+      return rows + i * 24 if e == sym
       i = __fpga_and(i + 1, capa - 1)
       n += 1
     end
@@ -59,7 +59,7 @@ class Object
   # 行の並びを返す (見出しに続けて取った始めの行は見出しと一緒に返る)
   # C: src/variable.c iv_free (D06)
   def __fpga_tbl_free_rows(t, rows)
-    __fpga_free(rows) unless rows == t + 12 # L:MT_HEAD
+    __fpga_free(rows) unless rows == t + 16 # L:MT_HEAD
   end
 
   # C: src/variable.c iv_put (D06)
@@ -68,10 +68,10 @@ class Object
     capa = __fpga_ld32(t + 4)
     if (count + 1) * 4 > capa * 3
       old = __fpga_ld32(t + 8)
-      rows = __fpga_malloc(capa * 2 * 20)
+      rows = __fpga_malloc(capa * 2 * 24)
       k = 0
       while k < capa * 2
-        __fpga_st32(rows + k * 20, 4294967295)
+        __fpga_st32(rows + k * 24, 4294967295)
         k += 1
       end
       __fpga_st32(t + 8, rows)
@@ -79,8 +79,8 @@ class Object
       __fpga_st32(t + 0, 0)
       k = 0
       while k < capa
-        e = __fpga_ld32(old + k * 20)
-        __fpga_tbl_set(t, e, __fpga_ldv(old + k * 20 + 4)) if e < 4294967295
+        e = __fpga_ld32(old + k * 24)
+        __fpga_tbl_set(t, e, __fpga_ldv(old + k * 24 + 8)) if e < 4294967295 # L:IV_VAL
         k += 1
       end
       __fpga_tbl_free_rows(t, old)
@@ -90,11 +90,11 @@ class Object
     rows = __fpga_ld32(t + 8)
     i = __fpga_and(sym, capa - 1)
     while true
-      e = __fpga_ld32(rows + i * 20)
+      e = __fpga_ld32(rows + i * 24)
       if e == 4294967295 || e == sym
         __fpga_st32(t + 0, count + 1) if e == 4294967295
-        __fpga_st32(rows + i * 20, sym)
-        __fpga_stv(rows + i * 20 + 4, v)
+        __fpga_st32(rows + i * 24, sym)
+        __fpga_stv(rows + i * 24 + 8, v) # L:IV_VAL
         return v
       end
       i = __fpga_and(i + 1, capa - 1)
@@ -119,12 +119,12 @@ class Object
       if __fpga_image(1110) > 0 && __fpga_giv_obj_p(obj) # L:IMG_giv
         t = __fpga_giv_tbl(obj, false)
         row = __fpga_tbl_find(t, sym)
-        return __fpga_ldv(row + 4) if row > 0
+        return __fpga_ldv(row + 8) if row > 0 # L:IV_VAL
       end
       return nil
     end
     row = __fpga_tbl_find(__fpga_ld32(__fpga_addr(obj) + 60), sym) # L:IV
-    row == 0 ? nil : __fpga_ldv(row + 4)
+    row == 0 ? nil : __fpga_ldv(row + 8) # L:IV_VAL
   end
 
   # C: src/variable.c mrb_iv_set
@@ -156,7 +156,7 @@ class Object
         t = __fpga_giv_tbl(obj, false)
         row = __fpga_tbl_find(t, sym)
         if row > 0
-          val = __fpga_ldv(row + 4)
+          val = __fpga_ldv(row + 8) # L:IV_VAL
           __fpga_tbl_delete(t, sym)
           return val
         end
@@ -168,21 +168,21 @@ class Object
     t = __fpga_ld32(o + 60) # L:IV
     row = __fpga_tbl_find(t, sym)
     return __fpga_undef if row == 0
-    val = __fpga_ldv(row + 4)
+    val = __fpga_ldv(row + 8) # L:IV_VAL
     capa = __fpga_ld32(t + 4) # L:MT_CAPA
     old = __fpga_ld32(t + 8) # L:MT_ROWS
-    rows = __fpga_malloc(capa * 20) # L:IV_ENTRY
+    rows = __fpga_malloc(capa * 24) # L:IV_ENTRY
     k = 0
     while k < capa
-      __fpga_st32(rows + k * 20, 4294967295) # L:IV_ENTRY L:MT_EMPTY
+      __fpga_st32(rows + k * 24, 4294967295) # L:IV_ENTRY L:MT_EMPTY
       k += 1
     end
     __fpga_st32(t + 8, rows) # L:MT_ROWS
     __fpga_st32(t + 0, 0) # L:MT_COUNT
     k = 0
     while k < capa
-      e = __fpga_ld32(old + k * 20) # L:IV_ENTRY
-      __fpga_tbl_set(t, e, __fpga_ldv(old + k * 20 + 4)) if e < 4294967295 && (e == sym) == false # L:IV_ENTRY L:MT_EMPTY
+      e = __fpga_ld32(old + k * 24) # L:IV_ENTRY
+      __fpga_tbl_set(t, e, __fpga_ldv(old + k * 24 + 8)) if e < 4294967295 && (e == sym) == false # L:IV_VAL L:IV_ENTRY L:MT_EMPTY
       k += 1
     end
     __fpga_tbl_free_rows(t, old)
@@ -228,13 +228,13 @@ class Object
   # autoload の file を読んでいる間か (struct autoload の loading)
   # C: src/variable.c autoload_check
   def __fpga_autoload_loading_p(m)
-    __fpga_tag(__fpga_ldv(__fpga_tbl_find(__fpga_ld32(m + 60), __fpga_addr(:__autoload_loading__)) + 4)) == 2 # L:IV L:TAG_TRUE
+    __fpga_tag(__fpga_ldv(__fpga_tbl_find(__fpga_ld32(m + 60), __fpga_addr(:__autoload_loading__)) + 8)) == 2 # L:IV_VAL L:IV L:TAG_TRUE
   end
 
   # struct autoload の path (表の文字列)
   # C: src/variable.c autoload_check
   def __fpga_autoload_path_of(m)
-    __fpga_ldv(__fpga_tbl_find(__fpga_ld32(m + 60), __fpga_addr(:__autoload_path__)) + 4) # L:IV
+    __fpga_ldv(__fpga_tbl_find(__fpga_ld32(m + 60), __fpga_addr(:__autoload_path__)) + 8) # L:IV_VAL L:IV
   end
 
   # `c::sym` の autoload の file を top self の require で読む。読み終えたら (定義されても、されなくても) autoload は終わり。
@@ -265,7 +265,7 @@ class Object
     t = __fpga_ld32(c + 60) # L:C_IV 表から直接 (c は iclass でも凍っていてもよい)
     row = t == 0 ? 0 : __fpga_tbl_find(t, sym)
     if row > 0
-      v = __fpga_ldv(row + 4)
+      v = __fpga_ldv(row + 8) # L:IV_VAL
       __fpga_tbl_delete(t, sym) if __fpga_tag(v) == 7 && __fpga_addr(v) == m # L:TAG_OBJ iv_del
     end
     __fpga_gc_arena_restore(ai)
@@ -278,14 +278,14 @@ class Object
   def __fpga_const_lookup(c, sym, load)
     row = __fpga_const_row(c, sym)
     return 0 if row == 0
-    m = __fpga_autoload_check(__fpga_ldv(row + 4))
+    m = __fpga_autoload_check(__fpga_ldv(row + 8)) # L:IV_VAL
     if m > 0
       return 0 if __fpga_autoload_loading_p(m)
       if load
         __fpga_autoload_load(c, sym, m)
         row = __fpga_const_row(c, sym)
         return 0 if row == 0
-        return 0 if __fpga_autoload_check(__fpga_ldv(row + 4)) > 0
+        return 0 if __fpga_autoload_check(__fpga_ldv(row + 8)) > 0 # L:IV_VAL
       end
     end
     row
@@ -295,7 +295,7 @@ class Object
   # C: src/variable.c mrb_autoload_define
   def __fpga_autoload_define(c, sym, path)
     row = __fpga_const_row(c, sym)
-    return if row > 0 && __fpga_autoload_check(__fpga_ldv(row + 4)) == 0
+    return if row > 0 && __fpga_autoload_check(__fpga_ldv(row + 8)) == 0 # L:IV_VAL
     m = __fpga_slot(0, 13) # L:TT_CDATA mrb_data_object_alloc(mrb, NULL, NULL, &autoload_type)
     t = __fpga_iv_tbl(m)
     __fpga_tbl_set(t, __fpga_addr(:__autoload_path__), __fpga_obj_freeze(__fpga_str_dup(path)))
@@ -311,7 +311,7 @@ class Object
       if __fpga_and(__fpga_ld32(c + 4), 2147483648) == 0 # L:H_FLAGS L:CLASS_IS_PREPENDED
         row = __fpga_const_row(c, sym)
         if row > 0
-          m = __fpga_autoload_check(__fpga_ldv(row + 4))
+          m = __fpga_autoload_check(__fpga_ldv(row + 8)) # L:IV_VAL
           return nil if m == 0 || __fpga_autoload_loading_p(m)
           return __fpga_str_dup(__fpga_autoload_path_of(m))
         end
@@ -348,7 +348,7 @@ class Object
     owner = __fpga_const_get_nohook(mod, sym, false, load)
     return __fpga_undef if owner == 0
     return __fpga_undef if __fpga_and(__fpga_const_flags(owner, sym), 1) > 0 # L:CONST_PRIVATE
-    __fpga_ldv(__fpga_const_row(owner, sym) + 4)
+    __fpga_ldv(__fpga_const_row(owner, sym) + 8) # L:IV_VAL
   end
 
   # C: src/variable.c const_owner
@@ -363,7 +363,7 @@ class Object
     return 0 if __fpga_and(__fpga_ld32(c + 4), 2097152) == 0 # L:H_FLAGS L:CLASS_CONST_FLAGS
     row = __fpga_const_row(c, __fpga_addr(:__const_flags__)) # iv_get
     return 0 if row == 0
-    h = __fpga_ldv(row + 4)
+    h = __fpga_ldv(row + 8) # L:IV_VAL
     return 0 unless __fpga_tag(h) == 7 && __fpga_tt(__fpga_addr(h)) == 12 # L:TAG_OBJ L:TT_HASH mrb_hash_p
     v = __fpga_hash_fetch(h, __fpga_mkval(4, sym), 0) # L:TAG_SYM
     __fpga_tag(v) == 3 ? v : 0 # L:TAG_INT mrb_integer_p
@@ -375,7 +375,7 @@ class Object
     fl = __fpga_const_flags(c, sym)
     return if on ? __fpga_and(fl, flag) == flag : __fpga_and(fl, flag) == 0
     row = __fpga_const_row(c, __fpga_addr(:__const_flags__)) # iv_get
-    h = row == 0 ? nil : __fpga_ldv(row + 4)
+    h = row == 0 ? nil : __fpga_ldv(row + 8) # L:IV_VAL
     unless __fpga_tag(h) == 7 && __fpga_tt(__fpga_addr(h)) == 12 # L:TAG_OBJ L:TT_HASH mrb_hash_p
       h = __fpga_hash_new
       __fpga_obj_iv_set(c, __fpga_addr(:__const_flags__), h)
@@ -395,7 +395,7 @@ class Object
     return if __fpga_and(__fpga_ld32(src + 4), 2097152) == 0 # L:H_FLAGS L:CLASS_CONST_FLAGS
     row = __fpga_const_row(src, __fpga_addr(:__const_flags__)) # iv_get
     return if row == 0
-    h = __fpga_ldv(row + 4)
+    h = __fpga_ldv(row + 8) # L:IV_VAL
     return unless __fpga_tag(h) == 7 && __fpga_tt(__fpga_addr(h)) == 12 # L:TAG_OBJ L:TT_HASH mrb_hash_p
     __fpga_obj_iv_set(dst, __fpga_addr(:__const_flags__), __fpga_hash_dup(h))
     __fpga_st32(dst + 4, __fpga_or(__fpga_ld32(dst + 4), 2097152)) # L:H_FLAGS L:CLASS_CONST_FLAGS
@@ -465,7 +465,7 @@ class Object
       c = __fpga_const_sclass_base(c) if __fpga_tt(c) == 11 # L:TT_SCLASS
       return __fpga_setreg(a, __fpga_const_hook(c, sym)) # const_get の const_missing
     end
-    __fpga_setreg(a, __fpga_ldv(row + 4))
+    __fpga_setreg(a, __fpga_ldv(row + 8)) # L:IV_VAL
   end
 
   # ci の字句の scope で定数を引く (cref、upper の鎖の字句の scope、cref の祖先)。定数の表の行か 0 (hook は呼ばない)。
@@ -537,7 +537,7 @@ class Object
   def __fpga_const_get(mod, sym)
     o = __fpga_const_get_nohook(__fpga_addr(mod), sym, false, true)
     return __fpga_const_hook(__fpga_addr(mod), sym) if o == 0
-    __fpga_ldv(__fpga_const_row(o, sym) + 4)
+    __fpga_ldv(__fpga_const_row(o, sym) + 8) # L:IV_VAL
   end
 
   # 表から sym の行を消す (開番地法なので、残りを入れ直す)
@@ -545,18 +545,18 @@ class Object
   def __fpga_tbl_delete(t, sym)
     capa = __fpga_ld32(t + 4) # L:MT_CAPA
     old = __fpga_ld32(t + 8) # L:MT_ROWS
-    rows = __fpga_malloc(capa * 20) # L:IV_ENTRY
+    rows = __fpga_malloc(capa * 24) # L:IV_ENTRY
     k = 0
     while k < capa
-      __fpga_st32(rows + k * 20, 4294967295) # L:MT_EMPTY
+      __fpga_st32(rows + k * 24, 4294967295) # L:MT_EMPTY
       k += 1
     end
     __fpga_st32(t + 8, rows) # L:MT_ROWS
     __fpga_st32(t + 0, 0) # L:MT_COUNT
     k = 0
     while k < capa
-      e = __fpga_ld32(old + k * 20)
-      __fpga_tbl_set(t, e, __fpga_ldv(old + k * 20 + 4)) if e < 4294967295 && (e == sym) == false
+      e = __fpga_ld32(old + k * 24)
+      __fpga_tbl_set(t, e, __fpga_ldv(old + k * 24 + 8)) if e < 4294967295 && (e == sym) == false # L:IV_VAL
       k += 1
     end
     __fpga_tbl_free_rows(t, old)
@@ -585,7 +585,7 @@ class Object
     base = __fpga_addr(mod)
     owner = __fpga_const_get_nohook(base, sym, false, true)
     return __fpga_const_hook(base, sym) if owner == 0
-    v = __fpga_ldv(__fpga_const_row(owner, sym) + 4)
+    v = __fpga_ldv(__fpga_const_row(owner, sym) + 8) # L:IV_VAL
     if __fpga_and(__fpga_const_flags(owner, sym), 1) > 0 # L:CONST_PRIVATE
       if __fpga_func_basic_p(mod, __fpga_addr(:const_missing), Module) # mrb_mod_const_missing
         __fpga_name_error(sym, "private constant %C::%n referenced", [__fpga_obj(__fpga_const_owner(owner)), __fpga_mkval(4, sym)]) # L:TAG_SYM
@@ -657,7 +657,7 @@ class Object
 
   # C: src/class.c mt_new (D05)
   def __fpga_mt_new
-    t = __fpga_malloc(12) # L:MT_HEAD
+    t = __fpga_malloc(16) # L:MT_HEAD
     rows = __fpga_malloc(64)
     k = 0
     while k < 8
@@ -730,7 +730,7 @@ class Object
     outer = __fpga_addr(base)
     row = __fpga_const_lookup(outer, id, true) # mrb_const_lookup_at (待っている autoload は先に読む)
     if row > 0 # 再オープン
-      v = __fpga_ldv(row + 4)
+      v = __fpga_ldv(row + 8) # L:IV_VAL
       __fpga_raisef(TypeError, "%!v is not a class", [v]) unless __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 9 # L:TAG_OBJ L:TT_CLASS
       if __fpga_tag(sup) == 7 && (__fpga_real(__fpga_ld32(__fpga_addr(v) + 8)) == __fpga_addr(sup)) == false # L:TAG_OBJ L:C_SUPER
         __fpga_raisef(TypeError, "superclass mismatch for %v", [v])
@@ -758,7 +758,7 @@ class Object
     outer = __fpga_addr(base)
     row = __fpga_const_lookup(outer, id, true) # mrb_const_lookup_at (待っている autoload は先に読む)
     if row > 0
-      old = __fpga_ldv(row + 4)
+      old = __fpga_ldv(row + 8) # L:IV_VAL
       __fpga_raisef(TypeError, "%!v is not a module", [old]) unless __fpga_tag(old) == 7 && __fpga_tt(__fpga_addr(old)) == 10 # L:TAG_OBJ L:TT_MODULE mrb_module_p
       return __fpga_setreg(a, old)
     end

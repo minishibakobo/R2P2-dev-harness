@@ -17,7 +17,7 @@ u op: :and, dst: :t4, a: :t1, b: :t3
 u dst: :t4, a: :t4, imm: 1
 u op: :and, dst: :t4, a: :t4, b: :t3
 label :iv_probe
-u op: :shl, dst: :t0, a: :t4, imm: 2                   # 行は 20 バイト (IV_ENTRY)
+u op: :shl, dst: :t0, a: :t4, imm: 3                   # 行は 24 バイト (IV_ENTRY)
 u op: :shl, dst: :t5, a: :t4, imm: 4
 u dst: :t0, a: :t0, b: :t5
 u dst: :t0, a: :t0, b: :t2, mem: :ld32
@@ -43,7 +43,7 @@ u mem: :ld8, a: :xp, imm: L::H_FLAGS + 3
 u a: :mem, jmp: %i[noiv op_missing]
 u call: :iv_row
 u a: :t0, jmp: %i[z getiv_nil]
-u a: :t0, imm: 4, val: %i[rdy alu]
+u a: :t0, imm: L::IV_VAL, val: %i[rdy alu]
 u val: %i[wry a], done: true
 label :getiv_nil
 u val: %i[wrt a nil], done: true
@@ -54,7 +54,7 @@ u op: :bfx, a: :t6, imm: 1 << 6 | 11, jmp: %i[nz op_missing]    # H_FROZEN
 u call: :iv_row
 u a: :t0, jmp: %i[z op_missing]                                 # 新しい名前は表を伸ばすので罠
 u val: %i[rdy a]
-u a: :t0, imm: 4, val: %i[wry alu]
+u a: :t0, imm: L::IV_VAL, val: %i[wry alu]
 u dst: :t7, a: :xp, call: :barrier_y
 u done: true
 

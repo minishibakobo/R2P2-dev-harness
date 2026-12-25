@@ -71,7 +71,7 @@ u mem: :ld8, a: :xp, imm: L::H_FLAGS + 3
 u a: :mem, jmp: %i[noiv call_full]
 u call: :iv_row
 u a: :t0, jmp: %i[z attr_fast_nil]
-u a: :t0, imm: 4, val: %i[rdy alu]
+u a: :t0, imm: L::IV_VAL, val: %i[rdy alu]
 u val: %i[wry a], jmp: %i[look jumped]
 u done: true
 label :attr_fast_nil
@@ -189,7 +189,7 @@ u mem: :ld32, a: :t7, imm: L::P_BODY
 u dst: :t1, a: :mem, call: :iv_row
 u a: :n, jmp: %i[nz attr_write]
 u a: :t0, jmp: %i[z attr_nil]
-u a: :t0, imm: 4, val: %i[rdy alu]
+u a: :t0, imm: L::IV_VAL, val: %i[rdy alu]
 label :attr_result                                       # y の値を結果の所へ
 u a: :dst, jmp: %i[nz attr_dst]
 u a: :w, val: %i[wry alu], jmp: :attr_end
@@ -213,7 +213,7 @@ label :attr_write
 u op: :bfx, a: :t6, imm: 1 << 6 | 11, jmp: %i[nz attr_trap]
 u a: :t0, jmp: %i[z attr_trap]
 u a: :w, imm: L::VALUE, val: %i[rdy alu]
-u a: :t0, imm: 4, val: %i[wry alu]
+u a: :t0, imm: L::IV_VAL, val: %i[wry alu]
 u dst: :t7, a: :xp, call: :barrier_y
 u jmp: :attr_result
 
@@ -474,7 +474,7 @@ label :enter_skip_go
 u a: :t1, jmp: %i[z enter_locals]
 u op: :shl, dst: :t2, a: :t1, imm: 1
 u dst: :t1, a: :t1, b: :t2
-u a: :pcn, b: :t1, unit: :setpc
+u a: :t1, b: :pcn, unit: :setpc
 label :enter_locals
 u dst: :t0, a: :w, imm: 2, jmp: :enter_clear
 label :enter_post
@@ -499,7 +499,8 @@ u dst: :n, a: :mem
 u mem: :ldc8, imm: L::CI_N
 u op: :bfx, dst: :t1, a: :mem, imm: 1 << 6 | 4
 u dst: :t1, a: :t1, b: :n, imm: 2, call: :trap_window
-u a: :w, imm: 16, b: :opa, val: %i[wrt alu int]
+u dst: :t0, a: :opa
+u a: :w, imm: 16, b: :t0, val: %i[wrt alu int]
 u a: :w, imm: 32, b: :n, val: %i[wrt alu int]
 u dst: :n, imm: 2
 u dst: :t0, imm: trap_no(:__fpga_op_enter_kw), jmp: :trap_advance
