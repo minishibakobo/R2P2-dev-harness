@@ -510,7 +510,7 @@ class Object
     # original algorithm for larger values
     i = 1
     while i < 9 # (int)sizeof(mrb_int) + 1
-      mask = __fpga_xor(__fpga_shl(1, 7 * i) - 1, -1) # ~((1L << (7 * i)) - 1)
+      mask = __fpga_xor(__fpga_shl(1, 7 * i) - 1, -1) # ~(((mrb_int)1 << (7 * i)) - 1)
       break if __fpga_and(n, mask) == 0
       i += 1
     end
@@ -533,11 +533,10 @@ class Object
     p = src
     e = p + srclen
     return 0 if srclen == 0
-    # max_safe_bytes = (sizeof(mrb_int) * 8 - 1) / 7 = 9
     i = 1
     while p < e
-      # check overflow before we might exceed safe limits
-      __fpga_raise(RangeError, "BER unpacking 'w' overflow") if i > 9 || n > 72057594037927935 # MRB_INT_MAX >> 7
+      # 次の << 7 であふれるか
+      __fpga_raise(RangeError, "BER unpacking 'w' overflow") if n > 72057594037927935 # MRB_INT_MAX >> 7
       n = __fpga_shl(n, 7)
       n = __fpga_or(n, __fpga_and(__fpga_ld8(p), 127))
       break if __fpga_and(__fpga_ld8(p), 128) == 0
@@ -1201,6 +1200,7 @@ class Object
     send = s + slen
     ptr = __fpga_ld32(__fpga_addr(buf) + 16) # L:S_PTR
     ptr0 = ptr
+    rest = 0 # goto rest の ss
     while s < send
       # Fast path for non-encoded characters - most common case
       unless __fpga_ld8(s) == 61 # '='
@@ -1210,8 +1210,12 @@ class Object
         next
       end
       # Handle =XX encoded sequences
+      ss = s # この = から先を、読めない時にそのまま写す
       s += 1
-      break if s == send
+      if s == send
+        rest = ss
+        break
+      end
       # Handle soft line breaks: =\r\n or =\n
       if s + 1 < send && __fpga_ld8(s) == 13 && __fpga_ld8(s + 1) == 10 # '\r' '\n'
         s += 2 # Skip \r\n
@@ -1223,14 +1227,19 @@ class Object
       end
       # Decode =XX hex sequence
       c1 = __fpga_pack_hex2int(__fpga_ld8(s))
-      break if c1 == -1
       s += 1
-      break if s == send
-      c2 = __fpga_pack_hex2int(__fpga_ld8(s))
-      break if c2 == -1
+      c2 = c1 == -1 || s == send ? -1 : __fpga_pack_hex2int(__fpga_ld8(s))
+      if c2 == -1
+        rest = ss
+        break
+      end
       __fpga_st8(ptr, __fpga_or(__fpga_shl(c1, 4), c2))
       ptr += 1
       s += 1
+    end
+    if rest > 0
+      __fpga_copy(ptr, rest, send - rest)
+      ptr += send - rest
     end
     buf = __fpga_str_resize(buf, ptr - ptr0)
     ary.__fpga_push1(buf)

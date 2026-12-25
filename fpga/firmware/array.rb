@@ -84,7 +84,8 @@ class Array
       end
       return v2
     end
-    __fpga_ary_splice(self, __fpga_ary_index(v1), __fpga_ary_index(v2), v3)
+    len = __fpga_as_int(v2) # mrb_get_args の oio (長さを先に整数へ)
+    __fpga_ary_splice(self, __fpga_ary_index(v1), len, v3)
     v3
   end
 
@@ -98,10 +99,14 @@ class Array
 
   # C: src/array.c mrb_ary_eq
   def ==(ary2)
-    return true if __fpga_tag(ary2) == 7 && __fpga_addr(ary2) == __fpga_addr(self) # L:TAG_OBJ ary_eq の mrb_obj_equal
-    return false unless __fpga_tag(ary2) == 7 && __fpga_tt(__fpga_addr(ary2)) == 17 # L:TAG_OBJ L:TT_ARRAY
-    return false unless __fpga_alen(self) == __fpga_alen(ary2)
     ci = __fpga_ld32(__fpga_image(0) + 12) # L:IMG_c L:CTX_CI mrb->c->ci
+    unless __fpga_tag(ary2) == 7 && __fpga_tt(__fpga_addr(ary2)) == 17 # L:TAG_OBJ L:TT_ARRAY
+      return false if __fpga_search(__fpga_addr(__fpga_class_of(ary2)), __fpga_addr(:to_ary)) == 0 # mrb_respond_to
+      return false if __fpga_recursive_func_p(ci, __fpga_addr(:==), self, ary2) # MRB_RECURSIVE_BINARY_FUNC_P
+      return __fpga_equal(ary2, self) # 答えは相手に任せる
+    end
+    return true if __fpga_addr(ary2) == __fpga_addr(self) # ary_eq の mrb_obj_equal
+    return false unless __fpga_alen(self) == __fpga_alen(ary2)
     return true if __fpga_recursive_func_p(ci, __fpga_addr(:==), self, ary2) # MRB_RECURSIVE_BINARY_FUNC_P
     ai = __fpga_gc_arena_save
     i = 0
@@ -202,23 +207,44 @@ class Array
     n
   end
 
+  # delete_if ほかの mrblib が、[]= と slice! を上書きした subclass でも中身を直に書くために呼ぶ
+  # C: mrbgems/mruby-array-ext/src/array.c ary_store
+  def __store(idx, elem)
+    __fpga_ary_set(self, __fpga_as_int(idx), elem)
+    elem
+  end
+
+  # C: mrbgems/mruby-array-ext/src/array.c ary_remove_range
+  def __remove_range(start, len)
+    start = __fpga_as_int(start) # mrb_get_args の ii
+    __fpga_ary_splice(self, start, __fpga_as_int(len), __fpga_undef)
+  end
+
   # C: mrbgems/mruby-array-ext/src/array.c ary_s_try_convert
   def self.try_convert(obj)
     __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 17 ? obj : nil # L:TAG_OBJ L:TT_ARRAY
   end
 
   # C: src/array.c mrb_ary_concat_m
-  def concat(other)
-    args = [other] # MRB_ARGS_REQ(1) で数を見てから mrb_get_args の *!
+  def concat(*args)
+    argc = __fpga_alen(args)
     i = 0
-    while i < __fpga_alen(args)
+    while i < argc
       __fpga_ensure_array_type(__fpga_aref(args, i))
       i += 1
     end
-    i = 0
-    while i < __fpga_alen(args)
-      __fpga_ary_concat(self, __fpga_aref(args, i))
-      i += 1
+    if argc == 0
+      __fpga_check_frozen(__fpga_addr(self)) # ary_modify_check
+    elsif argc == 1
+      __fpga_ary_concat(self, __fpga_aref(args, 0))
+    else # 自分を渡されても、足す前の中身を足すように 1 つにまとめてから
+      ary = []
+      i = 0
+      while i < argc
+        __fpga_ary_concat(ary, __fpga_aref(args, i))
+        i += 1
+      end
+      __fpga_ary_concat(self, ary)
     end
     self
   end
@@ -256,9 +282,20 @@ class Array
     __fpga_ary_subseq(self, alen - size, size)
   end
 
-  # C: src/array.c mrb_ary_pop
-  def pop
-    __fpga_ary_pop(self)
+  # 引数が無ければ最後の 1 つ、あれば最後の n 個を抜く
+  # C: src/array.c mrb_ary_pop_m
+  def pop(*args)
+    __fpga_check_argc(args, 0, 1) # MRB_ARGS_OPT(1)
+    return __fpga_ary_pop(self) if __fpga_alen(args) == 0
+    n = __fpga_as_int(__fpga_aref(args, 0))
+    len = __fpga_alen(self)
+    __fpga_check_frozen(__fpga_addr(self)) # ary_modify_check
+    __fpga_raise(ArgumentError, "negative array size") if n < 0
+    n = len if n > len
+    return [] if n == 0
+    val = __fpga_ary_subseq(self, len - n, n) # mrb_ary_new_from_values
+    __fpga_st32(__fpga_addr(self) + 8, len - n) # L:A_LEN
+    val
   end
 
   # C: src/array.c mrb_ary_clear
@@ -337,6 +374,14 @@ class Array
     return nil if len == 0
     return __fpga_aref(self, 0) if len == 1
     self
+  end
+
+  # yield(*val.__svalue_args(block)) の引数: 2 つ以上の値は、block が値を分けて受ける lambda なら分けて、ほかは 1 つの配列で
+  # C: src/array.c mrb_ary_svalue_args
+  def __svalue_args(blk)
+    return self if __fpga_alen(self) < 2
+    return self if __fpga_tag(blk) == 7 && __fpga_tt(__fpga_addr(blk)) == 16 && __fpga_proc_takes_values_p(__fpga_addr(blk)) # L:TAG_OBJ L:TT_PROC mrb_proc_p
+    [self]
   end
 
   # __svalue の値と other が == か (mrb_equal_in_c)。== が Ruby なら :send (呼んだ mrblib が送る)
@@ -433,8 +478,8 @@ class Array
     a = __fpga_addr(self)
     len = __fpga_ld32(a + 8) # L:A_LEN
     __fpga_check_frozen(a) # ary_modify_check
-    return [] if len == 0 || n == 0
     __fpga_raise(ArgumentError, "negative array shift") if n < 0
+    return [] if len == 0 || n == 0
     n = len if n > len
     val = __fpga_ary_subseq(self, 0, n) # mrb_ary_new_from_values
     if len == n

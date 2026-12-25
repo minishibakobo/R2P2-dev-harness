@@ -230,6 +230,15 @@ class Object
     __fpga_st32(1074 * 4, idx) # L:IMG_gc_arena_idx L:WORD
   end
 
+  # 若い物だけの 1 周で空きを作れるなら回す (回したら true)
+  # C: src/gc.c gc_reclaim_minor
+  def __fpga_gc_reclaim_minor
+    return false if __fpga_image(0) == 0 || __fpga_image(1061) > 0 || __fpga_image(1060) > 0 # L:IMG_c L:IMG_gc_disabled L:IMG_gc_iterating
+    return false if __fpga_minor_gc_p == false || __fpga_image(1056) > 0 # L:IMG_gc_state L:MRB_GC_STATE_ROOT
+    __fpga_incremental_gc_run
+    true
+  end
+
   # 枠を 1 つ作る (見出しの語 ttype と、クラス cls)。回路の速い道 (__fpga_obj_alloc) が条件に合わない時の落ち先
   # C: src/gc.c mrb_obj_alloc_core
   def __fpga_obj_alloc_core(ttype, cls)
@@ -267,9 +276,14 @@ class Object
         end
         if __fpga_image(1052) + slack < capacity && (hold == 0 || capacity >= hold + hold / 2) # L:IMG_gc_live_after_mark
           before = __fpga_image(1051) # L:IMG_gc_live
-          __fpga_full_gc
+          enough = slack
+          if __fpga_gc_reclaim_minor
+            enough = slack / 2
+          else
+            __fpga_full_gc
+          end
           freed = before > __fpga_image(1051) ? before - __fpga_image(1051) : 0 # L:IMG_gc_live
-          __fpga_st32(1108 * 4, freed < slack ? capacity : 0) # L:IMG_gc_reclaim_hold L:WORD
+          __fpga_st32(1108 * 4, freed < enough ? capacity : 0) # L:IMG_gc_reclaim_hold L:WORD
         end
       end
       __fpga_add_heap if __fpga_image(22) == 0 # L:IMG_gc_free_heaps
@@ -319,7 +333,7 @@ class Object
   def __fpga_add_gray_list(obj)
     __fpga_st32(obj + 4, __fpga_and(__fpga_ld32(obj + 4), -1793)) # L:H_FLAGS paint_gray
     top = __fpga_image(1049) # L:IMG_gc_gray_stack_top
-    if top < 1024 # L:MRB_GRAY_STACK_SIZE
+    if top < 256 # L:MRB_GRAY_STACK_SIZE
       __fpga_st32((25 + top) * 4, obj) # L:IMG_gc_gray_stack L:WORD
       __fpga_st32(1049 * 4, top + 1) # L:IMG_gc_gray_stack_top L:WORD
     else
@@ -897,6 +911,7 @@ class Object
     unless __fpga_minor_gc_p
       __fpga_st32(1049 * 4, 0) # L:IMG_gc_gray_stack_top L:WORD
       __fpga_st32(1050 * 4, 0) # L:IMG_gc_gray_overflow L:WORD
+      __fpga_st32(1150 * 4, 0) # L:IMG_gc_gray_rescan L:WORD
     end
     __fpga_gc_mark_gv
     __fpga_mark_gc_roots
@@ -920,17 +935,27 @@ class Object
     __fpga_task_mark_all
   end
 
+  # C: src/gc.c gray_pending
+  def __fpga_gray_pending
+    __fpga_image(1050) > 0 || __fpga_image(1150) > 0 # L:IMG_gc_gray_overflow L:IMG_gc_gray_rescan
+  end
+
+  # 灰色の物を積み直す。stack が埋まったらその page を覚え、次はそこから続ける
   # C: src/gc.c gc_gray_rescan
   def __fpga_gc_gray_rescan
-    __fpga_st32(1050 * 4, 0) # L:IMG_gc_gray_overflow L:WORD
-    page = __fpga_image(21) # L:IMG_gc_heaps
+    page = __fpga_image(1150) # L:IMG_gc_gray_rescan
+    if page == 0
+      return if __fpga_image(1050) == 0 # L:IMG_gc_gray_overflow
+      __fpga_st32(1050 * 4, 0) # L:IMG_gc_gray_overflow L:WORD
+      page = __fpga_image(21) # L:IMG_gc_heaps
+    end
     while page > 0
       k = 0
       while k < 128 # L:MRB_HEAP_PAGE_SIZE
         p = page + 16 + k * 64 # L:HP_OBJECTS L:SLOT
         if __fpga_gc_color(p) == 0 && (__fpga_and(__fpga_ld32(p + 4), 255) == 4) == false # L:H_FLAGS L:TT_FREE
-          if __fpga_image(1049) >= 1024 # L:IMG_gc_gray_stack_top L:MRB_GRAY_STACK_SIZE
-            __fpga_st32(1050 * 4, 1) # L:IMG_gc_gray_overflow L:WORD
+          if __fpga_image(1049) >= 256 # L:IMG_gc_gray_stack_top L:MRB_GRAY_STACK_SIZE
+            __fpga_st32(1150 * 4, page) # L:IMG_gc_gray_rescan L:WORD
             return
           end
           __fpga_st32((25 + __fpga_image(1049)) * 4, p) # L:IMG_gc_gray_stack L:IMG_gc_gray_stack_top L:WORD
@@ -940,6 +965,7 @@ class Object
       end
       page = __fpga_ld32(page + 4) # L:HP_NEXT
     end
+    __fpga_st32(1150 * 4, 0) # L:IMG_gc_gray_rescan L:WORD
   end
 
   # C: src/gc.c gc_mark_gray_list
@@ -950,7 +976,7 @@ class Object
         __fpga_st32(1049 * 4, top) # L:IMG_gc_gray_stack_top L:WORD
         __fpga_gc_mark_children(__fpga_image(25 + top)) # L:IMG_gc_gray_stack
       end
-      return if __fpga_image(1050) == 0 # L:IMG_gc_gray_overflow
+      return unless __fpga_gray_pending
       __fpga_gc_gray_rescan
     end
   end
@@ -963,7 +989,7 @@ class Object
         top = __fpga_image(1049) - 1 # L:IMG_gc_gray_stack_top
         __fpga_st32(1049 * 4, top) # L:IMG_gc_gray_stack_top L:WORD
         tried += __fpga_gc_mark_children(__fpga_image(25 + top)) # L:IMG_gc_gray_stack
-      elsif __fpga_image(1050) > 0 # L:IMG_gc_gray_overflow
+      elsif __fpga_gray_pending
         __fpga_gc_gray_rescan
         break if __fpga_image(1049) == 0 # L:IMG_gc_gray_stack_top
       else
@@ -973,7 +999,7 @@ class Object
     tried
   end
 
-  # 前もって作った例外 (nomem_err ほか) を、黒にして中身を捨てる
+  # 前もって作った例外 (nomem_err ほか) を、黒にして iv と backtrace を捨てる (mesg は残す)
   # C: src/gc.c clear_error_object
   def __fpga_clear_error_object(obj)
     return if obj == 0
@@ -982,7 +1008,7 @@ class Object
     __fpga_gc_mark(__fpga_ld32(obj + 0)) # L:H_CLASS
     __fpga_gc_free_iv(obj)
     __fpga_st32(obj + 60, 0) # L:IV err->iv = NULL
-    __fpga_st32(obj + 8, 0) # L:EX_MESG
+    __fpga_gc_mark(__fpga_ld32(obj + 8)) # L:EX_MESG
     __fpga_st32(obj + 12, 0) # L:EX_BACKTRACE
   end
 
@@ -1000,6 +1026,7 @@ class Object
     __fpga_mark_context(__fpga_image(1)) if (__fpga_image(0) == __fpga_image(1)) == false # L:IMG_c L:IMG_root_c
     __fpga_task_mark_all
     __fpga_gc_mark(__fpga_image(3)) # L:IMG_exc
+    __fpga_gc_mark_gray_list # 使っている例外の iv を、下で捨てる前に辿る
     __fpga_clear_error_object(__fpga_image(1080)) # L:IMG_nomem_err
     __fpga_clear_error_object(__fpga_image(1081)) # L:IMG_stack_err
     __fpga_gc_mark_gray_list
@@ -1123,6 +1150,7 @@ class Object
         nxt = __fpga_ld32(page + 4) # L:HP_NEXT
         __fpga_st32(prev + 4, nxt) if prev > 0 # L:HP_NEXT
         __fpga_st32(21 * 4, __fpga_ld32(page + 4)) if __fpga_image(21) == page # L:IMG_gc_heaps L:HP_NEXT L:WORD
+        __fpga_st32(1150 * 4, nxt) if __fpga_image(1150) == page # L:IMG_gc_gray_rescan L:WORD
         __fpga_free(page)
         page = nxt
       else
@@ -1158,7 +1186,7 @@ class Object
       __fpga_st32(1059 * 4, __fpga_xor(__fpga_image(1059), 3)) # L:IMG_gc_current_white_part L:GC_WHITES L:WORD flip_white_part
       return 0
     elsif state == 1 # L:MRB_GC_STATE_MARK
-      if __fpga_image(1049) > 0 || __fpga_image(1050) > 0 # L:IMG_gc_gray_stack_top L:IMG_gc_gray_overflow
+      if __fpga_image(1049) > 0 || __fpga_gray_pending # L:IMG_gc_gray_stack_top
         return __fpga_incremental_marking_phase(limit)
       end
       __fpga_final_marking_phase
@@ -1226,6 +1254,7 @@ class Object
     __fpga_st32(1062 * 4, 1) # L:IMG_gc_generational L:WORD
     __fpga_st32(1049 * 4, 0) # L:IMG_gc_gray_stack_top L:WORD The gray objects have already been painted as white
     __fpga_st32(1050 * 4, 0) # L:IMG_gc_gray_overflow L:WORD
+    __fpga_st32(1150 * 4, 0) # L:IMG_gc_gray_rescan L:WORD
   end
 
   # 1 周の終わりの勘定 (credit)。C は incremental_gc_run と mrb_full_gc に同じ 4 行を書き、firmware は 1 つの def にまとめた
@@ -1314,7 +1343,7 @@ class Object
   def __fpga_write_barrier(obj)
     return unless __fpga_gc_color(obj) == 4 # L:GC_BLACK is_black
     __fpga_gc_paint(obj, 0) # paint_gray
-    if __fpga_image(1049) < 1024 # L:IMG_gc_gray_stack_top L:MRB_GRAY_STACK_SIZE
+    if __fpga_image(1049) < 256 # L:IMG_gc_gray_stack_top L:MRB_GRAY_STACK_SIZE
       __fpga_st32((25 + __fpga_image(1049)) * 4, obj) # L:IMG_gc_gray_stack L:IMG_gc_gray_stack_top L:WORD
       __fpga_st32(1049 * 4, __fpga_image(1049) + 1) # L:IMG_gc_gray_stack_top L:WORD
     else

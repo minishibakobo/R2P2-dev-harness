@@ -13,18 +13,25 @@ class String
     __fpga_enc_get(__fpga_addr(:UTF_8))
   end
 
-  # その場で印を変えて self を返す。US-ASCII (ASCII) は CRuby が 1 バイトずつ読むので ASCII-8BIT と同じ
+  # core の mrb_str_init を置き換える
+  # C: mrbgems/mruby-encoding/src/encoding.c str_init
+  def initialize(*args, encoding: __fpga_undef, capacity: __fpga_undef)
+    __fpga_check_argc(args, 0, 1) # mrb_get_args の |S:
+    orig = __fpga_alen(args) == 0 ? __fpga_undef : __fpga_ensure_string_type(__fpga_aref(args, 0))
+    __fpga_str_initialize(self, orig, capacity)
+    unless __fpga_tag(encoding) == 6 # L:TAG_UNDEF
+      __fpga_ensure_string_type(encoding)
+      __fpga_str_set_encoding(self, encoding)
+    end
+    self
+  end
+
+  # その場で印を変えて self を返す
   # C: mrbgems/mruby-encoding/src/encoding.c str_force_encoding
   def force_encoding(enc)
     __fpga_ensure_string_type(enc) # mrb_get_args の S
-    sym = __fpga_enc_name_to_sym(enc)
-    if sym == __fpga_addr(:UTF_8)
-      __fpga_str_encoding_set(self, false) # MRB_STR_ENCODING_UTF8
-    elsif sym == __fpga_addr(:ASCII_8BIT) || sym == __fpga_addr(:US_ASCII)
-      __fpga_str_encoding_set(self, true) # MRB_STR_ENCODING_BINARY
-    else
-      __fpga_raisef(ArgumentError, "unknown encoding name - %v", [enc])
-    end
+    __fpga_check_frozen(__fpga_addr(self)) # mrb_check_frozen_value
+    __fpga_str_set_encoding(self, enc)
     self
   end
 end
@@ -74,6 +81,19 @@ class Object
     sym = __fpga_enc_name_to_sym(name)
     __fpga_raisef(ArgumentError, "unknown encoding name - %v", [name]) if sym == 0
     __fpga_enc_get(sym)
+  end
+
+  # US-ASCII (ASCII) は CRuby が 1 バイトずつ読むので ASCII-8BIT と同じ
+  # C: mrbgems/mruby-encoding/src/encoding.c str_set_encoding
+  def __fpga_str_set_encoding(str, enc)
+    sym = __fpga_enc_name_to_sym(enc)
+    if sym == __fpga_addr(:UTF_8)
+      __fpga_str_encoding_set(str, false) # MRB_STR_ENCODING_UTF8
+    elsif sym == __fpga_addr(:ASCII_8BIT) || sym == __fpga_addr(:US_ASCII)
+      __fpga_str_encoding_set(str, true) # MRB_STR_ENCODING_BINARY
+    else
+      __fpga_raisef(ArgumentError, "unknown encoding name - %v", [enc])
+    end
   end
 
   # Encoding の定数 (名前の String)

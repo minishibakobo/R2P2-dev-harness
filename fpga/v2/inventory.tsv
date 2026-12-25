@@ -21,19 +21,25 @@ pub	Array	__combination	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/
 pub	Array	__combination_init	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_combination_init	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	2
 pub	Array	__combination_next	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_combination_next	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Array	__count	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/src/enum.c:ary_count	mruby-enum-ext	yes	==	1
+pub	Array	__delete_if	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/mrblib/array.rb	mruby-array-ext	yes		-
 pub	Array	__fetch	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_fetch	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	3
 pub	Array	__fill_exec	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_fill_exec	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	3
 pub	Array	__fill_parse_arg	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_fill_parse_arg	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..4
+pub	Array	__keep_if	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/mrblib/array.rb	mruby-array-ext	yes		-
 pub	Array	__max	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_max	mruby-array-ext	yes	<=> [] const_missing inspect respond_to_missing? to_f to_s warn	0
 pub	Array	__min	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_min	mruby-array-ext	yes	<=> [] const_missing inspect respond_to_missing? to_f to_s warn	0
 pub	Array	__minmax	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/src/enum.c:ary_minmax	mruby-enum-ext	yes	<=> [] const_missing inspect respond_to_missing? to_f to_s warn	0
 pub	Array	__normalize_index	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_normalize_index	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Array	__product_generate	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_product_generate	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Array	__product_next	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_product_next	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	2
+pub	Array	__remove_range	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_remove_range	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	2
+pub	Array	__store	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_store	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	2
 pub	Array	__svalue	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_svalue	mruby-core	yes	-	0
+pub	Array	__svalue_args	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_svalue_args	mruby-core	yes	-	1
 pub	Array	__svalue_eq	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_svalue_eq	mruby-core	yes	==	1
 pub	Array	__uniq	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_uniq	mruby-array-ext	yes	eql? hash	0
 pub	Array	__uniq!	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_uniq_bang	mruby-array-ext	yes	eql? hash	0
+pub	Array	__uniq_by	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/mrblib/array.rb	mruby-array-ext	yes		-
 pub	Array	append	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/mrblib/array.rb	mruby-array-ext	yes		-
 pub	Array	assoc	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_assoc	mruby-array-ext	yes	==	1
 pub	Array	at	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_at	mruby-array-ext	yes	-	1
@@ -44,7 +50,7 @@ pub	Array	collect!	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbli
 pub	Array	combination	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/mrblib/array.rb	mruby-array-ext	yes		-
 pub	Array	compact	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_compact	mruby-array-ext	yes	-	0
 pub	Array	compact!	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_compact_bang	mruby-array-ext	yes	-	0
-pub	Array	concat	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_concat_m	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
+pub	Array	concat	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_concat_m	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0+
 pub	Array	count	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/array.rb	mruby-enum-ext	yes		-
 pub	Array	deconstruct	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_deconstruct mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/array.rb	mruby-array-ext mruby-core	yes	-	0
 pub	Array	delete	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_delete	mruby-core	yes	(block) == [] const_missing inspect respond_to_missing? to_f to_s warn	1
@@ -67,7 +73,7 @@ pub	Array	flatten	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mru
 pub	Array	flatten!	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_flatten_bang	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
 pub	Array	include?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_include	mruby-array-ext	yes	==	1
 pub	Array	index	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_index_m	mruby-core	yes	(block) == [] const_missing inspect respond_to_missing? to_enum to_f to_s warn	0..1
-pub	Array	insert	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_insert	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	?
+pub	Array	insert	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_insert	mruby-array-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1+
 pub	Array	inspect	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_to_s	mruby-core	yes	inspect to_s	0
 pub	Array	intersect?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_intersect_p	mruby-array-ext	yes	[] const_missing eql? hash inspect respond_to_missing? to_f to_s warn	1
 pub	Array	intersection	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/src/array.c:ary_intersection_multi	mruby-array-ext	yes	[] const_missing eql? hash inspect respond_to_missing? to_f to_s warn	0+
@@ -82,7 +88,7 @@ pub	Array	min	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mr
 pub	Array	minmax	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/array.rb	mruby-enum-ext	yes		-
 pub	Array	pack	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-pack/src/pack.c:mrb_pack_pack	mruby-pack	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Array	permutation	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/mrblib/array.rb	mruby-array-ext	yes		-
-pub	Array	pop	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_pop	mruby-core	yes	-	0
+pub	Array	pop	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_pop_m	mruby-core	yes	-	0..1
 pub	Array	prepend	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/mrblib/array.rb	mruby-array-ext	yes		-
 pub	Array	product	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext/mrblib/array.rb	mruby-array-ext	yes		-
 pub	Array	push	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_push_m	mruby-core	yes	-	0+
@@ -350,12 +356,14 @@ priv	Encoding	find	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mr
 sing	Encoding	find	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-encoding/src/encoding.c:enc_s_find	mruby-encoding	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 const	Enumerable	NONE	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/enum.rb	mruby-core	yes		-
 priv	Enumerable	__update_hash	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/enum.c:enum_update_hash	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	3
+pub	Enumerable	__slice_test	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb	mruby-enumerator	yes		-
 pub	Enumerable	all?	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/enum.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/enum.rb	mruby-enum-ext mruby-core	yes		-
 pub	Enumerable	any?	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/enum.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/enum.rb	mruby-enum-ext mruby-core	yes		-
 pub	Enumerable	chunk	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb	mruby-enumerator	yes		-
 pub	Enumerable	chunk_while	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb	mruby-enumerator	yes		-
 pub	Enumerable	collect	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/enum.rb	mruby-core	yes		-
 pub	Enumerable	collect_concat	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/enum.rb	mruby-enum-ext	yes		-
+pub	Enumerable	compact	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/enum.rb	mruby-enum-ext	yes		-
 pub	Enumerable	count	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/enum.rb	mruby-enum-ext	yes		-
 pub	Enumerable	cycle	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/enum.rb	mruby-enum-ext	yes		-
 pub	Enumerable	detect	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/enum.rb	mruby-core	yes		-
@@ -396,6 +404,9 @@ pub	Enumerable	reduce	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mr
 pub	Enumerable	reject	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/enum.rb	mruby-core	yes		-
 pub	Enumerable	reverse_each	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/enum.rb	mruby-enum-ext	yes		-
 pub	Enumerable	select	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/enum.rb	mruby-core	yes		-
+pub	Enumerable	slice_after	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb	mruby-enumerator	yes		-
+pub	Enumerable	slice_before	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb	mruby-enumerator	yes		-
+pub	Enumerable	slice_when	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb	mruby-enumerator	yes		-
 pub	Enumerable	sort	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/enum.rb	mruby-core	yes		-
 pub	Enumerable	sort_by	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/enum.rb	mruby-enum-ext	yes		-
 pub	Enumerable	sum	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext/mrblib/enum.rb	mruby-enum-ext	yes		-
@@ -429,12 +440,19 @@ sing	Enumerator	produce	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/
 priv	Enumerator::Generator	initialize	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb	mruby-enumerator	yes		-
 pub	Enumerator::Generator	each	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb	mruby-enumerator	yes		-
 priv	Enumerator::Lazy	initialize	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
+pub	Enumerator::Lazy	__chain	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
+pub	Enumerator::Lazy	__each_element	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
+pub	Enumerator::Lazy	chunk	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
+pub	Enumerator::Lazy	chunk_while	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	collect	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	collect_concat	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
+pub	Enumerator::Lazy	compact	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	drop	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	drop_while	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	each_with_index	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	enum_for	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
+pub	Enumerator::Lazy	filter	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
+pub	Enumerator::Lazy	filter_map	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	find_all	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	flat_map	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	force	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
@@ -443,6 +461,8 @@ pub	Enumerator::Lazy	grep_v	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mr
 pub	Enumerator::Lazy	map	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	reject	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	select	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
+pub	Enumerator::Lazy	slice_after	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
+pub	Enumerator::Lazy	slice_before	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	take	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	take_while	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
 pub	Enumerator::Lazy	tap_each	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-lazy/mrblib/lazy.rb	mruby-enum-lazy	yes		-
@@ -754,7 +774,7 @@ priv	Exception	initialize	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src
 pub	Exception	backtrace	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c:mrb_exc_backtrace	mruby-core	yes	-	0
 pub	Exception	backtrace_locations	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-kernel-ext/src/kernel.c:mrb_exc_backtrace_locations	mruby-kernel-ext	yes	[] const_missing inspect to_s warn	0
 pub	Exception	cause	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c:exc_cause	mruby-core	yes	-	0
-pub	Exception	exception	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c:exc_exception	mruby-core	yes	[] const_missing initialize_copy inspect respond_to_missing? to_f to_s warn	0..1
+pub	Exception	exception	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c:exc_exception	mruby-core	yes	?(hook) [] const_missing initialize_copy inspect respond_to_missing? to_f to_s warn	0..1
 pub	Exception	inspect	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c:mrb_exc_inspect	mruby-core	yes	inspect to_s	0
 pub	Exception	message	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c:exc_to_s	mruby-core	yes	-	0
 pub	Exception	set_backtrace	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c:exc_set_backtrace	mruby-core	yes	-	1
@@ -840,12 +860,12 @@ sing	File	utime	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/
 sing	File	writable?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file_test.c:mrb_filetest_s_writable_p	mruby-io	no	to_path	1
 sing	File	zero?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file_test.c:mrb_filetest_s_zero_p	mruby-io	no	[] const_missing inspect to_path to_s warn	1
 const	File::Constants	ALT_SEPARATOR	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	APPEND	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	BINARY	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	CREAT	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	DIRECT	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	DSYNC	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	EXCL	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
+const	File::Constants	APPEND	-	-	?		-
+const	File::Constants	BINARY	-	-	?		-
+const	File::Constants	CREAT	-	-	?		-
+const	File::Constants	DIRECT	-	-	?		-
+const	File::Constants	DSYNC	-	-	?		-
+const	File::Constants	EXCL	-	-	?		-
 const	File::Constants	FNM_CASEFOLD	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/file_constants.rb	mruby-io	no		-
 const	File::Constants	FNM_DOTMATCH	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/file_constants.rb	mruby-io	no		-
 const	File::Constants	FNM_EXTGLOB	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/file_constants.rb	mruby-io	no		-
@@ -853,25 +873,25 @@ const	File::Constants	FNM_NOESCAPE	mrblib:vendor/picoruby/mrbgems/picoruby-mruby
 const	File::Constants	FNM_PATHNAME	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/file_constants.rb	mruby-io	no		-
 const	File::Constants	FNM_SHORTNAME	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/file_constants.rb	mruby-io	no		-
 const	File::Constants	FNM_SYSCASE	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/file_constants.rb	mruby-io	no		-
-const	File::Constants	LOCK_EX	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	LOCK_NB	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	LOCK_SH	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	LOCK_UN	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	NOATIME	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	NOCTTY	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	NOFOLLOW	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	NONBLOCK	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
+const	File::Constants	LOCK_EX	-	-	?		-
+const	File::Constants	LOCK_NB	-	-	?		-
+const	File::Constants	LOCK_SH	-	-	?		-
+const	File::Constants	LOCK_UN	-	-	?		-
+const	File::Constants	NOATIME	-	-	?		-
+const	File::Constants	NOCTTY	-	-	?		-
+const	File::Constants	NOFOLLOW	-	-	?		-
+const	File::Constants	NONBLOCK	-	-	?		-
 const	File::Constants	NULL	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
 const	File::Constants	PATH_SEPARATOR	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	RDONLY	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	RDWR	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	RSYNC	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
+const	File::Constants	RDONLY	-	-	?		-
+const	File::Constants	RDWR	-	-	?		-
+const	File::Constants	RSYNC	-	-	?		-
 const	File::Constants	SEPARATOR	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	SHARE_DELETE	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	SYNC	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	TMPFILE	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	TRUNC	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
-const	File::Constants	WRONLY	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c	mruby-io	no		-
+const	File::Constants	SHARE_DELETE	-	-	?		-
+const	File::Constants	SYNC	-	-	?		-
+const	File::Constants	TMPFILE	-	-	?		-
+const	File::Constants	TRUNC	-	-	?		-
+const	File::Constants	WRONLY	-	-	?		-
 sing	FileTest	directory?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file_test.c:mrb_filetest_s_directory_p	mruby-io	no	[] const_missing inspect to_path to_s warn	1
 sing	FileTest	executable?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file_test.c:mrb_filetest_s_executable_p	mruby-io	no	to_path	1
 sing	FileTest	exist?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file_test.c:mrb_filetest_s_exist_p	mruby-io	no	[] const_missing inspect to_path to_s warn	1
@@ -909,6 +929,7 @@ pub	Float	<=>	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:n
 pub	Float	==	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:flo_eq	mruby-core	yes	-	1
 pub	Float	>	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:num_gt	mruby-core	yes	<=> [] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Float	>=	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:num_ge	mruby-core	yes	<=> [] const_missing inspect respond_to_missing? to_f to_s warn	1
+pub	Float	__step_count	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:flo_step_count	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	2
 pub	Float	abs	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:flo_abs	mruby-core	yes	-	0
 pub	Float	ceil	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:flo_ceil	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
 pub	Float	div	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:flo_idiv	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
@@ -1007,6 +1028,7 @@ pub	Hash	__delete	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/hash.c:
 pub	Hash	__except	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/hash.c:mrb_hash_except_keys	mruby-core	yes	== [] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Hash	__merge	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-hash-ext/src/hash_ext.c:hash_merge c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/hash.c:mrb_hash_merge_m	mruby-hash-ext mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0+
 pub	Hash	__pat_values	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/hash.c:mrb_hash_pat_values	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
+pub	Hash	__transform_keys_into	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-hash-ext/mrblib/hash.rb	mruby-hash-ext	yes		-
 pub	Hash	__value_eq	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-hash-ext/src/hash_ext.c:hash_value_eq	mruby-hash-ext	yes	== [] const_missing inspect respond_to_missing? to_f to_s warn	2
 pub	Hash	assoc	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/hash.c:mrb_hash_assoc	mruby-core	yes	eql?	1
 pub	Hash	clear	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/hash.c:mrb_hash_clear	mruby-core	yes	-	0
@@ -1104,6 +1126,7 @@ pub	IO	echo=	c:vendor/picoruby/mrbgems/picoruby-io-console/src/mruby/io-console.
 pub	IO	echo?	c:vendor/picoruby/mrbgems/picoruby-io-console/src/mruby/io-console.c:mrb_io_echo_q	picoruby-io-console	yes	-	0
 pub	IO	eof	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/io.rb	mruby-io	no		-
 pub	IO	eof?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_eof	mruby-io	no	[] _sys_fail const_missing inspect to_s warn	0
+pub	IO	external_encoding	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_external_encoding	mruby-io	no	[] const_missing inspect to_s warn	0
 pub	IO	fileno	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_fileno	mruby-io	no	to_s	0
 pub	IO	flush	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_flush	mruby-io	no	to_s	0
 pub	IO	getbyte	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_getbyte	mruby-io	no	[] _sys_fail const_missing inspect to_s warn	0
@@ -1112,6 +1135,7 @@ pub	IO	getch	mrblib:vendor/picoruby/mrbgems/picoruby-io-console/mrblib/io-consol
 pub	IO	gets	c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_io_gets c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_gets	picoruby-machine mruby-io	yes	[] _sys_fail const_missing inspect respond_to_missing? to_f to_s warn	0 0..2
 pub	IO	hash	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/io.rb	mruby-io	no		-
 pub	IO	initialize	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_init	mruby-io	no	[] _sys_fail call const_missing default initialize inspect respond_to_missing? to_f to_s warn	1..3
+pub	IO	internal_encoding	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_internal_encoding	mruby-io	no	to_s	0
 pub	IO	isatty	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_isatty	mruby-io	no	to_s	0
 pub	IO	pid	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_pid	mruby-io	no	to_s	0
 pub	IO	pos	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_pos	mruby-io	no	[] _sys_fail const_missing inspect to_s warn	0
@@ -1134,6 +1158,7 @@ pub	IO	readpartial	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mr
 pub	IO	ready?	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/io.rb	mruby-io	no		-
 pub	IO	rewind	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/io.rb	mruby-io	no		-
 pub	IO	seek	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_seek	mruby-io	no	[] _sys_fail const_missing inspect respond_to_missing? to_f to_s warn	1..2
+pub	IO	set_encoding	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_set_encoding	mruby-io	no	[] const_missing inspect respond_to_missing? to_f to_s warn	1..2k
 pub	IO	sync	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_sync	mruby-io	no	to_s	0
 pub	IO	sync=	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_set_sync	mruby-io	no	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	IO	sysread	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_sysread	mruby-io	no	[] _sys_fail const_missing inspect respond_to_missing? to_f to_s warn	1..2
@@ -1147,6 +1172,8 @@ pub	IO	ungetbyte	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mrub
 pub	IO	ungetc	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_ungetc	mruby-io	no	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	IO	wait_readable	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/io.rb	mruby-io	no		-
 pub	IO	wait_writable	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/io.rb	mruby-io	no		-
+pub	IO	winsize	c:vendor/picoruby/mrbgems/picoruby-io-console/src/mruby/io-console.c:mrb_io_winsize	picoruby-io-console	yes	?	0
+pub	IO	winsize=	c:vendor/picoruby/mrbgems/picoruby-io-console/src/mruby/io-console.c:mrb_io_winsize_e	picoruby-io-console	yes	?	1
 pub	IO	write	c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_io_write c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_write	picoruby-machine mruby-io	yes	[] _sys_fail const_missing inspect respond_to_missing? to_f to_s warn	0+
 pub	IO	write_nonblock	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_write_nonblock	mruby-io	no	[] _sys_fail const_missing inspect respond_to_missing? to_f to_s warn	1k
 sing	IO	__exit_child	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_s_exit_child	mruby-io	no	-	1
@@ -1231,6 +1258,7 @@ pub	Integer	==	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:
 pub	Integer	>	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:num_gt	mruby-core	yes	<=> [] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Integer	>=	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:num_ge	mruby-core	yes	<=> [] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Integer	>>	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:int_rshift	mruby-core	yes	-	1
+pub	Integer	[]	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-numeric-ext/src/numeric_ext.c:int_aref	mruby-numeric-ext	yes	-	1
 pub	Integer	^	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:int_xor	mruby-core	yes	-	1
 pub	Integer	__coerce_step_counter	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/numeric.c:coerce_step_counter	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Integer	allbits?	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-numeric-ext/mrblib/numeric_ext.rb	mruby-numeric-ext	yes		-
@@ -1402,12 +1430,14 @@ priv	Kernel	caller_locations	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/
 priv	Kernel	eval	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-eval/src/eval.c:f_eval	mruby-eval	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1..4
 priv	Kernel	exit	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/kernel.rb	picoruby-machine	yes		-
 priv	Kernel	extern	c:vendor/picoruby/mrbgems/picoruby-require/src/mruby/require.c:mrb_extern	picoruby-require	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1..2
-priv	Kernel	fail	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-kernel-ext/src/kernel.c:mrb_f_raise	mruby-kernel-ext	yes	[] const_missing initialize_copy inspect new respond_to_missing? set_backtrace to_f to_s warn	0..2k
+priv	Kernel	fail	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-kernel-ext/src/kernel.c:mrb_f_raise	mruby-kernel-ext	yes	?(hook) [] const_missing initialize_copy inspect new respond_to_missing? set_backtrace to_f to_s warn	0..2k
 priv	Kernel	format	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-sprintf/src/sprintf.c:mrb_f_sprintf	mruby-sprintf	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0+
 priv	Kernel	getc	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/kernel.rb	picoruby-machine	yes		-
 priv	Kernel	gets	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	picoruby-machine mruby-io	yes		-
 priv	Kernel	global_variables	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog/src/metaprog.c:mrb_f_global_variables	mruby-metaprog	yes	-	0
+priv	Kernel	initialize_clone	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_init_dup	mruby-core	yes	initialize_copy	1
 priv	Kernel	initialize_copy	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_init_copy	mruby-core	yes	-	1
+priv	Kernel	initialize_dup	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_init_dup	mruby-core	yes	initialize_copy	1
 priv	Kernel	iterator?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_f_block_given_p_m	mruby-core	yes	-	0
 priv	Kernel	lambda	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/proc.c:proc_lambda	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0
 priv	Kernel	local_variables	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog/src/metaprog.c:mrb_local_variables	mruby-metaprog	yes	-	0
@@ -1420,7 +1450,7 @@ priv	Kernel	printf	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbge
 priv	Kernel	proc	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-proc-ext/src/proc.c:kernel_proc	mruby-proc-ext	no	[] const_missing inspect respond_to_missing? to_f to_s warn	0
 priv	Kernel	putc	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	mruby-io	no		-
 priv	Kernel	puts	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	picoruby-machine mruby-io	yes		-
-priv	Kernel	raise	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_f_raise	mruby-core	yes	[] const_missing initialize_copy inspect new respond_to_missing? set_backtrace to_f to_s warn	0..3k
+priv	Kernel	raise	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_f_raise	mruby-core	yes	?(hook) [] const_missing initialize_copy inspect new respond_to_missing? set_backtrace to_f to_s warn	0..3k
 priv	Kernel	rand	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-random/src/random.c:random_k_rand	mruby-random	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
 priv	Kernel	readline	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	mruby-io	no		-
 priv	Kernel	readlines	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	mruby-io	no		-
@@ -1435,20 +1465,24 @@ priv	Kernel	warn	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems
 pub	Kernel	!~	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_not_match	mruby-core	yes	=~	1
 pub	Kernel	<=>	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_cmp_m	mruby-core	yes	==	1
 pub	Kernel	===	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_eqq_m	mruby-core	yes	==	1
+pub	Kernel	URI	mrblib:vendor/picoruby/mrbgems/picoruby-uri/mrblib/uri.rb	picoruby-uri	yes		-
 pub	Kernel	__ENCODING__	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/string.c:mrb_encoding	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0
 pub	Kernel	__case_eqq	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_ceqq	mruby-core	yes	=== to_a	1
 pub	Kernel	__method_recursive?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_method_recursive_p	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1..2
 pub	Kernel	__pat_values	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:obj_pat_values	mruby-core	yes	-	1
 pub	Kernel	__require_file	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
+pub	Kernel	__require_find	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
+pub	Kernel	__require_found	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
+pub	Kernel	__require_lazy_init	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 pub	Kernel	__require_load_error	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 pub	Kernel	__require_load_file	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 pub	Kernel	__require_load_paths	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 pub	Kernel	__require_real_path	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 pub	Kernel	__required?	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 pub	Kernel	class	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_class_m	mruby-core	yes	-	0
-pub	Kernel	clone	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_clone	mruby-core	yes	initialize_copy	0
+pub	Kernel	clone	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_clone	mruby-core	yes	?(hook) initialize_copy	0
 pub	Kernel	define_singleton_method	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog/src/metaprog.c:mod_define_singleton_method	mruby-metaprog	yes	?(added) [] const_missing inspect respond_to_missing? to_f to_s warn	1..2
-pub	Kernel	dup	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_dup	mruby-core	yes	initialize_copy	0
+pub	Kernel	dup	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_dup	mruby-core	yes	?(hook) initialize_copy	0
 pub	Kernel	enum_for	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb	mruby-enumerator	yes		-
 pub	Kernel	eql?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_equal_m	mruby-core	yes	-	1
 pub	Kernel	extend	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_extend	mruby-core	yes	[] const_missing extend_object extended inspect respond_to_missing? to_f to_s warn	0+
@@ -1471,6 +1505,7 @@ pub	Kernel	nil?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:
 pub	Kernel	object_id	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_id_m	mruby-core	yes	-	0
 pub	Kernel	private_methods	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog/src/metaprog.c:mrb_obj_private_methods	mruby-metaprog	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
 pub	Kernel	protected_methods	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog/src/metaprog.c:mrb_obj_protected_methods	mruby-metaprog	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
+pub	Kernel	public_method	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-method/src/method.c:mrb_kernel_public_method	mruby-method	no	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Kernel	public_methods	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog/src/metaprog.c:mrb_obj_public_methods	mruby-metaprog	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
 pub	Kernel	public_send	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog/src/metaprog.c:mrb_f_public_send	mruby-metaprog	yes	?(name) [] const_missing inspect respond_to_missing? to_f to_s warn	1+
 pub	Kernel	remove_instance_variable	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_remove_instance_variable	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
@@ -1499,7 +1534,7 @@ sing	Kernel	block_given?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/
 sing	Kernel	caller	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-kernel-ext/src/kernel.c:mrb_f_caller	mruby-kernel-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..2
 sing	Kernel	caller_locations	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-kernel-ext/src/kernel.c:mrb_f_caller_locations	mruby-kernel-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..2
 sing	Kernel	eval	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-eval/src/eval.c:f_eval	mruby-eval	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1..4
-sing	Kernel	fail	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-kernel-ext/src/kernel.c:mrb_f_raise	mruby-kernel-ext	yes	[] const_missing initialize_copy inspect new respond_to_missing? set_backtrace to_f to_s warn	0..2k
+sing	Kernel	fail	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-kernel-ext/src/kernel.c:mrb_f_raise	mruby-kernel-ext	yes	?(hook) [] const_missing initialize_copy inspect new respond_to_missing? set_backtrace to_f to_s warn	0..2k
 sing	Kernel	format	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-sprintf/src/sprintf.c:mrb_f_sprintf	mruby-sprintf	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0+
 sing	Kernel	gets	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	mruby-io	no		-
 sing	Kernel	global_variables	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog/src/metaprog.c:mrb_f_global_variables	mruby-metaprog	yes	-	0
@@ -1515,7 +1550,7 @@ sing	Kernel	printf	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbge
 sing	Kernel	proc	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-proc-ext/src/proc.c:kernel_proc	mruby-proc-ext	no	[] const_missing inspect respond_to_missing? to_f to_s warn	0
 sing	Kernel	putc	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	mruby-io	no		-
 sing	Kernel	puts	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	mruby-io	no		-
-sing	Kernel	raise	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_f_raise	mruby-core	yes	[] const_missing initialize_copy inspect new respond_to_missing? set_backtrace to_f to_s warn	0..3k
+sing	Kernel	raise	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_f_raise	mruby-core	yes	?(hook) [] const_missing initialize_copy inspect new respond_to_missing? set_backtrace to_f to_s warn	0..3k
 sing	Kernel	rand	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-random/src/random.c:random_k_rand	mruby-random	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
 sing	Kernel	readline	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	mruby-io	no		-
 sing	Kernel	readlines	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	mruby-io	no		-
@@ -1525,6 +1560,9 @@ sing	Kernel	sprintf	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/m
 sing	Kernel	srand	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-random/src/random.c:random_f_srand	mruby-random	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
 sing	Kernel	usleep	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_f_usleep	mruby-task	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 sing	Kernel	warn	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb	mruby-io	no		-
+priv	KeyError	initialize	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/10error.rb	mruby-core	yes		-
+pub	KeyError	key	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/10error.rb	mruby-core	yes		-
+pub	KeyError	receiver	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/10error.rb	mruby-core	yes		-
 sing	LCD	put	c:fpga/gems/picoruby-lcd/src/lcd.c:mrb_s_put	-	?	[] const_missing inspect respond_to_missing? to_f to_s warn	3
 pub	LoadError	path	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 pub	LoadError	path=	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
@@ -1757,6 +1795,7 @@ sing	Machine	__host_terminal	c:vendor/picoruby/mrbgems/picoruby-machine/src/mrub
 sing	Machine	__sigint_pending?	c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_s__sigint_pending_p	picoruby-machine	yes	-	0
 sing	Machine	__trap_sigint	c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_s__trap_sigint	picoruby-machine	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1..2
 sing	Machine	_reboot	c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_s__reboot	picoruby-machine	yes	-	0
+sing	Machine	_reboot_to_bootloader	c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_s__reboot_to_bootloader	picoruby-machine	yes	-	0
 sing	Machine	_stdin_getc	c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_io_getc	picoruby-machine	yes	-	0
 sing	Machine	_stdin_gets	c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_io_gets	picoruby-machine	yes	-	0
 sing	Machine	board_millis	c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_s_board_millis	picoruby-machine	yes	-	0
@@ -1862,6 +1901,7 @@ pub	MatchData	__aref_group	mrblib:vendor/picoruby/mrbgems/picoruby-regexp/mrblib
 pub	MatchData	__bytes?	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_match_data_bytes_p	picoruby-regexp	yes	to_s	0
 pub	MatchData	__group	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_match_data_group_ref	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	MatchData	__last_group	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_match_data_last_group	picoruby-regexp	yes	to_s	0
+pub	MatchData	__literal?	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_match_data_literal_p	picoruby-regexp	yes	to_s	0
 pub	MatchData	__post_match	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_match_data_post_match	picoruby-regexp	yes	to_s	0
 pub	MatchData	__pre_match	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_match_data_pre_match	picoruby-regexp	yes	to_s	0
 pub	MatchData	begin	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_match_data_begin	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
@@ -1965,6 +2005,7 @@ priv	Module	extend_object	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src
 priv	Module	extended	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_do_nothing	mruby-core	yes	-	1
 priv	Module	included	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_do_nothing	mruby-core	yes	-	1
 priv	Module	initialize	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_mod_initialize	mruby-core	yes	(block) [] const_missing inspect respond_to_missing? to_f to_s warn	0
+priv	Module	initialize_copy	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_mod_init_copy	mruby-core	yes	-	1
 priv	Module	method_added	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_do_nothing	mruby-core	yes	-	1
 priv	Module	method_undefined	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_do_nothing	mruby-core	yes	-	1
 priv	Module	module_function	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_mod_module_function	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0+
@@ -1996,7 +2037,6 @@ pub	Module	const_source_location	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mr
 pub	Module	constants	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog/src/metaprog.c:mrb_mod_constants	mruby-metaprog	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
 pub	Module	define_method	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-method/src/method.c:mrb_module_define_method c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mod_define_method	mruby-method mruby-core	yes	?(added) [] const_missing inspect respond_to_missing? to_f to_s warn	1..2
 pub	Module	deprecate_constant	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_mod_deprecate_constant	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0+
-pub	Module	dup	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_mod_dup	mruby-core	yes	initialize_copy	0
 pub	Module	include	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_mod_include	mruby-core	yes	[] append_features const_missing included inspect respond_to_missing? to_f to_s warn	0+
 pub	Module	include?	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_mod_include_p	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Module	included_modules	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog/src/metaprog.c:mrb_mod_included_modules	mruby-metaprog	yes	-	0
@@ -2102,8 +2142,8 @@ const	Object	Integer	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/nume
 const	Object	Interrupt	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
 const	Object	JSON	mrblib:vendor/picoruby/mrbgems/picoruby-json/mrblib/json.rb	picoruby-json	yes		-
 const	Object	KarmaticArcade	c:vendor/picoruby/mrbgems/picoruby-karmatic_arcade/src/mruby/karmatic_arcade.c mrblib:vendor/picoruby/mrbgems/picoruby-karmatic_arcade/mrblib/karmatic_arcade.rb	picoruby-karmatic_arcade	yes		-
-const	Object	Kernel	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c c:vendor/picoruby/mrbgems/picoruby-require/src/mruby/require.c mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-object-ext/mrblib/object.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/mrblib/require.rb mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	mruby-core picoruby-require picoruby-machine mruby-enumerator mruby-io mruby-object-ext picoruby-mruby	yes		-
-const	Object	KeyError	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c	mruby-core	yes		-
+const	Object	Kernel	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c c:vendor/picoruby/mrbgems/picoruby-require/src/mruby/require.c mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-object-ext/mrblib/object.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/mrblib/require.rb mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb mrblib:vendor/picoruby/mrbgems/picoruby-uri/mrblib/uri.rb	mruby-core picoruby-require picoruby-machine mruby-enumerator mruby-io mruby-object-ext picoruby-mruby picoruby-uri	yes		-
+const	Object	KeyError	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/10error.rb	mruby-core	yes		-
 const	Object	LCD	c:fpga/gems/picoruby-lcd/src/lcd.c	-	?		-
 const	Object	LoadError	mrblib:vendor/picoruby/mrbgems/picoruby-require/mrblib/require.rb	picoruby-require	yes		-
 const	Object	LocalJumpError	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/error.c	mruby-core	yes		-
@@ -2504,6 +2544,7 @@ pub	Regexp	===	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_
 pub	Regexp	=~	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_match_op	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Regexp	__bmatch	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_bmatch	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	2
 pub	Regexp	__bytes?	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_bytes_p	picoruby-regexp	yes	to_s	0
+pub	Regexp	__footprint	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_footprint	picoruby-regexp	yes	to_s	0
 pub	Regexp	__has_high?	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_has_high_p	picoruby-regexp	yes	to_s	0
 pub	Regexp	__smatch	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_smatch	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	4
 pub	Regexp	casefold?	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_casefold_p	picoruby-regexp	yes	to_s	0
@@ -2517,10 +2558,12 @@ pub	Regexp	names	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mr
 pub	Regexp	options	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_options	picoruby-regexp	yes	to_s	0
 pub	Regexp	source	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_source	picoruby-regexp	yes	to_s	0
 pub	Regexp	to_s	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_to_s	picoruby-regexp	yes	to_s	0
-sing	Regexp	compile	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_compile	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1..3
+sing	Regexp	__cache_max_bytes	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_s_cache_max_bytes	picoruby-regexp	yes	-	0
+sing	Regexp	__cache_size	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_s_cache_size	picoruby-regexp	yes	-	0
+sing	Regexp	compile	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_s_compile	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1..3
 sing	Regexp	escape	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_escape	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 sing	Regexp	last_match	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_s_last_match mrblib:vendor/picoruby/mrbgems/picoruby-regexp/mrblib/regexp.rb	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
-sing	Regexp	new	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_compile	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1..3
+sing	Regexp	new	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_s_new	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1..3
 sing	Regexp	quote	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_escape	picoruby-regexp	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 sing	Regexp	union	mrblib:vendor/picoruby/mrbgems/picoruby-regexp/mrblib/regexp.rb	picoruby-regexp	yes		-
 priv	RotaryEncoder	initialize	mrblib:vendor/picoruby/mrbgems/picoruby-rotary_encoder/mrblib/rotary_encoder.rb	picoruby-rotary_encoder	no		-
@@ -2582,8 +2625,11 @@ pub	Sandbox	wait	mrblib:vendor/picoruby/mrbgems/picoruby-sandbox/mrblib/sandbox.
 const	Signal	HANDLERS	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
 const	Signal	LIST	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
 const	Signal	SIGINT_RUNNER	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
+sing	Signal	__deliver_sigint	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
 sing	Signal	__dispatch_pending	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
 sing	Signal	__run_sigint	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
+sing	Signal	__sigint_mode	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
+sing	Signal	__signame	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
 sing	Signal	__trap_key	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
 sing	Signal	list	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
 sing	Signal	raise	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
@@ -2591,7 +2637,7 @@ sing	Signal	signum	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal
 sing	Signal	trap	mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/signal.rb	picoruby-machine	yes		-
 pub	StopIteration	result	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/10error.rb	mruby-core	yes		-
 pub	StopIteration	result=	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/10error.rb	mruby-core	yes		-
-priv	String	initialize	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/string.c:mrb_str_init	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
+priv	String	initialize	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-encoding/src/encoding.c:str_init c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/string.c:mrb_str_init	mruby-encoding mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1k
 priv	String	initialize_copy	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/string.c:mrb_str_replace	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	String	%	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-sprintf/mrblib/string.rb	mruby-sprintf	yes		-
 pub	String	*	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/string.c:mrb_str_times	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
@@ -2606,6 +2652,7 @@ pub	String	[]	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/string.c:mr
 pub	String	[]=	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/string.c:mrb_str_aset_m	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0+
 pub	String	__aref_str	-	-	?		-
 pub	String	__binary?	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_string_binary_p	picoruby-regexp	yes	-	0
+pub	String	__byteindex_unchecked	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/string.c:mrb_str_byteindex_unchecked_m	mruby-core	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1..2
 pub	String	__charlen_at	mrblib:vendor/picoruby/mrbgems/picoruby-regexp/mrblib/regexp.rb	picoruby-regexp	yes		-
 pub	String	__chars	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-string-ext/src/string.c:str_chars_ary	mruby-string-ext	yes	-	0
 pub	String	__codepoints	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-string-ext/src/string.c:str_codepoints	mruby-string-ext	yes	-	0
@@ -2716,6 +2763,7 @@ pub	String	sub	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_
 pub	String	sub!	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_string_sub_bang mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/string.rb mrblib:vendor/picoruby/mrbgems/picoruby-regexp/mrblib/regexp.rb	picoruby-regexp mruby-core	yes	?(mid) [] const_missing inspect replace respond_to_missing? to_f to_s warn	1..2
 pub	String	succ	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-string-ext/src/string.c:str_succ	mruby-string-ext	yes	-	0
 pub	String	succ!	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-string-ext/src/string.c:str_succ_bang	mruby-string-ext	yes	-	0
+pub	String	sum	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-string-ext/src/string.c:str_sum	mruby-string-ext	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	0..1
 pub	String	swapcase	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-string-ext/src/string.c:str_swapcase	mruby-string-ext	yes	-	0
 pub	String	swapcase!	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-string-ext/src/string.c:str_swapcase_bang	mruby-string-ext	yes	-	0
 pub	String	to_f	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/string.c:mrb_str_to_f	mruby-core	yes	-	0
@@ -2757,7 +2805,7 @@ pub	Task	name	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-t
 pub	Task	name=	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_task_set_name	mruby-task	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
 pub	Task	priority	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_task_priority	mruby-task	yes	to_s	0
 pub	Task	priority=	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_task_set_priority	mruby-task	yes	[] const_missing inspect respond_to_missing? to_f to_s warn	1
-pub	Task	raise	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_task_raise	mruby-task	yes	[] const_missing initialize_copy inspect new respond_to_missing? to_f to_s warn	0..2
+pub	Task	raise	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_task_raise	mruby-task	yes	?(hook) [] const_missing initialize_copy inspect new respond_to_missing? to_f to_s warn	0..2
 pub	Task	resume	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_task_resume	mruby-task	yes	to_s	0
 pub	Task	status	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_task_status	mruby-task	yes	to_s	0
 pub	Task	suspend	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_task_suspend	mruby-task	yes	to_s	0
@@ -3030,8 +3078,12 @@ const	YAML	SyntaxError	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.
 sing	YAML	add_tag	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	anchor_only	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	assign	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
+sing	YAML	binary_tag?	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
+sing	YAML	block_header	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	check_classes	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	count_leading_spaces	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
+sing	YAML	decode_binary	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
+sing	YAML	document_marker?	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	dump	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	dump_tags	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	finish	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
@@ -3043,11 +3095,14 @@ sing	YAML	load	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picor
 sing	YAML	load_file	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	load_tags	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	mapping_item?	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
+sing	YAML	mapping_line?	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	other_value_in_psych?	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	parse	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
+sing	YAML	parse_block_scalar	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	parse_double_quoted	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	parse_flow	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	parse_list_item	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
+sing	YAML	parse_node	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	parse_single_quoted	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	parse_value	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	plain?	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
@@ -3059,6 +3114,7 @@ sing	YAML	read_file	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	
 sing	YAML	read_text	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	remove_type	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	replace_anchor	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
+sing	YAML	replace_container	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	safe_dump	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	safe_load	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-
 sing	YAML	safe_load_file	mrblib:vendor/picoruby/mrbgems/picoruby-yaml/mrblib/yaml.rb	picoruby-yaml	yes		-

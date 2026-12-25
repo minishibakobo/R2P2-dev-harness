@@ -1427,6 +1427,22 @@ class Hash
     ary
   end
 
+  # "name: v" の形で読み直せる鍵の名前か (英数字と _ と UTF-8、数字で始まらず、最後の 1 つは ? か ! でもよい)
+  # C: src/hash.c sym_key_bare_p
+  def __fpga_sym_key_bare_p(name)
+    p = __fpga_ld32(__fpga_addr(name) + 16) # L:S_PTR
+    len = __fpga_ld32(__fpga_addr(name) + 8) # L:S_LEN
+    return false if len == 0 || __fpga_isdigit(__fpga_ld8(p))
+    i = 0
+    while i < len
+      c = __fpga_ld8(p + i)
+      break unless __fpga_isalpha(c) || __fpga_isdigit(c) || c == 95 || c >= 128 # ISALNUM '_'、!ISASCII
+      i += 1
+    end
+    i += 1 if i > 0 && i == len - 1 && (__fpga_ld8(p + i) == 63 || __fpga_ld8(p + i) == 33) # '?' '!'
+    i == len
+  end
+
   # "{k => v, s: v}"。自分を含む時は "{...}" (MRB_RECURSIVE_UNARY_P)
   # C: src/hash.c mrb_hash_to_s
   def to_s
@@ -1448,7 +1464,9 @@ class Hash
       __fpga_str_cat_str(ret, ", ") if i > 0
       key = __fpga_ldv(e + 0) # L:HE_KEY
       if __fpga_tag(key) == 4 # L:TAG_SYM
-        __fpga_str_cat_str(ret, __fpga_obj_as_string(key))
+        name = __fpga_sym_str(__fpga_addr(key))
+        name = __fpga_str_escape(name, true) unless __fpga_sym_key_bare_p(name) # mrb_str_inspect
+        __fpga_str_cat_str(ret, name)
         __fpga_gc_arena_restore(ai)
         __fpga_str_cat_str(ret, ": ")
       else

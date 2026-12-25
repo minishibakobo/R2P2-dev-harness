@@ -20,8 +20,11 @@ array	Array#[] with a Float index that stands for no Integer	-
 array	Array#[] redefined on Array itself reaches the redefinition	mruby-metaprog
 array	Array#[]= redefined on Array itself reaches the redefinition	mruby-metaprog
 array	Array#[]=	-
+array	Array#[]= reads its length from the second argument	-
 array	Array#clear	-
 array	Array#collect!	-
+array	Array#collect! follows the size of the receiver	-
+array	Array#collect! on a subclass with its own []	-
 array	Array#concat	-
 array	Array#delete_at	-
 array	Array#delete_at keeps what it returns while the array shrinks	-
@@ -50,6 +53,7 @@ array	Array#reverse!	-
 array	Array#rindex	-
 array	Array#rindex (block)	-
 array	Array#shift	-
+array	Array#shift refuses a negative count of an empty array	-
 array	Array#size	-
 array	Array#slice	-
 array	Array#unshift	-
@@ -59,12 +63,14 @@ array	Array#to_ary	-
 array	Array#to_s	-
 array	Array#==	-
 array	Array#== takes an element for equal to itself	-
+array	Array#== leaves the answer to an object that has to_ary	-
 array	Array#eql?	-
 array	Array#hash	-
 array	Array#<=>	-
 array	Array (Longish inline array)	-
 array	Array#rindex	-
 array	Array#sort!	-
+array	Array#sort answers an Array for a subclass	-
 array	Array#sort with a NaN in it	-
 array	Array#sort with a block that answers with something other than an Integer	-
 array	Array#sort with a block that answers with a Float	-
@@ -79,12 +85,16 @@ array	Array shared from an emptied heap array keeps a buffer	-
 array	Array#== and #eql? with recursive elements	-
 array	Array#[]= with a length or range end at the Integer limit	-
 array	Array grown from an odd capacity stops at the length limit	-
+array	Array#inspect overridden with super	-
+array	Array#==, #eql? and #hash overridden with super	-
 array-ext-array	Array#assoc	-
 array-ext-array	Array#at	mruby-array-ext picoruby-time
 array-ext-array	Array#rassoc	-
 array-ext-array	Array#uniq!	mruby-array-ext
 array-ext-array	Array - a frozen receiver of a call that writes nothing	mruby-array-ext mruby-string-ext picoruby-vram
 array-ext-array	Array#uniq	mruby-array-ext mruby-enum-ext mruby-enum-lazy
+array-ext-array	Array#uniq with a block walks the receiver	mruby-array-ext mruby-enum-ext mruby-enum-lazy
+array-ext-array	Array#uniq and Array#uniq! defined through each other in a subclass	mruby-array-ext mruby-enum-ext mruby-enum-lazy
 array-ext-array	Array#uniq, Array#- and Array#include? with a NaN	mruby-array-ext mruby-enum-ext mruby-enum-lazy
 array-ext-array	Array#-	-
 array-ext-array	Array#|	-
@@ -100,7 +110,7 @@ array-ext-array	Array#intersect? with large arrays	mruby-array-ext
 array-ext-array	Array#flatten	mruby-array-ext mruby-hash-ext
 array-ext-array	Array#flatten!	mruby-array-ext
 array-ext-array	Array#flatten detects recursion	mruby-array-ext mruby-hash-ext
-array-ext-array	Array#compact	mruby-array-ext mruby-hash-ext
+array-ext-array	Array#compact	mruby-array-ext mruby-enum-ext mruby-enum-lazy mruby-hash-ext
 array-ext-array	Array#compact!	mruby-array-ext mruby-hash-ext
 array-ext-array	Array#fetch	mruby-array-ext mruby-hash-ext picoruby-env picoruby-picooptparse
 array-ext-array	Array#fetch_values	mruby-array-ext mruby-hash-ext
@@ -114,6 +124,11 @@ array-ext-array	Array#insert	mruby-array-ext mruby-string-ext
 array-ext-array	Array#bsearch	mruby-array-ext
 array-ext-array	Array#keep_if	mruby-array-ext mruby-hash-ext
 array-ext-array	Array#select!	-
+array-ext-array	Array#delete_if and its kin keep what the block does to the receiver	-
+array-ext-array	Array#delete_if and its kin, left midway	-
+array-ext-array	Array#delete_if and its kin, results	mruby-array-ext mruby-hash-ext
+array-ext-array	Array#delete_if and its kin on a subclass with its own []	mruby-array-ext mruby-hash-ext picoruby-env picoruby-picooptparse
+array-ext-array	Array#delete_if and its kin on a subclass with its own []=	-
 array-ext-array	Array#values_at	mruby-array-ext mruby-hash-ext picoruby-env
 array-ext-array	Array#to_h	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
 array-ext-array	Array#dig	mruby-array-ext mruby-hash-ext picoruby-json
@@ -293,6 +308,7 @@ codegen	break in normal loop with 127 arguments	-
 codegen	negate literal register alignment	-
 codegen	register window of calls (#3783)	-
 codegen	bare `nil?` in if/unless uses self as receiver (#6874)	-
+codegen	`nil?` as a condition behind a safe navigation	-
 codegen	op-assign on empty index does not crash the compiler	-
 codegen	block inside a for body sees its own locals	-
 codegen	assignment to a captured local is worth its value	-
@@ -355,6 +371,8 @@ enum-ext-enum	Enumerable#each_slice	mruby-enum-ext
 enum-ext-enum	Enumerable#group_by	mruby-enum-ext
 enum-ext-enum	Enumerable#sort_by	mruby-enum-ext
 enum-ext-enum	Array#sort_by!	mruby-enum-ext mruby-enum-lazy mruby-enumerator
+enum-ext-enum	Array#sort_by returns the elements it walked	mruby-enum-ext
+enum-ext-enum	Array#sort_by! asks a frozen receiver before the block runs	mruby-enum-ext
 enum-ext-enum	Enumerable#first	-
 enum-ext-enum	Enumerable#count	mruby-enum-ext mruby-string-ext
 enum-ext-enum	Enumerable#flat_map	mruby-enum-ext mruby-enum-lazy
@@ -373,7 +391,8 @@ enum-ext-enum	Enumerable#find_index	mruby-enum-ext
 enum-ext-enum	Enumerable#zip	mruby-enum-ext mruby-enum-lazy mruby-enumerator
 enum-ext-enum	Enumerable#to_h	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
 enum-ext-enum	Enumerable#to_h with a multi-value yield	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
-enum-ext-enum	Enumerable#filter_map	mruby-enum-ext
+enum-ext-enum	Enumerable#compact	mruby-array-ext mruby-enum-ext mruby-enum-lazy mruby-hash-ext
+enum-ext-enum	Enumerable#filter_map	mruby-enum-ext mruby-enum-lazy
 enum-ext-enum	Enumerable#tally	mruby-enum-ext
 enum-ext-enum	Enumerable#grep_v	mruby-enum-ext mruby-enum-lazy
 enum-ext-enum	Enumerable#each_entry	mruby-enum-ext
@@ -390,6 +409,7 @@ enum-ext-enum	Enumerable#count and #find_index take an element for equal to itse
 enum-ext-enum	Enumerable#count sends a `==` written in Ruby in the VM it runs in	mruby-enum-ext mruby-enumerator mruby-fiber mruby-proc-ext mruby-string-ext mruby-task picoruby-midibase-mml picoruby-sandbox
 enum-ext-enum	Array#count with a NaN	mruby-enum-ext mruby-string-ext
 enum-ext-enum	Array#minmax keeps the pair it returns out of reach	mruby-enum-ext mruby-objectspace
+enum-ext-enum	Enumerable extensions pass values yielded together to the block as one	mruby-array-ext mruby-enum-ext mruby-enum-lazy mruby-string-ext
 enum-lazy-lazy	Enumerator::Lazy	mruby-enum-lazy
 enum-lazy-lazy	Enumerator::Lazy laziness	mruby-enum-ext mruby-enum-lazy mruby-string-ext picoruby-irq
 enum-lazy-lazy	Enumerator::Lazy#to_enum	mruby-enum-lazy
@@ -403,6 +423,16 @@ enum-lazy-lazy	Enumerator::Lazy#tap_each laziness	mruby-enum-lazy
 enum-lazy-lazy	Enumerator::Lazy#zip with cycle	mruby-enum-ext mruby-enum-lazy mruby-enumerator
 enum-lazy-lazy	Enumerator::Lazy#zip with arrays and ranges	mruby-enum-ext mruby-enum-lazy mruby-enumerator
 enum-lazy-lazy	Enumerator::Lazy#with_index	mruby-enum-lazy mruby-enumerator
+enum-lazy-lazy	Enumerator::Lazy with values yielded together	mruby-array-ext mruby-enum-ext mruby-enum-lazy mruby-enumerator picoruby-irq
+enum-lazy-lazy	Enumerator::Lazy enumerated again	mruby-array-ext mruby-enum-ext mruby-enum-lazy picoruby-irq
+enum-lazy-lazy	Enumerator::Lazy#grep and #grep_v with a block	mruby-enum-ext mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy#take with negative or non-integer size	mruby-enum-ext mruby-enum-lazy picoruby-irq
+enum-lazy-lazy	Enumerator::Lazy#drop with negative or non-integer size	mruby-enum-ext mruby-enum-lazy
+enum-lazy-lazy	Enumerator::Lazy#compact	mruby-array-ext mruby-enum-ext mruby-enum-lazy mruby-enumerator mruby-fiber mruby-hash-ext mruby-proc-ext
+enum-lazy-lazy	Enumerator::Lazy methods that stay lazy	mruby-enum-ext mruby-enum-lazy mruby-enumerator mruby-fiber mruby-hash-ext mruby-proc-ext mruby-string-ext picoruby-env
+enum-lazy-lazy	Enumerator::Lazy#take and #take_while after #chunk	mruby-enum-ext mruby-enum-lazy mruby-enumerator picoruby-irq
+enum-lazy-lazy	Enumerator::Lazy#filter and #filter_map without a block	mruby-enum-ext mruby-enum-lazy mruby-hash-ext picoruby-env
+enum-lazy-lazy	Enumerator::Lazy does not rescue StopIteration	mruby-enum-lazy
 enumerable	Enumerable	-
 enumerable	Enumerable#all?	-
 enumerable	Enumerable#any?	-
@@ -426,6 +456,7 @@ enumerable	Enumerable#select	-
 enumerable	Enumerable#sort	-
 enumerable	Enumerable#to_a	-
 enumerable	Enumerable#max, #min - a comparison with no answer	-
+enumerable	Enumerable passes values yielded together to the block as one	-
 enumerator-enumerator	Enumerator.class	-
 enumerator-enumerator	Enumerator.superclass	-
 enumerator-enumerator	Enumerator.new	-
@@ -477,7 +508,12 @@ enumerator-enumerator	Range#each	-
 enumerator-enumerator	Enumerable#zip	mruby-enum-ext mruby-enum-lazy mruby-enumerator
 enumerator-enumerator	Enumerator.produce	mruby-enumerator
 enumerator-enumerator	Enumerable#chunk	mruby-enum-lazy mruby-enumerator
-enumerator-enumerator	Enumerable#chunk_while	mruby-enumerator
+enumerator-enumerator	Enumerable#chunk_while	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Enumerable#slice_when	mruby-enumerator
+enumerator-enumerator	Enumerable#slice_before	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Enumerable#slice_after	mruby-enum-lazy mruby-enumerator
+enumerator-enumerator	Enumerable#slice_when, #slice_before and #slice_after with values yielded together	mruby-enum-lazy mruby-enumerator mruby-fiber mruby-proc-ext
+enumerator-enumerator	Enumerable#chunk, #chunk_while and Enumerator#with_object with values yielded together	mruby-enum-lazy mruby-enumerator
 env	REnv, closed env carries no slot until a scope needs one	-
 env	REnv, a live write closes with the slot already made	-
 env	REnv, C closure env carries no slot	-
@@ -547,8 +583,11 @@ exception	Kernel#raise refuses a bad cause:	-
 exception	Kernel#raise takes other keywords as a Hash argument	-
 exception	Kernel#raise with cause: nil holds on the way up	-
 exception	Exception#cause stays off what every SystemStackError shares	-
+exception	SystemStackError keeps its message across GC	-
+exception	SystemStackError held in a container during incremental GC keeps backtrace and ivars	-
 exception	Kernel#raise with cause: leaves a frozen exception as it is	-
 exception	Exception#dup and #clone keep the message and the backtrace	-
+exception	Exception with nil for the message	-
 false	FalseClass	-
 false	FalseClass false	-
 false	FalseClass#&	-
@@ -597,19 +636,20 @@ gc_task	GC.scheduler_driven collects during scheduler idle	mruby-task picoruby-m
 gc_task	Task.current.name still answers "main" after GC	mruby-fiber mruby-task
 hash	Hash	-
 hash	Hash#[]	-
-hash	Hash#clear	mruby-hash-ext picoruby-env picoruby-picooptparse
+hash	Hash#clear	-
 hash	Hash#dup	-
 hash	Hash#default	-
-hash	Hash#default=	mruby-hash-ext mruby-task picoruby-env picoruby-picooptparse
+hash	Hash#default=	mruby-task
 hash	Hash#default_proc	-
-hash	Hash#delete	mruby-hash-ext picoruby-env picoruby-picooptparse
-hash	Hash#empty?	mruby-hash-ext picoruby-env picoruby-picooptparse
+hash	Hash#delete	-
+hash	Hash#empty?	-
 hash	Hash#initialize	-
 hash	Hash#merge	-
 hash	Hash#merge with a block and several hashes	-
 hash	Hash#replace	-
 hash	Hash#replace keeps the entries of an old receiver alive	-
 hash	Hash#shift	-
+hash	Hash#inspect with symbol keys that need quotes	-
 hash	Hash#rehash	-
 hash	Hash#rehash that raises leaves every key findable	-
 hash	Hash iteration with entries deleted ahead of the cursor	-
@@ -630,13 +670,15 @@ hash	Hash#compare_by_identity is kept by dup, clone and replace	-
 hash	Hash#== and #eql? with a hash that compares by identity	-
 hash	Hash#compare_by_identity on a frozen Hash	-
 hash	Hash#select and Hash#reject keep compare_by_identity	-
+hash	Hash#inspect overridden with super	-
+hash	Hash#== and #eql? overridden twice with super	-
 hash-ext-hash	Hash.[] Hash	-
 hash-ext-hash	Hash.[] [ [ ["b_key", "b_value" ] ] ]	-
 hash-ext-hash	Hash.[] "c_key", "c_value"	-
 hash-ext-hash	Hash.[] for sub class	-
 hash-ext-hash	Hash#merge!	mruby-hash-ext picoruby-env
 hash-ext-hash	Hash#values_at	mruby-array-ext mruby-hash-ext picoruby-env
-hash-ext-hash	Hash#compact	mruby-array-ext mruby-hash-ext
+hash-ext-hash	Hash#compact	mruby-array-ext mruby-enum-ext mruby-enum-lazy mruby-hash-ext
 hash-ext-hash	Hash#compact!	mruby-array-ext mruby-hash-ext
 hash-ext-hash	Hash#compact! on a hash large enough to be indexed	mruby-array-ext mruby-hash-ext
 hash-ext-hash	Hash#fetch	mruby-array-ext mruby-hash-ext picoruby-env picoruby-picooptparse
@@ -646,8 +688,8 @@ hash-ext-hash	Hash#flatten	mruby-array-ext mruby-hash-ext
 hash-ext-hash	Hash#invert	mruby-hash-ext
 hash-ext-hash	Hash#invert with sub class	mruby-hash-ext
 hash-ext-hash	Hash#keep_if	mruby-array-ext mruby-hash-ext
-hash-ext-hash	Hash#key	mruby-hash-ext picoruby-env picoruby-picooptparse
-hash-ext-hash	Hash#key keeps the key it answers with across the comparison	mruby-hash-ext picoruby-env picoruby-picooptparse
+hash-ext-hash	Hash#key	-
+hash-ext-hash	Hash#key keeps the key it answers with across the comparison	-
 hash-ext-hash	Hash#slice keeps the value it carries across the set	-
 hash-ext-hash	Hash#slice! keeps the value it removed across the set	mruby-array-ext mruby-hash-ext mruby-string-ext picoruby-regexp
 hash-ext-hash	Hash#to_h	mruby-array-ext mruby-data mruby-enum-ext mruby-hash-ext mruby-object-ext picoruby-env picoruby-json picoruby-picooptparse
@@ -660,6 +702,8 @@ hash-ext-hash	Hash#>=	-
 hash-ext-hash	Hash#>	-
 hash-ext-hash	Hash#dig	mruby-array-ext mruby-hash-ext picoruby-json
 hash-ext-hash	Hash#transform_keys	mruby-hash-ext
+hash-ext-hash	Hash#transform_keys with a hash	mruby-hash-ext
+hash-ext-hash	Hash#transform_keys! keeps the default	mruby-hash-ext
 hash-ext-hash	Hash#transform_values	mruby-hash-ext
 hash-ext-hash	Hash#slice	-
 hash-ext-hash	Hash#slice!	mruby-array-ext mruby-hash-ext mruby-string-ext picoruby-regexp
@@ -669,6 +713,7 @@ hash-ext-hash	Hash methods keep what they build out of reach of ObjectSpace	mrub
 hash-ext-hash	Hash derived from one comparing by identity	mruby-hash-ext
 hash-ext-hash	Hash.try_convert	mruby-array-ext mruby-hash-ext mruby-string-ext
 indexerror	IndexError	-
+indexerror	KeyError#key and #receiver	-
 integer	Integer	-
 integer	Integer#+	-
 integer	Integer#-	-
@@ -715,6 +760,7 @@ integer	Integer.__ensure converts its argument without dispatching	-
 integer	Integer arithmetic redefined on Integer itself reaches the redefinition	mruby-metaprog
 integer	Integer comparison redefined on Integer itself reaches the redefinition	mruby-metaprog
 integer	Integer operators on two literals reach a redefinition	mruby-metaprog
+integer	Integer#dup and #clone	-
 iterations	while expression	-
 iterations	until expression	-
 iterations	break expression	-
@@ -772,6 +818,16 @@ kernel	Kernel#respond_to_missing?	-
 kernel	stack extend	-
 kernel	Kernel module functions	-
 kernel	an instance variable read on true, false or nil	-
+kernel	Kernel#dup and #clone call initialize_dup and initialize_clone	mruby-math picoruby-logger
+kernel	Module#dup calls initialize_dup, not initialize_clone	mruby-math picoruby-logger
+kernel	Module#dup does not call a hook that is a singleton method	mruby-math picoruby-logger
+kernel	Module#initialize_copy does not modify a frozen module	-
+kernel	a copied singleton class is attached to the copy	-
+kernel	initialize_dup and initialize_clone may freeze the copy	-
+kernel	Kernel#inspect overridden with super	-
+kernel	Kernel#inspect called through an alias by its override	-
+kernel	Kernel#<=> overridden with super	-
+kernel	Kernel#<=> with nil from a == that another <=> asks	-
 kernel-ext-kernel	Kernel#fail	mruby-kernel-ext
 kernel-ext-kernel	Kernel.caller, Kernel#caller	mruby-kernel-ext picoruby-midibase
 kernel-ext-kernel	Kernel.caller_locations, Kernel#caller_locations	mruby-io mruby-kernel-ext picoruby-benchmark picoruby-midibase picoruby-require picoruby-uri
@@ -919,6 +975,8 @@ method-method	Method#parameters and #arity on aliased methods	mruby-method mruby
 method-method	Method/UnboundMethod on C-defined (native) methods	mruby-binding mruby-method mruby-proc-ext picoruby-irq
 method-method	Method#inspect keeps the string it builds out of reach	mruby-method mruby-objectspace
 method-method	Module#public_instance_method	mruby-method picoruby-irq
+method-method	Kernel#public_method	mruby-method
+method-method	Kernel#public_method with respond_to_missing?	mruby-method
 method-method	Module#define_method with a Method or UnboundMethod	mruby-method
 method-method	Kernel#define_singleton_method with a Method or UnboundMethod	mruby-metaprog mruby-method
 method-method	Module#define_method with a Method takes the scope visibility	mruby-method
@@ -959,6 +1017,7 @@ module	Module#const_missing	-
 module	Module#const_missing is called for each lexical read	mruby-dir mruby-io picoruby-adc picoruby-gpio picoruby-machine picoruby-uart
 module	Module#include	-
 module	Module#include calls append_features	-
+module	Module#append_features and #prepend_features take a singleton class	-
 module	Module#prepend calls prepend_features	-
 module	Kernel#extend calls extend_object	-
 module	Module#include?	-
@@ -1025,6 +1084,10 @@ module	Module#public_constant	-
 module	Module#deprecate_constant	-
 module	Module#private_constant on a frozen module	-
 module	Module#to_s of a class nested two levels in a module named later	-
+module	a module whose initialize does not call super	-
+mrbgems	mrb_gem_init_by_name initializes a lazy gem on demand	-
+mrbgems	mrb_gem_init_by_name knows no gem that is not lazy	-
+mrbgems	mrb_gem_init_by_name leaves the lazy dependencies to the caller	-
 nameerror	NameError	-
 nameerror	NameError#name	-
 nameerror	NameError#initialize	-
@@ -1048,6 +1111,12 @@ numeric	Numeric#abs	-
 numeric	Numeric#/	-
 numeric	Numeric#**	-
 numeric	Numeric#step	-
+numeric	Numeric#step does not add up errors	-
+numeric	Numeric#step from infinity	-
+numeric	Numeric#step to a limit without to_f	-
+numeric	Numeric#step with a big Integer step	-
+numeric	Numeric#step over more than the biggest Float	-
+numeric	Numeric#step close to the biggest Float	-
 numeric	a Numeric converts to Float with its to_f	-
 numeric	a Numeric whose to_f is answered by method_missing	-
 numeric	mrb_as_float conversions and TypeError messages	-
@@ -1068,6 +1137,7 @@ numeric-ext-numeric	Integer#digits	mruby-numeric-ext
 numeric-ext-numeric	Integer#digits with Bigint	mruby-numeric-ext
 numeric-ext-numeric	Integer.sqrt	mruby-math mruby-numeric-ext
 numeric-ext-numeric	Integer#bit_length	mruby-numeric-ext
+numeric-ext-numeric	Integer#[]	-
 object	Object	-
 object	Object superclass	-
 object-ext-nil	NilClass#to_a	-
@@ -1098,6 +1168,7 @@ objectspace-objectspace	ObjectSpace does not reach what refinements keep	mruby-o
 pack-pack	pack("m")	mruby-pack
 pack-pack	unpack("m") unpadded base64	mruby-pack
 pack-pack	pack("M")	mruby-pack
+pack-pack	unpack("M") keeps the input from an = that starts no escape	mruby-pack
 pack-pack	pack("u")	mruby-pack
 pack-pack	pack("B/b")	-
 pack-pack	pack("H")	-
@@ -1111,6 +1182,7 @@ pack-pack	unpack a NaN that signals	mruby-pack
 pack-pack	pack/unpack "i"	mruby-pack
 pack-pack	pack/unpack "I"	mruby-pack
 pack-pack	pack/unpack "w"	mruby-pack
+pack-pack	pack("w") of a value past 2**28	mruby-pack
 pack-pack	pack/unpack "U"	mruby-pack
 pack-pack	pack("U") with a value past U+10FFFF	mruby-pack
 pack-pack	pack("U") with a UTF-16 surrogate	mruby-pack
@@ -1123,6 +1195,7 @@ pack-pack	unpack of a fixed size directive past the end	mruby-pack
 pack-pack	pack and unpack of an unsigned value past mrb_int	mruby-pack
 pack-pack	unpack gives bytes for a, A, Z, m, M and u	mruby-pack
 pack-pack	pack gives bytes unless only U, m, M and u are used	mruby-pack
+pack-pack	unpack("w") of five bytes	mruby-pack
 platform	MRUBY_PLATFORM	-
 platform	MRUBY_PLATFORM is a cpu-os pair	-
 proc	Proc	-
@@ -1137,6 +1210,7 @@ proc	Proc#return_does_not_break_self	-
 proc	call Proc#initialize if defined	-
 proc	&obj call to_proc if defined	picoruby-picotest
 proc	Creation of a proc through the block of a method	-
+proc	more than 65534 live closures can share one irep	-
 proc	#6345: dup of a block from method is treated as orphan	-
 proc	identity check for proc object	-
 proc	block parameter with trailing comma (implicit rest)	-
@@ -1233,6 +1307,7 @@ sleep-sleep_test	usleep would not accept negative value	mruby-task
 sprintf-sprintf	sprintf invalid	mruby-sprintf
 sprintf-sprintf	String#%	-
 sprintf-sprintf	String#% with the 0 flag and a sign	-
+sprintf-sprintf	String#% of a float with both the + and the space flag	-
 sprintf-sprintf	String#% with the 0 flag and a leading 9	-
 sprintf-sprintf	String#% %#g of zero keeps the decimal point	-
 sprintf-sprintf	String#% with inf	-
@@ -1266,6 +1341,7 @@ sprintf-sprintf	sprintf keeps the result it builds out of a callback's reach	mru
 sprintf-sprintf	sprintf stack buffer boundaries and heap spill	mruby-sprintf
 sprintf-sprintf	sprintf preserves heap result across GC during %s callbacks	mruby-sprintf
 sprintf-sprintf	sprintf encoding across stack and heap spill	mruby-encoding mruby-sprintf mruby-string-ext
+sprintf-sprintf	sprintf with a name that the hash lacks	mruby-sprintf
 standarderror	StandardError	-
 strftime-strftime	Time#strftime	picoruby-time
 strftime-strftime	Time#strftime with basic formats	picoruby-time
@@ -1308,16 +1384,20 @@ string	String#chop!	-
 string	String#downcase	-
 string	String#downcase!	-
 string	String#each_line	-
+string	String#each_line with chomp	-
 string	String#empty?	-
 string	String#eql?	-
 string	String#gsub	-
 string	String#gsub with backslash	-
+string	String#gsub with multibyte characters	-
 string	String#gsub!	-
 string	String#hash	-
 string	String#include?	-
 string	String#index	-
 string	String#index over a subject longer than one search word	-
 string	String#initialize	-
+string	String.new with capacity:	-
+string	String.new with encoding: is an unknown keyword without mruby-encoding	-
 string	String#initialize_copy	-
 string	String#intern	-
 string	String#length	-
@@ -1335,6 +1415,7 @@ string	String#slice	-
 string	String#split	-
 string	String#sub	-
 string	String#sub with backslash	-
+string	String#sub with multibyte characters	-
 string	String#sub!	-
 string	String#to_i	-
 string	String#to_s	-
@@ -1385,6 +1466,7 @@ string-ext-string	String#casecmp?	mruby-string-ext
 string-ext-string	String#casecmp? - Unicode	mruby-string-ext
 string-ext-string	String#casecmp? - ASCII only	mruby-string-ext
 string-ext-string	String#count	mruby-enum-ext mruby-string-ext
+string-ext-string	String#sum	mruby-enum-ext mruby-string-ext
 string-ext-string	String#tr	mruby-string-ext
 string-ext-string	String#tr!	mruby-string-ext
 string-ext-string	String#tr_s	mruby-string-ext
@@ -1404,6 +1486,7 @@ string-ext-string	String#rpartition	mruby-string-ext picoruby-regexp
 string-ext-string	String#hex	mruby-string-ext picoruby-random
 string-ext-string	String#oct	mruby-string-ext
 string-ext-string	String#lines	mruby-string-ext
+string-ext-string	String#lines with a separator and chomp	mruby-string-ext
 string-ext-string	String#clear	-
 string-ext-string	String#slice! of String.allocate	mruby-array-ext mruby-hash-ext mruby-string-ext picoruby-regexp
 string-ext-string	String#slice!	mruby-array-ext mruby-hash-ext mruby-string-ext picoruby-regexp
@@ -1430,6 +1513,7 @@ string-ext-string	String#each_codepoint	mruby-string-ext
 string-ext-string	String#delete_prefix	mruby-string-ext
 string-ext-string	String#delete_suffix	mruby-string-ext
 string-ext-string	String#delete_prefix and #delete_suffix around a multibyte character	mruby-string-ext
+string-ext-string	String#sub! and #gsub! find what #sub and #gsub find	mruby-string-ext
 string-ext-string	String#+@	-
 string-ext-string	String#-@	-
 string-ext-string	String#+@ and String#-@ keep the class of the receiver	-
@@ -1456,6 +1540,8 @@ symbol	Symbol#to_proc	-
 symbol	Symbol name round-trips across the inline-packing boundary (issue #6940)	picoruby-regexp
 symbol	Symbol, empty name	-
 symbol	Symbol#to_s and Symbol#name outlive symbol GC	-
+symbol	Symbol, a table of thousands of symbols	-
+symbol	Symbol, lookups after symbol GC rebuilds the table	-
 syntax	__FILE__	-
 syntax	__LINE__	-
 syntax	__ENCODING__ in void context	-
@@ -1527,6 +1613,7 @@ syntax	pattern matching - a capture in a block binds the local of the enclosing 
 syntax	pattern matching - value patterns as a hash value	-
 syntax	pattern matching - guard clauses	-
 syntax	pattern matching - alternative patterns	-
+syntax	pattern matching - an alternative nested on the left of another	-
 syntax	pattern matching - pin operator	-
 syntax	pattern matching - as pattern	-
 syntax	pattern matching - one-line in	-

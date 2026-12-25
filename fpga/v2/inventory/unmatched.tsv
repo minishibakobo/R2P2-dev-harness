@@ -3,8 +3,8 @@
 # unresolved: C の定義の呼び出しでクラスか名前が決まらない (定義の API の中身、実行時に名前が決まるクラス)
 # board_gem_not_on_host: 板 (R2P2) の gem で host の build に無い (計画 V4 で host の build に足す)
 # arena_outside_ops: vm.c の arena の restore で、どの命令からも辿れない所 (fpga/v2/inventory/ops.tsv)
-arena_outside_ops	vm.c mrb_protect_error (1390 行目の目安)
-arena_outside_ops	vm.c mrb_vm_exec (3590 行目の目安)
+arena_outside_ops	vm.c mrb_protect_error (1398 行目の目安)
+arena_outside_ops	vm.c mrb_vm_exec (3598 行目の目安)
 board_gem_not_on_host	picoruby-ble
 board_gem_not_on_host	picoruby-ble-uart
 board_gem_not_on_host	picoruby-cyw43
@@ -323,6 +323,28 @@ host_only	const Errno::EUSERS Errno
 host_only	const Errno::EWOULDBLOCK Errno
 host_only	const Errno::EXDEV Errno
 host_only	const Errno::EXFULL Errno
+host_only	const File::Constants APPEND
+host_only	const File::Constants BINARY
+host_only	const File::Constants CREAT
+host_only	const File::Constants DIRECT
+host_only	const File::Constants DSYNC
+host_only	const File::Constants EXCL
+host_only	const File::Constants LOCK_EX
+host_only	const File::Constants LOCK_NB
+host_only	const File::Constants LOCK_SH
+host_only	const File::Constants LOCK_UN
+host_only	const File::Constants NOATIME
+host_only	const File::Constants NOCTTY
+host_only	const File::Constants NOFOLLOW
+host_only	const File::Constants NONBLOCK
+host_only	const File::Constants RDONLY
+host_only	const File::Constants RDWR
+host_only	const File::Constants RSYNC
+host_only	const File::Constants SHARE_DELETE
+host_only	const File::Constants SYNC
+host_only	const File::Constants TMPFILE
+host_only	const File::Constants TRUNC
+host_only	const File::Constants WRONLY
 host_only	const Object ARGV
 host_only	priv Sandbox initialize_copy
 host_only	priv Time::TimeMethods initialize_copy
@@ -390,6 +412,7 @@ unresolved	vendor/picoruby/mrbgems/picoruby-machine/src/machine.c: cc -E failed 
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-data/src/data.c: mrb_define_method_id(c, id) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-data/src/data.c: mrb_define_method_raw(c, id) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-errno/src/errno.c: const (e, MRB_SYM(Errno)) not resolved
+unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/file.c: const (cnst, file_int_consts[i].sym) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_class_method_id(c, name) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_method_id(c, mrb_intern_cstr(mrb, name)) not resolved
 unresolved	vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c: mrb_define_method_id(o->c, mrb_intern_cstr(mrb, name)) not resolved

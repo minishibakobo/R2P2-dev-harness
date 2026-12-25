@@ -28,6 +28,7 @@ module FpgaV2
       "D106" => /\bFile\b|\bDir\b|__dir__|require_relative|\$LOAD_PATH/,
       "D160" => /\bTime\.now\b/,
       # 板に SIGINT を捕まえる物が無い (Machine.__trap_sigint は false)
+      "D190" => /objects_per_call/, # 1 回の呼び出しが作る物の数
       "D110" => /SIGINT|__trap_sigint/,
       # 参照 v2 の命令の数の上限に収まらない後戻り (regexp の engine の上限 1,000 万 step を 3 回)
       "D116" => /\(x\+x\+\)\+y|backtracking limit/,

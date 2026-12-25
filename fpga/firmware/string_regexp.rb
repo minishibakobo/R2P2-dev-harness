@@ -12,7 +12,7 @@ class String
   # C: picoruby-regexp/src/mruby/regexp.c mrb_string_match
   def match(pattern, pos = 0)
     pos = __fpga_as_int(pos) # mrb_get_args "o|i"
-    __fpga_regexp_match_at(__fpga_ensure_regexp(pattern), self, pos)
+    __fpga_match_data_expose(__fpga_regexp_match_at(__fpga_ensure_regexp(pattern), self, pos, false))
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c mrb_string_match_p
@@ -61,7 +61,7 @@ class String
         caps = __fpga_temp_alloc(128) # int32_t caps[PICORB_RX_MAX_NSAVE] (D84)
         md = nil
         r = __fpga_regexp_run_bytes(re, self, 0, caps, false)
-        md = __fpga_match_data_new(pre, self, caps, __fpga_ld32(__fpga_ld32(re) + 4), r == 2) if r && __fpga_ld32(caps) == 0
+        md = __fpga_match_data_new(pre, self, caps, __fpga_ld32(__fpga_ld32(re) + 4), r == 2, true) if r && __fpga_ld32(caps) == 0
         __fpga_set_last_match(md)
         return true unless __fpga_tag(md) == 0 # L:TAG_NIL
       elsif __fpga_tag(pre) == 7 && __fpga_tt(__fpga_addr(pre)) == 18 # L:TAG_OBJ L:TT_STRING
@@ -127,7 +127,7 @@ class String
     re = __fpga_regexp_first(args)
     return __fpga_regexp_fallback(self, :__index_str, args, blk) if re == nil
     pos = __fpga_alen(args) > 1 ? __fpga_as_int(__fpga_aref(args, 1)) : 0 # mrb_get_args "o|i"
-    md = __fpga_regexp_match_at(re, self, pos)
+    md = __fpga_regexp_match_at(re, self, pos, true)
     return md if __fpga_tag(md) == 0 # L:TAG_NIL
     __fpga_regexp_match_start(self, md)
   end
@@ -163,7 +163,7 @@ class String
     return __fpga_regexp_fallback(self, :__slice_bang_str, args, blk) if re == nil
     cap = __fpga_alen(args) > 1 ? __fpga_aref(args, 1) : nil # mrb_get_args "o|o"
     __fpga_check_frozen(__fpga_addr(self)) # mrb_check_frozen_value
-    md = __fpga_regexp_match_at(re, self, 0)
+    md = __fpga_regexp_match_at(re, self, 0, true)
     return md if __fpga_tag(md) == 0 # L:TAG_NIL
     m = __fpga_get_match_data(md)
     idx = 0
@@ -205,7 +205,7 @@ class Object
     n = __fpga_picorb_rx_scan(__fpga_ld32(re), __fpga_ld32(re + 4), __fpga_ld32(__fpga_addr(self_) + 16), __fpga_ld32(__fpga_addr(self_) + 8), # L:S_PTR L:S_LEN
                               bytes, last, out, self_)
     __fpga_regexp_check_exec(re)
-    __fpga_set_last_match(n > 0 ? __fpga_match_data_new(re_obj, self_, last, __fpga_ld32(__fpga_ld32(re) + 4), bytes) : nil)
+    __fpga_set_last_match(n > 0 ? __fpga_match_data_new(re_obj, self_, last, __fpga_ld32(__fpga_ld32(re) + 4), bytes, true) : nil)
     out
   end
 end
@@ -219,7 +219,7 @@ class Symbol
   # C: picoruby-regexp/src/mruby/regexp.c mrb_symbol_match
   def match(pattern, pos = 0)
     pos = __fpga_as_int(pos) # mrb_get_args "o|i"
-    __fpga_regexp_match_at(__fpga_ensure_regexp(pattern), __fpga_sym_str(__fpga_int(self)), pos)
+    __fpga_match_data_expose(__fpga_regexp_match_at(__fpga_ensure_regexp(pattern), __fpga_sym_str(__fpga_int(self)), pos, false))
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c mrb_symbol_match_p

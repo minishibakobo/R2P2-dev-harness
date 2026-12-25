@@ -82,6 +82,10 @@ class Object
 
   # C: src/error.c mrb_exc_mesg_set
   def __fpga_exc_mesg_set(e, mesg)
+    if __fpga_tag(mesg) == 0 # L:TAG_NIL
+      __fpga_st32(__fpga_addr(e) + 8, 0) # L:EX_MESG
+      return
+    end
     mesg = __fpga_obj_as_string(mesg) unless __fpga_tag(mesg) == 7 && __fpga_tt(__fpga_addr(mesg)) == 18 # L:TAG_OBJ L:TT_STRING
     __fpga_st32(__fpga_addr(e) + 8, __fpga_addr(mesg)) # L:EX_MESG
     __fpga_field_write_barrier_value(__fpga_addr(e), mesg)
@@ -224,8 +228,8 @@ class Object
 
   # C: src/error.c mrb_init_exception
   def __fpga_init_exception
-    __fpga_st32(1081 * 4, __fpga_addr(__fpga_exc_new_str(SystemStackError, "stack level too deep"))) # L:IMG_stack_err L:WORD
-    __fpga_st32(1080 * 4, __fpga_addr(__fpga_exc_new_str(NoMemoryError, "Out of memory"))) # L:IMG_nomem_err L:WORD
+    __fpga_st32(1081 * 4, __fpga_addr(__fpga_exc_new_str(SystemStackError, __fpga_obj_freeze("stack level too deep")))) # L:IMG_stack_err L:WORD
+    __fpga_st32(1080 * 4, __fpga_addr(__fpga_exc_new_str(NoMemoryError, __fpga_obj_freeze("Out of memory")))) # L:IMG_nomem_err L:WORD
   end
 
   # C: src/vm.c L_INT_OVERFLOW

@@ -176,6 +176,15 @@ class Object
     tmp
   end
 
+  # name は括弧つきの名前、id はその中のシンボル
+  # C: mrbgems/mruby-sprintf/src/sprintf.c raise_key_error
+  def __fpga_sprintf_raise_key_error(hash, name, id)
+    exc = __fpga_exc_new_str(KeyError, __fpga_format("key%v not found", [name]))
+    __fpga_iv_set(exc, __fpga_addr(:@receiver), hash)
+    __fpga_iv_set(exc, __fpga_addr(:@key), __fpga_mkval(4, id)) # L:TAG_SYM
+    __fpga_exc_raise(exc)
+  end
+
   # ASCII でないバイトを持つ BINARY の文字列を書けば、結果も BINARY
   # C: mrbgems/mruby-sprintf/src/sprintf.c mark_written_bytes
   def __fpga_sprintf_mark(enc, src)
@@ -191,10 +200,10 @@ class Object
   def __fpga_fmt_float(buf, buf_size, fmt, flags, width, prec, f)
     sign = 0
     fmt = __fpga_or(fmt, 128) if __fpga_and(flags, 1) > 0 # FSHARP
-    sign = 43 if __fpga_and(flags, 4) > 0 # FPLUS '+'
+    sign = 32 if __fpga_and(flags, 16) > 0 # FSPACE ' '
+    sign = 43 if __fpga_and(flags, 4) > 0 # FPLUS '+' (両方あれば +)
     left_align = __fpga_and(flags, 2) > 0 # FMINUS
     zero_pad = __fpga_and(flags, 8) > 0 # FZERO
-    sign = 32 if __fpga_and(flags, 16) > 0 # FSPACE ' '
     len = __fpga_format_float(f, buf, buf_size, fmt, prec, sign)
     sign_len = 0
     if __fpga_ld8(buf) < 48 && zero_pad # the sign stays in front, and the zeros go after it
@@ -285,7 +294,7 @@ class Object
           hash = __fpga_sprintf_get_hash(args) if __fpga_tag(hash) == 6 # L:TAG_UNDEF
           id = __fpga_intern_copy(start + 1, p - start - 1) # mrb_intern_check (無い名前は Hash に無い、D162)。fmt は heap の String なので写す
           nextvalue = __fpga_hash_fetch(hash, __fpga_mkval(4, id), __fpga_undef) # L:TAG_SYM
-          __fpga_raisef(KeyError, "key%v not found", [name]) if __fpga_tag(nextvalue) == 6 # L:TAG_UNDEF
+          __fpga_sprintf_raise_key_error(hash, name, id) if __fpga_tag(nextvalue) == 6 # L:TAG_UNDEF
           if term == 125 # '}'
             c = 115 # goto format_s ('s')
             break

@@ -208,20 +208,7 @@ module Kernel
   # <=>: 呼び出しの鎖に同じ self と引数の <=> があれば nil (再帰の印)、== なら 0
   # C: src/kernel.c mrb_cmp_m
   def <=>(arg)
-    ci = __fpga_ld32(__fpga_image(0) + 12) - 64 # L:IMG_c L:CTX_CI L:CI_SIZE ci[-1]
-    base = __fpga_cibase
-    cmp = __fpga_addr(:<=>)
-    while ci >= base
-      if __fpga_ld32(ci + 4) == cmp # L:CI_MID
-        s = __fpga_ld32(ci + 16) # L:CI_STACK
-        a0 = __fpga_ldv(s)
-        a1 = __fpga_ldv(s + 16) # L:VALUE
-        if __fpga_tag(a0) == __fpga_tag(self) && __fpga_int(a0) == __fpga_int(self) && __fpga_tag(a1) == __fpga_tag(arg) && __fpga_int(a1) == __fpga_int(arg)
-          return nil
-        end
-      end
-      ci -= 64 # L:CI_SIZE
-    end
+    return nil if __fpga_recursive_p(__fpga_ld32(__fpga_image(0) + 12), __fpga_addr(:<=>), self, arg) # L:IMG_c L:CTX_CI mrb->c->ci
     __fpga_equal(self, arg) ? 0 : nil
   end
 
@@ -333,20 +320,8 @@ module Kernel
   def __method_recursive?(*args)
     __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
     mid = __fpga_obj_to_sym(__fpga_aref(args, 0))
-    arg2 = __fpga_alen(args) == 2 ? __fpga_aref(args, 1) : nil
-    ci = __fpga_ld32(__fpga_image(0) + 12) - 128 # L:IMG_c L:CTX_CI ci[-2] (2 * CI_SIZE)
-    base = __fpga_cibase
-    while ci >= base
-      s = __fpga_ld32(ci + 16) # L:CI_STACK
-      a0 = __fpga_ldv(s)
-      if __fpga_ld32(ci + 4) == mid && __fpga_tag(a0) == __fpga_tag(self) && __fpga_int(a0) == __fpga_int(self) # L:CI_MID
-        return true if __fpga_alen(args) == 1 || __fpga_tag(arg2) == 0 # L:TAG_NIL
-        a1 = __fpga_ldv(s + 16) # L:VALUE
-        return true if __fpga_tag(a1) == __fpga_tag(arg2) && __fpga_int(a1) == __fpga_int(arg2)
-      end
-      ci -= 64 # L:CI_SIZE
-    end
-    false
+    arg2 = __fpga_alen(args) == 2 ? __fpga_aref(args, 1) : __fpga_undef
+    __fpga_recursive_p(__fpga_ld32(__fpga_image(0) + 12) - 64, mid, self, arg2) # L:IMG_c L:CTX_CI L:CI_SIZE mrb->c->ci - 1 (尋ねた Ruby のメソッド)
   end
 end
 
@@ -473,31 +448,32 @@ class Object
 
   # C: src/class.c mrb_obj_clone
   def __fpga_obj_clone(obj)
-    return obj unless __fpga_tag(obj) == 7 # L:TAG_OBJ mrb_immediate_p
+    return obj unless __fpga_tag(obj) == 7 # L:TAG_OBJ copy_is_self_p (Integer と Float はいつも即値)
     __fpga_raise(TypeError, "can't clone singleton class") if __fpga_tt(__fpga_addr(obj)) == 11 # L:TT_SCLASS
     p = __fpga_slot(__fpga_addr(__fpga_obj_class(obj)), __fpga_tt(__fpga_addr(obj)))
-    __fpga_st32(p + 0, __fpga_singleton_class_clone(obj)) # L:H_CLASS
+    __fpga_st32(p + 0, __fpga_singleton_class_clone(obj, __fpga_obj(p))) # L:H_CLASS
     __fpga_field_write_barrier(p, __fpga_ld32(p + 0)) # L:H_CLASS
     c = __fpga_obj(p)
-    __fpga_init_copy(c, obj)
+    __fpga_init_copy(c, obj, :initialize_clone)
+    # hook が写しを凍らせていれば、凍ったまま
     __fpga_st32(p + 4, __fpga_or(__fpga_ld32(p + 4), __fpga_and(__fpga_ld32(__fpga_addr(obj) + 4), 2048))) # L:H_FLAGS frozen の bit 11
     c
   end
 
-  # 特異クラスを写す (clone)。特異クラスでなければ元のクラス
+  # 特異クラスを写し、copy に付ける (clone)。特異クラスでなければ元のクラス
   # C: src/class.c mrb_singleton_class_clone
-  def __fpga_singleton_class_clone(obj)
+  def __fpga_singleton_class_clone(obj, copy)
     klass = __fpga_ld32(__fpga_addr(obj) + 0) # L:H_CLASS
     return klass unless __fpga_tt(klass) == 11 # L:TT_SCLASS
     clone = __fpga_slot(__fpga_image(6), 11) # L:IMG_class_class L:TT_SCLASS
     t = __fpga_tt(__fpga_addr(obj))
-    __fpga_st32(clone + 0, __fpga_singleton_class_clone(__fpga_obj(klass))) unless t == 9 || t == 11 # L:H_CLASS L:TT_CLASS L:TT_SCLASS
+    __fpga_st32(clone + 0, __fpga_singleton_class_clone(__fpga_obj(klass), __fpga_obj(clone))) unless t == 9 || t == 11 # L:H_CLASS L:TT_CLASS L:TT_SCLASS
     __fpga_st32(clone + 8, __fpga_ld32(klass + 8)) # L:C_SUPER
     if __fpga_ld32(klass + 60) > 0 # L:C_IV
       __fpga_iv_copy(__fpga_obj(clone), __fpga_obj(klass))
       __fpga_const_flags_copy(clone, klass)
     end
-    __fpga_st32(clone + 28, __fpga_addr(obj)) # L:C_OUTER __attached__
+    __fpga_st32(clone + 28, __fpga_addr(copy)) # L:C_OUTER __attached__
     __fpga_st32(clone + 12, __fpga_mt_copy(__fpga_ld32(klass + 12))) # L:C_MT
     __fpga_st32(clone + 16, __fpga_ld32(klass + 16)) # L:C_ROM
     clone

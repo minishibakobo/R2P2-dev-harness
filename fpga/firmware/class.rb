@@ -652,7 +652,9 @@ class Object
     nil_or_false = c == __fpga_image(17) || c == __fpga_image(16) # L:IMG_nil_class L:IMG_false_class
     tt = 8 if tt == 0 && nil_or_false == false # L:TT_OBJECT
     __fpga_raisef(TypeError, "can't create instance of %v", [cv]) if tt <= 7 # L:TT_CPTR
-    __fpga_obj(__fpga_slot(c, tt))
+    o = __fpga_slot(c, tt)
+    __fpga_st32(o + 12, __fpga_mt_new) if tt == 10 # L:C_MT L:TT_MODULE boot_initmod
+    __fpga_obj(o)
   end
 
   # C: src/class.c mt_new (D05)
@@ -1010,7 +1012,7 @@ class Object
   # C: src/class.c mrb_define_method_raw
   def __fpga_method_raw(c, sym, val)
     named = c
-    if val > 0 && (sym == __fpga_addr(:initialize) || sym == __fpga_addr(:initialize_copy) || sym == __fpga_addr(:respond_to_missing?))
+    if val > 0 && (sym == __fpga_addr(:initialize) || sym == __fpga_addr(:initialize_copy) || sym == __fpga_addr(:initialize_dup) || sym == __fpga_addr(:initialize_clone) || sym == __fpga_addr(:respond_to_missing?))
       val = __fpga_and(val, -4) + 1 # L:VIS_PRIVATE いつも private (~3 で可視性の bit を消す)
     end
     c = __fpga_class_origin(c)
@@ -1386,12 +1388,18 @@ class Module
     obj
   end
 
-  # clone (特異クラスも写す) して凍っていない物に
-  # C: src/class.c mrb_mod_dup
-  def dup
-    mod = __fpga_obj_clone(self)
-    __fpga_st32(__fpga_addr(mod) + 4, __fpga_and(__fpga_ld32(__fpga_addr(mod) + 4), 4294967295 - 2048)) # L:H_FLAGS L:H_FROZEN
-    mod
+  # dup した module は特異メソッドを保つ。hook を送る前でなくここで渡すので、dup は元の特異メソッドの hook を走らせない
+  # C: src/class.c mrb_mod_init_copy
+  def initialize_copy(orig)
+    __fpga_obj_init_copy(self, orig)
+    return self if __fpga_addr(self) == __fpga_addr(orig) # mrb_obj_equal
+    p = __fpga_addr(self)
+    unless __fpga_tt(__fpga_ld32(p + 0)) == 11 # L:H_CLASS L:TT_SCLASS
+      __fpga_check_frozen(p)
+      __fpga_st32(p + 0, __fpga_singleton_class_clone(orig, self)) # L:H_CLASS
+      __fpga_field_write_barrier(p, __fpga_ld32(p + 0)) # L:H_CLASS
+    end
+    self
   end
 
   # C: src/class.c mrb_do_nothing
@@ -1449,7 +1457,7 @@ class Object
   # C: src/class.c check_feature_base
   def __fpga_check_feature_base(base)
     t = __fpga_tag(base) == 7 ? __fpga_tt(__fpga_addr(base)) : 0 # L:TAG_OBJ
-    __fpga_raisef(TypeError, "wrong argument type %C (expected Module)", [__fpga_obj_class(base)]) unless t == 9 || t == 10 # L:TT_CLASS L:TT_MODULE mrb_class_p mrb_module_p
+    __fpga_raisef(TypeError, "wrong argument type %C (expected Module)", [__fpga_obj_class(base)]) unless t == 9 || t == 10 || t == 11 # L:TT_CLASS L:TT_MODULE L:TT_SCLASS mrb_class_p mrb_sclass_p mrb_module_p
   end
 
   # mrb_check_type(x, MRB_TT_MODULE)

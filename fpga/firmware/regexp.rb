@@ -44,13 +44,13 @@ class Object
     return "invalid Unicode escape" if e == 7
     return "invalid Unicode range" if e == 8
     return "UTF-8 character in binary regexp" if e == 9
-    return "class too complex" if e == 10
+    return "class nested too deep" if e == 10
     return "invalid POSIX bracket type" if e == 11
     return "invalid character property name {}" if e == 12
     return "invalid character property name" if e == 13
     return "trailing backslash" if e == 14
     return "unsupported escape in class" if e == 15
-    return "unterminated class" if e == 16
+    return "premature end of char-class" if e == 16
     return "bad range in class" if e == 17
     return "reversed range in class" if e == 18
     return "missing )" if e == 19
@@ -320,6 +320,7 @@ class Object
     return 13 if e == 114 # r
     return 12 if e == 102 # f
     return 11 if e == 118 # v
+    return 7 if e == 97 # a
     return 27 if e == 101 # e
     if e < 128 && ((e >= 97 && e <= 122) || (e >= 65 && e <= 90) || (e >= 48 && e <= 57)) == false
       return e # an escaped punctuation character is itself
@@ -465,32 +466,37 @@ class Object
     v
   end
 
+  # from から後ろの範囲 (重ならず、並んでいる) を、その補集合に
   # C: picoruby-regexp/lib/regex_engine.c class_complement_tail
   def __fpga_rx_class_complement_tail(p, off, from)
     return if __fpga_ld32(p + 100) > 0
-    n = (__fpga_ld32(p + 28) - from) / 2
-    if n > 16
-      __fpga_rx_perr(p, 10) # "class too complex"
-      return
-    end
-    ranges = __fpga_temp_alloc(128) # uint32_t ranges[32] (D84)
+    ncls = __fpga_ld32(p + 28)
+    n = (ncls - from) / 2
+    return unless __fpga_rx_cls_room(p, 2 * (n + 1))
     cls = __fpga_ld32(p + 24)
-    i = 0
-    while i < 2 * n
-      __fpga_st32(ranges + i * 4, __fpga_ld32(cls + (from + i) * 4))
-      i += 1
-    end
-    __fpga_st32(p + 28, from)
-    __fpga_st32(cls + off * 4 + 4, __fpga_ld32(cls + off * 4 + 4) - n)
+    r = cls + from * 4
+    out = cls + ncls * 4
+    m = 0
     lo = 0
     i = 0
     while i < n
-      r0 = __fpga_ld32(ranges + 8 * i)
-      __fpga_rx_class_add(p, off, lo, r0 - 1) if r0 > lo
-      lo = __fpga_ld32(ranges + 8 * i + 4) + 1
+      r0 = __fpga_ld32(r + 8 * i)
+      if r0 > lo
+        __fpga_st32(out + 8 * m, lo)
+        __fpga_st32(out + 8 * m + 4, r0 - 1)
+        m += 1
+      end
+      lo = __fpga_ld32(r + 8 * i + 4) + 1
       i += 1
     end
-    __fpga_rx_class_add(p, off, lo, 1114111) if lo <= 1114111
+    if lo <= 1114111
+      __fpga_st32(out + 8 * m, lo)
+      __fpga_st32(out + 8 * m + 4, 1114111)
+      m += 1
+    end
+    __fpga_copy(r, out, 8 * m) # memmove
+    __fpga_st32(p + 28, from + 2 * m)
+    __fpga_st32(cls + off * 4 + 4, __fpga_ld32(cls + off * 4 + 4) - n + m)
   end
 
   # 名前 (s から n バイト、大文字と小文字を問わない) の POSIX の class の ASCII の範囲を足す。知らない名前は false
@@ -654,6 +660,191 @@ class Object
     0
   end
 
+  # from から後ろの範囲を並べ、重なりと隣り合いをまとめる
+  # C: picoruby-regexp/lib/regex_engine.c class_normalize
+  def __fpga_rx_class_normalize(p, off, from)
+    return if __fpga_ld32(p + 100) > 0
+    cls = __fpga_ld32(p + 24)
+    r = cls + from * 4
+    n = (__fpga_ld32(p + 28) - from) / 2
+    i = 1
+    while i < n # insertion sort by the lower bound
+      lo = __fpga_ld32(r + 8 * i)
+      hi = __fpga_ld32(r + 8 * i + 4)
+      j = i - 1
+      while j >= 0 && __fpga_ld32(r + 8 * j) > lo
+        __fpga_st32(r + 8 * j + 8, __fpga_ld32(r + 8 * j))
+        __fpga_st32(r + 8 * j + 12, __fpga_ld32(r + 8 * j + 4))
+        j -= 1
+      end
+      __fpga_st32(r + 8 * j + 8, lo)
+      __fpga_st32(r + 8 * j + 12, hi)
+      i += 1
+    end
+    m = 0
+    i = 0
+    while i < n
+      lo = __fpga_ld32(r + 8 * i)
+      hi = __fpga_ld32(r + 8 * i + 4)
+      if m > 0 && lo <= __fpga_ld32(r + 8 * m - 4) + 1
+        __fpga_st32(r + 8 * m - 4, hi) if hi > __fpga_ld32(r + 8 * m - 4)
+      else
+        __fpga_st32(r + 8 * m, lo)
+        __fpga_st32(r + 8 * m + 4, hi)
+        m += 1
+      end
+      i += 1
+    end
+    __fpga_st32(p + 28, from + 2 * m)
+    __fpga_st32(cls + off * 4 + 4, __fpga_ld32(cls + off * 4 + 4) - (n - m))
+  end
+
+  # a から b までの範囲と、b から後ろの範囲を、その共通の部分に (どちらも並んでいて重ならない)
+  # C: picoruby-regexp/lib/regex_engine.c class_intersect_tail
+  def __fpga_rx_class_intersect_tail(p, off, a, b)
+    return if __fpga_ld32(p + 100) > 0
+    ncls = __fpga_ld32(p + 28)
+    na = (b - a) / 2
+    nb = (ncls - b) / 2
+    return unless __fpga_rx_cls_room(p, 2 * (na + nb))
+    cls = __fpga_ld32(p + 24)
+    out = cls + ncls * 4
+    x = cls + a * 4
+    y = cls + b * 4
+    i = 0
+    j = 0
+    m = 0
+    while i < na && j < nb
+      xlo = __fpga_ld32(x + 8 * i)
+      xhi = __fpga_ld32(x + 8 * i + 4)
+      ylo = __fpga_ld32(y + 8 * j)
+      yhi = __fpga_ld32(y + 8 * j + 4)
+      lo = xlo > ylo ? xlo : ylo
+      hi = xhi < yhi ? xhi : yhi
+      if lo <= hi
+        __fpga_st32(out + 8 * m, lo)
+        __fpga_st32(out + 8 * m + 4, hi)
+        m += 1
+      end
+      if xhi < yhi
+        i += 1
+      else
+        j += 1
+      end
+    end
+    __fpga_copy(x, out, 8 * m) # memmove
+    __fpga_st32(p + 28, a + 2 * m)
+    __fpga_st32(cls + off * 4 + 4, __fpga_ld32(cls + off * 4 + 4) - (na + nb - m))
+  end
+
+  # [ の次から ] まで。中の [...] は入れ子で、&& は左と右の共通の部分
+  # C: picoruby-regexp/lib/regex_engine.c class_body
+  def __fpga_rx_class_body(p, off, depth)
+    if depth > 16 # RX_MAX_CLASS_DEPTH
+      __fpga_rx_perr(p, 10) # "class nested too deep"
+      return
+    end
+    __fpga_stack_reserve # 入れ子の分だけ再帰する (C は C のスタックで)
+    start = __fpga_ld32(p + 28) # where the ranges of this class begin
+    opnd = start # and those of the operand being read
+    and_seen = false
+    first = true
+    open = false # `lo-` read, and a [ follows
+    open_lo = 0
+    len = __fpga_ld32(p + 4)
+    while true
+      if __fpga_rx_at_end(p)
+        __fpga_rx_perr(p, 16) # "premature end of char-class"
+        return
+      end
+      c = __fpga_rx_peek(p)
+      if c == 93 && first == false # ]
+        __fpga_rx_next(p)
+        break
+      end
+      first = false
+      pos = __fpga_ld32(p + 8)
+      if c == 38 && pos + 1 < len && __fpga_rx_src_at(p, pos + 1) == 38 # &&
+        __fpga_st32(p + 8, pos + 2)
+        open = false
+        __fpga_rx_class_normalize(p, off, opnd)
+        __fpga_rx_class_intersect_tail(p, off, start, opnd) if and_seen
+        and_seen = true
+        opnd = __fpga_ld32(p + 28)
+        return if __fpga_ld32(p + 100) > 0
+        next
+      end
+      if c == 91 # [
+        __fpga_rx_next(p)
+        if __fpga_rx_class_posix(p, off)
+          return if __fpga_ld32(p + 100) > 0
+          if open
+            __fpga_rx_perr(p, 17) # "bad range in class"
+            return
+          end
+          next
+        end
+        neg = false
+        if __fpga_rx_at_end(p) == false && __fpga_rx_peek(p) == 94 # ^
+          __fpga_rx_next(p)
+          neg = true
+        end
+        from = __fpga_ld32(p + 28)
+        __fpga_rx_class_body(p, off, depth + 1)
+        return if __fpga_ld32(p + 100) > 0
+        if neg
+          __fpga_rx_class_normalize(p, off, from)
+          __fpga_rx_class_complement_tail(p, off, from)
+        end
+        next
+      end
+      lo = __fpga_rx_class_item(p, off)
+      return if __fpga_ld32(p + 100) > 0
+      if open
+        open = false
+        if lo < 0
+          __fpga_rx_perr(p, 17)
+          return
+        end
+        if lo < open_lo
+          __fpga_rx_perr(p, 18) # "reversed range in class"
+          return
+        end
+        __fpga_rx_class_add(p, off, open_lo, lo)
+        next
+      end
+      next if lo < 0
+      # a range? `-` is literal at either end of the class and before &&
+      pos = __fpga_ld32(p + 8)
+      if __fpga_rx_at_end(p) == false && __fpga_rx_peek(p) == 45 && pos + 1 < len && (__fpga_rx_src_at(p, pos + 1) == 93) == false &&
+         (__fpga_rx_src_at(p, pos + 1) == 38 && pos + 2 < len && __fpga_rx_src_at(p, pos + 2) == 38) == false
+        __fpga_rx_next(p)
+        if __fpga_rx_at_end(p) == false && __fpga_rx_peek(p) == 91 # [
+          open = true
+          open_lo = lo
+          next
+        end
+        hi = __fpga_rx_class_item(p, off)
+        return if __fpga_ld32(p + 100) > 0
+        if hi < 0
+          __fpga_rx_perr(p, 17)
+          return
+        end
+        if hi < lo
+          __fpga_rx_perr(p, 18)
+          return
+        end
+        __fpga_rx_class_add(p, off, lo, hi)
+      else
+        __fpga_rx_class_add(p, off, lo, lo)
+      end
+    end
+    if and_seen
+      __fpga_rx_class_normalize(p, off, opnd)
+      __fpga_rx_class_intersect_tail(p, off, start, opnd)
+    end
+  end
+
   # C: picoruby-regexp/lib/regex_engine.c parse_class
   def __fpga_rx_parse_class(p)
     negated = false
@@ -662,48 +853,7 @@ class Object
       negated = true
     end
     off = __fpga_rx_class_begin(p, negated)
-    first = true
-    while true
-      if __fpga_rx_at_end(p)
-        __fpga_rx_perr(p, 16) # "unterminated class"
-        return off
-      end
-      c = __fpga_rx_peek(p)
-      if c == 93 && first == false # ]
-        __fpga_rx_next(p)
-        break
-      end
-      first = false
-      if c == 91 # [
-        __fpga_rx_next(p)
-        if __fpga_rx_class_posix(p, off)
-          return off if __fpga_ld32(p + 100) > 0
-          next
-        end
-        __fpga_st32(p + 8, __fpga_ld32(p + 8) - 1)
-      end
-      lo = __fpga_rx_class_item(p, off)
-      return off if __fpga_ld32(p + 100) > 0
-      next if lo < 0
-      # a range? `-` is literal at either end of the class
-      pos = __fpga_ld32(p + 8)
-      if __fpga_rx_at_end(p) == false && __fpga_rx_peek(p) == 45 && pos + 1 < __fpga_ld32(p + 4) && (__fpga_rx_src_at(p, pos + 1) == 93) == false
-        __fpga_rx_next(p)
-        hi = __fpga_rx_class_item(p, off)
-        return off if __fpga_ld32(p + 100) > 0
-        if hi < 0
-          __fpga_rx_perr(p, 17) # "bad range in class"
-          return off
-        end
-        if hi < lo
-          __fpga_rx_perr(p, 18) # "reversed range in class"
-          return off
-        end
-        __fpga_rx_class_add(p, off, lo, hi)
-      else
-        __fpga_rx_class_add(p, off, lo, lo)
-      end
-    end
+    __fpga_rx_class_body(p, off, 0)
     off
   end
 
@@ -1265,6 +1415,7 @@ class Object
       return __fpga_rx_node_new(p, 1, 0, 0, lit, flags)
     end
     return __fpga_rx_parse_backref(p, 0) if e == 107 # k
+    # X は、host の build も regex_set_grapheme_end を呼ばない (grapheme_end_fn が NULL) ので "unsupported escape" (N_GCLUSTER と OP_GCLUSTER は出ない)
     lit = __fpga_rx_literal_escape(e)
     return __fpga_rx_node_new(p, 1, 0, 0, lit, flags) if lit >= 0
     return __fpga_rx_parse_backref(p, e - 48) if e >= 49 && e <= 57
@@ -2842,7 +2993,7 @@ class Object
   end
 
   # ================================================================ src/mruby/regexp.c (mruby の binding)
-  # picorb_regexp (12): prog 0、scratch 4、options 8。picorb_match_data (12): caps 0、nsave 4、bytes 8
+  # picorb_regexp (16): prog 0、scratch 4、options 8、footprint 12。picorb_match_data (16): caps 0、nsave 4、bytes 8、busy 12
 
   # C: picoruby-regexp/src/mruby/regexp.c regexp_free
   def __fpga_regexp_free(re)
@@ -2881,10 +3032,11 @@ class Object
     slen = __fpga_ld32(__fpga_addr(src) + 8) # L:S_LEN
     flags = __fpga_picorb_rx_engine_flags(options)
     flags = __fpga_or(flags, 8) if bytes # REGEX_BYTES
-    prog, _nwords, err, err_at = __fpga_regex_compile_words(sp, slen, flags)
+    prog, nwords, err, err_at = __fpga_regex_compile_words(sp, slen, flags)
     __fpga_raisef(RegexpError, "%s at byte %i: /%s/", [__fpga_rx_err_msg(err), err_at, __fpga_str_new(sp, slen)]) if prog == 0
-    scratch = __fpga_malloc_simple(4 * __fpga_regex_scratch_words(prog))
-    re = __fpga_malloc_simple(12)
+    swords = __fpga_regex_scratch_words(prog)
+    scratch = __fpga_malloc_simple(4 * swords)
+    re = __fpga_malloc_simple(16)
     if scratch == 0 || re == 0
       __fpga_free(prog)
       __fpga_free(scratch)
@@ -2895,6 +3047,7 @@ class Object
     __fpga_st32(re, prog)
     __fpga_st32(re + 4, scratch)
     __fpga_st32(re + 8, options)
+    __fpga_st32(re + 12, 4 * (nwords + swords)) # footprint
     re
   end
 
@@ -2906,6 +3059,47 @@ class Object
     __fpga_obj_freeze(source)
     __fpga_iv_set(obj, __fpga_addr(:@source), source)
     obj
+  end
+
+  # 正規表現の literal (Regexp.compile) の置き場から。無ければ作って凍らせ、FIFO の 8 個 (PICORB_REGEXP_CACHE_SIZE、板の大きさ) に入れる。
+  # 1024 バイト (PICORB_REGEXP_CACHE_MAX_BYTES) を超える物は入れない。rx_slots は {Regexp, bytes} の並び (C の khash の鍵は、
+  # Regexp の @source と options と bytes なので、8 個を順に見る)
+  # C: picoruby-regexp/src/mruby/regexp.c regexp_cached
+  def __fpga_regexp_cached(src, options, bytes)
+    slots = __fpga_obj(__fpga_image(1151)) # L:IMG_rx_slots
+    i = 0
+    while i < 16
+      re = __fpga_aref(slots, i)
+      break if __fpga_tag(re) == 0 # L:TAG_NIL 埋まるのは頭から
+      if __fpga_ld32(__fpga_get_regexp(re) + 8) == options && __fpga_aref(slots, i + 1) == bytes && # rx_key_eq
+         __fpga_str_equal(__fpga_iv_get(re, __fpga_addr(:@source)), src)
+        return re
+      end
+      i += 2
+    end
+    re = __fpga_regexp_new(src, options, bytes)
+    __fpga_obj_freeze(re)
+    return re if 1024 < __fpga_ld32(__fpga_get_regexp(re) + 12)
+    slot = __fpga_image(1152) # L:IMG_rx_next
+    __fpga_ary_set(slots, slot * 2, re)
+    __fpga_ary_set(slots, slot * 2 + 1, bytes)
+    __fpga_st32(1152 * 4, __fpga_and(slot + 1, 7)) # L:IMG_rx_next L:WORD
+    re
+  end
+
+  # Regexp.compile (cached) と Regexp.new の本体
+  # C: picoruby-regexp/src/mruby/regexp.c regexp_from_args
+  def __fpga_regexp_from_args(pattern, flags, cached)
+    if __fpga_regexp_p(pattern)
+      re = __fpga_get_regexp(pattern)
+      return __fpga_regexp_new(__fpga_iv_get(pattern, __fpga_addr(:@source)), __fpga_ld32(re + 8), __fpga_and(__fpga_regex_prog_flags(__fpga_ld32(re)), 8) > 0) # REGEX_BYTES
+    end
+    __fpga_ensure_string_type(pattern)
+    options = __fpga_regexp_options_from_arg(flags)
+    binary = __fpga_str_binary_p(pattern) # a binary pattern String makes a byte regexp with a fixed encoding
+    options = __fpga_or(options, 16) if binary # PICORB_RX_FIXEDENCODING
+    return __fpga_regexp_cached(pattern, options, binary) if cached
+    __fpga_regexp_new(pattern, options, binary)
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c options_from_arg
@@ -2995,10 +3189,47 @@ class Object
     by ? 2 : 1
   end
 
+  # 合わせた文字列の凍った写し。凍っていればそのまま、前の写し kept と中身が同じならそれ
+  # C: picoruby-regexp/src/mruby/regexp.c frozen_subject
+  def __fpga_frozen_subject(str, kept)
+    s = __fpga_addr(str)
+    return str if __fpga_frozen_p(s)
+    if __fpga_tag(kept) == 7 && __fpga_tt(__fpga_addr(kept)) == 18 # L:TAG_OBJ L:TT_STRING
+      k = __fpga_addr(kept)
+      len = __fpga_ld32(s + 8) # L:S_LEN
+      if __fpga_ld32(k + 8) == len && __fpga_str_binary_p(kept) == __fpga_str_binary_p(str) && # L:S_LEN
+         __fpga_memcmp(__fpga_ld32(k + 16), __fpga_ld32(s + 16), len) == 0 # L:S_PTR
+        return kept
+      end
+    end
+    frozen = __fpga_str_dup(str)
+    __fpga_obj_freeze(frozen)
+    frozen
+  end
+
+  # reuse なら、$~ の物を Ruby のコードがまだ見ていない (busy でない) 時に、作らずに書き直す
   # C: picoruby-regexp/src/mruby/regexp.c match_data_new
-  def __fpga_match_data_new(re_obj, str, caps, nsave, bytes)
+  def __fpga_match_data_new(re_obj, str, caps, nsave, bytes, reuse)
+    cur = reuse ? __fpga_last_match : nil
+    if __fpga_match_data_p(cur)
+      old = __fpga_ld32(__fpga_addr(cur) + 12) # L:D_DATA DATA_PTR(cur)
+      if old > 0 && __fpga_ld32(old + 12) == 0
+        frozen = __fpga_frozen_subject(str, __fpga_iv_get(cur, __fpga_addr(:@string)))
+        unless __fpga_ld32(old + 4) == nsave
+          grown = __fpga_realloc_simple(__fpga_ld32(old), 4 * nsave)
+          __fpga_raise_nomemory if grown == 0
+          __fpga_st32(old, grown)
+          __fpga_st32(old + 4, nsave)
+        end
+        __fpga_copy(__fpga_ld32(old), caps, 4 * nsave)
+        __fpga_st32(old + 8, bytes ? 1 : 0)
+        __fpga_iv_set(cur, __fpga_addr(:@string), frozen)
+        __fpga_iv_set(cur, __fpga_addr(:@regexp), re_obj)
+        return cur
+      end
+    end
     copy = __fpga_malloc_simple(4 * nsave)
-    md = __fpga_malloc_simple(12)
+    md = __fpga_malloc_simple(16)
     if copy == 0 || md == 0
       __fpga_free(copy)
       __fpga_free(md)
@@ -3008,12 +3239,26 @@ class Object
     __fpga_st32(md, copy)
     __fpga_st32(md + 4, nsave)
     __fpga_st32(md + 8, bytes ? 1 : 0)
+    __fpga_st32(md + 12, 0) # busy
     obj = __fpga_obj(__fpga_data_object_alloc(__fpga_addr(MatchData), md, 7)) # L:DATA_TYPE_MATCH_DATA class_MatchData
-    frozen = __fpga_str_dup(str)
-    __fpga_obj_freeze(frozen)
-    __fpga_iv_set(obj, __fpga_addr(:@string), frozen)
+    __fpga_iv_set(obj, __fpga_addr(:@string), __fpga_frozen_subject(str, nil))
     __fpga_iv_set(obj, __fpga_addr(:@regexp), re_obj)
     obj
+  end
+
+  # C: picoruby-regexp/src/mruby/regexp.c match_data_type
+  def __fpga_match_data_p(v)
+    __fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 13 && __fpga_ld32(__fpga_addr(v) + 8) == 7 # L:TAG_OBJ L:TT_CDATA L:D_TYPE L:DATA_TYPE_MATCH_DATA
+  end
+
+  # Ruby のコードに渡す MatchData に印を付け、渡した md を返す
+  # C: picoruby-regexp/src/mruby/regexp.c match_data_expose
+  def __fpga_match_data_expose(md)
+    if __fpga_match_data_p(md)
+      d = __fpga_ld32(__fpga_addr(md) + 12) # L:D_DATA
+      __fpga_st32(d + 12, 1) if d > 0
+    end
+    md
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c set_last_match
@@ -3028,25 +3273,25 @@ class Object
 
   # C: picoruby-regexp/src/mruby/regexp.c backref_gv_get
   def __fpga_backref_gv_get
-    __fpga_last_match
+    __fpga_match_data_expose(__fpga_last_match)
   end
 
   # $~ = v: nil か MatchData
   # C: picoruby-regexp/src/mruby/regexp.c backref_gv_set
   def __fpga_backref_gv_set(v)
-    unless __fpga_tag(v) == 0 || (__fpga_tag(v) == 7 && __fpga_tt(__fpga_addr(v)) == 13 && __fpga_ld32(__fpga_addr(v) + 8) == 7) # L:TAG_NIL L:TAG_OBJ L:TT_CDATA L:D_TYPE L:DATA_TYPE_MATCH_DATA
+    unless __fpga_tag(v) == 0 || __fpga_match_data_p(v) # L:TAG_NIL
       __fpga_raisef(TypeError, "wrong argument type %C (expected MatchData)", [__fpga_obj_class(v)])
     end
-    __fpga_set_last_match(v)
+    __fpga_set_last_match(__fpga_match_data_expose(v))
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c regexp_match_at
-  def __fpga_regexp_match_at(re_obj, str, cpos)
+  def __fpga_regexp_match_at(re_obj, str, cpos, reuse)
     re = __fpga_get_regexp(re_obj)
     caps = __fpga_temp_alloc(128) # int32_t caps[PICORB_RX_MAX_NSAVE] (D84)
     md = nil
     r = __fpga_regexp_run(re, str, cpos, caps, false)
-    md = __fpga_match_data_new(re_obj, str, caps, __fpga_ld32(__fpga_ld32(re) + 4), r == 2) if r
+    md = __fpga_match_data_new(re_obj, str, caps, __fpga_ld32(__fpga_ld32(re) + 4), r == 2, reuse) if r
     __fpga_set_last_match(md)
     md
   end
@@ -3066,7 +3311,7 @@ class Object
 
   # C: picoruby-regexp/src/mruby/regexp.c regexp_index_of
   def __fpga_regexp_index_of(re_obj, str)
-    md = __fpga_regexp_match_at(re_obj, str, 0)
+    md = __fpga_regexp_match_at(re_obj, str, 0, true)
     return md if __fpga_tag(md) == 0 # L:TAG_NIL
     m = __fpga_get_match_data(md)
     __fpga_md_offset_value(str, m, __fpga_ld32(__fpga_ld32(m)))
@@ -3105,6 +3350,17 @@ class Object
     0 <= idx && idx < n ? idx : false
   end
 
+  # 型の Regexp。String の型で合わせた物 (sub_literal) は @regexp に String を置いてあり、尋ねられた時に Regexp を作る
+  # C: picoruby-regexp/src/mruby/regexp.c md_regexp
+  def __fpga_md_regexp(self_)
+    re = __fpga_iv_get(self_, __fpga_addr(:@regexp))
+    if __fpga_tag(re) == 7 && __fpga_tt(__fpga_addr(re)) == 18 # L:TAG_OBJ L:TT_STRING
+      re = __fpga_pattern_regexp(re)
+      __fpga_iv_set(self_, __fpga_addr(:@regexp), re) unless __fpga_frozen_p(__fpga_addr(self_))
+    end
+    re
+  end
+
   # 引数の group: Integer の添字か、String か Symbol の名前。範囲の外は false (C は bool と *idx)
   # C: picoruby-regexp/src/mruby/regexp.c md_resolve
   def __fpga_md_resolve(self_, md, arg)
@@ -3117,8 +3373,11 @@ class Object
     end
     nptr = __fpga_ld32(__fpga_addr(name) + 16) # L:S_PTR
     nlen = __fpga_ld32(__fpga_addr(name) + 8) # L:S_LEN
-    re = __fpga_get_regexp(__fpga_iv_get(self_, __fpga_addr(:@regexp)))
-    g = __fpga_picorb_rx_group_named(__fpga_ld32(re), __fpga_ld32(md), nptr, nlen)
+    g = -1
+    re = __fpga_iv_get(self_, __fpga_addr(:@regexp))
+    unless __fpga_tag(re) == 7 && __fpga_tt(__fpga_addr(re)) == 18 # L:TAG_OBJ L:TT_STRING mrb_string_p
+      g = __fpga_picorb_rx_group_named(__fpga_ld32(__fpga_get_regexp(__fpga_md_regexp(self_))), __fpga_ld32(md), nptr, nlen)
+    end
     __fpga_raisef(IndexError, "undefined group name reference: %s", [__fpga_str_new(nptr, nlen)]) if g < 0
     g
   end
@@ -3234,8 +3493,60 @@ class Object
                              __fpga_ld32(__fpga_addr(repl) + 16), __fpga_ld32(__fpga_addr(repl) + 8), global, bytes, last, out) # L:S_PTR L:S_LEN
     __fpga_raisef(IndexError, "undefined group name reference: %s", [n]) unless __fpga_tag(n) == 3 # L:TAG_INT
     __fpga_regexp_check_exec(re)
-    __fpga_set_last_match(n > 0 ? __fpga_match_data_new(re_obj, self_, last, __fpga_ld32(__fpga_ld32(re) + 4), bytes) : nil)
+    __fpga_set_last_match(n > 0 ? __fpga_match_data_new(re_obj, self_, last, __fpga_ld32(__fpga_ld32(re) + 4), bytes, true) : nil)
     n > 0 ? out : nil
+  end
+
+  # C: picoruby-regexp/src/mruby/regexp.c literal_find
+  def __fpga_literal_find(s, len, pos, needle, nlen)
+    return -1 if pos + nlen > len
+    at = __fpga_memsearch(needle, nlen, s + pos, len - pos)
+    at < 0 ? -1 : pos + at
+  end
+
+  # 型も置き換えも String で、置き換えに \ が無い時は、Regexp を作らずに探して置き換える。使えなければ undef、合わなければ nil。$~ も
+  # C: picoruby-regexp/src/mruby/regexp.c sub_literal
+  def __fpga_sub_literal(self_, pattern, repl, global)
+    pp = __fpga_ld32(__fpga_addr(pattern) + 16) # L:S_PTR
+    plen = __fpga_ld32(__fpga_addr(pattern) + 8) # L:S_LEN
+    rp = __fpga_ld32(__fpga_addr(repl) + 16) # L:S_PTR
+    rlen = __fpga_ld32(__fpga_addr(repl) + 8) # L:S_LEN
+    return __fpga_undef if plen == 0 || __fpga_str_binary_p(pattern) || __fpga_str_binary_p(self_)
+    k = 0
+    while k < rlen # memchr
+      return __fpga_undef if __fpga_ld8(rp + k) == 92 # \
+      k += 1
+    end
+    return __fpga_undef unless __fpga_str_valid_encoding_p(pattern) && __fpga_str_valid_encoding_p(self_)
+    s = __fpga_ld32(__fpga_addr(self_) + 16) # L:S_PTR
+    len = __fpga_ld32(__fpga_addr(self_) + 8) # L:S_LEN
+    at = __fpga_literal_find(s, len, 0, pp, plen)
+    if at < 0
+      __fpga_set_last_match(nil)
+      return nil
+    end
+    out = __fpga_str_new_capa(len)
+    last = 0
+    found = at
+    while at >= 0
+      __fpga_str_cat(out, s + last, at - last)
+      __fpga_str_cat(out, rp, rlen)
+      found = at
+      last = at + plen
+      break unless global
+      at = __fpga_literal_find(s, len, last, pp, plen)
+    end
+    __fpga_str_cat(out, s + last, len - last)
+    caps = __fpga_temp_alloc(8) # int32_t caps[2] (D84)
+    __fpga_st32(caps, found)
+    __fpga_st32(caps + 4, found + plen)
+    pat = pattern
+    unless __fpga_frozen_p(__fpga_addr(pattern))
+      pat = __fpga_str_dup(pattern)
+      __fpga_obj_freeze(pat)
+    end
+    __fpga_set_last_match(__fpga_match_data_new(pat, self_, caps, 2, false, true))
+    out
   end
 
   # sub、gsub、sub!、gsub! の本体
@@ -3244,8 +3555,16 @@ class Object
     pattern = __fpga_aref(args, 0) # mrb_get_args "o*&"
     argc = __fpga_alen(args) - 1
     __fpga_check_frozen(__fpga_addr(self_)) if bang # mrb_check_frozen_value
-    re = __fpga_pattern_regexp(pattern)
-    if argc == 1
+    result = __fpga_undef
+    if argc == 1 && __fpga_tag(pattern) == 7 && __fpga_tt(__fpga_addr(pattern)) == 18 # L:TAG_OBJ L:TT_STRING mrb_string_p
+      repl = __fpga_aref(args, 1)
+      if __fpga_tag(repl) == 7 && __fpga_tt(__fpga_addr(repl)) == 18 # L:TAG_OBJ L:TT_STRING
+        result = __fpga_sub_literal(self_, pattern, repl, global)
+      end
+    end
+    if (__fpga_tag(result) == 6) == false # L:TAG_UNDEF 済んだ
+    elsif argc == 1
+      re = __fpga_pattern_regexp(pattern)
       repl = __fpga_aref(args, 1)
       return __fpga_sub_loop(self_, re, repl, nil, global, bang) if __fpga_hash_p(repl)
       unless __fpga_tag(repl) == 7 && __fpga_tt(__fpga_addr(repl)) == 18 # L:TAG_OBJ L:TT_STRING
@@ -3253,7 +3572,7 @@ class Object
       end
       result = __fpga_sub_string(self_, re, repl, global)
     elsif argc == 0 && (__fpga_tag(blk) == 0) == false # L:TAG_NIL
-      return __fpga_sub_loop(self_, re, nil, blk, global, bang)
+      return __fpga_sub_loop(self_, __fpga_pattern_regexp(pattern), nil, blk, global, bang)
     else
       __fpga_raisef(ArgumentError, "wrong number of arguments (given %i, expected 2)", [argc + 1])
     end
@@ -3299,7 +3618,7 @@ class Object
       caps = __fpga_temp_alloc(128) # int32_t caps[PICORB_RX_MAX_NSAVE] (D84)
       hit = __fpga_picorb_rx_rindex(__fpga_ld32(re), __fpga_ld32(re + 4), s, len, b, bytes, caps)
       __fpga_regexp_check_exec(re)
-      md = __fpga_match_data_new(re_obj, str, caps, __fpga_ld32(__fpga_ld32(re) + 4), bytes) if hit
+      md = __fpga_match_data_new(re_obj, str, caps, __fpga_ld32(__fpga_ld32(re) + 4), bytes, true) if hit
     end
     __fpga_set_last_match(md)
     md
@@ -3312,7 +3631,7 @@ class Object
     return __fpga_regexp_fallback(self_, fallback_name, args, blk) if re == nil
     __fpga_check_argc(args, 1, 2) # mrb_get_args "o|o"
     cap = __fpga_alen(args) > 1 ? __fpga_aref(args, 1) : nil
-    md = __fpga_regexp_match_at(re, self_, 0)
+    md = __fpga_regexp_match_at(re, self_, 0, true)
     return md if __fpga_tag(md) == 0 # L:TAG_NIL
     m = __fpga_get_match_data(md)
     idx = 0
@@ -3358,7 +3677,7 @@ class Object
     b = -1
     e = -1
     if __fpga_regexp_p(pat)
-      md = from_right ? __fpga_regexp_rmatch_at(pat, self_, __fpga_ld32(__fpga_addr(self_) + 8)) : __fpga_regexp_match_at(pat, self_, 0) # L:S_LEN
+      md = from_right ? __fpga_regexp_rmatch_at(pat, self_, __fpga_ld32(__fpga_addr(self_) + 8)) : __fpga_regexp_match_at(pat, self_, 0, true) # L:S_LEN
       unless __fpga_tag(md) == 0 # L:TAG_NIL
         m = __fpga_get_match_data(md)
         b = __fpga_ld32(__fpga_ld32(m))
@@ -3378,6 +3697,11 @@ class Object
   # C: picoruby-regexp/src/mruby/regexp.c mrb_picoruby_regexp_gem_init (D174)
   def __fpga_init_regexp
     __fpga_undef_method(__fpga_singleton(Regexp), __fpga_addr(:allocate)) # mrb_undef_class_method_id
+    slots = __fpga_obj(__fpga_ary_new_capa(16)) # rx_slots (PICORB_REGEXP_CACHE_SIZE の 8 つに Regexp と bytes)
+    __fpga_ary_set(slots, 15, nil)
+    __fpga_gc_register(slots)
+    __fpga_st32(1151 * 4, __fpga_addr(slots)) # L:IMG_rx_slots L:WORD
+    __fpga_st32(1152 * 4, 0) # L:IMG_rx_next L:WORD
     __fpga_gv_define_virtual(__fpga_addr(:$~), 1, 1) # backref_gv_get、backref_gv_set
     __fpga_undef_method(__fpga_singleton(MatchData), __fpga_addr(:new))
     s = __fpga_image(9) # L:IMG_string_class
@@ -3392,36 +3716,32 @@ end
 # Regexp (picoruby-regexp の src/mruby/regexp.c)。物は class Regexp (CDATA) の data object で、data は picorb_regexp の番地
 # (regexp_type は DATA_TYPE_REGEXP、D108)。型の文字列は iv の @source
 class Regexp
-  # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_compile
+  # 正規表現の literal の値。同じ型なら同じ凍った Regexp
+  # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_s_compile
   def self.compile(pattern, flags = nil, enc = nil)
-    if __fpga_regexp_p(pattern)
-      re = __fpga_get_regexp(pattern)
-      return __fpga_regexp_new(__fpga_iv_get(pattern, __fpga_addr(:@source)), __fpga_ld32(re + 8), __fpga_and(__fpga_regex_prog_flags(__fpga_ld32(re)), 8) > 0) # REGEX_BYTES
-    end
-    __fpga_ensure_string_type(pattern)
-    options = __fpga_regexp_options_from_arg(flags)
-    binary = __fpga_str_binary_p(pattern) # a binary pattern String makes a byte regexp with a fixed encoding
-    options = __fpga_or(options, 16) if binary # PICORB_RX_FIXEDENCODING
-    __fpga_regexp_new(pattern, options, binary)
+    __fpga_regexp_from_args(pattern, flags, true)
   end
 
-  # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_compile
+  # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_s_new
   def self.new(pattern, flags = nil, enc = nil)
-    if __fpga_regexp_p(pattern)
-      re = __fpga_get_regexp(pattern)
-      return __fpga_regexp_new(__fpga_iv_get(pattern, __fpga_addr(:@source)), __fpga_ld32(re + 8), __fpga_and(__fpga_regex_prog_flags(__fpga_ld32(re)), 8) > 0) # REGEX_BYTES
-    end
-    __fpga_ensure_string_type(pattern)
-    options = __fpga_regexp_options_from_arg(flags)
-    binary = __fpga_str_binary_p(pattern)
-    options = __fpga_or(options, 16) if binary
-    __fpga_regexp_new(pattern, options, binary)
+    __fpga_regexp_from_args(pattern, flags, false)
+  end
+
+  # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_s_cache_size
+  def self.__cache_size
+    8 # PICORB_REGEXP_CACHE_SIZE
+  end
+
+  # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_s_cache_max_bytes
+  def self.__cache_max_bytes
+    1024 # PICORB_REGEXP_CACHE_MAX_BYTES
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_s_last_match
   def self.last_match(arg = __fpga_undef)
     md = __fpga_last_match
-    return md if __fpga_tag(arg) == 6 || __fpga_tag(md) == 0 # L:TAG_UNDEF L:TAG_NIL argc == 0
+    return __fpga_match_data_expose(md) if __fpga_tag(arg) == 6 # L:TAG_UNDEF argc == 0
+    return md if __fpga_tag(md) == 0 # L:TAG_NIL
     m = __fpga_get_match_data(md)
     idx = __fpga_md_resolve(md, m, arg)
     return nil if idx == false
@@ -3448,6 +3768,7 @@ class Regexp
   # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_init_copy
   def initialize_copy(src)
     return self if __fpga_tag(src) == __fpga_tag(self) && __fpga_int(src) == __fpga_int(self) # mrb_obj_equal
+    __fpga_check_frozen(__fpga_addr(self)) # mrb_check_frozen_value (literal の分け合う Regexp は書き直せない)
     unless __fpga_tag(src) == 7 && __fpga_real(__fpga_addr(__fpga_class_of(src))) == __fpga_real(__fpga_addr(__fpga_class_of(self))) # L:TAG_OBJ mrb_obj_is_instance_of
       __fpga_raise(TypeError, "initialize_copy should take same class object")
     end
@@ -3463,7 +3784,7 @@ class Regexp
   def match(str, pos = 0)
     pos = __fpga_as_int(pos) # mrb_get_args "o|i"
     return nil if __fpga_tag(str) == 0 # L:TAG_NIL
-    __fpga_regexp_match_at(self, __fpga_regexp_target_str(str), pos)
+    __fpga_match_data_expose(__fpga_regexp_match_at(self, __fpga_regexp_target_str(str), pos, false))
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_match_p
@@ -3477,7 +3798,7 @@ class Regexp
   def ===(obj)
     obj = __fpga_sym_str(__fpga_int(obj)) if __fpga_tag(obj) == 4 # L:TAG_SYM
     return false unless __fpga_tag(obj) == 7 && __fpga_tt(__fpga_addr(obj)) == 18 # L:TAG_OBJ L:TT_STRING
-    __fpga_tag(__fpga_regexp_match_at(self, obj, 0)) == 0 ? false : true # L:TAG_NIL
+    __fpga_tag(__fpga_regexp_match_at(self, obj, 0, true)) == 0 ? false : true # L:TAG_NIL
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_match_op
@@ -3567,7 +3888,7 @@ class Regexp
     caps = __fpga_temp_alloc(128) # int32_t caps[PICORB_RX_MAX_NSAVE] (D84)
     r = __fpga_regexp_run_bytes(re, str, bpos, caps, false)
     return nil unless r
-    __fpga_match_data_new(self, str, caps, __fpga_ld32(__fpga_ld32(re) + 4), r == 2)
+    __fpga_match_data_expose(__fpga_match_data_new(self, str, caps, __fpga_ld32(__fpga_ld32(re) + 4), r == 2, false))
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_smatch
@@ -3592,7 +3913,12 @@ class Regexp
       __fpga_st32(caps + 4 * i, v + off) if v >= 0
       i += 1
     end
-    __fpga_match_data_new(self, str, caps, nsave, by)
+    __fpga_match_data_expose(__fpga_match_data_new(self, str, caps, nsave, by, false))
+  end
+
+  # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_footprint
+  def __footprint
+    __fpga_ld32(__fpga_get_regexp(self) + 12)
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c mrb_regexp_bytes_p
@@ -3619,7 +3945,7 @@ class MatchData
     __fpga_raise(TypeError, "uninitialized MatchData") if from == 0
     nsave = __fpga_ld32(from + 4)
     caps = __fpga_malloc_simple(4 * nsave)
-    md = __fpga_malloc_simple(12)
+    md = __fpga_malloc_simple(16)
     if caps == 0 || md == 0
       __fpga_free(caps)
       __fpga_free(md)
@@ -3629,6 +3955,7 @@ class MatchData
     __fpga_st32(md, caps)
     __fpga_st32(md + 4, nsave)
     __fpga_st32(md + 8, __fpga_ld32(from + 8))
+    __fpga_st32(md + 12, 1) # busy
     __fpga_match_data_free(__fpga_ld32(__fpga_addr(self) + 12)) # L:D_DATA DATA_PTR(copy)
     __fpga_data_init(self, md, 7) # L:DATA_TYPE_MATCH_DATA
     self
@@ -3671,7 +3998,7 @@ class MatchData
   # C: picoruby-regexp/src/mruby/regexp.c mrb_match_data_regexp
   def regexp
     __fpga_get_match_data(self)
-    __fpga_iv_get(self, __fpga_addr(:@regexp))
+    __fpga_md_regexp(self)
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c mrb_match_data_pre_match
@@ -3733,6 +4060,14 @@ class MatchData
   # C: picoruby-regexp/src/mruby/regexp.c mrb_match_data_bytes_p
   def __bytes?
     __fpga_ld32(__fpga_get_match_data(self) + 8) > 0
+  end
+
+  # String の型で合わせ、まだ Regexp を作っていないか
+  # C: picoruby-regexp/src/mruby/regexp.c mrb_match_data_literal_p
+  def __literal?
+    __fpga_get_match_data(self)
+    re = __fpga_iv_get(self, __fpga_addr(:@regexp))
+    __fpga_tag(re) == 7 && __fpga_tt(__fpga_addr(re)) == 18 # L:TAG_OBJ L:TT_STRING mrb_string_p
   end
 
   # C: picoruby-regexp/src/mruby/regexp.c mrb_match_data_byteoffset

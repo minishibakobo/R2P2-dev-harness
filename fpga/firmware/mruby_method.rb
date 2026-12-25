@@ -188,11 +188,11 @@ class Object
 
   # 見つかったクラスの番地。無いメソッドは、respond_to_missing? が真なら c (Proc は無し)、ほかは 0
   # C: mrbgems/mruby-method/src/method.c search_method_owner
-  def __fpga_search_method_owner(c, obj, name, unbound)
+  def __fpga_search_method_owner(c, obj, name, unbound, include_private)
     owner = __fpga_search_class(c, __fpga_addr(name))
     return owner if owner > 0
     return 0 if unbound || __fpga_search(__fpga_addr(__fpga_class_of(obj)), __fpga_addr(:respond_to_missing?)) == 0 # mrb_respond_to
-    __fpga_tag(__fpga_sendv(obj, :respond_to_missing?, [name, true], nil, true)) > 1 ? c : 0 # L:TAG_FALSE mrb_funcall_argv2、mrb_test
+    __fpga_tag(__fpga_sendv(obj, :respond_to_missing?, [name, include_private], nil, true)) > 1 ? c : 0 # L:TAG_FALSE mrb_funcall_argv2、mrb_test
   end
 
   # C: mrbgems/mruby-method/src/method.c singleton_method_error
@@ -208,10 +208,15 @@ class Object
 
   # C: mrbgems/mruby-method/src/method.c method_alloc
   def __fpga_method_alloc(c, obj, name, unbound, singleton)
-    owner = __fpga_search_method_owner(c, obj, name, unbound)
+    __fpga_method_alloc_with(c, obj, name, unbound, singleton, true)
+  end
+
+  # C: mrbgems/mruby-method/src/method.c method_alloc_with
+  def __fpga_method_alloc_with(c, obj, name, unbound, singleton, include_private)
+    owner = __fpga_search_method_owner(c, obj, name, unbound, include_private)
     if owner == 0
       return __fpga_singleton_method_error(name, obj) if singleton
-      return __fpga_name_error_plain("undefined method '%n' for class '%C'", [name, __fpga_obj(c)])
+      return __fpga_name_error(__fpga_addr(name), "undefined method '%n' for class '%C'", [name, __fpga_obj(c)])
     end
     e = __fpga_search(owner, __fpga_addr(name))
     proc = e > 0 ? __fpga_obj(__fpga_and(e, -4)) : nil # L:VIS_MASK (~3)
@@ -397,6 +402,17 @@ module Kernel
   # C: mrbgems/mruby-method/src/method.c mrb_kernel_singleton_method
   def singleton_method(name)
     __fpga_method_alloc(__fpga_addr(__fpga_class_of(self)), self, __fpga_mkval(4, __fpga_obj_to_sym(name)), false, true) # L:TAG_SYM mrb_get_args の n
+  end
+
+  # C: mrbgems/mruby-method/src/method.c mrb_kernel_public_method
+  def public_method(name)
+    id = __fpga_obj_to_sym(name) # mrb_get_args の n
+    c = __fpga_addr(__fpga_class_of(self))
+    vis = __fpga_and(__fpga_search(c, id), 3) # L:VIS_MASK (無いメソッドは 0)
+    if vis > 0 # L:VIS_PUBLIC
+      __fpga_name_error(id, "method '%n' for class '%C' is %s", [__fpga_mkval(4, id), __fpga_obj(c), vis == 1 ? "private" : "protected"]) # L:TAG_SYM L:VIS_PRIVATE
+    end
+    __fpga_method_alloc_with(c, self, __fpga_mkval(4, id), false, false, false) # L:TAG_SYM
   end
 end
 

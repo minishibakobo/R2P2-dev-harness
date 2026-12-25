@@ -11,6 +11,12 @@ module Machine
   def self.board_millis
     __fpga_machine_uptime_us / 1000
   end
+
+  # 板に USB の bootloader は無い (C の PICORB_PLATFORM_RP2 でない道)
+  # C: picoruby-machine/src/mruby/machine.c mrb_s__reboot_to_bootloader
+  def self._reboot_to_bootloader
+    __fpga_raise(NotImplementedError, "Machine.reboot(bootloader: true) is not supported on this platform")
+  end
 end
 
 class Object
@@ -24,7 +30,7 @@ end
 module Machine
   # 板の上で SIGINT を trap に捕まえる物は無い (r2p2 の shell が配る)。mrblib が respond_to? 無しで呼べるよう、メソッドはある
   # C: picoruby-machine/src/mruby/machine.c mrb_s__trap_sigint
-  def self.__trap_sigint(on, runner = nil)
+  def self.__trap_sigint(mode, runner = nil)
     false
   end
 

@@ -142,14 +142,6 @@ class String
 
   alias initialize_copy replace # string.c は initialize_copy と replace に同じ関数 mrb_str_replace を置く
 
-  # C: src/string.c mrb_str_init
-  def initialize(*args)
-    __fpga_check_argc(args, 0, 1) # MRB_ARGS_OPT(1)
-    str2 = __fpga_alen(args) == 0 ? __fpga_str_new(0, 0) : __fpga_ensure_string_type(__fpga_aref(args, 0)) # mrb_get_args の |S
-    __fpga_str_replace(self, str2)
-    self
-  end
-
   # << / concat (mruby-string-ext の str_concat_m): Integer は符号位置の文字 (UTF-8)
   # C: mrbgems/mruby-string-ext/src/string.c str_concat_m
   def <<(obj)
@@ -453,23 +445,14 @@ end
   # C: src/string.c mrb_str_byteindex_m
   def byteindex(*args)
     __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
-    sub = __fpga_ensure_string_type(__fpga_aref(args, 0)) # mrb_get_args の S|i
-    len = __fpga_ld32(__fpga_addr(self) + 8) # L:S_LEN
-    if __fpga_alen(args) == 1
-      pos = 0
-    else
-      pos = __fpga_as_int(__fpga_aref(args, 1))
-      if pos < 0
-        pos += len
-        return nil if pos < 0
-      end
-    end
-    return nil if pos > len
-    __fpga_str_check_byte_pos(self, pos)
-    return nil unless __fpga_str_valid_encoding_p(sub) # str_index_str を見よ
-    pos = __fpga_str_index_str(self, sub, pos)
-    return nil if pos == -1
-    pos
+    __fpga_str_byteindex(self, args, true)
+  end
+
+  # split と each_line の mrblib が呼ぶ: 位置が文字の途中でもよい (IndexError にしない)
+  # C: src/string.c mrb_str_byteindex_unchecked_m
+  def __byteindex_unchecked(*args)
+    __fpga_check_argc(args, 1, 2) # MRB_ARGS_ARG(1,1)
+    __fpga_str_byteindex(self, args, false)
   end
 
   # C: src/string.c mrb_str_byterindex_m
@@ -1253,6 +1236,42 @@ class Object
       __fpga_st8(__fpga_ld32(s + 16) + len, 0) # L:S_PTR
     end
     str
+  end
+
+  # C: src/string.c str_byteindex
+  def __fpga_str_byteindex(str, args, check_pos)
+    sub = __fpga_ensure_string_type(__fpga_aref(args, 0)) # mrb_get_args の S|i
+    len = __fpga_ld32(__fpga_addr(str) + 8) # L:S_LEN
+    if __fpga_alen(args) == 1
+      pos = 0
+    else
+      pos = __fpga_as_int(__fpga_aref(args, 1))
+      if pos < 0
+        pos += len
+        return nil if pos < 0
+      end
+    end
+    return nil if pos > len
+    __fpga_str_check_byte_pos(str, pos) if check_pos
+    return nil unless __fpga_str_valid_encoding_p(sub) # str_index_str を見よ
+    pos = __fpga_str_index_str(str, sub, pos)
+    return nil if pos == -1
+    pos
+  end
+
+  # initialize の中身。orig と capacity は無ければ undef
+  # C: src/string.c mrb_str_initialize
+  def __fpga_str_initialize(str, orig, capacity)
+    orig = __fpga_str_new(0, 0) if __fpga_tag(orig) == 6 # L:TAG_UNDEF
+    __fpga_str_replace(str, orig)
+    unless __fpga_tag(capacity) == 6 # L:TAG_UNDEF
+      s = __fpga_addr(str)
+      capa = __fpga_as_int(capacity)
+      if capa > __fpga_ld32(s + 8) # L:S_LEN
+        __fpga_str_modify(s)
+        __fpga_str_resize_capa(s, capa) if capa > __fpga_ld32(s + 12) # L:S_CAPA
+      end
+    end
   end
 
   # C: src/string.c mrb_str_new_capa
@@ -2430,8 +2449,14 @@ class String
     self_len = __fpga_ld32(s + 8) # L:S_LEN
     insert_len = __fpga_ld32(__fpga_addr(str_to_insert) + 8) # L:S_LEN
     __fpga_check_frozen(s)
-    idx = self_len + idx + 1 if idx < 0
-    __fpga_raisef(IndexError, "index %S out of string", [idx]) if idx < 0 || idx > self_len
+    if idx == -1
+      idx = self_len
+    else
+      char_len = __fpga_str_char_len(self)
+      idx = char_len + idx + 1 if idx < 0
+      __fpga_raisef(IndexError, "index %S out of string", [idx]) if idx < 0 || idx > char_len
+      idx = __fpga_str_char_to_byte(self, 0, idx)
+    end
     if idx == self_len
       __fpga_str_cat(self, __fpga_ld32(__fpga_addr(str_to_insert) + 16), insert_len) # L:S_PTR
       __fpga_str_mark_spliced_binary(self, str_to_insert)
@@ -2444,6 +2469,22 @@ class String
     __fpga_move(p + idx, __fpga_ld32(__fpga_addr(str_to_insert) + 16), insert_len) # L:S_PTR
     __fpga_str_mark_spliced_binary(self, str_to_insert)
     self
+  end
+
+  # バイトの和の下 bits ビット (0 以下と 64 以上は全部)
+  # C: mrbgems/mruby-string-ext/src/string.c str_sum
+  def sum(*args)
+    __fpga_check_argc(args, 0, 1) # MRB_ARGS_OPT(1)
+    bits = __fpga_alen(args) > 0 ? __fpga_as_int(__fpga_aref(args, 0)) : 16
+    p = __fpga_ld32(__fpga_addr(self) + 16) # L:S_PTR
+    en = p + __fpga_ld32(__fpga_addr(self) + 8) # L:S_LEN
+    sum = 0
+    while p < en
+      sum += __fpga_ld8(p)
+      p += 1
+    end
+    sum = __fpga_and(sum, __fpga_shl(1, bits) - 1) if 0 < bits && bits < 63 # 63 は和 (mrb_int に入る) が変わらない
+    sum
   end
 
   # C: mrbgems/mruby-string-ext/src/string.c str_prepend

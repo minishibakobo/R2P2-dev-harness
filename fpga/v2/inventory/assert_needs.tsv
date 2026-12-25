@@ -57,6 +57,7 @@
 []	sing Fiber	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-fiber/src/fiber.c:fiber_s_aref
 []	pub Hash	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/hash.c:mrb_hash_aget
 []	sing Hash	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-hash-ext/src/hash_ext.c:hash_s_create
+[]	pub Integer	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-numeric-ext/src/numeric_ext.c:int_aref
 []	sing JSON	mrblib:vendor/picoruby/mrbgems/picoruby-json/mrblib/json.rb
 []	pub JSON::State	mrblib:vendor/picoruby/mrbgems/picoruby-json/mrblib/json.rb
 []	pub MatchData	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_match_data_aref mrblib:vendor/picoruby/mrbgems/picoruby-regexp/mrblib/regexp.rb
@@ -79,7 +80,6 @@ concat	pub String	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mru
 const_defined?	pub Module	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_mod_const_defined
 dup	pub ENVClass	mrblib:vendor/picoruby/mrbgems/picoruby-env/mrblib/env.rb
 dup	pub Kernel	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_obj_dup
-dup	pub Module	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_mod_dup
 each	pub Array	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrblib/array.rb
 each	pub ENVClass	mrblib:vendor/picoruby/mrbgems/picoruby-env/mrblib/env.rb
 each	pub Enumerator	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator/mrblib/enumerator.rb
@@ -151,7 +151,7 @@ new	pub Class	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:-
 new	sing Class	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/class.c:mrb_class_new_class
 new	sing ENVClass	c:vendor/picoruby/mrbgems/picoruby-env/src/mruby/env.c:mrb_env_s_new
 new	sing Proc	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/proc.c:mrb_proc_s_new
-new	sing Regexp	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_compile
+new	sing Regexp	c:vendor/picoruby/mrbgems/picoruby-regexp/src/mruby/regexp.c:mrb_regexp_s_new
 new	sing Task	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_task_s_new
 new	sing Time	c:vendor/picoruby/mrbgems/picoruby-time/src/mruby/time.c:mrb_s_new
 new	sing VRAM	c:vendor/picoruby/mrbgems/picoruby-vram/src/mruby/vram.c:mrb_vram_s_new
@@ -159,7 +159,7 @@ nil?	pub Kernel	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:
 nil?	pub NilClass	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/object.c:mrb_true
 now	sing Time	c:vendor/picoruby/mrbgems/picoruby-time/src/mruby/time.c:mrb_s_now
 pass	sing Task	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/src/task.c:mrb_task_s_pass
-pop	pub Array	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_pop
+pop	pub Array	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/array.c:mrb_ary_pop_m
 pop	pub Task::Queue	mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/mrblib/queue.rb
 print	pub IO	c:vendor/picoruby/mrbgems/picoruby-machine/src/mruby/machine.c:mrb_io_print c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/src/io.c:io_print mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/io.rb
 print	priv Kernel	c:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/src/kernel.c:mrb_print_m mrblib:vendor/picoruby/mrbgems/picoruby-machine/mrblib/kernel.rb mrblib:vendor/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-io/mrblib/kernel.rb
