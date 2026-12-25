@@ -636,6 +636,37 @@ clone 先に依存してややこしいので配下に移した（2026-10-17）�
   `rake esp32:run`もDualKey実機で`.rb`→`.mrb`→転送→実行まで通した（出力`hello from mrb 3`）。
   板に戻らない`/home/app.mrb`が残っている場合の復旧は[faq.md](faq.md)
 
+### Linux の QEMU で Ruby を走らせる (`tools/esp32/qemu_vm`、2026-12-25)
+
+Claude Code Web のような Linux x86_64 で、板も Apple Container も無しに ESP32-S3 の PicoRuby を動かす。
+`rake esp32:qemu:setup` が `vendor/esp32-qemu/` に一式を作り、`tools/esp32/qemu_vm SCRIPT [ARGS]` が
+`picoruby` command と同じ形で script を1つ走らせる。Mac の `esp32:build` / `esp32:qemu_check` (Apple Container、
+`bash0C7/R2P2-ESP32`) とは別の firmware で、互いに触らない。
+
+- **版:** `tools/esp32/qemu_pins.rb` (ESP-IDF v5.5.4、esp_littlefs v1.20.0、`picoruby/R2P2-ESP32`)。PicoRuby は
+  `picoruby.lock` の commit。どれかが変わると、次の `esp32:qemu:setup` が作り直す。
+  `bash0C7/R2P2-ESP32` の branch は PicoRuby 4.1.0 の directory の形 (`vendor/prism`) に追いついておらず、configure で落ちる
+- **取る先:** GitHub、PyPI、Ubuntu の apt だけ。`espressif.com` は要らない。registry の component は `littlefs` だけなので、
+  GitHub の source を `EXTRA_COMPONENT_DIRS` で渡す。pip の constraints が無いと esptool 5 系が入り、`efuse-burn` が落ちるので版を固定する
+- **IDF の submodule:** 使う物だけを取り、`IDF_SKIP_CHECK_SUBMODULES=1` で IDF 自身の取得を止める。止めないと、
+  使わない bt と openthread を履歴ごと取りに行く
+- **約束:** `RUBYLIB` の directory と `PICO_PICOTEST` を板の同じ絶対 path に写す。`PICO_*` と `RUBY` は板の `ENV` に入る。
+  stdout は script の出力だけ (boot log は出さない)。終了コードは `exit` の値、例外は1 (内容は stderr)、panic は1、
+  時間切れは124 (`QEMU_VM_TIMEOUT` 秒、既定120)。`PICO_PICORUBY_REVISION` が firmware の commit と違えば、起動せずに1
+- **`.rb` は bytecode にして `.rb` の名前のまま置く。** 板の `load` と `require` は中身の先頭で見分ける。起動用の `app.rb` を
+  source のまま置くと、板の compiler が heap を食い、次の file を開く所で `No more memory available` になった
+- **firmware は PSRAM 付き** (`sdkconfigs/spiram`)。既定の heap (172 KB) では picorake を読み込み切れない。DualKey は PSRAM 無しなので、
+  ここで通っても DualKey の heap に収まるとは限らない
+- **QEMU の stdin は開けたままにする。** `/dev/null` を渡すと EOF で chardev が閉じ、UART の出力も出ない
+- **同時に走らせる QEMU は host のコア数の半分まで** (`qemu_vm` が順番を待つ)。1台が2コアを使い、4コアで4台を重ねると
+  1本 11 秒が 75 秒になった。`-accel tcg,thread=single` はもっと遅い
+- **板で動かない書き方:** `File.join`、`File.delete`、`Dir[]` が無い。`Dir.glob` は今いる directory しか見ない。
+  `Kernel#exit` は何もしないので、`qemu_vm` が例外に置き換える。`$stderr` は `$stdout` と同じ UART に出る
+- **QEMU で分からないこと:** BLE、Wi-Fi、USB、GPIO などの周辺、実機の速さ、DualKey の heap。「実機で動いた」とは書かない
+- **所要 (4コア、2026-12-25):** 何も無い所から setup が 4 分、disk 約 3.2 GB。1 script は約 11 秒、`rake esp32:qemu:check` (4本) は 22 秒。
+  picotest (picoruby-picotest-parallel) は host の PicoRuby が束ね、class ごとに `RUBY=tools/esp32/qemu_vm` で起こす形で合否が出る。
+  picorake の `test/core` は 145 件成功、例外4件 (後片付けの `File.delete`)、44 秒
+
 ## 10. FPGA × mruby ネイティブ CPU
 
 **mruby 4.1 相当までの不足と範囲外:** 命令・test の範囲・名前のカバー率の測り方 (`rake fpga:v2:coverage`) と、今の数、足りない mruby の gem、範囲外の扱い、板の上のコンパイル (D30、当面しない) は [docs/superpowers/plans/2026-12-19-fpga-v2-mruby41-coverage.md](superpowers/plans/2026-12-19-fpga-v2-mruby41-coverage.md) (issue #30)。
