@@ -12,7 +12,7 @@ module FpgaV2
     RTL = %w[rite_v2_int rite_v2_window rite_v2_fetch rite_v2_core].map { |n| "fpga/rtl/#{n}.sv" }.freeze
     TB = "fpga/tb/rite_v2_core_tb.sv"
     HEAP = 5 * 1024 * 1024 # 板の 8 MB に収まる pool
-    POOL_PHYS = 2 << 20
+    POOL_PHYS = 3 << 20 # rite_v2_core_tb.sv の phys と同じ
     PHYS_SIZE = 8 << 20
     class Error < StandardError; end
 
@@ -45,7 +45,7 @@ module FpgaV2
       out
     end
 
-    # 参照の記憶 → 板の 8 MB (像は 0 から、pool は 2 MB から)
+    # 参照の記憶 → 板の 8 MB (像は 0 から、pool は 3 MB から)
     def phys_image(mem)
       low = mem.get_string(0, POOL_PHYS)
       raise Error, "the image does not fit below the pool" unless mem.get_string(POOL_PHYS, Image::POOL_BASE - POOL_PHYS).count("\0") == Image::POOL_BASE - POOL_PHYS

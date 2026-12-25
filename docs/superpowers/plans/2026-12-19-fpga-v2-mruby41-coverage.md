@@ -482,6 +482,11 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
    - `# C:` の注釈から、版の間で中身の変わった C の関数だけを挙げる。`222e523` → `da13f57` (picoruby 113 commit、mruby 142 commit、337 file) は、注釈 123 個、関数 102 個に絞れた。まだ上げていない
    - 今の版で検査 13 種を全部回し (約 20 分、4 core)、数を `fpga/v2/results.tsv` に置いた。次の更新がこれと比べる。まっさらな `build/` で `fpga:rite:check` が落ちる抜けも直した
    - 上げる前に直す patch: `machine-usb-boot.patch` と `posix-board-gpio.patch` (`da13f57` に当たらない)
+61. 上流 `222e523` → `09dbb9d` (mruby `375c30b` → `f55abed`) に追随 (2026-12-25、cloud)。直した物と残した物は [レポート](../../picoruby-updates/) の「対応」、数は同じレポートの表
+   - 参照の土台で変わった物: GC の gray stack が 1,024 → 256 と、積み直しの途中の page (`gc_gray_rescan`)。像の欄は後ろに足し、今の番号は動かしていない。`rx_slots` と `rx_next` (正規表現の literal の置き場) も後ろに足した
+   - 像 (firmware と mrblib) が 2,126,696 バイトになり、突き合わせの記憶の割り付けの「像 2 MB」を超えた。板の 8 MB を、像 3 MB と pool 5 MB に分け直した (`core_sim.rb`、`rite_v2_core_tb.sv`、`cost.rb`)
+   - 起動の後の used が 610,480 → 627,576 バイトに増えたので、小さいヒープの pool も同じ比で 2,275 → 2,335 KB に
+   - `Float#floor` / `ceil` / `round` の負の桁で、整数に直してから丸める道 (`int_rounding_unit`) が前の版から写されていなかった。検査は通っていたが、差を読んで見つけて直した
 7. (済、2026-12-21) 段 3 で写した gem の大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。写す前に見積もった表:
 
    | gem | C | mrblib | test | host で OK | メモ |

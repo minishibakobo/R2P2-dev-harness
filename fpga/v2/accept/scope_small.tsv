@@ -1,6 +1,9 @@
 # 小さいヒープ (rake fpga:v2:accept[,0,small]、Image::SMALL_HEAP) で host と違ってよい範囲内の assert。file<TAB>assert の key<TAB>その時の ref の結果
 # 生きている物が pool に収まらず NoMemoryError になる所。
+# range は、前の assert の 10 万個の配列 (1.6 MB) が回収される前に GC.disable して 1 MB 作る (単独なら収まる)。String#sum は 8.5 MB の文字列
 # ここに無い範囲内の assert はどれも host と同じでなければならない。ここにあって host と同じになった行は rake が知らせるので外す
 # (決め方は docs/fpga-v2-accept-method.md)
 array	Array grown from an odd capacity stops at the length limit	Crash
 string-ext-string	String character patterns handle long offsets and receiver aliases	Crash
+range	Range#to_a keeps the Integer objects it makes across minor GCs	Crash
+string-ext-string	String#sum	Crash

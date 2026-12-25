@@ -19,9 +19,9 @@ module rite_v2_core_tb;
   logic [11:0] err_code;
   rite_v2_core #(.UCODE(UCODE), .BOP_ADDR(BOP_ADDR)) dut (.*);
 
-  // 参照の番地 (pool は 8 MB から) → 板の番地 (2 MB から)
+  // 参照の番地 (pool は 8 MB から) → 板の番地 (3 MB から)
   function automatic logic [31:0] phys(input logic [31:0] a);
-    phys = a >= 32'h80_0000 ? a - 32'h60_0000 : a;
+    phys = a >= 32'h80_0000 ? a - 32'h50_0000 : a;
   endfunction
   logic [63:0] mem [0:(1 << 20) - 1];
   logic stall;
@@ -88,7 +88,7 @@ module rite_v2_core_tb;
     forever begin
       @(negedge clk);
       cycles++; idle++;
-      if (error) begin $display("ERROR at insn %0d: op %0d u %0d pc %h", n, err_code, dut.upc, dut.pc0); $finish; end
+      if (error) begin $display("\nERROR at insn %0d: op %0d u %0d pc %h", n, err_code, dut.upc, dut.pc0); $finish; end
       if (n >= dbg && dut.commit) $display("U %0d cycle %0d insn %0d rel %h we %b val %b x %h.%h y %h.%h res %h addr %h m %h", dut.upc, cycles, n, dut.w_rel, dut.w_we, dut.w_op, dut.xt, dut.xp, dut.yt, dut.yp, dut.result, dut.agu, dut.mem_l);
       if (con_valid) $write("%c", con_data);
       if (idle > 200000) begin $display("STUCK at insn %0d u %0d pc %h", n, dut.upc, dut.pc0); $finish; end
@@ -104,12 +104,12 @@ module rite_v2_core_tb;
           while (!dut.window.idle) @(negedge clk);
           overlay();
           $writememh(out_file, mem);
-          $display("SAME %0d insns %0d cycles", n, cycles);
+          $display("\nSAME %0d insns %0d cycles", n, cycles);
           for (int i = 0; i < 128; i++) if (op_count[i] > 0) $display("op %0d %0d %0d", i, op_count[i], op_cycles[i]);
           $finish;
         end
         if (trace_pc != want_pc || trace_ci != want_ci) begin
-          $display("DIFF at insn %0d: pc %h ci %h, reference pc %h ci %h (the insn before: op %0d pc %h)", n, trace_pc, trace_ci, want_pc, want_ci, dut.op_q, dut.pc0);
+          $display("\nDIFF at insn %0d: pc %h ci %h, reference pc %h ci %h (the insn before: op %0d pc %h)", n, trace_pc, trace_ci, want_pc, want_ci, dut.op_q, dut.pc0);
           $finish;
         end
         n++;

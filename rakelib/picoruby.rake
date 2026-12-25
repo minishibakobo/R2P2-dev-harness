@@ -6,6 +6,12 @@ namespace :picoruby do
     PicorubyUpdate.diff(args[:ref] || "HEAD")
   end
 
+  desc "Print C functions (macros, structs) of the locked version, or of ref (rake \"picoruby:c[src/kernel.c,recursive_p+same_method_p]\", rake \"picoruby:c[picoruby-gpio/src/mruby/gpio.c,pin_num,<sha>]\")"
+  task :c, [:path, :names, :ref] do |_, args|
+    require_relative "../tools/picoruby/upstream"
+    PicorubyUpstream.bodies(args[:path], args[:names].to_s.split(/[ +]/), args[:ref] || PicorubyUpstream.locked).each { |n, body| puts "/* #{args[:path]} #{n} */", body || "(not found)" }
+  end
+
   desc "Move picoruby.lock and vendor/ to upstream (rake picoruby:update[ref]), run every check and write docs/picoruby-updates/<date>-<sha>.md"
   task :update, [:ref] do |_, args|
     require_relative "../tools/picoruby/update"
