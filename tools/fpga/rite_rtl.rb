@@ -76,6 +76,7 @@ module FpgaRite
     srcs = (RTL + [TB]).map { |f| File.join(ROOT, f) }
     unless File.file?(out) && srcs.all? { |s| File.mtime(s) <= File.mtime(out) }
       FileUtils.rm_rf dir
+      FileUtils.mkdir_p BUILD # まっさらな build/ でも (verilator は親の directory を作らない)
       o, st = Open3.capture2e("verilator", "--binary", "--timing", "-Wall", "-j", "0", "--Mdir", dir,
                               "--top-module", "rite_core_tb", "-o", "rite_core_tb", *srcs)
       raise "verilator failed:\n#{o}" unless st.success?
