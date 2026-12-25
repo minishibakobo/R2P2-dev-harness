@@ -96,7 +96,19 @@
 
 ### まだ無い手順
 
-出会うと `error` で止まる (黙って違う答えは出さない)。
+出会うと `error` で止まる (黙って違う答えは出さない)。`programs/` では `basics`、`errno`、`globals_splat` がここで止まる。
+設計は決めてあり、まだ書いていない (2026-12-25)。
 
-- primitive: `__fpga_run`、`__fpga_exec_irep`、`__fpga_vm_exec`、`__fpga_ctx_switch`、`__fpga_ctx_move`。task の切り替えと時刻の割り込み
-- context の一番下のフレームの戻り、STOP、装置の番地 (MMIO)、後ろに必須の引数がある ENTER、64 bit に収まらない数の LOADL
+| 手順 | 参照の method | 作り方 |
+|---|---|---|
+| context の一番下の戻り (`ret_base`)、Fiber の終わり | `ret_base`、`fiber_end`、`vm_exec_leave`、`continue_ctx` | root なら halt。ほかは戻る先の context を `load_ctx` し、待っている SEND の `a` へ値を置く。`a` を知るため、命令を取り出すだけで始めない unit (`take`) を足す |
+| `__fpga_vm_exec`、`__fpga_ctx_switch`、`__fpga_ctx_move` | 同じ名前 | `load_ctx` が窓を書き戻す。`ctx_move` は context の欄を書いてから `load_ctx` |
+| `__fpga_run`、STOP | `run_irep`、`stop` | フレームは `push` で。`cont` は CONT_RUN |
+| `__fpga_exec_irep` | `exec_irep` | helper のフレームを降ろして今のフレームを置き換える |
+| task の切り替え (`task_maybe`) | `task_check`、`across_c_boundary?`、`stopped_inner_return` | 印が立った時だけ通るので、遅くてよい。`INLINE_DEFS` の名前は `Image::HW_SYMS` に足して番号で比べる |
+| 時刻の割り込み | `clock` | 入力 `irq` と、受けた印の出力。次の命令の入口を選ぶ所で、Ruby のフレームなら割り込みの手順へ。tb は参照と同じ命令の数で起こす。参照の列 (`CoreSim::Trace`) は、割り込みの後の命令を記す形に |
+| 装置の番地 (MMIO) | `mmio_ld32`、`mmio_st32` | コアは番地をそのまま出し、記憶の側で分ける。primitive の番地の検査は要らなくなる。tb に `board.rb` と同じ装置 |
+| 後ろに必須のある ENTER (`enter_post`) | `enter_args` | 並べ直しの写しを 1 つ足す |
+| 64 bit に収まらない数の LOADL (`loadl_big`) | `loadl` | 桁あふれの罠 |
+
+**マイクロ命令の記憶が足りない**: 今 1,940 / 2,048 語で、上を全部書くと約 330 語要る見込み。3,072 語に広げる (BSRAM 8 → 12、番地 12 bit。1 語 72 bit の空きは 1 bit で、ちょうど入る)。

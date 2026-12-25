@@ -1,0 +1,6 @@
+# この repo が写し、比べている上流の版。rake picoruby:update が書く (手で変えない)。使うのは 1 行目の picoruby だけで、ほかはその commit が指す submodule の控え
+picoruby 222e52334b204b4d34e945aed5e60dc4e9d6ec78 2026-12-16
+mrbgems/picoruby-mruby/lib/mruby 375c30b821d817833bcf0f9f84fe7d4c8834f9e4
+mrbgems/mruby-compiler b7be59941bd9ce9b1bbedf50a299a7283f078e94
+mrbgems/mruby-bin-mrbc d1578315f8a51d5e132b034f9d4e875ed575b50c
+mrbgems/picoruby-machine/lib/estalloc dd3988acb10ae5e14f1cbf3991753f12c4dcf9d2

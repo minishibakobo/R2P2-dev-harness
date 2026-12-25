@@ -1163,7 +1163,7 @@ namespace :test do
     # 変換器を走らせるテスト (rom_test、gen_pkg_test) の VM。vendor/picoruby が無ければ (CI の fpga job) そのテストは skip する
     %w[fpga:picoruby fpga:v2:accept_picoruby].each { |t| Rake::Task[t].invoke } if vendor_ready?
     # テストのファイルごとに ruby を並べて回す (FPGA_JOBS)。出力はファイルの名前の順にまとめて出す
-    tests = Dir[File.join(HARNESS_ROOT, "tools", "fpga", "**", "*_test.rb")].sort # v2/ も
+    tests = Dir[File.join(HARNESS_ROOT, "tools", "{fpga,picoruby}", "**", "*_test.rb")].sort # v2/ も
     runs = FpgaParallel.threads(tests, timing: "test") do |test_file|
       out, st = Open3.capture2e(RbConfig.ruby, *FpgaParallel.yjit_opts, test_file)
       [test_file, out, st.success?]

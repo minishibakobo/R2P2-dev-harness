@@ -478,6 +478,9 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
      10 万個の配列 (`range`) と、2,000 個のクラスを同時に生かす `basicobject` が NoMemoryError になる (要る量が 2.15 → 2.29 MB に増えた)
    - 突き合わせが見つけた間違い 2 つ: 小さい番地への書きで番地を 2 回足していた (freelist の先頭)、飛ぶ命令の差を `b` にも出して JMPUW の罠に渡していた。どちらも直した
    - 全数: accept 1,876 / 1,876 と 5 / 5、小さいヒープ 1,874 / 1,876 (違う 2 件は前からの `scope_small.tsv`)、gem_accept 656 / 656、fuzz 100、check 24 本、stress[inc]、stress[minor]、pins、`*_test.rb` が合格
+60. 上流に追随する仕組み (2026-12-25、cloud): 版は `picoruby.lock`、`rake picoruby:diff` / `update` / `check`、手順は skill `r2p2-v2` (回路の続きの回し方も)
+   - `# C:` の注釈から、版の間で中身の変わった C の関数だけを挙げる。`222e523` → `da13f57` (picoruby 113 commit、mruby 142 commit、337 file) は、注釈 123 個、関数 102 個に絞れた。まだ上げていない
+   - 今の版での検査の数を `fpga/v2/results.tsv` に置いた。次の更新がこれと比べる
 7. (済、2026-12-21) 段 3 で写した gem の大きさ (C、mrblib、test の行と、段 2 の測定の host で OK の数)。写す前に見積もった表:
 
    | gem | C | mrblib | test | host で OK | メモ |

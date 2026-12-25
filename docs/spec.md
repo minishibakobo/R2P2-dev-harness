@@ -178,7 +178,7 @@ upstream の build_config を `load` して、そこへ `conf.gem gemdir:` を�
 `<target>` は v1 では `rp2040` だけ。**darwin 版の USB 機器は対象外**にした。
 Mac は USB 機器になる側ではなく、**相手役と開発機**として使う。
 
-環境変数は `PICORUBY_REPO` / `PICORUBY_REF` (取得元と ref) と `SKIP_BUILD`
+版は `picoruby.lock` (上げるのは `rake picoruby:update`)。環境変数は `PICORUBY_REPO` / `PICORUBY_REF` (取得元と ref、lock より優先) と `SKIP_BUILD`
 (`test:host` で再 build を飛ばす)。**ただし `SKIP_BUILD` は無条件の skip ではない。**
 `vendor/picoruby/build/picoruby-test/` は upstream 自身の rake タスク (`vendor/picoruby` の中で
 直接叩く `rake test:gems:picoruby[...]` など) とも共有される場所で、そちらは自分専用の
