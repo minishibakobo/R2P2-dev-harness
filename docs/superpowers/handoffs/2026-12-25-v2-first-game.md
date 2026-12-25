@@ -80,3 +80,4 @@ user の指示 (2026-12-25): 実機が要ることは、後でまとめてする
 - コアを速くする: 急がない (`rhythm.rb` は時間の 7%)。待ちの内訳と、Gowin の数を先に見る理由は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md) の「束ねた回路」
 - 絵を描く回路 (順番 7): [設計案](../specs/2026-12-25-fpga-v2-graphics.md)。user がどの形にするかを決めてから
 - 環境「R2P2-dev-harness」の setup script に Spinel の行がまだ無い (user に頼んである)。`vendor/spinel` が無いと参照が 25〜35 倍遅い
+- 研究として出すなら: [先行研究](../../research/fpga-prior-art.md) に、新しいと言えない物、新しくできそうな所、要る比較をまとめた
