@@ -112,7 +112,7 @@
 | 検査 | 中身 |
 |---|---|
 | `core_test` | 負荷 2 つ × 待ちの有無、`fpga/v2/programs` の 24 本を起動の直後から 100,000 命令 (短い物は終わりまで)、時刻の割り込みで task が切り替わる program。命令ごとの {pc, ci} と終わりの記憶の全部 |
-| `rake fpga:v2:core_accept` | mruby の test (accept の file 86 本)、板の gem の test (59 クラス)、`programs` を、回路だけで起動の直後から終わりまで走らせ、出力が参照と同じか |
+| `rake fpga:v2:core_accept` | mruby の test (accept の file 86 本)、板の gem の test (59 クラス)、`programs` を、回路だけで起動の直後から終わりまで走らせ、出力が参照と同じか。2026-12-25、169 本が全部同じ (14.7 億命令、5.52 cycle / 命令、記憶の待ち無し)。`RegexpBackrefTest` の 1 件 (D116) は除く |
 | `rake fpga:v2:sys` | 束ねた回路で `fpga/rite/` の app を走らせ、ピン・画面・音の行が host と同じか |
 
 ### 束ねた回路 (`rite_v2_sys.sv`)
