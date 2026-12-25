@@ -60,8 +60,8 @@ module FpgaV2
         @on = false
       end
 
-      # 参照の pool は 8 MB から。板では像 (約 1.6 MB) の後ろ、2 MB から
-      def phys(a) = a >= Image::POOL_BASE ? a - Image::POOL_BASE + (2 << 20) : a
+      # 参照の pool は 8 MB から。板では像 (約 2.1 MB) の後ろ、3 MB から
+      def phys(a) = a >= Image::POOL_BASE ? a - Image::POOL_BASE + (3 << 20) : a
       def iv(n) = @ref.instance_variable_get(n)
 
       def note(a, size, write)

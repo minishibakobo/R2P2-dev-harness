@@ -353,6 +353,24 @@ end
     __fpga_unwind(ci, x)
   end
 
+  # 値を 2 つ以上に分けて受ける lambda か (Symbol#to_proc と Method#to_proc の物は除く)
+  # C: src/proc.c mrb_proc_takes_values_p
+  def __fpga_proc_takes_values_p(p)
+    f = __fpga_ld32(p + 12) # L:P_FLAGS
+    return false if __fpga_and(f, 256) == 0 || __fpga_and(f, 3) > 0 || p < __fpga_image(1085) # L:PROC_STRICT L:IMG_heap_start MRB_PROC_CFUNC_P MRB_PROC_ALIAS_P
+    irep = __fpga_ld32(p + 8) # L:P_BODY
+    return false if irep == 0
+    iseq = __fpga_ld32(irep + 8) # L:I_ISEQ
+    return false unless __fpga_ld8(iseq) == 57 # L:OP_ENTER
+    aspec = __fpga_shr(__fpga_u32(iseq + 1), 8) # PEEK_W
+    req = __fpga_and(__fpga_shr(aspec, 18), 31) + __fpga_and(__fpga_shr(aspec, 7), 31) # MRB_ASPEC_REQ MRB_ASPEC_POST
+    rest = __fpga_and(__fpga_shr(aspec, 12), 1) # MRB_ASPEC_REST
+    return false if req + __fpga_and(__fpga_shr(aspec, 13), 31) < 2 && (req == 1 && rest > 0) == false # MRB_ASPEC_OPT
+    e = __fpga_proc_env(p)
+    return true if e == 0 || (__fpga_ld32(e + 16) == __fpga_addr(:to_proc)) == false || __fpga_ld32(e + 8) == 0 # L:E_MID L:E_STACK
+    (__fpga_tag(__fpga_ldv(__fpga_ld32(e + 8))) == 4) == false # L:E_STACK L:TAG_SYM
+  end
+
   # ci の target class (env があれば env の見出しのクラス)
   # C: src/vm.c mrb_vm_ci_target_class
   def __fpga_ci_tclass(ci)

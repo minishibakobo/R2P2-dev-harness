@@ -1457,7 +1457,15 @@ class Object
     __fpga_f64_to_int(f)
   end
 
-  # floor と ceil (func は floor か ceil の helper の名前)。args は mrb_get_args の "|i"
+  # 小数点の下に、ndigits 桁より細かい桁が無いか
+  # C: src/numeric.c flo_no_digits_p
+  def __fpga_flo_no_digits_p(f, ndigits)
+    return true if __fpga_f64_cmp(f, __fpga_f64_floor(f)) == 0
+    e = __fpga_and(__fpga_shr(__fpga_and(f, 9223372036854775807), 52), 2047) - 1022 # frexp の指数。非正規化数は本当はもっと小さいが、下の比べの答えは同じ
+    ndigits >= 17 - (e > 0 ? e / 4 : 0 - (0 - e) / 3 - 1) # MRB_FLT_DIG + 2、C の / は 0 の方へ
+  end
+
+  # floor と ceil (func と int_func は ceil の真偽で選ぶ)。args は mrb_get_args の "|i"
   # C: src/numeric.c flo_rounding
   def __fpga_flo_rounding(num, args, ceil)
     f = __fpga_int(num)
@@ -1468,14 +1476,25 @@ class Object
     end
     if ndigits > 0
       return num if ndigits > fprec
-      d = __fpga_f64_pow(4621819117588971520, __fpga_f64_from_int(ndigits)) # pow(10, ndigits)
-      f = __fpga_f64_mul(f, d)
-      f = ceil ? __fpga_f64_ceil(f) : __fpga_f64_floor(f)
-      f = __fpga_f64_div(f, d)
       __fpga_check_num_exact(f)
-      return __fpga_float_value(f)
+      return num if __fpga_flo_no_digits_p(f, ndigits)
+      d = __fpga_f64_pow(4621819117588971520, __fpga_f64_from_int(ndigits)) # pow(10, ndigits)
+      t = __fpga_f64_mul(f, d)
+      t = ceil ? __fpga_f64_ceil(t) : __fpga_f64_floor(t)
+      if ceil == false # f * d が丸めで 1 つ下の整数に落ちた時は 1 つ上を取る
+        t1 = __fpga_f64_add(t, 4607182418800017408) # 1.0
+        t = t1 if __fpga_f64_cmp(__fpga_f64_div(t1, d), f) <= 0
+      end
+      return __fpga_float_value(__fpga_f64_div(t, d))
     end
     if ndigits < 0
+      t = ceil ? __fpga_f64_ceil(f) : __fpga_f64_floor(f)
+      __fpga_check_num_exact(t)
+      if __fpga_fixable_float(t)
+        i = __fpga_flo_rounding_int(t)
+        unit = __fpga_int_rounding_unit(ndigits)
+        return ceil ? __fpga_int_ceil_by(i, unit) : __fpga_int_floor_by(i, unit) unless unit == 0 # undef
+      end
       d = __fpga_f64_pow(4621819117588971520, __fpga_f64_from_int(0 - ndigits))
       f = __fpga_f64_div(f, d)
       f = ceil ? __fpga_f64_ceil(f) : __fpga_f64_floor(f)
@@ -1760,6 +1779,28 @@ class Float
     __fpga_flo_rounding(self, args, true)
   end
 
+  # Numeric#step の回数 (実数の割り算の誤差を見込む)。Float で数えられない物は nil
+  # C: src/numeric.c flo_step_count
+  def __step_count(limit, step)
+    beg = __fpga_int(self)
+    return nil unless __fpga_step_float_p(step)
+    unit = __fpga_as_float(step)
+    return nil if __fpga_f64_finite_p(beg) == false || __fpga_f64_finite_p(unit) == false || __fpga_f64_cmp(unit, 0) == 0
+    if __fpga_tag(limit) == 0 || (__fpga_tag(limit) == 5 && __fpga_f64_inf_p(__fpga_int(limit))) # L:TAG_NIL L:TAG_FLOAT
+      fin = __fpga_f64_cmp(unit, 0) > 0 ? 9218868437227405311 : -4503599627370497 # MRB_FLT_MAX か -MRB_FLT_MAX
+      return __fpga_f64_finite_p(__fpga_f64_sub(fin, beg)) ? __fpga_float_value(9218868437227405312) : nil # INFINITY
+    end
+    return nil unless __fpga_step_float_p(limit)
+    fin = __fpga_as_float(limit)
+    dist = __fpga_f64_sub(fin, beg)
+    abs = 9223372036854775807 # fabs は符号の bit を落とす
+    sum = __fpga_f64_add(__fpga_f64_add(__fpga_and(beg, abs), __fpga_and(fin, abs)), __fpga_and(dist, abs))
+    return nil unless __fpga_f64_finite_p(sum)
+    err = __fpga_f64_mul(__fpga_f64_div(sum, __fpga_and(unit, abs)), 4372995238176751616) # MRB_FLOAT_EPSILON (2.0 の -52 乗)
+    err = 4602678819172646912 if __fpga_f64_cmp(4602678819172646912, err) < 0 # 0.5
+    __fpga_float_value(__fpga_f64_add(__fpga_f64_div(dist, unit), err))
+  end
+
   # C: src/numeric.c flo_finite_p
   def finite?
     f = __fpga_int(self)
@@ -1786,10 +1827,16 @@ class Float
     number = __fpga_int(self)
     return self if 0 < ndigits && (__fpga_f64_inf_p(number) || __fpga_f64_nan_p(number))
     __fpga_check_num_exact(number)
+    if ndigits < 0 && __fpga_fixable_float(number)
+      n = __fpga_flo_to_i(self)
+      unit = __fpga_int_rounding_unit(ndigits)
+      return __fpga_int_round_by(n, unit) unless unit == 0 # undef
+    end
     f = 4607182418800017408 # 1.0
-    return 0 if ndigits < -17 # -DBL_DIG-2
+    return 0 if ndigits < -309 # -DBL_MAX_10_EXP-1
     i = ndigits >= 0 ? ndigits : 0 - ndigits
     return self if ndigits > 17 # DBL_DIG+2
+    return self if ndigits > 0 && __fpga_flo_no_digits_p(__fpga_int(self), ndigits)
     while i > 0 # while (--i >= 0)
       f = __fpga_f64_mul(f, 4621819117588971520) # 10.0
       i -= 1
@@ -1833,6 +1880,18 @@ class Float
 end
 
 class Object
+  # C の isfinite
+  # C: none (D50)
+  def __fpga_f64_finite_p(a)
+    __fpga_and(a, 9223372036854775807) < 9218868437227405312
+  end
+
+  # C: src/numeric.c step_float_p
+  def __fpga_step_float_p(val)
+    return true if __fpga_tag(val) == 5 || __fpga_tag(val) == 3 # L:TAG_FLOAT L:TAG_INT
+    __fpga_kind_of(val, Numeric) && __fpga_search(__fpga_addr(__fpga_class_of(val)), __fpga_addr(:to_f)) > 0 # mrb_respond_to
+  end
+
   # C: src/numeric.c flo_to_i
   def __fpga_flo_to_i(num)
     f = __fpga_int(num)

@@ -20,19 +20,25 @@ pub	Array	__combination	mruby-array-ext	y
 pub	Array	__combination_init	mruby-array-ext	y
 pub	Array	__combination_next	mruby-array-ext	y
 pub	Array	__count	mruby-enum-ext	y
+pub	Array	__delete_if	mruby-array-ext	y
 pub	Array	__fetch	mruby-array-ext	y
 pub	Array	__fill_exec	mruby-array-ext	y
 pub	Array	__fill_parse_arg	mruby-array-ext	y
+pub	Array	__keep_if	mruby-array-ext	y
 pub	Array	__max	mruby-array-ext	y
 pub	Array	__min	mruby-array-ext	y
 pub	Array	__minmax	mruby-enum-ext	y
 pub	Array	__normalize_index	mruby-array-ext	y
 pub	Array	__product_generate	mruby-array-ext	y
 pub	Array	__product_next	mruby-array-ext	y
+pub	Array	__remove_range	mruby-array-ext	y
+pub	Array	__store	mruby-array-ext	y
 pub	Array	__svalue	mruby-core	y
+pub	Array	__svalue_args	mruby-core	y
 pub	Array	__svalue_eq	mruby-core	y
 pub	Array	__uniq	mruby-array-ext	y
 pub	Array	__uniq!	mruby-array-ext	y
+pub	Array	__uniq_by	mruby-array-ext	y
 pub	Array	append	mruby-array-ext	y
 pub	Array	assoc	mruby-array-ext	y
 pub	Array	at	mruby-array-ext	y
@@ -349,12 +355,14 @@ priv	Encoding	find	mruby-encoding	y
 sing	Encoding	find	mruby-encoding	y
 const	Enumerable	NONE	mruby-core	y
 priv	Enumerable	__update_hash	mruby-core	y
+pub	Enumerable	__slice_test	mruby-enumerator	y
 pub	Enumerable	all?	mruby-enum-ext mruby-core	y
 pub	Enumerable	any?	mruby-enum-ext mruby-core	y
 pub	Enumerable	chunk	mruby-enumerator	y
 pub	Enumerable	chunk_while	mruby-enumerator	y
 pub	Enumerable	collect	mruby-core	y
 pub	Enumerable	collect_concat	mruby-enum-ext	y
+pub	Enumerable	compact	mruby-enum-ext	y
 pub	Enumerable	count	mruby-enum-ext	y
 pub	Enumerable	cycle	mruby-enum-ext	y
 pub	Enumerable	detect	mruby-core	y
@@ -395,6 +403,9 @@ pub	Enumerable	reduce	mruby-core	y
 pub	Enumerable	reject	mruby-core	y
 pub	Enumerable	reverse_each	mruby-enum-ext	y
 pub	Enumerable	select	mruby-core	y
+pub	Enumerable	slice_after	mruby-enumerator	y
+pub	Enumerable	slice_before	mruby-enumerator	y
+pub	Enumerable	slice_when	mruby-enumerator	y
 pub	Enumerable	sort	mruby-core	y
 pub	Enumerable	sort_by	mruby-enum-ext	y
 pub	Enumerable	sum	mruby-enum-ext	y
@@ -428,12 +439,19 @@ sing	Enumerator	produce	mruby-enumerator	y
 priv	Enumerator::Generator	initialize	mruby-enumerator	y
 pub	Enumerator::Generator	each	mruby-enumerator	y
 priv	Enumerator::Lazy	initialize	mruby-enum-lazy	y
+pub	Enumerator::Lazy	__chain	mruby-enum-lazy	y
+pub	Enumerator::Lazy	__each_element	mruby-enum-lazy	y
+pub	Enumerator::Lazy	chunk	mruby-enum-lazy	y
+pub	Enumerator::Lazy	chunk_while	mruby-enum-lazy	y
 pub	Enumerator::Lazy	collect	mruby-enum-lazy	y
 pub	Enumerator::Lazy	collect_concat	mruby-enum-lazy	y
+pub	Enumerator::Lazy	compact	mruby-enum-lazy	y
 pub	Enumerator::Lazy	drop	mruby-enum-lazy	y
 pub	Enumerator::Lazy	drop_while	mruby-enum-lazy	y
 pub	Enumerator::Lazy	each_with_index	mruby-enum-lazy	y
 pub	Enumerator::Lazy	enum_for	mruby-enum-lazy	y
+pub	Enumerator::Lazy	filter	mruby-enum-lazy	y
+pub	Enumerator::Lazy	filter_map	mruby-enum-lazy	y
 pub	Enumerator::Lazy	find_all	mruby-enum-lazy	y
 pub	Enumerator::Lazy	flat_map	mruby-enum-lazy	y
 pub	Enumerator::Lazy	force	mruby-enum-lazy	y
@@ -442,6 +460,8 @@ pub	Enumerator::Lazy	grep_v	mruby-enum-lazy	y
 pub	Enumerator::Lazy	map	mruby-enum-lazy	y
 pub	Enumerator::Lazy	reject	mruby-enum-lazy	y
 pub	Enumerator::Lazy	select	mruby-enum-lazy	y
+pub	Enumerator::Lazy	slice_after	mruby-enum-lazy	y
+pub	Enumerator::Lazy	slice_before	mruby-enum-lazy	y
 pub	Enumerator::Lazy	take	mruby-enum-lazy	y
 pub	Enumerator::Lazy	take_while	mruby-enum-lazy	y
 pub	Enumerator::Lazy	tap_each	mruby-enum-lazy	y
@@ -839,12 +859,12 @@ sing	File	utime	mruby-io	noowner
 sing	File	writable?	mruby-io	noowner
 sing	File	zero?	mruby-io	noowner
 const	File::Constants	ALT_SEPARATOR	mruby-io	noowner
-const	File::Constants	APPEND	mruby-io	noowner
-const	File::Constants	BINARY	mruby-io	noowner
-const	File::Constants	CREAT	mruby-io	noowner
-const	File::Constants	DIRECT	mruby-io	noowner
-const	File::Constants	DSYNC	mruby-io	noowner
-const	File::Constants	EXCL	mruby-io	noowner
+const	File::Constants	APPEND	-	noowner
+const	File::Constants	BINARY	-	noowner
+const	File::Constants	CREAT	-	noowner
+const	File::Constants	DIRECT	-	noowner
+const	File::Constants	DSYNC	-	noowner
+const	File::Constants	EXCL	-	noowner
 const	File::Constants	FNM_CASEFOLD	mruby-io	noowner
 const	File::Constants	FNM_DOTMATCH	mruby-io	noowner
 const	File::Constants	FNM_EXTGLOB	mruby-io	noowner
@@ -852,25 +872,25 @@ const	File::Constants	FNM_NOESCAPE	mruby-io	noowner
 const	File::Constants	FNM_PATHNAME	mruby-io	noowner
 const	File::Constants	FNM_SHORTNAME	mruby-io	noowner
 const	File::Constants	FNM_SYSCASE	mruby-io	noowner
-const	File::Constants	LOCK_EX	mruby-io	noowner
-const	File::Constants	LOCK_NB	mruby-io	noowner
-const	File::Constants	LOCK_SH	mruby-io	noowner
-const	File::Constants	LOCK_UN	mruby-io	noowner
-const	File::Constants	NOATIME	mruby-io	noowner
-const	File::Constants	NOCTTY	mruby-io	noowner
-const	File::Constants	NOFOLLOW	mruby-io	noowner
-const	File::Constants	NONBLOCK	mruby-io	noowner
+const	File::Constants	LOCK_EX	-	noowner
+const	File::Constants	LOCK_NB	-	noowner
+const	File::Constants	LOCK_SH	-	noowner
+const	File::Constants	LOCK_UN	-	noowner
+const	File::Constants	NOATIME	-	noowner
+const	File::Constants	NOCTTY	-	noowner
+const	File::Constants	NOFOLLOW	-	noowner
+const	File::Constants	NONBLOCK	-	noowner
 const	File::Constants	NULL	mruby-io	noowner
 const	File::Constants	PATH_SEPARATOR	mruby-io	noowner
-const	File::Constants	RDONLY	mruby-io	noowner
-const	File::Constants	RDWR	mruby-io	noowner
-const	File::Constants	RSYNC	mruby-io	noowner
+const	File::Constants	RDONLY	-	noowner
+const	File::Constants	RDWR	-	noowner
+const	File::Constants	RSYNC	-	noowner
 const	File::Constants	SEPARATOR	mruby-io	noowner
-const	File::Constants	SHARE_DELETE	mruby-io	noowner
-const	File::Constants	SYNC	mruby-io	noowner
-const	File::Constants	TMPFILE	mruby-io	noowner
-const	File::Constants	TRUNC	mruby-io	noowner
-const	File::Constants	WRONLY	mruby-io	noowner
+const	File::Constants	SHARE_DELETE	-	noowner
+const	File::Constants	SYNC	-	noowner
+const	File::Constants	TMPFILE	-	noowner
+const	File::Constants	TRUNC	-	noowner
+const	File::Constants	WRONLY	-	noowner
 sing	FileTest	directory?	mruby-io	noowner
 sing	FileTest	executable?	mruby-io	noowner
 sing	FileTest	exist?	mruby-io	noowner
@@ -908,6 +928,7 @@ pub	Float	<=>	mruby-core	y
 pub	Float	==	mruby-core	y
 pub	Float	>	mruby-core	y
 pub	Float	>=	mruby-core	y
+pub	Float	__step_count	mruby-core	y
 pub	Float	abs	mruby-core	y
 pub	Float	ceil	mruby-core	y
 pub	Float	div	mruby-core	y
@@ -1006,6 +1027,7 @@ pub	Hash	__delete	mruby-core	y
 pub	Hash	__except	mruby-core	y
 pub	Hash	__merge	mruby-hash-ext mruby-core	y
 pub	Hash	__pat_values	mruby-core	y
+pub	Hash	__transform_keys_into	mruby-hash-ext	y
 pub	Hash	__value_eq	mruby-hash-ext	y
 pub	Hash	assoc	mruby-core	y
 pub	Hash	clear	mruby-core	y
@@ -1103,6 +1125,7 @@ pub	IO	echo=	picoruby-io-console	n
 pub	IO	echo?	picoruby-io-console	n
 pub	IO	eof	mruby-io	n
 pub	IO	eof?	mruby-io	n
+pub	IO	external_encoding	mruby-io	n
 pub	IO	fileno	mruby-io	n
 pub	IO	flush	mruby-io	n
 pub	IO	getbyte	mruby-io	n
@@ -1111,6 +1134,7 @@ pub	IO	getch	picoruby-io-console	y
 pub	IO	gets	picoruby-machine mruby-io	n
 pub	IO	hash	mruby-io	y
 pub	IO	initialize	mruby-io	n
+pub	IO	internal_encoding	mruby-io	n
 pub	IO	isatty	mruby-io	n
 pub	IO	pid	mruby-io	n
 pub	IO	pos	mruby-io	n
@@ -1133,6 +1157,7 @@ pub	IO	readpartial	mruby-io	n
 pub	IO	ready?	mruby-io	n
 pub	IO	rewind	mruby-io	n
 pub	IO	seek	mruby-io	n
+pub	IO	set_encoding	mruby-io	n
 pub	IO	sync	mruby-io	n
 pub	IO	sync=	mruby-io	n
 pub	IO	sysread	mruby-io	n
@@ -1146,6 +1171,8 @@ pub	IO	ungetbyte	mruby-io	n
 pub	IO	ungetc	mruby-io	n
 pub	IO	wait_readable	mruby-io	n
 pub	IO	wait_writable	mruby-io	n
+pub	IO	winsize	picoruby-io-console	n
+pub	IO	winsize=	picoruby-io-console	n
 pub	IO	write	picoruby-machine mruby-io	y
 pub	IO	write_nonblock	mruby-io	n
 sing	IO	__exit_child	mruby-io	n
@@ -1230,6 +1257,7 @@ pub	Integer	==	mruby-core	y
 pub	Integer	>	mruby-core	y
 pub	Integer	>=	mruby-core	y
 pub	Integer	>>	mruby-core	y
+pub	Integer	[]	mruby-numeric-ext	y
 pub	Integer	^	mruby-core	y
 pub	Integer	__coerce_step_counter	mruby-core	y
 pub	Integer	allbits?	mruby-numeric-ext	y
@@ -1406,7 +1434,9 @@ priv	Kernel	format	mruby-sprintf	y
 priv	Kernel	getc	picoruby-machine	y
 priv	Kernel	gets	picoruby-machine mruby-io	y
 priv	Kernel	global_variables	mruby-metaprog	y
+priv	Kernel	initialize_clone	mruby-core	y
 priv	Kernel	initialize_copy	mruby-core	y
+priv	Kernel	initialize_dup	mruby-core	y
 priv	Kernel	iterator?	mruby-core	y
 priv	Kernel	lambda	mruby-core	y
 priv	Kernel	local_variables	mruby-metaprog	y
@@ -1434,11 +1464,15 @@ priv	Kernel	warn	mruby-io	n
 pub	Kernel	!~	mruby-core	y
 pub	Kernel	<=>	mruby-core	y
 pub	Kernel	===	mruby-core	y
+pub	Kernel	URI	picoruby-uri	y
 pub	Kernel	__ENCODING__	mruby-core	y
 pub	Kernel	__case_eqq	mruby-core	y
 pub	Kernel	__method_recursive?	mruby-core	y
 pub	Kernel	__pat_values	mruby-core	y
 pub	Kernel	__require_file	picoruby-require	y
+pub	Kernel	__require_find	picoruby-require	y
+pub	Kernel	__require_found	picoruby-require	y
+pub	Kernel	__require_lazy_init	picoruby-require	y
 pub	Kernel	__require_load_error	picoruby-require	y
 pub	Kernel	__require_load_file	picoruby-require	y
 pub	Kernel	__require_load_paths	picoruby-require	y
@@ -1470,6 +1504,7 @@ pub	Kernel	nil?	mruby-core	y
 pub	Kernel	object_id	mruby-core	y
 pub	Kernel	private_methods	mruby-metaprog	y
 pub	Kernel	protected_methods	mruby-metaprog	y
+pub	Kernel	public_method	mruby-method	y
 pub	Kernel	public_methods	mruby-metaprog	y
 pub	Kernel	public_send	mruby-metaprog	y
 pub	Kernel	remove_instance_variable	mruby-core	y
@@ -1524,6 +1559,9 @@ sing	Kernel	sprintf	mruby-sprintf	y
 sing	Kernel	srand	mruby-random	y
 sing	Kernel	usleep	mruby-task	y
 sing	Kernel	warn	mruby-io	n
+priv	KeyError	initialize	mruby-core	y
+pub	KeyError	key	mruby-core	y
+pub	KeyError	receiver	mruby-core	y
 sing	LCD	put	-	noowner
 pub	LoadError	path	picoruby-require	y
 pub	LoadError	path=	picoruby-require	y
@@ -1756,6 +1794,7 @@ sing	Machine	__host_terminal	picoruby-machine	n
 sing	Machine	__sigint_pending?	picoruby-machine	y
 sing	Machine	__trap_sigint	picoruby-machine	y
 sing	Machine	_reboot	picoruby-machine	n
+sing	Machine	_reboot_to_bootloader	picoruby-machine	y
 sing	Machine	_stdin_getc	picoruby-machine	n
 sing	Machine	_stdin_gets	picoruby-machine	n
 sing	Machine	board_millis	picoruby-machine	y
@@ -1861,6 +1900,7 @@ pub	MatchData	__aref_group	picoruby-regexp	y
 pub	MatchData	__bytes?	picoruby-regexp	y
 pub	MatchData	__group	picoruby-regexp	y
 pub	MatchData	__last_group	picoruby-regexp	y
+pub	MatchData	__literal?	picoruby-regexp	y
 pub	MatchData	__post_match	picoruby-regexp	y
 pub	MatchData	__pre_match	picoruby-regexp	y
 pub	MatchData	begin	picoruby-regexp	y
@@ -1964,6 +2004,7 @@ priv	Module	extend_object	mruby-core	y
 priv	Module	extended	mruby-core	y
 priv	Module	included	mruby-core	y
 priv	Module	initialize	mruby-core	y
+priv	Module	initialize_copy	mruby-core	y
 priv	Module	method_added	mruby-core	y
 priv	Module	method_undefined	mruby-core	y
 priv	Module	module_function	mruby-core	y
@@ -1995,7 +2036,6 @@ pub	Module	const_source_location	mruby-metaprog	y
 pub	Module	constants	mruby-metaprog	y
 pub	Module	define_method	mruby-method mruby-core	y
 pub	Module	deprecate_constant	mruby-core	y
-pub	Module	dup	mruby-core	y
 pub	Module	include	mruby-core	y
 pub	Module	include?	mruby-core	y
 pub	Module	included_modules	mruby-metaprog	y
@@ -2101,7 +2141,7 @@ const	Object	Integer	mruby-core mruby-numeric-ext	y
 const	Object	Interrupt	picoruby-machine	y
 const	Object	JSON	picoruby-json	y
 const	Object	KarmaticArcade	picoruby-karmatic_arcade	n
-const	Object	Kernel	mruby-core picoruby-require picoruby-machine mruby-enumerator mruby-io mruby-object-ext picoruby-mruby	y
+const	Object	Kernel	mruby-core picoruby-require picoruby-machine mruby-enumerator mruby-io mruby-object-ext picoruby-mruby picoruby-uri	y
 const	Object	KeyError	mruby-core	y
 const	Object	LCD	-	n
 const	Object	LoadError	picoruby-require	y
@@ -2503,6 +2543,7 @@ pub	Regexp	===	picoruby-regexp	y
 pub	Regexp	=~	picoruby-regexp	y
 pub	Regexp	__bmatch	picoruby-regexp	y
 pub	Regexp	__bytes?	picoruby-regexp	y
+pub	Regexp	__footprint	picoruby-regexp	y
 pub	Regexp	__has_high?	picoruby-regexp	y
 pub	Regexp	__smatch	picoruby-regexp	y
 pub	Regexp	casefold?	picoruby-regexp	y
@@ -2516,6 +2557,8 @@ pub	Regexp	names	picoruby-regexp	y
 pub	Regexp	options	picoruby-regexp	y
 pub	Regexp	source	picoruby-regexp	y
 pub	Regexp	to_s	picoruby-regexp	y
+sing	Regexp	__cache_max_bytes	picoruby-regexp	y
+sing	Regexp	__cache_size	picoruby-regexp	y
 sing	Regexp	compile	picoruby-regexp	y
 sing	Regexp	escape	picoruby-regexp	y
 sing	Regexp	last_match	picoruby-regexp	y
@@ -2581,8 +2624,11 @@ pub	Sandbox	wait	picoruby-sandbox	noowner
 const	Signal	HANDLERS	picoruby-machine	y
 const	Signal	LIST	picoruby-machine	y
 const	Signal	SIGINT_RUNNER	picoruby-machine	y
+sing	Signal	__deliver_sigint	picoruby-machine	y
 sing	Signal	__dispatch_pending	picoruby-machine	y
 sing	Signal	__run_sigint	picoruby-machine	y
+sing	Signal	__sigint_mode	picoruby-machine	y
+sing	Signal	__signame	picoruby-machine	y
 sing	Signal	__trap_key	picoruby-machine	y
 sing	Signal	list	picoruby-machine	y
 sing	Signal	raise	picoruby-machine	y
@@ -2590,7 +2636,7 @@ sing	Signal	signum	picoruby-machine	y
 sing	Signal	trap	picoruby-machine	y
 pub	StopIteration	result	mruby-core	y
 pub	StopIteration	result=	mruby-core	y
-priv	String	initialize	mruby-core	y
+priv	String	initialize	mruby-encoding mruby-core	y
 priv	String	initialize_copy	mruby-core	y
 pub	String	%	mruby-sprintf	y
 pub	String	*	mruby-core	y
@@ -2605,6 +2651,7 @@ pub	String	[]	mruby-core picoruby-regexp	y
 pub	String	[]=	mruby-core	y
 pub	String	__aref_str	-	y
 pub	String	__binary?	picoruby-regexp	y
+pub	String	__byteindex_unchecked	mruby-core	y
 pub	String	__charlen_at	picoruby-regexp	y
 pub	String	__chars	mruby-string-ext	y
 pub	String	__codepoints	mruby-string-ext	y
@@ -2715,6 +2762,7 @@ pub	String	sub	picoruby-regexp mruby-core	y
 pub	String	sub!	picoruby-regexp mruby-core	y
 pub	String	succ	mruby-string-ext	y
 pub	String	succ!	mruby-string-ext	y
+pub	String	sum	mruby-string-ext	y
 pub	String	swapcase	mruby-string-ext	y
 pub	String	swapcase!	mruby-string-ext	y
 pub	String	to_f	mruby-core	y
@@ -3029,8 +3077,12 @@ const	YAML	SyntaxError	picoruby-yaml	y
 sing	YAML	add_tag	picoruby-yaml	y
 sing	YAML	anchor_only	picoruby-yaml	y
 sing	YAML	assign	picoruby-yaml	y
+sing	YAML	binary_tag?	picoruby-yaml	y
+sing	YAML	block_header	picoruby-yaml	y
 sing	YAML	check_classes	picoruby-yaml	y
 sing	YAML	count_leading_spaces	picoruby-yaml	y
+sing	YAML	decode_binary	picoruby-yaml	y
+sing	YAML	document_marker?	picoruby-yaml	y
 sing	YAML	dump	picoruby-yaml	y
 sing	YAML	dump_tags	picoruby-yaml	y
 sing	YAML	finish	picoruby-yaml	y
@@ -3042,11 +3094,14 @@ sing	YAML	load	picoruby-yaml	y
 sing	YAML	load_file	picoruby-yaml	y
 sing	YAML	load_tags	picoruby-yaml	y
 sing	YAML	mapping_item?	picoruby-yaml	y
+sing	YAML	mapping_line?	picoruby-yaml	y
 sing	YAML	other_value_in_psych?	picoruby-yaml	y
 sing	YAML	parse	picoruby-yaml	y
+sing	YAML	parse_block_scalar	picoruby-yaml	y
 sing	YAML	parse_double_quoted	picoruby-yaml	y
 sing	YAML	parse_flow	picoruby-yaml	y
 sing	YAML	parse_list_item	picoruby-yaml	y
+sing	YAML	parse_node	picoruby-yaml	y
 sing	YAML	parse_single_quoted	picoruby-yaml	y
 sing	YAML	parse_value	picoruby-yaml	y
 sing	YAML	plain?	picoruby-yaml	y
@@ -3058,6 +3113,7 @@ sing	YAML	read_file	picoruby-yaml	y
 sing	YAML	read_text	picoruby-yaml	y
 sing	YAML	remove_type	picoruby-yaml	y
 sing	YAML	replace_anchor	picoruby-yaml	y
+sing	YAML	replace_container	picoruby-yaml	y
 sing	YAML	safe_dump	picoruby-yaml	y
 sing	YAML	safe_load	picoruby-yaml	y
 sing	YAML	safe_load_file	picoruby-yaml	y

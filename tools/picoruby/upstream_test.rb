@@ -1,4 +1,6 @@
 require "minitest/autorun"
+require "tmpdir"
+require "fileutils"
 require_relative "upstream"
 
 # 写し元の C の取り出し (網は使わない)
@@ -41,6 +43,26 @@ class PicorubyUpstreamTest < Minitest::Test
   end
 
   def test_a_name_that_is_gone_is_nil = assert_nil(one("missing"))
+
+  # rake picoruby:c: submodule の中の file は、その版が指す submodule の commit から取る
+  def test_bodies_come_from_the_commit_of_the_submodule
+    Dir.mktmpdir do |d|
+      git = ->(*a) { U.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *a, dir: d) }
+      git.("init", "-q")
+      FileUtils.mkdir_p File.join(d, "src")
+      File.write(File.join(d, "src/x.c"), C)
+      git.("add", ".")
+      git.("commit", "-qm", "x")
+      vers = { "" => { dir: "/nonexistent", new: "HEAD" }, U::MRUBY => { dir: d, new: "HEAD" } }
+      real = U.method(:versions)
+      U.define_singleton_method(:versions) { |*| vers }
+      got = U.bodies("src/x.c", %w[helper missing], "any")
+      assert_match(/\Astatic int\nhelper\(int a\)\n\{/, got["helper"])
+      assert_nil got["missing"]
+    ensure
+      U.define_singleton_method(:versions, real) if real
+    end
+  end
 
   def test_a_ruby_def
     src = "class A\n  def go(x)\n    if x\n      1\n    end\n  end\n\n  def stop; end\nend\n"

@@ -54,7 +54,9 @@ rake picoruby:diff                      # 上流の先頭と。rake "picoruby:di
 ```
 
 `tmp/work/picoruby/diff.md` に、commit、変わったテスト、当たらない patch、**写し元の C が変わった `# C:` 注釈**の一覧。`diffs/<path>__<名前>.diff` が関数ごとの差。
-大きければ (目安は注釈 40 個)、途中の commit で区切って何回かに分ける。先に小さい版で 1 周通す。
+関数の全文は `rake "picoruby:c[src/kernel.c,recursive_p+same_method_p,<sha>]"` (sha を省くと lock の版)。差だけでは、新しく足された補助関数の中身が見えない。
+注釈の一覧は、写しのある関数しか挙げない。**同じメソッドが新しい別の C の関数に差し替わった物** (例: `Array#pop` が `mrb_ary_pop` から `mrb_ary_pop_m` へ) は、
+版を上げた後の棚卸し (`fpga/v2/inventory.tsv` の diff で、関数の名前か引数の数が変わった行) で見つける。
 
 ### A2. 分ける
 
@@ -77,6 +79,7 @@ rake picoruby:diff                      # 上流の先頭と。rake "picoruby:di
 nohup bundle exec rake picoruby:update > tmp/work/update.log 2>&1 &   # 約 15〜30 分。lock、refresh、build、検査を全部
 ```
 
+写し直す物が多いと分かっている時は、棚卸し (`inventory`) が済んだ所で止めてよい (lock、vendor、host の build ができている)。写し直してから A5 の全部を回す。
 落ちた検査があっても最後まで回り、`docs/picoruby-updates/<日付>-<sha>.md` に数と一覧を書く。「対応」の節だけが手で書く所で、回し直しても消えない。
 
 ### A4. 直して回し直す
@@ -90,6 +93,7 @@ bundle exec rake "picoruby:check[tests+accept+gem_accept]"
 
 - 新しいメソッド (レポートの「増えた」) は写す。C の写しなら `# C: <file> <関数>`、layout の数字なら `# L:` の注釈を必ず付ける (`firmware_test` が見る)
 - 定数や構造体の欄が動いたら、firmware の中の数字も全部変わる。`# L:` の付いていない行が漏れるので、注釈の検査が通っても、同じ数字の行を grep で見る
+- 像の欄 (`IMG_FIELDS`) を足す時は後ろに。間に入れると番号が全部ずれる
 - 新しいテストが範囲外なら `scope.tsv` に理由つきで
 
 ### A5. 終わらせる

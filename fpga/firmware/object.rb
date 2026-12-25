@@ -179,9 +179,10 @@ class Object
     __fpga_write_barrier(__fpga_addr(dest))
   end
 
-  # dup の中身: iv を持つ型は iv を写し、initialize_copy が Kernel のもの (mrb_obj_init_copy) でなければ送る
+  # dup の中身: iv を持つ型は iv を写し、hook (initialize_dup か initialize_clone) を送る。
+  # hook が Kernel のもの (mrb_obj_init_dup) なら initialize_copy を、それも Kernel のもの (mrb_obj_init_copy) なら何も送らない
   # C: src/class.c init_copy
-  def __fpga_init_copy(dest, obj)
+  def __fpga_init_copy(dest, obj, hook)
     t = __fpga_tt(__fpga_addr(obj))
     if t == 15 # L:TT_ICLASS
       __fpga_copy_class(dest, obj)
@@ -205,8 +206,11 @@ class Object
     end
     __fpga_copy(__fpga_addr(dest) + 8, __fpga_addr(obj) + 8, 12) if t == 23 # L:TT_ISTRUCT L:ISTRUCT_DATA mrb_istruct_copy (ISTRUCT_DATA_SIZE)
     __fpga_iv_copy(dest, obj) unless __fpga_iv_p(obj) # 枠の無い型は側の表の entry を写す (mrb_obj_iv_slot_p)
-    return if __fpga_func_basic_p(dest, __fpga_addr(:initialize_copy), Kernel)
-    __fpga_sendv(dest, :initialize_copy, [obj], nil, true) # mrb_funcall_argv (private の initialize_copy も呼ぶ)
+    if __fpga_func_basic_p(dest, __fpga_addr(hook), Kernel) == false # mrb_obj_init_dup
+      __fpga_sendv(dest, hook, [obj], nil, true) # mrb_funcall_argv (private も呼ぶ)
+    elsif __fpga_func_basic_p(dest, __fpga_addr(:initialize_copy), Kernel) == false # mrb_obj_init_copy
+      __fpga_sendv(dest, :initialize_copy, [obj], nil, true) # mrb_funcall_argv
+    end
   end
 
   # MakeID: 番地 (即値は値) と tt の xor
@@ -245,18 +249,30 @@ class Object
     __fpga_raisef(FrozenError, "can't modify frozen %T", [__fpga_obj(o)]) if __fpga_frozen_p(o) # frozen_error
   end
 
-  # 呼び出しの鎖 (ci) に、同じメソッドが同じ受け手 (と引数) で積まれているか。ci は C の関数の ci (firmware の def のフレーム)。
-  # method_p は ci[-1] から、func_p は ci[-2] から cibase まで
-  # C: src/kernel.c mrb_recursive_method_p
-  def __fpga_recursive_method_p(ci, mid, obj1, obj2)
+  # 2 つのフレームが同じ本体のメソッドか: Ruby のメソッドは irep、C の関数 (像の中の Proc) は 0 どうしで、見つかったクラスも同じ
+  # C: src/kernel.c same_method_p
+  def __fpga_same_method_p(a, b)
+    pa = __fpga_ld32(a + 8) # L:CI_PROC
+    pb = __fpga_ld32(b + 8) # L:CI_PROC
+    ia = pa >= __fpga_image(1085) ? __fpga_ld32(pa + 8) : 0 # L:IMG_heap_start L:P_BODY a->proc && !MRB_PROC_CFUNC_P(a->proc)
+    ib = pb >= __fpga_image(1085) ? __fpga_ld32(pb + 8) : 0 # L:IMG_heap_start L:P_BODY
+    ia == ib && __fpga_ci_tclass(a) == __fpga_ci_tclass(b)
+  end
+
+  # cur (メソッドのフレーム) の下に、同じメソッドが同じ受け手 (と引数。undef なら見ない) で積まれているか。名前は mid か cur の今の名前。
+  # C の ci->n == 15 (引数を配列に詰めた C の関数) は、firmware の def では OP_ENTER がほどいた後なので見ない
+  # C: src/kernel.c recursive_p
+  def __fpga_recursive_p(cur, mid, obj1, obj2)
     base = __fpga_ld32(__fpga_image(0) + 16) # L:IMG_c L:CTX_CIBASE
-    c = ci - 64 # L:CI_SIZE
+    cmid = __fpga_ld32(cur + 4) # L:CI_MID
+    c = cur - 64 # L:CI_SIZE
     while c >= base
-      if __fpga_ld32(c + 4) == mid # L:CI_MID
+      m = __fpga_ld32(c + 4) # L:CI_MID
+      if m == mid || m == cmid
         st = __fpga_ld32(c + 16) # L:CI_STACK
         s0 = __fpga_ldv(st)
-        if __fpga_tag(obj1) == __fpga_tag(s0) && __fpga_int(obj1) == __fpga_int(s0) # mrb_obj_eq
-          return true if __fpga_tag(obj2) == 0 # L:TAG_NIL
+        if __fpga_tag(obj1) == __fpga_tag(s0) && __fpga_int(obj1) == __fpga_int(s0) && __fpga_same_method_p(c, cur) # mrb_obj_eq
+          return true if __fpga_tag(obj2) == 6 # L:TAG_UNDEF
           s1 = __fpga_ldv(st + 16) # L:VALUE
           return true if __fpga_tag(obj2) == __fpga_tag(s1) && __fpga_int(obj2) == __fpga_int(s1)
         end
@@ -266,23 +282,15 @@ class Object
     false
   end
 
+  # ci は C の関数の ci (firmware の def のフレーム)
+  # C: src/kernel.c mrb_recursive_method_p
+  def __fpga_recursive_method_p(ci, mid, obj1, obj2)
+    __fpga_recursive_p(ci, mid, obj1, __fpga_tag(obj2) == 0 ? __fpga_undef : obj2) # L:TAG_NIL
+  end
+
   # C: src/kernel.c mrb_recursive_func_p
   def __fpga_recursive_func_p(ci, mid, obj1, obj2)
-    base = __fpga_ld32(__fpga_image(0) + 16) # L:IMG_c L:CTX_CIBASE
-    c = ci - 128 # ci[-2] (CI_SIZE の 2 つ)
-    while c >= base
-      if __fpga_ld32(c + 4) == mid # L:CI_MID
-        st = __fpga_ld32(c + 16) # L:CI_STACK
-        s0 = __fpga_ldv(st)
-        if __fpga_tag(obj1) == __fpga_tag(s0) && __fpga_int(obj1) == __fpga_int(s0) # mrb_obj_eq
-          return true if __fpga_tag(obj2) == 0 # L:TAG_NIL
-          s1 = __fpga_ldv(st + 16) # L:VALUE
-          return true if __fpga_tag(obj2) == __fpga_tag(s1) && __fpga_int(obj2) == __fpga_int(s1)
-        end
-      end
-      c -= 64 # L:CI_SIZE
-    end
-    false
+    __fpga_recursive_p(ci, mid, obj1, __fpga_tag(obj2) == 0 ? __fpga_undef : obj2) # L:TAG_NIL
   end
 
   # 同じものか、Integer / Float / String は型と値、ほかは eql? (Kernel#eql? のままなら偽)
@@ -356,10 +364,10 @@ module Kernel
 
   # C: src/class.c mrb_obj_dup
   def __fpga_obj_dup(obj)
-    return obj unless __fpga_tag(obj) == 7 # L:TAG_OBJ mrb_immediate_p
+    return obj unless __fpga_tag(obj) == 7 # L:TAG_OBJ copy_is_self_p (Integer と Float はいつも即値)
     __fpga_raise(TypeError, "can't dup singleton class") if __fpga_tt(__fpga_addr(obj)) == 11 # L:TT_SCLASS
     d = __fpga_obj(__fpga_slot(__fpga_addr(__fpga_obj_class(obj)), __fpga_tt(__fpga_addr(obj))))
-    __fpga_init_copy(d, obj)
+    __fpga_init_copy(d, obj, :initialize_dup)
     d
   end
 
@@ -431,12 +439,26 @@ module Kernel
 
   # C: src/kernel.c mrb_obj_init_copy
   def initialize_copy(orig)
-    return self if __fpga_tag(orig) == __fpga_tag(self) && __fpga_int(orig) == __fpga_int(self) # mrb_obj_equal
-    same = __fpga_tag(orig) == __fpga_tag(self) && __fpga_addr(__fpga_obj_class(orig)) == __fpga_addr(__fpga_obj_class(self))
-    same = __fpga_tt(__fpga_addr(orig)) == __fpga_tt(__fpga_addr(self)) if same && __fpga_tag(self) == 7 # L:TAG_OBJ mrb_type
+    __fpga_obj_init_copy(self, orig)
+  end
+
+  # C: src/kernel.c mrb_obj_init_copy
+  def __fpga_obj_init_copy(obj, orig)
+    return obj if __fpga_tag(orig) == __fpga_tag(obj) && __fpga_int(orig) == __fpga_int(obj) # mrb_obj_equal
+    same = __fpga_tag(orig) == __fpga_tag(obj) && __fpga_addr(__fpga_obj_class(orig)) == __fpga_addr(__fpga_obj_class(obj))
+    same = __fpga_tt(__fpga_addr(orig)) == __fpga_tt(__fpga_addr(obj)) if same && __fpga_tag(obj) == 7 # L:TAG_OBJ mrb_type
     __fpga_raise(TypeError, "initialize_copy should take same class object") unless same
+    obj
+  end
+
+  # dup と clone が写しに送る。クラスが 2 つを見分けられるように別の名前で、どちらも initialize_copy を呼ぶ
+  # C: src/kernel.c mrb_obj_init_dup
+  def initialize_dup(orig)
+    __fpga_sendv(self, :initialize_copy, [orig], nil, true) # mrb_funcall_argv
     self
   end
+
+  alias initialize_clone initialize_dup # kernel.c は 2 つに同じ関数 mrb_obj_init_dup を置く
 end
 
 class BasicObject

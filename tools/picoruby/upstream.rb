@@ -156,6 +156,15 @@ module PicorubyUpstream
   end
 
   # 1 つの名前の前と後の差を DIFFS に (推論する側が、file 全部を読まずに見られるように)
+  # 版 ref の C の関数 (かマクロ、struct) の本文: 名前 => 文 (無ければ nil)。path は注釈と同じ書き方。vendor/ の file は読まないので、上げる前の版も後の版も見られる
+  def bodies(path, names, ref)
+    full = full_path(path)
+    v = versions(ref, ref)
+    pre = v.keys.reject(&:empty?).find { |k| full.start_with?("#{k}/") } || ""
+    src = git("show", "#{v[pre][:new]}:#{pre.empty? ? full : full.delete_prefix("#{pre}/")}", dir: v[pre][:dir])
+    names.to_h { |n| [n, definition(src, n)&.join("\n--\n")&.gsub(/^[ \t]*\n/, "")] }
+  end
+
   def diff_file(a) = File.join(DIFFS, "#{a.path.tr('/', '_')}__#{a.name}.diff")
   def save_diff(a, old, new)
     FileUtils.mkdir_p DIFFS

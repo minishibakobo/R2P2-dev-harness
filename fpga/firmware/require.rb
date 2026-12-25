@@ -33,13 +33,13 @@ class Object
     platform = __fpga_platform_name
     obj = __fpga_image(5) # L:IMG_object_class mrb_define_global_const
     __fpga_obj_iv_set(obj, __fpga_addr(:RITE_VERSION), "RITE0400") # picorb_rite_version
-    __fpga_obj_iv_set(obj, __fpga_addr(:PICORUBY_VERSION), "4.0.6") # picorb_version
+    __fpga_obj_iv_set(obj, __fpga_addr(:PICORUBY_VERSION), "4.1.0") # picorb_version
     __fpga_obj_iv_set(obj, __fpga_addr(:RUBY_PLATFORM), platform)
-    description = "picoruby 4.0.6 (2026-12-16 revision 222e523) [" # picorb_description の snprintf
+    description = "picoruby 4.1.0 (2026-12-25 revision 09dbb9d) [" # picorb_description の snprintf
     __fpga_str_cat_str(description, platform)
     __fpga_str_cat_str(description, "]")
     __fpga_obj_iv_set(obj, __fpga_addr(:RUBY_DESCRIPTION), description)
-    __fpga_obj_iv_set(obj, __fpga_addr(:RUBY_RELEASE_DATE), "2026-12-16") # picorb_release_date
+    __fpga_obj_iv_set(obj, __fpga_addr(:RUBY_RELEASE_DATE), "2026-12-25") # picorb_release_date
     loaded_features = []
     __fpga_tbl_set(__fpga_image(2), __fpga_addr(:$LOADED_FEATURES), loaded_features) # L:IMG_globals mrb_gv_set
     gems = __fpga_prebuilt_gems

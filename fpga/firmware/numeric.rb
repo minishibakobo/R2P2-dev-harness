@@ -82,36 +82,14 @@ class Integer
   def ceil(*args)
     __fpga_check_argc(args, 0, 1) # MRB_ARGS_OPT(1)
     f = __fpga_prepare_int_rounding(args)
-    return 0 if f == 0 # undef
-    return self if __fpga_tag(f) == 0 # L:TAG_NIL
-    a = self
-    c = __fpga_rem(a, f)
-    return self if c == 0
-    neg = a < 0
-    a -= c
-    unless neg
-      __fpga_raise(RangeError, "integer overflow in ceil") if __fpga_int_add_overflow(a, f) # mrb_int_overflow
-      a += f
-    end
-    a
+    __fpga_int_ceil_by(self, f)
   end
 
   # C: src/numeric.c int_floor
   def floor(*args)
     __fpga_check_argc(args, 0, 1) # MRB_ARGS_OPT(1)
     f = __fpga_prepare_int_rounding(args)
-    return 0 if f == 0 # undef
-    return self if __fpga_tag(f) == 0 # L:TAG_NIL
-    a = self
-    c = __fpga_rem(a, f)
-    return self if c == 0
-    neg = a < 0
-    a -= c
-    if neg
-      __fpga_raise(RangeError, "integer overflow in floor") if __fpga_int_sub_overflow(a, f) # mrb_int_overflow
-      a -= f
-    end
-    a
+    __fpga_int_floor_by(self, f)
   end
 
   # 負の桁で丸める。0.5 は 0 から遠い方へ
@@ -119,21 +97,7 @@ class Integer
   def round(*args)
     __fpga_check_argc(args, 0, 1) # MRB_ARGS_OPT(1)
     f = __fpga_prepare_int_rounding(args)
-    return 0 if f == 0 # undef
-    return self if __fpga_tag(f) == 0 # L:TAG_NIL
-    a = self
-    b = f
-    c = __fpga_rem(a, b) # C の %
-    half = b / 2
-    a -= c
-    if c < 0
-      return a if 0 - c < half
-      __fpga_raise(RangeError, "integer overflow in round") if __fpga_int_sub_overflow(a, b) # mrb_int_overflow
-      return a - b
-    end
-    return a if c < half
-    __fpga_raise(RangeError, "integer overflow in round") if __fpga_int_add_overflow(a, b)
-    a + b
+    __fpga_int_round_by(self, f)
   end
 
   # C: src/numeric.c int_truncate
@@ -360,14 +324,71 @@ class Integer
 end
 
 class Object
-  # 10 の -nd 乗 (nd >= 0 なら nil、mrb_int に入らないほど負なら undef の印 0)。args は mrb_get_args の "|i"
+  # args は mrb_get_args の "|i"
   # C: src/numeric.c prepare_int_rounding
   def __fpga_prepare_int_rounding(args)
-    nd = __fpga_alen(args) > 0 ? __fpga_as_int(__fpga_aref(args, 0)) : 0
+    __fpga_int_rounding_unit(__fpga_alen(args) > 0 ? __fpga_as_int(__fpga_aref(args, 0)) : 0)
+  end
+
+  # 10 の -nd 乗 (nd >= 0 なら nil、mrb_int に入らないほど負なら undef の印 0)
+  # C: src/numeric.c int_rounding_unit
+  def __fpga_int_rounding_unit(nd)
     bytes = __fpga_int(7.875) # (double)sizeof(mrb_int) - 0.125
     return nil if nd >= 0
     return 0 if __fpga_f64_cmp(__fpga_f64_mul(__fpga_int(-0.415241), __fpga_f64_from_int(nd)), bytes) > 0 # undef
     __fpga_int_pow(10, 0 - nd)
+  end
+
+  # f は __fpga_int_rounding_unit の値
+  # C: src/numeric.c int_ceil_by
+  def __fpga_int_ceil_by(x, f)
+    return 0 if f == 0 # undef
+    return x if __fpga_tag(f) == 0 # L:TAG_NIL
+    a = x
+    c = __fpga_rem(a, f)
+    return x if c == 0
+    neg = a < 0
+    a -= c
+    unless neg
+      __fpga_raise(RangeError, "integer overflow in ceil") if __fpga_int_add_overflow(a, f) # mrb_int_overflow
+      a += f
+    end
+    a
+  end
+
+  # C: src/numeric.c int_floor_by
+  def __fpga_int_floor_by(x, f)
+    return 0 if f == 0 # undef
+    return x if __fpga_tag(f) == 0 # L:TAG_NIL
+    a = x
+    c = __fpga_rem(a, f)
+    return x if c == 0
+    neg = a < 0
+    a -= c
+    if neg
+      __fpga_raise(RangeError, "integer overflow in floor") if __fpga_int_sub_overflow(a, f) # mrb_int_overflow
+      a -= f
+    end
+    a
+  end
+
+  # C: src/numeric.c int_round_by
+  def __fpga_int_round_by(x, f)
+    return 0 if f == 0 # undef
+    return x if __fpga_tag(f) == 0 # L:TAG_NIL
+    a = x
+    b = f
+    c = __fpga_rem(a, b) # C の %
+    half = b / 2
+    a -= c
+    if c < 0
+      return a if 0 - c < half
+      __fpga_raise(RangeError, "integer overflow in round") if __fpga_int_sub_overflow(a, b) # mrb_int_overflow
+      return a - b
+    end
+    return a if c < half
+    __fpga_raise(RangeError, "integer overflow in round") if __fpga_int_add_overflow(a, b)
+    a + b
   end
 
   # C: src/numeric.c mrb_int_pow
@@ -487,6 +508,16 @@ end
 
 class Integer
   alias modulo %
+
+  # 下から pos 番目の bit (2 の補数で、上は符号が続く)
+  # C: mrbgems/mruby-numeric-ext/src/numeric_ext.c int_aref
+  def [](pos)
+    n = __fpga_as_int(pos) # mrb_ensure_integer_type
+    x = self
+    return 0 if n < 0
+    return x < 0 ? 1 : 0 if n >= 64 # MRB_INT_BIT
+    __fpga_and(__fpga_u64_shr(x, n), 1)
+  end
 
   # C: mrbgems/mruby-numeric-ext/src/numeric_ext.c int_bit_length
   def bit_length

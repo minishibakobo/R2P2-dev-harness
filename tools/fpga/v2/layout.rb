@@ -57,7 +57,7 @@ module FpgaV2
     MRB_GC_STATE_SWEEP = 2
     # C: include/mruby/gc.h MRB_GC_ARENA_SIZE
     MRB_GC_ARENA_SIZE = 100
-    MRB_GRAY_STACK_SIZE = 1024
+    MRB_GRAY_STACK_SIZE = 256
     # C: src/gc.c GC_STEP_SIZE
     GC_STEP_SIZE = 1024
     DEFAULT_GC_INTERVAL_RATIO = 200
@@ -429,6 +429,7 @@ module FpgaV2
       [:hash_class, 1], [:range_class, 1], [:float_class, 1], [:integer_class, 1], [:true_class, 1], [:false_class, 1],
       [:nil_class, 1], [:symbol_class, 1], [:kernel_module, 1],
       # mrb_state.gc (struct mrb_gc) の欄を gc.h の順で。bitfield は 1 語ずつ (D02)。MRB_GC_FIXED_ARENA 無し (arena は番地と容量)
+      # gc_gray_stack は 1024 語の場所を取り、使うのは MRB_GRAY_STACK_SIZE まで (狭めると後ろの番号が全部ずれる)
       # C: include/mruby/gc.h mrb_gc
       [:gc_root, 1], [:gc_heaps, 1], [:gc_free_heaps, 1], [:gc_sweeps, 1], [:gc_regions, 1],
       [:gc_gray_stack, 1024], [:gc_gray_stack_top, 1], [:gc_gray_overflow, 1], [:gc_live, 1], [:gc_live_after_mark, 1],
@@ -499,7 +500,13 @@ module FpgaV2
       [:idx_class, 8], [:idx_builtin, 1],
       # 回路が番号で引く表: 罠の {Proc の番地, シンボル} (Image::HW_TRAPS) と、命令が名前で送るシンボル (Image::HW_SYMS)
       # C: none (D11)
-      [:hw_traps, 1], [:hw_syms, 1]
+      [:hw_traps, 1], [:hw_syms, 1],
+      # mrb_gc の gray_rescan (灰色の物を積み直す途中の page、0 は無し)。番号を付け直さないよう後ろに足した
+      # C: include/mruby/gc.h mrb_gc
+      [:gc_gray_rescan, 1],
+      # picoruby-regexp の正規表現の literal の置き場 (regexp.c の static の rx_slots の配列の番地と rx_next)。像だけの欄 (D18)
+      # C: picoruby-regexp/src/mruby/regexp.c regexp_cached
+      [:rx_slots, 1], [:rx_next, 1]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze

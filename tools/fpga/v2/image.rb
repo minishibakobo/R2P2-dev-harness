@@ -23,8 +23,9 @@ module FpgaV2
     # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
     POOL_BASE = 8 * 1024 * 1024
     # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 486,152 バイト、2026-12-22) の約 4 倍の 2,092 KB 、起動の終わりに足す region (D189) の 129 KB。
-    # iv の表の行を 24 バイトにして起動の used が 595,056 → 610,480 に増えたので、2,092 KB を同じ比で 2,146 KB に
-    SMALL_HEAP = 2275 * 1024
+    # iv の表の行を 24 バイトにして起動の used が 595,056 → 610,480 に増えたので、2,092 KB を同じ比で 2,146 KB に。
+    # PicoRuby 09dbb9d の mrblib で 627,576 に増えたので、同じ比で 2,206 KB に
+    SMALL_HEAP = 2335 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
     # mrb_init_exception ...) と同じ親。mrblib が定義するもの (Comparable、NameError、NoMethodError、StopIteration) と include は mrblib がする

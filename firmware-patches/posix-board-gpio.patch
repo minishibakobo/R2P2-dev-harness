@@ -1,5 +1,5 @@
 diff --git a/mrbgems/picoruby-gpio/ports/posix/gpio.c b/mrbgems/picoruby-gpio/ports/posix/gpio.c
-index cbbd131..485864e 100644
+index 05504ea..ba1ccca 100644
 --- a/mrbgems/picoruby-gpio/ports/posix/gpio.c
 +++ b/mrbgems/picoruby-gpio/ports/posix/gpio.c
 @@ -1,5 +1,124 @@
@@ -127,18 +127,19 @@ index cbbd131..485864e 100644
  int
  GPIO_pin_num_from_char(const uint8_t *str)
  {
-@@ -10,11 +129,35 @@ GPIO_pin_num_from_char(const uint8_t *str)
- void
+@@ -10,12 +129,36 @@ GPIO_pin_num_from_char(const uint8_t *str)
+ int
  GPIO_init(uint8_t pin)
  {
 +  uint32_t before;
 +  board_stim();
 +  before = board_levels();
-+  if (pin >= BOARD_PINS) return;
++  if (pin >= BOARD_PINS) return -1; /* as ports/rp2040: no such pin */
 +  /* gpio_init: input, latch 0 */
 +  board_dir &= ~(1u << pin);
 +  board_out &= ~(1u << pin);
 +  board_log(before);
+   return 0;
  }
  
  void
@@ -163,7 +164,7 @@ index cbbd131..485864e 100644
  }
  
  void
-@@ -26,25 +169,53 @@ GPIO_open_drain(uint8_t pin)
+@@ -27,25 +170,53 @@ GPIO_open_drain(uint8_t pin)
  void
  GPIO_pull_up(uint8_t pin)
  {

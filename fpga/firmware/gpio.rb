@@ -3,7 +3,8 @@
 class GPIO
   # C: picoruby-gpio/src/mruby/gpio.c mrb__init
   def _init(pin)
-    __fpga_gpio_init(__fpga_gpio_pin_num(pin))
+    pin_number = __fpga_gpio_pin_num(pin)
+    __fpga_raisef(ArgumentError, "No such GPIO pin: %d", [pin_number]) if __fpga_gpio_init(pin_number) < 0
     0
   end
 
@@ -41,12 +42,12 @@ class GPIO
 
   # C: picoruby-gpio/src/mruby/gpio.c mrb_s_high_at_p
   def self.high_at?(pin)
-    __fpga_gpio_read(__fpga_as_int(pin)) == 0 ? false : true
+    __fpga_gpio_read(__fpga_gpio_pin_num(pin)) == 0 ? false : true
   end
 
   # C: picoruby-gpio/src/mruby/gpio.c mrb_s_low_at_p
   def self.low_at?(pin)
-    __fpga_gpio_read(__fpga_as_int(pin)) == 0 ? true : false
+    __fpga_gpio_read(__fpga_gpio_pin_num(pin)) == 0 ? true : false
   end
 
   # C: picoruby-gpio/src/mruby/gpio.c mrb_s_read_at
@@ -105,17 +106,20 @@ class Object
     __fpga_obj_iv_set(t, __fpga_addr(:ALT), 64)
   end
 
-  # Integer は int に (mrb_integer を int の pin_number に)、String と Symbol は port の GPIO_pin_num_from_char (-1)、ほかは -1
-  # C: picoruby-gpio/src/mruby/gpio.c pin_num
+  # Integer はそのまま、String と Symbol は port の GPIO_pin_num_from_char (-1)、ほかは -1。uint8_t に入らない番号は ArgumentError
+  # C: picoruby-gpio/src/mruby/gpio.c pin_num_from_value
   def __fpga_gpio_pin_num(pin)
-    pin_number = __fpga_tag(pin) == 3 ? __fpga_int32(pin) : __fpga_gpio_pin_num_from_char(pin) # L:TAG_INT
-    __fpga_raisef(ArgumentError, "Wrong GPIO pin name: %v", [pin]) if pin_number < 0
+    pin_number = __fpga_tag(pin) == 3 ? pin : __fpga_gpio_pin_num_from_char(pin) # L:TAG_INT
+    if pin_number < 0 || 255 < pin_number # UINT8_MAX
+      __fpga_raisef(ArgumentError, "No such GPIO pin: %v", [pin]) if __fpga_tag(pin) == 3 # L:TAG_INT
+      __fpga_raisef(ArgumentError, "Wrong GPIO pin name: %v", [pin])
+    end
     pin_number
   end
 
   # C: picoruby-gpio/src/mruby/gpio.c IVPINNUM
   def __fpga_gpio_ivpinnum(obj)
-    __fpga_int(__fpga_iv_get(obj, __fpga_addr(:@pin)))
+    __fpga_gpio_pin_num(__fpga_iv_get(obj, __fpga_addr(:@pin)))
   end
 
   # --- port (FPGA の板のモデル。引数の pin は uint8_t)
@@ -131,12 +135,14 @@ class Object
     p < 32 ? __fpga_shl(1, p) : 0 # L:GPIO_PINS
   end
 
-  # gpio_init: 入力にして latch を 0 に
+  # gpio_init: 入力にして latch を 0 に。無いピンは -1
   # C: picoruby-gpio/ports/rp2040/gpio.c GPIO_init (D102)
   def __fpga_gpio_init(pin)
+    return -1 if pin >= 32 # L:GPIO_PINS NUM_BANK0_GPIOS
     clear = __fpga_xor(__fpga_gpio_bit(pin), 4294967295)
     __fpga_st32(67108868, __fpga_and(__fpga_ld32(67108868), clear)) # L:MMIO_GPIO_DIR
     __fpga_st32(67108864, __fpga_and(__fpga_ld32(67108864), clear)) # L:MMIO_GPIO_OUT
+    0
   end
 
   # C: picoruby-gpio/ports/rp2040/gpio.c GPIO_set_dir (D102)

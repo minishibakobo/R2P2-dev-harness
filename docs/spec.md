@@ -299,11 +299,9 @@ picotool は Raspberry Pi の VID で絞るので、動作中の R2P2 を列挙�
 BOOTSEL 中は ROM の bootloader なので picotool から普通に見える。
 そこで firmware 自身に ROM の USB bootloader へ落ちる口を足す。
 
-**firmware 側** — `firmware-patches/machine-usb-boot.patch`。picoruby-machine gem の3ファイルだけで、CMake の定義は足さない。
-
-- `include/machine.h` に `void Machine_usb_boot(void);`
-- `ports/rp2040/machine.c` で `pico/bootrom.h` を include し、`rom_reset_usb_boot(0, 0)` を呼ぶ
-- `src/mruby/machine.c` に `Machine.usb_boot` を登録。`PICORB_PLATFORM_RP2` の外では `NotImplementedError`
+**firmware 側** — `firmware-patches/machine-usb-boot.patch`。上流の picoruby-machine gem に bootloader へ落ちる口
+(`Machine.reboot(bootloader: true)`、C は `mrb_s__reboot_to_bootloader`) があるので、`src/mruby/machine.c` の登録に
+`Machine.usb_boot` の名前を 1 行足すだけ。harness の rake はこの名前を送る。CMake の定義は足さない。
 
 mruby VM 側だけなので、femtoruby (mrubyc) firmware では使えない。
 vendor/picoruby は upstream の木なので patch は残さない。
