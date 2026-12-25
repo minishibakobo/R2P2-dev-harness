@@ -70,7 +70,7 @@ module rite_v2_sys_tb;
     pins_q <= rst_n ? pins : 32'hFFFF_FFFF; // 始めから押されていないボタンの行も出す (host と同じ)
     if (rst_n) begin
       cycles <= cycles + 1;
-      if (dut.core_rst_n && !dut.irq_set && dut.d_req && dut.d_addr == rite_mmio_pkg::MMIO_WFI) ; else busy <= busy + 1;
+      if (!(dut.dev_q && !dut.dev_end)) busy <= busy + 1; // WFI で待っていない cycle
       if (dut.trace_valid) insns <= insns + 1;
       for (int i = 0; i < 32; i++) if (pins[i] != pins_q[i]) $display("pin %0d %0d %0d", ms, i, pins[i]);
       if (lcd_we) $display("lcd %0d %0d %0d %0d", ms, lcd_x, lcd_y, lcd_c);

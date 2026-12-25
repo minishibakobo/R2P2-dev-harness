@@ -5,7 +5,7 @@
 // - 装置は 1 度に 1 つ。受けた次の cycle に io_addr / io_wdata / io_we を出し (番地の加算器から rite_mmio まで伸ばさない)、読みは io_rdata が揃う
 //   もう 1 つ後の cycle に答える
 // - 時計: TICK_CYCLES (4 ms) ごとに TIMER_TICKS を 1 進め、IRQ の bit 0 を立てる。立っている間、コアは Ruby の命令の切れ目で割り込みを受ける。
-//   WFI の書きは、IRQ が立つまで受けない (コアはそこで止まって待つ)
+//   WFI の書きは、IRQ が立つまで終わらない (コアは次の読み書きで止まって待つ)。受けるかどうかは番地に依らせない (番地の加算器の後に道を伸ばさない)
 // - 像の積み込み: load_done の前は、load_* で 64 bit ずつ記憶に書ける。load_done の後に、データの cache を PSRAM へ書き戻してからコアを始める
 //   (命令の cache は PSRAM から読むため)。像を運ぶ道 (JTAG、flash ほか) は板の側に置く
 module rite_v2_sys
@@ -78,12 +78,12 @@ module rite_v2_sys
     .irq, .irq_ack, .con_valid, .con_data, .halted, .error, .err_code, .trace_valid, .trace_pc, .trace_ci);
 
   // --- 装置か記憶か
-  logic        dev, dev_go, dev_q, dev_we, dev_done, mem_ready, mem_valid, loading, wfi_ok;
+  logic        dev, dev_go, dev_q, dev_end, dev_we, dev_done, mem_ready, mem_valid, loading;
   logic [63:0] mem_rdata;
   logic [31:0] dev_rdata;
   assign loading = boot == B_LOAD;
   assign dev     = d_addr[26];
-  assign d_ready = mem_ready && !loading && !dev_q && (!dev || wfi_ok);
+  assign d_ready = mem_ready && !loading && !dev_q;
   assign dev_go  = d_req && d_ready && dev;
   assign d_valid = mem_valid || dev_done;
   assign d_rdata = dev_done ? {32'd0, dev_rdata} : mem_rdata;
@@ -96,13 +96,13 @@ module rite_v2_sys
     .d_ready(mem_ready), .d_valid(mem_valid), .d_rdata(mem_rdata), .d_flush(flush), .d_flushing(flushing),
     .xclk, .ram_request, .ram_rnw, .ram_addr, .ram_burst, .ram_din, .ram_write_next, .ram_done, .ram_dout_valid, .ram_dout);
 
-  // --- 装置: dev_q の cycle に番地が出ていて、その次 (dev_done) に答える
+  // --- 装置: dev_q の間は番地が出ていて、その次 (dev_done) に答える
   logic        tick, irq_set;
   logic [$clog2(TICK_CYCLES)-1:0] count;
   logic [31:0] rng, rng1, rng2, clock_rdata;
   logic        own;                // この中の装置 (時計と乱数)
-  assign io_we  = dev_q && dev_we;
-  assign wfi_ok = !(d_we && d_addr[8:2] == MMIO_WFI[8:2]) || irq_set;
+  assign dev_end = dev_q && (!dev_we || io_addr != MMIO_WFI || irq_set);
+  assign io_we  = dev_end && dev_we;
   assign tick   = count == $clog2(TICK_CYCLES)'(TICK_CYCLES - 1);
   assign irq    = irq_set;
   assign rng1   = rng ^ (rng << 13);
@@ -113,7 +113,7 @@ module rite_v2_sys
       dev_q <= 1'b0; dev_we <= 1'b0; dev_done <= 1'b0; io_addr <= '0; io_wdata <= '0; own <= 1'b0; clock_rdata <= '0;
       count <= '0; ticks <= '0; irq_set <= 1'b0; rng <= 32'd2_463_534_242;
     end else begin
-      dev_q    <= dev_go;
+      dev_q    <= dev_go || (dev_q && !dev_end);
       dev_done <= dev_q && !dev_we;
       if (dev_go) begin io_addr <= d_addr; io_wdata <= d_wdata[31:0]; dev_we <= d_we; end
       own <= 1'b1;

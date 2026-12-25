@@ -1,7 +1,8 @@
-# mruby の test (accept) と比べるプログラムを、起動の直後から v2 のコアの回路だけで最後まで走らせ、出力を参照と比べる (rake fpga:v2:core_accept)。
-# 参照の出力は host と同じことを accept が見ている。命令ごとの突き合わせ (core_test) は短い区間なので、奥の方の道はここが見る。
+# mruby の test (accept) と、板の gem の test (gem_accept)、比べるプログラムを、起動の直後から v2 のコアの回路だけで最後まで走らせ、出力を参照と比べる (rake fpga:v2:core_accept)。
+# 参照の出力が host と同じことは accept と gem_accept が見ている。命令ごとの突き合わせ (core_test) は短い区間なので、奥の方の道はここが見る。
 # 記憶は 5 MB の pool、いつも 1 cycle で答える。時刻は参照と同じ板のモデルなので、出力は同じになるはず
 require_relative "accept"
+require_relative "gem_accept"
 require_relative "core_sim"
 require_relative "../parallel"
 
@@ -15,22 +16,35 @@ module FpgaV2
 
     module_function
 
-    def names = Accept.names + Dir[File.join(PROGRAMS, "*.rb")].map { |f| "programs/#{File.basename(f, '.rb')}" }.sort
+    # accept の file、programs/<名前>、gem/<gem>/<test のクラス>
+    def names = Accept.names + Dir[File.join(PROGRAMS, "*.rb")].map { |f| "programs/#{File.basename(f, '.rb')}" }.sort + gem_scripts.keys
+
+    def gem_scripts
+      @gem_scripts ||= GemAccept::GEMS.flat_map do |gem|
+        GemAccept.test_files(gem).flat_map do |path|
+          GemAccept.classes(File.read(path, encoding: "UTF-8")).map { |klass, tests| ["gem/#{gem}/#{klass}", GemAccept.script(gem, path, klass, tests)] }
+        end
+      end.to_h
+    end
 
     def programs(name)
       return [Build.compile_source(File.read(File.join(PROGRAMS, "#{File.basename(name)}.rb")))] if name.start_with?("programs/")
+      return [Build.compile_source(gem_scripts.fetch(name))] if name.start_with?("gem/")
       [Accept::HELPERS_INIT, *Accept.files(name)].map { |f| Build.compile([f]) }
     end
+
+    # accept の file だけは、test の helper を足した像で
+    def helpers?(name) = !name.start_with?("programs/", "gem/")
 
     # 子を fork する前に親で済ませておく物
     def prepare(names)
       CoreSim.sim_bin
-      Build.booted(heap_size: CoreSim::HEAP, helpers: true) unless names.all? { |n| n.start_with?("programs/") }
-      Build.booted(heap_size: CoreSim::HEAP) if names.any? { |n| n.start_with?("programs/") }
+      Build.booted(heap_size: CoreSim::HEAP, helpers: true) if names.any? { |n| helpers?(n) }
+      Build.booted(heap_size: CoreSim::HEAP) unless names.all? { |n| helpers?(n) }
     end
 
     def check(name)
-      helpers = !name.start_with?("programs/")
+      helpers = helpers?(name)
       progs = programs(name)
       want, insns = Build.with_booted(progs, max_steps: 4_000_000_000, heap_size: CoreSim::HEAP, helpers: helpers) do |r|
         boot = r.steps

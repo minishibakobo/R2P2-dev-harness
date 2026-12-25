@@ -2,7 +2,8 @@
 // データの cache: 8 KB、2 way、1 行 16 バイト (256 組)、書き戻し。行を 32 バイトにしても外れの数は変わらず、転送が倍になる
 //
 // 受けた (req && ready) 次の cycle に、当たれば resp_valid (読みは rdata)。毎 cycle 1 つ受けられる。例外は、前の書きと同じ 64 bit か、
-// 札を書く組をすぐ次に読む時で、ready が 1 cycle 落ちる (記憶の同じ番地の読みと書きを重ねない)。
+// 札を書く組をすぐ次に読む時で、受けた後に 1 cycle 読み直す (stale。記憶の同じ番地の読みと書きが重なった読みは使わない)。
+// ready は番地に依らない: 番地はコアの加算器のすぐ後で、ready はコアの止める条件に入るので、つなぐと一番深い道になる
 // 外れたら、読みの要求をすぐ出し、最初の語が来るまで (上流の待ちで 8 cycle 以上) の間に追い出す行を wbuf へ写す。書き戻しは読みの後ろで走る。
 // 番地は大きさに揃っていること (揃わない 64 bit は呼ぶ側が 32 bit 2 つに分ける)。並びは big endian
 module rite_dcache (
@@ -40,7 +41,7 @@ module rite_dcache (
   logic [7:0]  clr;                 // S_CLEAR と flush の組
   logic        fl_way, flush_q;
   // S1 (受けた物)
-  logic        s1_v, s1_we;
+  logic        s1_v, s1_we, stale;
   logic [1:0]  s1_size;
   logic [22:0] s1_a;
   logic [63:0] s1_wd;
@@ -77,7 +78,7 @@ module rite_dcache (
   assign hit0 = row.w0.v && row.w0.t == s1_a[22:12];
   assign hit1 = row.w1.v && row.w1.t == s1_a[22:12];
   assign hit  = hit0 || hit1;
-  assign run_s1     = state == S_RUN && s1_v;
+  assign run_s1     = state == S_RUN && s1_v && !stale;
   assign miss       = run_s1 && !hit;
   assign resp_valid = run_s1 && hit;
   assign q          = hit1 ? q1 : q0;
@@ -138,7 +139,7 @@ module rite_dcache (
 
   // --- 受ける
   assign conflict = (hit_write && s1_a[11:3] == addr[11:3]) || (tag_we && set == addr[11:4]);
-  assign ready    = state == S_RUN && !miss && !conflict && !flush && !flush_q;
+  assign ready    = state == S_RUN && !miss && !stale && !flush && !flush_q;
   assign accept   = req && ready;
 
   // --- 追い出し (外れと flush で同じ)
@@ -172,7 +173,7 @@ module rite_dcache (
 
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin
-      state <= S_CLEAR; clr <= '0; fl_way <= 1'b0; flush_q <= 1'b0; s1_v <= 1'b0; s1_we <= 1'b0; s1_size <= '0; s1_a <= '0; s1_wd <= '0;
+      state <= S_CLEAR; clr <= '0; fl_way <= 1'b0; flush_q <= 1'b0; s1_v <= 1'b0; stale <= 1'b0; s1_we <= 1'b0; s1_size <= '0; s1_a <= '0; s1_wd <= '0;
       vway <= 1'b0; granted <= 1'b0; filled <= 1'b0; ev_need <= 1'b0; ev_n <= '0; vtag <= '0;
     end else begin
       if (flush) flush_q <= 1'b1;
@@ -192,8 +193,10 @@ module rite_dcache (
             ev_n    <= '0;
             granted <= rd_gnt;
             filled  <= 1'b0;
-          end else begin
-            s1_v <= accept;
+          end else if (stale) stale <= 1'b0;
+          else begin
+            s1_v  <= accept;
+            stale <= accept && conflict;
             if (accept) begin s1_we <= we; s1_size <= size; s1_a <= addr; s1_wd <= wdata; end
             if (flush_q) begin state <= S_FL_READ; clr <= '0; fl_way <= 1'b0; end
           end

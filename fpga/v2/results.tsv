@@ -146,7 +146,7 @@ accept_small	proc-ext-proc	16	16
 accept_small	queue	27	27
 accept_small	random-random	17	17
 accept_small	random-urandom-urandom	2	2
-accept_small	range	26	25
+accept_small	range	26	26
 accept_small	rangeerror	1	1
 accept_small	refinement	1	1
 accept_small	regexperror	0	0

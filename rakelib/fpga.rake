@@ -793,7 +793,7 @@ def fpga_synth_gate(names, device)
       FpgaV2::CoreSim.write_ucode
     end
     r = FpgaSynth.run(files: t[:files].map { |f| File.join(HARNESS_ROOT, f) }, top: t[:top], params: t[:params] || {},
-                      blackbox: t[:blackbox] || [], flatten: t[:flatten] || false, device: device)
+                      blackbox: t[:blackbox] || [], flatten: t[:flatten] || false, cut_memory: t[:cut_memory] || false, device: device)
     puts FpgaSynth.report(r, budget)
     over << name unless r.over(budget).empty?
   end
@@ -913,10 +913,10 @@ namespace :fpga do
       FpgaV2::Cost.ops.each { |op, v| puts format("%-24s %8.0f insns", op, v) }
     end
 
-    desc "Run mruby's tests (accept) and fpga/v2/programs from the end of the boot to the end on the v2 core alone (RTL, Verilator), and compare the output with the reference. All files take about 40 minutes (rake fpga:v2:core_accept[array+programs/basics])"
+    desc "Run mruby's tests (accept), the tests of the board's gems (gem_accept) and fpga/v2/programs from the end of the boot to the end on the v2 core alone (RTL, Verilator), and compare the output with the reference. All of them take about an hour and a half (rake fpga:v2:core_accept[array+programs/basics], or a group with a slash at the end: gem/)"
     task :core_accept, [:names] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/core_accept"
-      names = args[:names].to_s.empty? ? FpgaV2::CoreAccept.names : args[:names].split(/[ +]/)
+      names = args[:names].to_s.empty? ? FpgaV2::CoreAccept.names : args[:names].split(/[ +]/).flat_map { |n| n.end_with?("/") ? FpgaV2::CoreAccept.names.select { |x| x.start_with?(n) } : [n] }
       FpgaV2::CoreAccept.prepare(names)
       results = FpgaParallel.map(names, timing: "v2coreaccept") do |n|
         FpgaV2::CoreAccept.check(n).tap { |r| warn format("%-4s %-28s %10d insns %11d cycles  %s", r.ok ? "ok" : "BAD", r.name, r.insns, r.cycles, r.text) }
@@ -941,6 +941,12 @@ namespace :fpga do
       end
       bad = results.reject(&:ok).map(&:name)
       raise "differ from host: #{bad.join(', ')}" unless bad.empty?
+    end
+
+    desc "Assemble the microcode of the v2 core (fpga/v2/ucode/*.rb) into build/fpga/v2core/{ucode.hex,rite_v2_ucode_pkg.sv}, for a synthesis outside of rake"
+    task :ucode do
+      require_relative "../tools/fpga/v2/core_sim"
+      puts FpgaV2::CoreSim.write_ucode.map { |f| fpga_rel(f) }, "#{FpgaV2::CoreSim.ucode.code.size} of #{FpgaV2::Ucode::DEPTH} microinstructions"
     end
 
     desc "Write the board image of an app: the memory after the boot with the app in place, as the word stream that fpga/rtl/rite_v2_load.sv reads (rake fpga:v2:image[fpga/rite/rhythm.rb] -> build/fpga/v2core/<app>.img)"

@@ -112,7 +112,7 @@
 | 検査 | 中身 |
 |---|---|
 | `core_test` | 負荷 2 つ × 待ちの有無、`fpga/v2/programs` の 24 本を起動の直後から 100,000 命令 (短い物は終わりまで)、時刻の割り込みで task が切り替わる program。命令ごとの {pc, ci} と終わりの記憶の全部 |
-| `rake fpga:v2:core_accept` | mruby の test (accept の file) と `programs` を、回路だけで起動の直後から終わりまで走らせ、出力が参照と同じか |
+| `rake fpga:v2:core_accept` | mruby の test (accept の file 86 本)、板の gem の test (59 クラス)、`programs` を、回路だけで起動の直後から終わりまで走らせ、出力が参照と同じか |
 | `rake fpga:v2:sys` | 束ねた回路で `fpga/rite/` の app を走らせ、ピン・画面・音の行が host と同じか |
 
 ### 束ねた回路 (`rite_v2_sys.sv`)
@@ -120,6 +120,8 @@
 コア、`rite_mem` (cache 8 KB ずつと PSRAM の口)、時計 (4 ms の tick、WFI、IRQ、乱数) を束ね、外の装置へは rite_core と同じ io の bus で出す。
 `rite_mmio.sv` と音源と画面は、そのままつながる。
 
+- 大きさ (yosys): LUT 9,543、FF 1,781、BSRAM 32、段数 26 (記憶の口で区切って数えた。上の表の 31 は、記憶の中身を論理回路に展開した段も数えている)
+- 番地で決まる条件 (装置か記憶か、cache の直前の書きと同じ所か) を「受けられるか」に入れない。番地の加算器の後に道が伸びるため。受けてから待たせる
 - 像と pool は、参照の番地のまま PSRAM の 1 MB 目から 7 MB (像 3 MB、pool 4 MB)。画面の合成が頭の 1 MB を使う
 - 始まりは 積み込み (`load_*`、64 bit ずつ) → データの cache を書き戻す → コア。命令の cache は PSRAM から読むため
 - **像を板の PSRAM へ運ぶ道はまだ無い。** JTAG か flash か。flash と ESP32 の書き換えは人の承認が要るので、SRAM だけで済む JTAG から考える (Mac の仕事)

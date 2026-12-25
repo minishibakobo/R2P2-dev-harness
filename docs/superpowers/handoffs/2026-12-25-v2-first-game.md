@@ -5,27 +5,27 @@ FPGA は v2 に一本化する (user と決めた)。`rite_core` は凍結し、
 
 目標は、`fpga/rite/rhythm.rb` が v2 で動く Chromatic。残りの機能はその後に足す。
 
-## 今の状態
+## 今の状態 (2026-12-25 の終わり)
 
 | 物 | 状態 |
 |---|---|
-| 意味 (参照 `ref.rb` と firmware) | host の PicoRuby `09dbb9d` と accept 1,967 / 1,967、gem_accept 759 / 759。ソフトの模型での数で、回路の数ではない |
-| コア `rite_v2_core` | シミュレーションで、プログラムの途中の 10,000 命令が `fpga/v2/programs/` の 24 本中 21 本で参照と一致。起動から終わりまで回路だけで走らせたことは無い |
-| 大きさ (yosys) | LUT 8,944。`rite_mem` と合わせ約 10,150 / 予算 10,500。無い手順と、画面と音をつなぐ分が、余りの約 350 に入るかは分からない |
-| 速さ | 5.3 と 7.4 cycle / 命令 (記憶の待ち無し)。33.55 MHz に入るかは未確認 (段数 31) |
-| 記憶 `rite_mem` | 回路とテストはある。コアにはつないでいない |
-| 画面 (`LCD`) と音 (`PSG`) | v2 の firmware に無い。番地は `tools/fpga/mmio.rb` に決めてある |
-| `rite_core` | `rhythm.rb` は 2026-12-21 に板で遊べた。64 bit の Integer と表の拡大 (C6a、C6b) は回路と host まで。板では確かめていない |
+| 意味 (参照 `ref.rb` と firmware) | host の PicoRuby `09dbb9d` と accept 1,967 / 1,967、gem_accept 793 / 793。`LCD` と `PSG` もある |
+| コア `rite_v2_core` | 手順は全部ある。mruby の test (accept の file) を、**回路だけで起動の直後から終わりまで**走らせて、出力が参照と同じ (`rake fpga:v2:core_accept`、数は下) |
+| 束ねた回路 `rite_v2_sys` | コア + cache + PSRAM の口 + 時計。`rhythm.rb` の 2 秒分のピン・画面・音が host と同じ並び。忙しいのは時間の 7% (`rake fpga:v2:sys`、シミュレーション) |
+| 大きさ (yosys) | `rite_v2_sys` で LUT 9,543 / 予算 10,500、BSRAM 32。装置 (画面、音源、GPIO) を足して BSRAM の予算 35 |
+| 速さ | 5.5 cycle / 命令 (記憶の待ち無し、accept の全部)、cache と画面との取り合いを入れて約 8.4 (`rhythm.rb`)。33.55 MHz に入るかは未確認 |
+| 板へ運ぶ像 | `rake "fpga:v2:image[app]"` が 2.5 MB の列を作り、`rite_v2_load` が 1 bit ずつ受けて PSRAM へ書く。板の JTAG とはまだつないでいない |
+| 板 | v2 は 1 度も載せていない |
 
 ## 順番
 
 | 順 | 仕事 | 終わりの線 | 場所 |
 |---|---|---|---|
 | 1 | v2 のコアだけを Gowin で合成する (2〜4 と並行) | LUT、BSRAM、Fmax の数が計画 doc に載る | Mac |
-| 2 | 起動とゲームに要る手順をコアに足す | `programs/` の 24 本が、起動から終わりまで回路で参照と一致 | cloud |
-| 3 | `LCD` と `PSG` を v2 の firmware に | `rhythm.rb` のピン・画面・音の列が、参照で host と一致 | cloud |
+| 2 | 起動とゲームに要る手順をコアに足す (済) | `programs/` の 24 本が、起動の直後から終わりまで回路で参照と一致 | cloud |
+| 3 | `LCD` と `PSG` を v2 の firmware に (済) | `rhythm.rb` のピン・画面・音の列が、参照で host と一致 | cloud |
 | 4 | PC で遊べるエミュレーター (下の節) | user が `rhythm.rb` を PC で遊べる (2026-12-25 にできた。下の節の「形」) | cloud が作り、Mac で遊ぶ |
-| 5 | コアに `rite_mem` と装置をつなぐ | `rhythm.rb` が起動から回路だけで動き、host と同じ列を出す | cloud |
+| 5 | コアに `rite_mem` と装置をつなぐ (済、シミュレーション) | `rhythm.rb` が起動の直後の像から回路だけで動き、host と同じ列を出す | cloud |
 | 6 | 合成、SRAM へ書き、遊ぶ | user が目と耳で確かめる | Mac |
 | 7 | 絵を描く回路 (スプライト、背景) の設計 | 別に決める | 両方 |
 
@@ -54,18 +54,30 @@ FPGA は v2 に一本化する (user と決めた)。`rite_core` は凍結し、
 - VM は PicoRuby.wasm (上流の picoruby-wasm) と分け合わない: あちらは C の VM で、関所で見たいのは v2 の firmware と参照の動きのため
 - 分からないこと: Fmax、FPGA に入るか、PSRAM の待ち、本物の画面・音・ボタンの感じ。速さを板に合わせて遅くするのは、板で測ってから
 
-## cloud の始め方 (2〜5)
+## Mac でまとめてすること (板と Gowin が要る物)
 
-- skill `r2p2-v2` の「0. 状態を見る」と B。無い手順の一覧と設計は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md) の「まだ無い手順」
-- 最初に、マイクロ命令の記憶を 2,048 → 3,072 語に広げる (約 330 語足りない見込み。番地 12 bit、BSRAM 8 → 12)
-- 先に要るのは、context の切り替え、`__fpga_run`、`__fpga_vm_exec`、時刻の割り込み、MMIO (プログラムは main の task として走る)
-- `LCD` と `PSG` の C は `firmware-patches/posix-board-psg.patch` と `fpga/gems/picoruby-lcd`、vendor の picoruby-psg。`rhythm.rb` が使うメソッドだけから始める
+user の指示 (2026-12-25): 実機が要ることは、後でまとめてする。上から順に。前の物が駄目なら次へ進まない。
+
+始める前: main を取り込み、`rake refresh` (`picoruby.lock` は `09dbb9d`)。
+
+1. **大きさと速さを Gowin で測る。** `fpga/rtl/rite_v2_synth_top.sv` が、測るためだけの top (ピンは clk、xclk、rst_n、si、so)。
+   file は `build/fpga/v2core/rite_v2_ucode_pkg.sv` (先に `rake fpga:v2:ucode`)、`rite_mmio_pkg.sv`、`rite_v2_{int,window,fetch,core,sys}.sv`、`rite_{icache,dcache,mem_port,mem}.sv`。
+   マイクロ命令の `ucode.hex` は合成の時に読むので、`UCODE` の path を合わせる。
+   見る数: LUT、BSRAM (マイクロ命令の記憶は 2 口で 12 個に入るか)、clk 33.554432 MHz と xclk 67.1 MHz に入るか、一番遅い道。
+   入らなければ、その道の report を cloud に渡して直す
+2. **PSRAM の口を足す。** 上流の `RAMPORTCOUNT` を 6 にする patch (`tools/chromatic/`)。口の約束は `rite_mem_port.sv` の頭。
+   シミュレーションの model は上流の source を読んで合わせた物なので、実際の待ちと、画面と分け合った時の動きをここで見る
+3. **像を運ぶ道。** `rite_v2_load.sv` の `sclk` / `sbit` / `svalid` に、JTAG の user のレジスタ (Gowin の `GW_JTAG`) をつなぐ。
+   flash も ESP32 も書かない。`ready` が立ってから送り (始めに 7 MB を 0 で埋める)、`done` か `bad` を読む。2.5 MB は 10 MHz で約 2 秒。
+   Mac から送る道具は、今 SRAM に書くのに使っている物で user のレジスタへ流せるかを先に調べる
+4. **EMU の置き換え。** `chromatic_rite_emu.sv` の `rite_core` を `rite_v2_sys` + `rite_v2_load` に。`rite_mmio`、`chromatic_rite_psg`、`chromatic_rite_video` は同じ `io_*` の bus でそのままつながる。
+   ESP32 は今の振る舞いのまま
+5. **SRAM に書いて遊ぶ。** `rhythm.rb` を user が目と耳で確かめる。ここまで来て初めて「板で動いた」と書く
+6. ほかに残っている物: macOS の Spinel、`synth_test` の `test_adder_depth_is_the_depth_unit`、Pico 2 W で 1 行にした `machine-usb-boot.patch` の確かめ
+
+## cloud で続けられること
+
+- コアを速くする: 1 命令 8.4 cycle のうち約 3 が記憶の待ち。重い命令は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md)
+- gem の test (gem_accept) も回路だけで走らせる
+- 絵を描く回路 (スプライト、背景) の設計 (順番 7)
 - 環境「R2P2-dev-harness」の setup script に Spinel の行がまだ無い (user に頼んである)。`vendor/spinel` が無いと参照が 25〜35 倍遅い
-
-## Mac の始め方 (1)
-
-- main を取り込み、`rake refresh` (`picoruby.lock` が `09dbb9d` に上がった)
-- `rite_v2_core` だけを合成する rake はまだ無い。口の数がピンより多いので、入出力を flop と shift register でくるむ小さい top が要る
-- 見る数: LUT、BSRAM (マイクロ命令の記憶は 2 口で、8 個に入るか)、Fmax (目標 33.554432 MHz)、一番遅い道
-- 数は Chromatic の計画の「資源の予算」と記録に書く。間に合わなければ、一番遅い道の report を cloud に渡す
-- Mac にしかできない残り: macOS の Spinel、`synth_test` の `test_adder_depth_is_the_depth_unit`、上流の `RAMPORTCOUNT` を 6 に、Pico 2 W で 1 行にした `machine-usb-boot.patch` の確かめ

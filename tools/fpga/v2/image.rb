@@ -136,6 +136,7 @@ module FpgaV2
       @programs = programs
       @mem = "\0".b * MEM_SIZE
       @brk = IMG_WORDS * WORD
+      @tables = false
       @syms = {} # 名前 → 番号
     end
 
@@ -410,7 +411,7 @@ end
         when 0, 2 # IREP_TT_STR / SSTR
           len = (@mem.getbyte(p) << 8) | @mem.getbyte(p + 1)
           at = p + 2
-          if len >= WORD && at % WORD != 0 # firmware の表 (pow10_tab、libm ほか) は語で読む。回路は半端な番地の語を読めない
+          if @tables && len >= WORD && at % WORD != 0 # firmware の表 (pow10_tab、libm ほか) は語で読む。回路は半端な番地の語を読めない
             at = alloc(len + 1, 8)
             @mem[at, len] = @mem.byteslice(p + 2, len)
           end
@@ -626,7 +627,9 @@ end
       PRIMS.each_with_index { |n, k| mt_set(prims, intern(n), k) }
       HW_SYMS.each { |n| intern(n) }
       build_classes
+      @tables = true # firmware の文字列は語の境界へ (load_irep)
       build_firmware
+      @tables = false
       build_proc_call
       w32(IMG[:notimplement_m] * WORD, mt_get(r32(@classes["Kernel"] + C_ROM), intern("__fpga_notimplement_m")) ||
                                              raise(Error, "firmware must define Kernel#__fpga_notimplement_m"))
