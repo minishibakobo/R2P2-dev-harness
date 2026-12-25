@@ -11,7 +11,7 @@ FPGA は v2 に一本化する (user と決めた)。`rite_core` は凍結し、
 |---|---|
 | 意味 (参照 `ref.rb` と firmware) | host の PicoRuby `09dbb9d` と accept 1,967 / 1,967、gem_accept 793 / 793。`LCD` と `PSG` もある |
 | コア `rite_v2_core` | 手順は全部ある。mruby の test (accept の file) を、**回路だけで起動の直後から終わりまで**走らせて、出力が参照と同じ (`rake fpga:v2:core_accept`、数は下) |
-| 束ねた回路 `rite_v2_sys` | コア + cache + PSRAM の口 + 時計。`rhythm.rb` の 2 秒分のピン・画面・音が host と同じ並び。忙しいのは時間の 7% (`rake fpga:v2:sys`、シミュレーション) |
+| 束ねた回路 `rite_v2_sys` | コア + cache + PSRAM の口 + 時計。`fpga/rite/` の app 7 本の 2 秒分のピン・画面・音が host と同じ並び。`rhythm.rb` で忙しいのは時間の 7% (`rake fpga:v2:sys`、シミュレーション) |
 | 大きさ (yosys) | `rite_v2_sys` で LUT 9,543 / 予算 10,500、BSRAM 32。装置 (画面、音源、GPIO) を足して BSRAM の予算 35 |
 | 速さ | 5.5 cycle / 命令 (記憶の待ち無し、accept の全部)、cache と画面との取り合いを入れて約 8.4 (`rhythm.rb`)。33.55 MHz に入るかは未確認 |
 | 板へ運ぶ像 | `rake "fpga:v2:image[app]"` が 2.5 MB の列を作り、`rite_v2_load` が 1 bit ずつ受けて PSRAM へ書く。板の JTAG とはまだつないでいない |
@@ -77,7 +77,6 @@ user の指示 (2026-12-25): 実機が要ることは、後でまとめてする
 
 ## cloud で続けられること
 
-- コアを速くする: 1 命令 8.4 cycle のうち約 3 が記憶の待ち。重い命令は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md)
-- gem の test (gem_accept) も回路だけで走らせる
+- コアを速くする: 急がない (`rhythm.rb` は時間の 7%)。待ちの内訳と、Gowin の数を先に見る理由は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md) の「束ねた回路」
 - 絵を描く回路 (順番 7): [設計案](../specs/2026-12-25-fpga-v2-graphics.md)。user がどの形にするかを決めてから
 - 環境「R2P2-dev-harness」の setup script に Spinel の行がまだ無い (user に頼んである)。`vendor/spinel` が無いと参照が 25〜35 倍遅い
