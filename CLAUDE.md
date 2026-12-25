@@ -49,7 +49,9 @@ Mac でブラウザが要る作業 (Gowin の配布物、ライセンスの申�
 
 ## 並行開発 (Claude Code Web と Mac)
 
-- **受け持ち:** 分け目は板が要るか。Claude Code Webはマシンを作る: v2 (参照、firmware、gemの取り込み)、回路 (rite_coreのHDL、primitiveの追加、iverilog・verilatorのテストベンチ、yosysの合成の検査)、長い検査 (`fpga:v2:accept`、`gem_accept`、`stress`、`fuzz`、`ref_test`)。Macは板の上で動かす: ゲームなど板で動かすapp (`fpga/rite/`) を作り、Gowinの合成、SRAMへの書き込み、遊んで目視で確かめるまでを回す。Macでしか再現しないもの (Macのyosysでだけ落ちる`synth_test`など) もMac。appは動かして直す繰り返しに板が要り、板はMacにしかつながらないため
+- **FPGA は v2 に一本化する (2026-12-25、user と決めた)。** `rite_core` は凍結: 機能を足さず、直すのは今のappが動かなくなる不具合だけ。v2が板でゲームを動かしたら外す。
+  v2は残りの機能がそろうのを待たず、ゲーム1本 (`fpga/rite/rhythm.rb`) を最短で板に載せる。順番と始め方は [引き継ぎ](docs/superpowers/handoffs/2026-12-25-v2-first-game.md)
+- **受け持ち:** 分け目は板が要るか。Claude Code Webはマシンを作る: v2 (参照、firmware、gemの取り込み)、回路 (v2のコアのHDL、primitiveの追加、iverilog・verilatorのテストベンチ、yosysの合成の検査)、長い検査 (`fpga:v2:accept`、`gem_accept`、`stress`、`fuzz`、`ref_test`)。Macは板の上で動かす: ゲームなど板で動かすapp (`fpga/rite/`) を作り、Gowinの合成、SRAMへの書き込み、遊んで目視で確かめるまでを回す。Macでしか再現しないもの (Macのyosysでだけ落ちる`synth_test`など) もMac。appは動かして直す繰り返しに板が要り、板はMacにしかつながらないため
 - **branch:** どちらも main から切り、小さい PR で main へ戻す。Web は `claude/v2-*`、Mac は `claude/chromatic-*`。push の前に main を取り込む
 - **fileの持ち主:** Webは`tools/fpga/v2/`、`fpga/firmware/`、`fpga/v2/`、`docs/fpga-v2-deviations.md`、v2の計画、`fpga/rtl/rite_*`、`fpga/tb/rite_*`、`tools/fpga/rite_*.rb`。Macは`fpga/rite/`のappの`.rb`と`.stim`、`fpga/rtl/boards/`、`fpga/boards/`、`tools/chromatic/`、Chromaticの計画。`fpga/rite/`の`.hex`と`.pins`は`rake fpga:rite:hex`の生成物で、入力 (appの`.rb`、起動の像、mrblib、hostのPicoRuby) を変えた側が同じPRで作り直す。持ち主でない側は変えない
 - **約束 (両方が頼る物):** 装置の番地の表 (docs/spec.md §10「Chromatic の装置の番地」)、`firmware-patches/posix-board-*.patch`、`fpga/gems/`、`build_config/fpga-tools.rb`、`.ruby-version`、この CLAUDE.md、`fpga/rite/`のappがhostと一致すること (回路、起動の像、mrblib、hostのPicoRuby (`firmware-patches/`、`build_config/fpga-tools.rb`) を変える側は`rake fpga:rite:check`で全部のappが通るのを確かめてから入れる)。約束はそれだけを変える PR で main に入れ、もう片方は main から取り込んでから使う。code の衝突だけでなく、前提 (番地、時刻の単位、資源) の食い違いを PR の上で見えるようにするため

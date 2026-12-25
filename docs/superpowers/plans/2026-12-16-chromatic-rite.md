@@ -9,6 +9,8 @@ mruby ネイティブの携帯機にする。使い方は R2P2 と同じ (電源
 - 回し方は skill `r2p2-chromatic`、事実は docs/spec.md §10 の「ModRetro Chromatic」の節
 - この計画は subagent の敵対的なレビューを 1 回通した (2026-12-16、blocker 4、important 11、minor 7。指摘は下の各節に入れた)
 
+**2026-12-25 から、`rite_core` は凍結し v2 に一本化した。** C4 以降は rite_core には足さない ([引き継ぎ](../handoffs/2026-12-25-v2-first-game.md))。
+
 ## 調査の照合 (2026-12-16、cloud の session で上流を読んだ)
 
 渡された「調査済みの事実」と違った所と、足した所。
