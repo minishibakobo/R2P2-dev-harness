@@ -62,7 +62,7 @@ module rite_v2_sys_tb;
   logic [63:0] image [0:WORDS-1];
   string  mem_file, stim_file;
   int     until_ms, fd, at_ms, at_pin, at_level, ms;
-  longint cycles, busy, insns;
+  longint cycles, busy, insns, i_miss, i_wait, d_miss, d_wait, d_stale;
   logic   more;
   assign ms = int'(ticks) * 4;
   // 装置の行。時刻は tick
@@ -72,6 +72,13 @@ module rite_v2_sys_tb;
       cycles <= cycles + 1;
       if (!(dut.dev_q && !dut.dev_end)) busy <= busy + 1; // WFI で待っていない cycle
       if (dut.trace_valid) insns <= insns + 1;
+      if (dut.core_rst_n) begin // cache: 外れの数と、外れで止まっている cycle、同じ所の書きの後で読み直した cycle
+        if (dut.mem.icache.miss) i_miss <= i_miss + 1;
+        if (dut.mem.icache.miss || dut.mem.icache.state != dut.mem.icache.S_RUN) i_wait <= i_wait + 1;
+        if (dut.mem.dcache.miss) d_miss <= d_miss + 1;
+        if (dut.mem.dcache.miss || dut.mem.dcache.state != dut.mem.dcache.S_RUN) d_wait <= d_wait + 1;
+        if (dut.mem.dcache.stale) d_stale <= d_stale + 1;
+      end
       for (int i = 0; i < 32; i++) if (pins[i] != pins_q[i]) $display("pin %0d %0d %0d", ms, i, pins[i]);
       if (lcd_we) $display("lcd %0d %0d %0d %0d", ms, lcd_x, lcd_y, lcd_c);
       if (psg_we && psg_op == 2'd0) $display("psg %0d init %0d %0d", ms, psg_a, psg_v);
@@ -92,7 +99,7 @@ module rite_v2_sys_tb;
     if ($value$plusargs("STIM=%s", stim_file)) fd = $fopen(stim_file, "r");
     video = $test$plusargs("VIDEO") != 0;
     load_we = 1'b0; load_addr = '0; load_data = '0; load_done = 1'b0;
-    drive = '0; level = '0; cycles = 0; busy = 0; insns = 0;
+    drive = '0; level = '0; cycles = 0; busy = 0; insns = 0; i_miss = 0; i_wait = 0; d_miss = 0; d_wait = 0; d_stale = 0;
     next_stim();
     while (more && at_ms <= 0) begin drive[at_pin] = 1'b1; level[at_pin] = at_level != 0; next_stim(); end
     for (int i = 0; i < WORDS; i++) image[i] = '0;
@@ -113,7 +120,8 @@ module rite_v2_sys_tb;
       while (more && at_ms <= ms) begin drive[at_pin] = 1'b1; level[at_pin] = at_level != 0; next_stim(); end
       if (error) begin $display("ERROR op %0d u %0d pc %h", err_code, dut.core.upc, dut.core.pc0); $finish; end
       if (halted || ms > until_ms) begin
-        $display("END %s ms %0d insns %0d cycles %0d busy %0d", halted ? "halted" : "until", ms, insns, cycles, busy);
+        $display("END %s ms %0d insns %0d cycles %0d busy %0d i_miss %0d i_wait %0d d_miss %0d d_wait %0d d_stale %0d",
+                 halted ? "halted" : "until", ms, insns, cycles, busy, i_miss, i_wait, d_miss, d_wait, d_stale);
         $finish;
       end
     end
