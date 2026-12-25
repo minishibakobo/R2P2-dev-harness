@@ -75,6 +75,7 @@ u mem: :ld32, a: :ci, imm: L::CI_MID                     # mid が無ければ�
 u dst: :sym, a: :mem
 u dst: :fcall
 u dst: :found
+u dst: :cont2                                            # クラスを与えられたら 1 (特異クラスの無い値では、与えたクラスが 0)
 u dst: :t3
 u a: :opc, imm: -5, jmp: %i[neg invoke_go]
 u a: :w, imm: 80, val: %i[rdx alu]
@@ -87,6 +88,7 @@ u jmp: %i[xnobj invoke_kdict]
 u mem: :ld32, a: :link, imm: L::P_FLAGS
 u op: :and, a: :mem, imm: 3, jmp: %i[nz invoke_kdict]   # 与えるクラスは irep の Proc だけ
 u dst: :found, a: :xp
+u dst: :cont2, imm: 1
 label :invoke_kdict
 u a: :opc, imm: -7, jmp: %i[neg invoke_go]
 u dst: :t3, imm: 112
@@ -94,11 +96,11 @@ u a: :opc, imm: -8, jmp: %i[neg invoke_go]
 u a: :w, imm: 128, val: %i[rdx alu]
 u jmp: %i[xfalsy invoke_go]
 u dst: :fcall, imm: 3                                    # yield_with_attr
-u a: :found, jmp: %i[z invoke_go]
+u a: :cont2, jmp: %i[z invoke_go]
 u dst: :fcall, imm: 4                                    # クラスを与えたフレームの印も
 label :invoke_go
 u call: :prim_window
-u a: :found, jmp: %i[nz invoke_named]
+u a: :cont2, jmp: %i[nz invoke_named]
 u mem: :ld32, a: :link, imm: L::P_TCLASS
 u dst: :found, a: :mem
 label :invoke_named                                      # firmware の Proc なら、名前が __fpga_ で始まるかの印を付ける

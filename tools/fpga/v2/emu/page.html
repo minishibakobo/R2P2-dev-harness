@@ -70,7 +70,7 @@ pre:empty{display:none}
       <dt>板の速さに間に合わなかった frame</dt><dd id="late">0</dd>
     </dl>
     <meter id="load" min="0" max="1" high="0.9" low="0.7" optimum="0" value="0" aria-label="板の 1 frame に対する割合"></meter>
-    板の見込み (1 秒に 500 万命令) で 1 frame は約 83,000 命令。それより多く走る分は、板と同じく遅れて見えます。
+    板の見込み (1 秒に 400 万命令) で 1 frame は約 67,000 命令。それより多く走る分は、板と同じく遅れて見えます。
     <div class="tools"><button id="reset" type="button">はじめから</button><button id="sound" type="button">音を消す</button><label>.rb か .mrb を開く<input id="file" type="file" accept=".rb,.mrb"></label></div>
     <p class="keys">キー: 矢印、X = A、Z = B、Enter = START、Shift = SELECT、M = MENU</p>
     <pre id="out"></pre>
@@ -92,7 +92,7 @@ let program = unbase64("{{PROGRAM}}");
 const SOURCE = {{SOURCE}}, DRAFT = "v2emu:" + document.title; // もとのコード (.mrb から作ったページでは空) と、書きかけの置き場
 const FONT = unbase64("{{FONT}}");
 const $ = (id) => document.getElementById(id);
-const COLS = 20, ROWS = 9, RATE = 22050, SPEED = 5000; // SPEED: 1 ms に走る命令 (板の見込み)
+const COLS = 20, ROWS = 9, RATE = 22050, SPEED = 4000; // SPEED: 1 ms に走る命令 (33.55 MHz、束ねた回路のシミュレーションで約 8.4 cycle / 命令)
 const FG = [31, 30, 26], BG = [9, 2, 1]; // chromatic_rite_video.sv の 5 bit の色
 const ctx = $("lcd").getContext("2d"), five = (c) => c.map((v) => Math.round(v * 255 / 31));
 let emu, files, running = false, buttons = 0, last = 0, goal = 0, peak = 0, late = 0, warm = 0, shown = 0;

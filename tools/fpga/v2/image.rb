@@ -20,8 +20,10 @@ module FpgaV2
     SYM_CAPA = 65_536
     STACK_VALUES = 1024 # root の VM のスタックの始めの大きさ (値の並び、D81)。起動で使うのは 210
     CI_FRAMES = 128 # root の ci の並びの始めの数 (D81)。起動で使うのは 29。1 つは layout.rb の CI_SIZE バイト
-    # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
-    POOL_BASE = 8 * 1024 * 1024
+    # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ。
+    # Chromatic の PSRAM (8 MB、うち画面の合成が頭の 1 MB) に、像と pool 4 MB がそのままの番地で入る。参照の普通の像はもっと上まで使う
+    POOL_BASE = 3 * 1024 * 1024
+    BOARD_HEAP = 4 * 1024 * 1024
     # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 486,152 バイト、2026-12-22) の約 4 倍の 2,092 KB 、起動の終わりに足す region (D189) の 129 KB。
     # iv の表の行を 24 バイトにして起動の used が 595,056 → 610,480 に増えたので、2,092 KB を同じ比で 2,146 KB に。
     # PicoRuby 09dbb9d の mrblib で 627,576 に増えたので、同じ比で 2,206 KB に
@@ -109,7 +111,9 @@ module FpgaV2
     ].freeze
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)
-    HW_SYMS = %w[+ - * / == < <= > >= [] []= method_missing].freeze
+    # method_missing の後ろは、task の切り替えが C の関数の境に数えない def (ref.rb の INLINE_DEFS と同じ並び、D184)
+    HW_SYMS = %w[+ - * / == < <= > >= [] []= method_missing
+                 send __send__ public_send instance_eval instance_exec class_eval module_eval class_exec module_exec call bind_call].freeze
 
     # 回路が番号で呼ぶ罠 (Object の firmware の def)。命令の罠 __fpga_op_<命令の名前> は命令の番号の所、ほかはその後ろ
     HW_TRAPS = %w[__fpga_op_overflow __fpga_op_zerodiv __fpga_op_kwpack __fpga_op_ensure_block __fpga_vis_error __fpga_op_stack_err
@@ -132,6 +136,7 @@ module FpgaV2
       @programs = programs
       @mem = "\0".b * MEM_SIZE
       @brk = IMG_WORDS * WORD
+      @tables = false
       @syms = {} # 名前 → 番号
     end
 
@@ -405,7 +410,12 @@ end
         case tt
         when 0, 2 # IREP_TT_STR / SSTR
           len = (@mem.getbyte(p) << 8) | @mem.getbyte(p + 1)
-          wval(pool + k * VALUE, TAG_UNDEF, (len << 32) | (p + 2))
+          at = p + 2
+          if @tables && len >= WORD && at % WORD != 0 # firmware の表 (pow10_tab、libm ほか) は語で読む。回路は半端な番地の語を読めない
+            at = alloc(len + 1, 8)
+            @mem[at, len] = @mem.byteslice(p + 2, len)
+          end
+          wval(pool + k * VALUE, TAG_UNDEF, (len << 32) | at)
           p += 2 + len + 1
         when 1 # IREP_TT_INT32
           v = r32(p)
@@ -617,7 +627,9 @@ end
       PRIMS.each_with_index { |n, k| mt_set(prims, intern(n), k) }
       HW_SYMS.each { |n| intern(n) }
       build_classes
+      @tables = true # firmware の文字列は語の境界へ (load_irep)
       build_firmware
+      @tables = false
       build_proc_call
       w32(IMG[:notimplement_m] * WORD, mt_get(r32(@classes["Kernel"] + C_ROM), intern("__fpga_notimplement_m")) ||
                                              raise(Error, "firmware must define Kernel#__fpga_notimplement_m"))

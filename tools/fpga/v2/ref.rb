@@ -1971,8 +1971,11 @@ module FpgaV2
       when Prim::ST8
         w8(x, y)
         set_nil(a)
-      when Prim::LD32 then set_int(a, x >= MMIO_BASE ? mmio_ld32(x) : r32(x))
+      when Prim::LD32
+        raise Error, "load of a word at #{x}" if x & 3 != 0 # 回路の記憶の語は 4 バイト境界だけ
+        set_int(a, x >= MMIO_BASE ? mmio_ld32(x) : r32(x))
       when Prim::ST32
+        raise Error, "store of a word at #{x}" if x & 3 != 0
         x >= MMIO_BASE ? mmio_st32(x, y) : w32(x, y)
         set_nil(a)
       when Prim::LDV

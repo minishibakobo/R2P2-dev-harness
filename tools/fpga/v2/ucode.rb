@@ -14,10 +14,10 @@ module FpgaV2
     class Error < StandardError; end
 
     WIDTH = 72
-    DEPTH = 2048
+    DEPTH = 3072
     # 名前 → [下の bit, 幅]
-    FIELDS = { target: [0, 11], cond: [11, 5], seq: [16, 3], unit: [19, 5], vtag: [24, 3], vsel: [27, 3], val: [30, 3], mem: [33, 4],
-               imm: [37, 12], b: [49, 6], a: [55, 6], op: [61, 4], dst: [65, 5], light: [70, 1] }.freeze
+    FIELDS = { target: [0, 12], cond: [12, 5], seq: [17, 3], unit: [20, 5], vtag: [25, 3], vsel: [28, 3], val: [31, 3], mem: [34, 4],
+               imm: [38, 12], b: [50, 6], a: [56, 6], op: [62, 4], dst: [66, 5], light: [71, 1] }.freeze
 
     # 作業のレジスタ (0〜31)
     REGS = %i[z base ci proc irep syms ctx stbase stlim cilim ai heap cont2 resumed cibase cifast
@@ -46,7 +46,7 @@ module FpgaV2
     # look は、Ruby のフレームで、task の切り替えの印を見直す必要がある (下の unit calm)。noiv は a の下の 8 bit (型) が、枠に iv の表を持つ型でない
     TAG_CONDS = %i[always xfalsy xtruthy xnil xnnil xobj xnobj].freeze
     ON_RESULT = %i[z nz neg nneg ltu geu lts ges].freeze # noiv は a を直に見る
-    UNITS = %i[none setpc mc_look mc_fill mc_clear mc_clear_id int setfw halt err putc setx pt_look pt_fill flush wsize calm count].freeze # count と more: 回数を入れ、more は最後の 1 回まで真 (見るたびに 1 減る)
+    UNITS = %i[none setpc mc_look mc_fill mc_clear mc_clear_id int setfw halt err putc setx pt_look pt_fill flush wsize calm count take].freeze # count と more: 回数を入れ、more は最後の 1 回まで真 (見るたびに 1 減る)。take: 次の命令を取り出すだけ (opa、opb、opc、pc0、pcn に出る)
 
     L = Layout
     Insn = Struct.new(:fields, :where, keyword_init: true)
@@ -145,6 +145,7 @@ module FpgaV2
       raise Error, "the store would add imm twice" if store && ([a, b].include?(:imm) && imm != 0) && !(op == :add && b == :imm && val)
       raise Error, "imm is used twice" if imm != 0 && (op == :bfx || op == :shl) && (agu || (val && val[1] == :alu))
       raise Error, "k and an offset" if BY_CI.include?(mem) && ([a, b] & %i[k img]).any?
+      raise Error, "mc_look reads the cache in the same cycle" if unit == :mc_look && ([a, b] & %i[mc_val mc_proc mc_found]).any?
       raise Error, "mc_look takes sym" if unit == :mc_look && ![:imm, nil].include?(b)
       raise Error, "store and address" if store && mem != :none && val && val[1] == :alu
     end
@@ -177,7 +178,7 @@ module FpgaV2
       raise Error, "two primitives share a row of the table: change the bits (rite_v2_core.sv pt_mem)" unless rows.uniq.size == rows.size
       o = +"`timescale 1ns / 1ps\n// tools/fpga/v2/ucode.rb の生成物 (rake fpga:v2:ucode)。手で変えない\npackage rite_v2_ucode_pkg;\n"
       o << "  localparam int UW = #{WIDTH};\n  localparam int UDEPTH = #{DEPTH};\n"
-      o << "  typedef struct packed {\n    logic [#{WIDTH - 1}:71] spare;\n"
+      o << "  typedef struct packed {\n"
       FIELDS.sort_by { |_, (at, _)| -at }.each { |n, (_, w)| o << "    logic #{"[#{w - 1}:0] " if w > 1}#{n};\n" }
       o << "  } uop_t;\n"
       { "R" => REGS, "S" => SRCS, "O" => OPS, "V" => VALS, "VS" => VSELS, "M" => MEMS, "Q" => SEQS, "C" => CONDS, "U" => UNITS }.each do |p, list|
@@ -189,8 +190,9 @@ module FpgaV2
       # 手順が a と b に使う読み元 (使わない物の配線を作らない)
       %i[a b].each { |n| o << "  localparam logic [63:0] USED_#{n.upcase} = 64'h#{format('%016x', @code.map { |i| i.fields[n] }.uniq.sum { |s| 1 << s })};\n" }
       o << table_function("const_at", 6, 64, @consts.map { |c| format("64'h%016x", c) })
-      o << table_function("op_entry", 7, 11, dispatch.map { |e| "11'd#{e}" })
-      o << table_function("prim_entry", 6, 11, prims(prim_names).map { |e| "11'd#{e}" })
+      o << table_function("op_entry", 7, 12, dispatch.map { |e| "12'd#{e}" })
+      o << table_function("prim_entry", 6, 12, prims(prim_names).map { |e| "12'd#{e}" })
+      o << "  localparam logic [11:0] IRQ_ENTRY = 12'd#{@labels.fetch(:irq)};\n"
       fmt = Ops::FORMATS
       kinds = %w[Z B BB BBB BS BSS S W]
       o << table_function("op_format", 7, 3, Ops::NAMES.map { |n| "3'd#{kinds.index(fmt.fetch(n))}" })

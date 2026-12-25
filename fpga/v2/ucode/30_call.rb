@@ -397,11 +397,12 @@ u op: :bfx, a: :opa, imm: 11 << 6 | 7, jmp: %i[nz enter_args] # o、r、m2
 u op: :sub, a: :n, b: :sym, jmp: %i[nz enter_args]
 u dst: :t0, a: :sym, imm: 2, jmp: :enter_clear
 
-# 並べ直す道 (enter_args)。n 渡された数、sym m1、found o、dst r、link m1 + o、w 置いた後の引数の枠の数、ret_pc 引数の並びの番地
+# 並べ直す道 (enter_args)。n 渡された数、sym m1、found o、dst r、cont2 m2 (後ろの必須)、link m1 + o、w m1 + o + r (後ろの必須を置いたら足す)、
+# ret_pc 引数の並びの番地
 label :enter_args
 u op: :bfx, dst: :found, a: :opa, imm: 5 << 6 | 13
 u op: :bfx, dst: :dst, a: :opa, imm: 1 << 6 | 12
-u op: :bfx, a: :opa, imm: 5 << 6 | 7, jmp: %i[nz enter_post]
+u op: :bfx, dst: :cont2, a: :opa, imm: 5 << 6 | 7
 u dst: :link, a: :sym, b: :found
 u dst: :w, a: :link, b: :dst
 u dst: :ret_pc, a: :base, imm: L::VALUE
@@ -409,12 +410,15 @@ u op: :shl, dst: :t0, a: :n, imm: 4                       # ブロックは x �
 u a: :t0, b: :ret_pc, val: %i[rdx alu]
 u mem: :ld32, a: :proc, imm: L::P_FLAGS
 u op: :bfx, a: :mem, imm: 1 << 6 | 8, jmp: %i[z enter_loose]
-u op: :sub, a: :n, b: :sym, jmp: %i[ltu enter_argc]       # strict: 足りないか、*rest が無くて多い
+u dst: :t0, a: :sym, b: :cont2                            # strict: 足りないか、*rest が無くて多い
+u op: :sub, a: :n, b: :t0, jmp: %i[ltu enter_argc]
 u a: :dst, jmp: %i[nz enter_rest]
-u op: :sub, a: :link, b: :n, jmp: %i[ltu enter_argc]
+u dst: :t0, a: :link, b: :cont2
+u op: :sub, a: :t0, b: :n, jmp: %i[ltu enter_argc]
 u jmp: :enter_rest
 label :enter_loose                                        # ブロック: 引数が 1 つの配列なら広げる
-u op: :sub, a: :w, **k(2), jmp: %i[ltu enter_rest]
+u dst: :t0, a: :w, b: :cont2
+u op: :sub, a: :t0, **k(2), jmp: %i[ltu enter_rest]
 u a: :n, imm: -1, jmp: %i[nz enter_rest]
 u a: :ret_pc, val: %i[rdy alu]
 u a: :yt, imm: -L::TAG_OBJ, jmp: %i[nz enter_rest]
@@ -427,7 +431,8 @@ u mem: :ld32, a: :yp, imm: L::A_PTR
 u dst: :ret_pc, a: :mem
 label :enter_rest                                         # *rest の配列を回路が作れるか。始める前に決める
 u a: :dst, jmp: %i[z enter_place]
-u op: :sub, dst: :t6, a: :n, b: :link, jmp: %i[ges enter_rest_n]
+u op: :sub, dst: :t6, a: :n, b: :link
+u op: :sub, dst: :t6, a: :t6, b: :cont2, jmp: %i[nneg enter_rest_n]
 u dst: :t6
 label :enter_rest_n
 u op: :sub, a: :t6, **k(L::A_EMBED + 1), jmp: %i[geu enter_kw]
@@ -437,9 +442,11 @@ u op: :shl, dst: :t7, a: :link, imm: 4
 u dst: :t7, a: :t7, b: :ret_pc, call: :new_array
 u dst: :dst, a: :t3
 label :enter_place                                        # 前の m1 + o 個を R[1] から (足りなければ nil)
+u dst: :t2, a: :n
+u a: :cont2, jmp: %i[nz enter_post]
+label :enter_front                                        # t2 は前に置く引数の数
 u dst: :t0, a: :base, imm: L::VALUE
 u dst: :t1, a: :link, jmp: %i[z enter_placed]
-u dst: :t2, a: :n
 label :enter_copy
 u a: :t2, jmp: %i[z enter_nil]
 u a: :ret_pc, val: %i[rdy alu]
@@ -458,6 +465,9 @@ u op: :sub, a: :w, b: :link, jmp: %i[z enter_block]
 u a: :t0, b: :dst, val: %i[wrt alu obj]
 u dst: :t0, a: :t0, imm: L::VALUE
 label :enter_block
+u op: :shl, dst: :t1, a: :cont2, imm: 4                   # 後ろの必須は、もう置いてある
+u dst: :t0, a: :t0, b: :t1
+u dst: :w, a: :w, b: :cont2
 u a: :t0, val: %i[wrx alu]
 u dst: :t3, a: :w                                         # ci->n (15 で止まる) と引数の枠の数
 u op: :sub, a: :w, **k(15), jmp: %i[ltu enter_n]
@@ -465,7 +475,8 @@ u dst: :t3, imm: 15
 label :enter_n
 u mem: :st8, a: :ci, imm: L::CI_N, b: :t3
 u mem: :st32, a: :ci, imm: L::CI_ARGC, b: :w
-u op: :sub, dst: :t1, a: :n, b: :sym, jmp: %i[ges enter_skip] # 渡された省略可能の数だけ、初期値の JMP (3 バイト) を飛ばす
+u op: :sub, dst: :t1, a: :n, b: :sym
+u op: :sub, dst: :t1, a: :t1, b: :cont2, jmp: %i[nneg enter_skip] # 渡された省略可能の数だけ、初期値の JMP (3 バイト) を飛ばす
 u dst: :t1
 label :enter_skip
 u op: :sub, a: :found, b: :t1, jmp: %i[ges enter_skip_go]
@@ -477,12 +488,56 @@ u dst: :t1, a: :t1, b: :t2
 u a: :t1, b: :pcn, unit: :setpc
 label :enter_locals
 u dst: :t0, a: :w, imm: 2, jmp: :enter_clear
+# 後ろの必須 m2 個を R[1 + w] から。渡された引数の後ろの t4 個で、残りは nil。同じ stack の中で動くので、行き先が上なら後ろから
 label :enter_post
-u unit: :err, jmp: :enter_post
+u a: :dst, jmp: %i[nz enter_post_n]                       # *rest が無ければ、余りの引数は捨てる
+u dst: :t0, a: :link, b: :cont2
+u op: :sub, a: :t2, b: :t0, jmp: %i[ltu enter_post_n]
+u dst: :t2, a: :t0
+label :enter_post_n
+u dst: :t4, a: :cont2
+u op: :sub, dst: :t1, a: :t2, b: :sym                     # m1 の後ろに残る数
+u op: :sub, a: :t1, b: :cont2, jmp: %i[ges enter_post_go]
+u dst: :t4, a: :t1, jmp: %i[nneg enter_post_go]
+u dst: :t4
+label :enter_post_go
+u op: :sub, dst: :t2, a: :t2, b: :t4                      # 前に置く数
+u op: :shl, dst: :t5, a: :t2, imm: 4
+u dst: :t5, a: :t5, b: :ret_pc                            # 元
+u op: :shl, dst: :t6, a: :w, imm: 4
+u dst: :t6, a: :t6, b: :base, imm: L::VALUE               # 先
+u op: :shl, dst: :t7, a: :t4, imm: 4
+u op: :sub, dst: :t0, a: :cont2, b: :t4, jmp: %i[z enter_post_copy]
+u dst: :t1, a: :t6, b: :t7
+label :enter_post_nil
+u a: :t1, val: %i[wrt alu nil]
+u dst: :t1, a: :t1, imm: L::VALUE
+u dst: :t0, a: :t0, imm: -1, jmp: %i[nz enter_post_nil]
+label :enter_post_copy
+u a: :t4, jmp: %i[z enter_front]
+u op: :sub, a: :t5, b: :t6, jmp: %i[ltu enter_post_down]
+label :enter_post_up
+u a: :t5, val: %i[rdy alu]
+u a: :t6, val: %i[wry alu]
+u dst: :t5, a: :t5, imm: L::VALUE
+u dst: :t6, a: :t6, imm: L::VALUE
+u dst: :t4, a: :t4, imm: -1, jmp: %i[nz enter_post_up]
+u jmp: :enter_front
+label :enter_post_down
+u dst: :t5, a: :t5, b: :t7
+u dst: :t6, a: :t6, b: :t7
+label :enter_post_back
+u dst: :t5, a: :t5, imm: -L::VALUE
+u dst: :t6, a: :t6, imm: -L::VALUE
+u a: :t5, val: %i[rdy alu]
+u a: :t6, val: %i[wry alu]
+u dst: :t4, a: :t4, imm: -1, jmp: %i[nz enter_post_back]
+u jmp: :enter_front
 
 # 罠 __fpga_op_argc(argc, 必須の数, 上限か -1)
 label :enter_argc
-u dst: :t3, a: :link
+u dst: :sym, a: :sym, b: :cont2
+u dst: :t3, a: :link, b: :cont2
 u a: :dst, jmp: %i[z enter_argc_go]
 u dst: :t3, imm: -1
 label :enter_argc_go
@@ -583,8 +638,3 @@ u a: :t7, jmp: %i[z ret_done]
 u jmp: %i[look jumped]                                    # C の関数から Ruby へ: RETURN_IF_TASK_STOPPED
 label :ret_done
 u done: true
-
-%i[ret_base].each do |name|
-  label name
-  u unit: :err, jmp: name
-end

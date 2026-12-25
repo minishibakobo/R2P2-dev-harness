@@ -19,10 +19,10 @@ module FpgaV2
 
     # .rb (1つか複数) を mrbc で1つの .mrb に。debug は -g (irep の debug 情報、backtrace の file と line。
     # host の picoruby が .rb を読む時と同じ。mruby の mrblib と firmware は debug 情報無しで build する)
-    def compile(sources, debug: true)
+    def compile(sources, debug: true, chdir: Dir.pwd)
       Dir.mktmpdir do |dir|
         out = File.join(dir, "out.mrb")
-        o, st = Open3.capture2e(mrbc, *(debug ? ["-g"] : []), "-o", out, *sources)
+        o, st = Open3.capture2e(mrbc, *(debug ? ["-g"] : []), "-o", out, *sources, chdir: chdir)
         raise Image::Error, "mrbc failed:\n#{o}" unless st.success?
         File.binread(out)
       end
@@ -79,9 +79,8 @@ module FpgaV2
     # プログラム (.rb の中身) を .mrb に (file の名前は一時の prog.rb)
     def compile_source(src)
       Dir.mktmpdir do |dir|
-        rb = File.join(dir, "prog.rb")
-        File.write(rb, src)
-        compile([rb])
+        File.write(File.join(dir, "prog.rb"), src)
+        compile(["prog.rb"], chdir: dir) # 名前は .mrb に入る。一時の dir が入ると、走らせるたびに記憶の中身が変わる
       end
     end
 

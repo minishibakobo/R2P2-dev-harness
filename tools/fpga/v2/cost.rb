@@ -60,8 +60,6 @@ module FpgaV2
         @on = false
       end
 
-      # 参照の pool は 8 MB から。板では像 (約 2.1 MB) の後ろ、3 MB から
-      def phys(a) = a >= Image::POOL_BASE ? a - Image::POOL_BASE + (3 << 20) : a
       def iv(n) = @ref.instance_variable_get(n)
 
       def note(a, size, write)
@@ -69,10 +67,10 @@ module FpgaV2
         return if a < iv(:@ciend) && a >= @m.get_value(:U32, iv(:@ctx) + Layout::CTX_CIBASE)
         return [a, a + 4].each { |x| note(x, 2, write) } if size == 3 && a % 8 != 0
 
-        @log << ((write ? 1 << 30 : 0) | size << 28 | phys(a))
+        @log << ((write ? 1 << 30 : 0) | size << 28 | a)
       end
 
-      def insn(a) = @log << (1 << 31 | phys(a))
+      def insn(a) = @log << (1 << 31 | a)
       def bulk(a, n, write) = (a.step(a + n - 1, 4) { |x| note(x & -4, 2, write) } if @on && n.positive?)
 
       def get_value(type, a)

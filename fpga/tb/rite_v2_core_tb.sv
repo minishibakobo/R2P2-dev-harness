@@ -1,16 +1,20 @@
 `timescale 1ns / 1ps
 // v2 のコアを、参照の途中の記憶から走らせ、mruby の命令ごとに {pc, ci} を参照の列と突き合わせる (tools/fpga/v2/core_sim.rb が呼ぶ)
-//   +MEM=<file>: 始めの記憶 ($readmemh、64 bit の語、参照の番地を板の番地に畳んだ物)、+TRACE=<file>: 参照の列 (1 行 "pc ci")
-//   +AI=<n>: 始めの ai、+OUT=<file>: 終わりの記憶、+STALL=1: 記憶が時々待たせる
+//   +MEM=<file>: 始めの記憶 ($readmemh、64 bit の語、番地は参照と同じ)、+TRACE=<file>: 参照の列 (1 行 "pc ci")
+//   +DEV=<file>: 板の装置の始めの値 (1 行に 10 進で out dir pull_up pull_down drive level ticks irq rng run、run は前の tick から走った Ruby の命令の数)、
+//   +OUT=<file>: 終わりの記憶、+STALL=1: 記憶が時々待たせる
 /* verilator lint_off BLKSEQ */
 /* verilator lint_off UNUSEDSIGNAL */
+//   +FREE=<n>: 参照と比べずに、halt するまで (多くて n 命令) 走らせる。出力 (__fpga_putc) は stdout に、終わりは "\nFREE halted|limit <命令> <cycle>"
 module rite_v2_core_tb;
+  import rite_mmio_pkg::*;
   parameter UCODE = "build/fpga/v2core/ucode.hex";
   parameter logic [31:0] BOP_ADDR = 32'd0;
+  parameter int INSNS_PER_TICK = 64000; // tools/fpga/v2/board.rb
   logic clk = 1'b0, rst_n = 1'b0;
   always #5 clk = ~clk;
 
-  logic        i_req, i_ready, i_valid, d_req, d_we, d_ready, d_valid, con_valid, halted, error, trace_valid;
+  logic        irq, irq_ack, i_req, i_ready, i_valid, d_req, d_we, d_ready, d_valid, con_valid, halted, error, trace_valid;
   logic [31:3] i_addr;
   logic [63:0] i_data, d_wdata, d_rdata;
   logic [1:0]  d_size;
@@ -19,23 +23,60 @@ module rite_v2_core_tb;
   logic [11:0] err_code;
   rite_v2_core #(.UCODE(UCODE), .BOP_ADDR(BOP_ADDR)) dut (.*);
 
-  // 参照の番地 (pool は 8 MB から) → 板の番地 (3 MB から)
-  function automatic logic [31:0] phys(input logic [31:0] a);
-    phys = a >= 32'h80_0000 ? a - 32'h50_0000 : a;
+  // 板の装置 (tools/fpga/v2/board.rb と同じ)。時刻は tick の数で、WFI の書きと、Ruby のフレームの命令 INSNS_PER_TICK 個ごとに進む
+  logic [31:0] g_out, g_dir, g_up, g_down, g_drive, g_level, ticks, irqs, rng, rng1, rng2, rng3;
+  int          run, taken = 0;      // taken: 受けた割り込みの数
+  assign irq  = run + 1 >= INSNS_PER_TICK;
+  assign rng1 = rng ^ (rng << 13);
+  assign rng2 = rng1 ^ (rng1 >> 17);
+  assign rng3 = rng2 ^ (rng2 << 5);
+  function automatic logic [31:0] device(input logic [31:0] a);
+    unique case (a)
+      MMIO_GPIO_OUT:       device = g_out;
+      MMIO_GPIO_DIR:       device = g_dir;
+      MMIO_GPIO_IN:        device = (g_dir & g_out) | (~g_dir & ((g_drive & g_level) | (~g_drive & ~g_down)));
+      MMIO_GPIO_PULL_UP:   device = g_up;
+      MMIO_GPIO_PULL_DOWN: device = g_down;
+      MMIO_TIMER_TICKS:    device = ticks;
+      MMIO_IRQ:            device = irqs;
+      MMIO_RNG:            device = rng3;
+      default: begin device = '0; $fatal(1, "mmio read of %h (u %0d)", a, dut.upc); end
+    endcase
   endfunction
+  logic dev;
+  assign dev = d_addr >= MMIO_BASE;
   logic [63:0] mem [0:(1 << 20) - 1];
   logic stall;
   logic [63:0] q;
+  logic [31:0] watch;               // +WATCH=<番地>: そこを含む 8 バイトへの書きを出す
   logic [31:0] pa, ia;
-  assign pa = phys(d_addr);
-  assign ia = phys({i_addr, 3'd0});
+  assign pa = d_addr;
+  assign ia = {i_addr, 3'd0};
   always_ff @(posedge clk) begin
     i_valid <= i_req && i_ready;
     d_valid <= d_req && d_ready;
     i_ready <= !stall || $urandom_range(3) != 0;
     d_ready <= !stall || $urandom_range(3) != 0;
     if (i_req && i_ready) i_data <= mem[ia[22:3]];
-    if (d_req && d_ready) begin
+    if (trace_valid && !dut.fw) run <= run + 1;
+    if (irq_ack) begin taken <= taken + 1; run <= -1; ticks <= ticks + 1; irqs <= irqs | MMIO_IRQ_TICK; end
+    if (d_req && d_ready && dev) begin
+      if (d_size != 2) $fatal(1, "mmio size %0d at %h (u %0d)", d_size, d_addr, dut.upc);
+      if (!d_we) begin
+        d_rdata <= {32'd0, device(d_addr)};
+        if (d_addr == MMIO_RNG) rng <= rng3;
+      end else
+        unique case (d_addr)
+          MMIO_GPIO_OUT:       g_out <= d_wdata[31:0];
+          MMIO_GPIO_DIR:       g_dir <= d_wdata[31:0];
+          MMIO_GPIO_PULL_UP:   g_up <= d_wdata[31:0];
+          MMIO_GPIO_PULL_DOWN: g_down <= d_wdata[31:0];
+          MMIO_WFI:            begin ticks <= ticks + 1; irqs <= irqs | MMIO_IRQ_TICK; end
+          MMIO_IRQ:            irqs <= irqs & ~d_wdata[31:0];
+          MMIO_LCD_PUT, MMIO_PSG_SELECT, MMIO_PSG_REG, MMIO_PSG_MUTE: ;
+          default: $fatal(1, "mmio write of %h (u %0d)", d_addr, dut.upc);
+        endcase
+    end else if (d_req && d_ready) begin
       if (pa[31:23] != 0) $fatal(1, "data address %h is outside (u %0d)", d_addr, dut.upc);
       if ((d_size == 3 && pa[2:0] != 0) || (d_size == 2 && pa[1:0] != 0) || (d_size == 1 && pa[0])) $fatal(1, "misaligned %h size %0d (u %0d)", d_addr, d_size, dut.upc);
       q = mem[pa[22:3]];
@@ -46,6 +87,7 @@ module rite_v2_core_tb;
         default: begin d_rdata <= q; if (d_we) q = d_wdata; end
       endcase
       if (d_we) mem[pa[22:3]] <= q;
+      if (d_we && d_addr[31:3] == watch[31:3]) $display("WRITE insn %0d u %0d addr %h size %0d data %h", n, dut.upc, d_addr, d_size, d_wdata);
     end
   end
 
@@ -54,7 +96,7 @@ module rite_v2_core_tb;
     logic [31:0] at;
     for (int i = 0; i < 512; i++)
       if (dut.window.mem[i].v && dut.window.mem[i].d) begin
-        at = phys({8'd0, dut.stbase} + {10'd0, dut.window.mem[i].tg, 9'(i), 4'd0});
+        at = {8'd0, dut.stbase} + {10'd0, dut.window.mem[i].tg, 9'(i), 4'd0};
         mem[at[22:3]] = {28'd0, dut.window.mem[i].vt, 32'd0};
         mem[at[22:3] + 1] = dut.window.mem[i].p;
       end
@@ -67,27 +109,60 @@ module rite_v2_core_tb;
     if (rst_n && d_req && d_ready && !dut.w_port && rel < {8'd0, dut.wsize} && dut.window.mem[rel[12:4]].v && dut.window.mem[rel[12:4]].tg == rel[21:13])
       $fatal(1, "%h is in the stack window (u %0d)", d_addr, dut.upc);
 
-  string  mem_file, trace_file, out_file;
+  string  mem_file, trace_file, out_file, dev_file;
   int     dbg;
-  int     fd, ai, n, cycles, idle, start_cycles;
+  longint free, freed, spent;
+  bit     freely;
+  int     fd, n, cycles, idle, start_cycles;
   logic [31:0] want_pc, want_ci;
   logic [6:0]  last_op;
   longint op_cycles [0:127], op_count [0:127];
+  // 参照の列の終わりまで合った: 記憶を書き出す
+  task automatic same;
+    // コアを止めて、最後の命令の値の書きが済むのを待つ
+    @(negedge clk);
+    force dut.started = 1'b0;
+    while (!dut.window.idle) @(negedge clk);
+    overlay();
+    $writememh(out_file, mem);
+    $display("\nSAME %0d insns %0d cycles", n, cycles);
+    $display("IRQS %0d", taken);
+    for (int i = 0; i < 128; i++) if (op_count[i] > 0) $display("op %0d %0d %0d", i, op_count[i], op_cycles[i]);
+    $finish;
+  endtask
   initial begin
-    if (!$value$plusargs("MEM=%s", mem_file) || !$value$plusargs("TRACE=%s", trace_file) || !$value$plusargs("OUT=%s", out_file)) $fatal(1, "+MEM +TRACE +OUT");
-    if (!$value$plusargs("AI=%d", ai)) ai = 0;
+    freely = $value$plusargs("FREE=%d", free) != 0;
+    if (!$value$plusargs("MEM=%s", mem_file) || (!freely && (!$value$plusargs("TRACE=%s", trace_file) || !$value$plusargs("OUT=%s", out_file)))) $fatal(1, "+MEM +TRACE +OUT");
     if (!$value$plusargs("DEBUG=%d", dbg)) dbg = 32'h7FFF_FFFF; // この番目の命令から、マイクロ命令を 1 つずつ出す
+    if (!$value$plusargs("WATCH=%h", watch)) watch = '1;
     stall = $test$plusargs("STALL") != 0;
     $readmemh(mem_file, mem);
-    fd = $fopen(trace_file, "r");
+    if (!$value$plusargs("DEV=%s", dev_file)) $fatal(1, "+DEV");
+    fd = $fopen(dev_file, "r");
+    if ($fscanf(fd, "%d %d %d %d %d %d %d %d %d %d", g_out, g_dir, g_up, g_down, g_drive, g_level, ticks, irqs, rng, run) != 10) $fatal(1, "%s", dev_file);
+    $fclose(fd);
+    if (!freely) fd = $fopen(trace_file, "r");
     for (int i = 0; i < 32; i++) dut.rf.mem[i] = '0;
-    dut.rf.mem[rite_v2_ucode_pkg::R_AI[4:0]] = 64'(ai);
     for (int i = 0; i < 128; i++) begin op_cycles[i] = 0; op_count[i] = 0; end
     n = 0; cycles = 0; idle = 0; start_cycles = 0; last_op = '0;
     #22 rst_n = 1'b1;
+    freed = 0; spent = 0;
+    while (freely) begin
+      @(negedge clk);
+      spent++; idle++;
+      if (con_valid) $write("%c", con_data);
+      if (trace_valid) begin freed++; idle = 0; end
+      if (error || idle > 50000000) begin $display("\nFREE %s %0d %0d op %0d u %0d pc %h", error ? "error" : "stuck", freed, spent, err_code, dut.upc, dut.pc0); $finish; end
+      if (halted || freed >= free) begin $display("\nFREE %s %0d %0d", halted ? "halted" : "limit", freed, spent); $finish; end
+    end
     forever begin
       @(negedge clk);
       cycles++; idle++;
+      if (halted) begin // 終わりの命令で参照も止まっていること
+        if ($fscanf(fd, "%h %h", want_pc, want_ci) != 2) same();
+        $display("\nHALTED at insn %0d, reference pc %h ci %h", n, want_pc, want_ci);
+        $finish;
+      end
       if (error) begin $display("\nERROR at insn %0d: op %0d u %0d pc %h", n, err_code, dut.upc, dut.pc0); $finish; end
       if (n >= dbg && dut.commit) $display("U %0d cycle %0d insn %0d rel %h we %b val %b x %h.%h y %h.%h res %h addr %h m %h", dut.upc, cycles, n, dut.w_rel, dut.w_we, dut.w_op, dut.xt, dut.xp, dut.yt, dut.yp, dut.result, dut.agu, dut.mem_l);
       if (con_valid) $write("%c", con_data);
@@ -98,15 +173,7 @@ module rite_v2_core_tb;
         else begin op_cycles[last_op] += longint'(cycles) - longint'(start_cycles); op_count[last_op]++; start_cycles = cycles; end
         last_op = dut.f_op[6:0];
         if ($fscanf(fd, "%h %h", want_pc, want_ci) != 2) begin
-          // コアを止めて、最後の命令の値の書きが済むのを待つ
-          @(negedge clk);
-          force dut.started = 1'b0;
-          while (!dut.window.idle) @(negedge clk);
-          overlay();
-          $writememh(out_file, mem);
-          $display("\nSAME %0d insns %0d cycles", n, cycles);
-          for (int i = 0; i < 128; i++) if (op_count[i] > 0) $display("op %0d %0d %0d", i, op_count[i], op_cycles[i]);
-          $finish;
+          same();
         end
         if (trace_pc != want_pc || trace_ci != want_ci) begin
           $display("\nDIFF at insn %0d: pc %h ci %h, reference pc %h ci %h (the insn before: op %0d pc %h)", n, trace_pc, trace_ci, want_pc, want_ci, dut.op_q, dut.pc0);

@@ -788,12 +788,12 @@ def fpga_synth_gate(names, device)
   names.each do |name|
     t = FpgaSynth::TARGETS.fetch(name) { raise "unknown synth target #{name} (#{FpgaSynth::TARGETS.keys.join(', ')})" }
     budget = t[:budget].fetch(device)
-    if name == "rite_v2_core" # マイクロ命令の記憶と package は生成物
+    if name.start_with?("rite_v2_") # マイクロ命令の記憶と package は生成物
       require_relative "../tools/fpga/v2/core_sim"
       FpgaV2::CoreSim.write_ucode
     end
     r = FpgaSynth.run(files: t[:files].map { |f| File.join(HARNESS_ROOT, f) }, top: t[:top], params: t[:params] || {},
-                      blackbox: t[:blackbox] || [], flatten: t[:flatten] || false, device: device)
+                      blackbox: t[:blackbox] || [], flatten: t[:flatten] || false, cut_memory: t[:cut_memory] || false, device: device)
     puts FpgaSynth.report(r, budget)
     over << name unless r.over(budget).empty?
   end
@@ -911,6 +911,53 @@ namespace :fpga do
       require_relative "../tools/fpga/v2/cost"
       FpgaV2::Cost.loads.each { |l| puts format("%-24s %8d insns/frame", l, FpgaV2::Cost.frame(l)) }
       FpgaV2::Cost.ops.each { |op, v| puts format("%-24s %8.0f insns", op, v) }
+    end
+
+    desc "Run mruby's tests (accept), the tests of the board's gems (gem_accept) and fpga/v2/programs from the end of the boot to the end on the v2 core alone (RTL, Verilator), and compare the output with the reference. All of them take about an hour and a half (rake fpga:v2:core_accept[array+programs/basics], or a group with a slash at the end: gem/)"
+    task :core_accept, [:names] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/core_accept"
+      names = args[:names].to_s.empty? ? FpgaV2::CoreAccept.names : args[:names].split(/[ +]/).flat_map { |n| n.end_with?("/") ? FpgaV2::CoreAccept.names.select { |x| x.start_with?(n) } : [n] }
+      FpgaV2::CoreAccept.prepare(names)
+      results = FpgaParallel.map(names, timing: "v2coreaccept") do |n|
+        FpgaV2::CoreAccept.check(n).tap { |r| warn format("%-4s %-28s %10d insns %11d cycles  %s", r.ok ? "ok" : "BAD", r.name, r.insns, r.cycles, r.text) }
+      end
+      insns, cycles = %i[insns cycles].map { |k| results.sum(&k) }
+      bad = results.reject(&:ok)
+      puts "v2 core accept: #{results.size - bad.size} of #{results.size} file(s) same as the reference, #{insns} insns, #{format('%.2f', cycles.fdiv([insns, 1].max))} cycles/insn"
+      raise "the core differs: #{bad.map(&:name).join(', ')}" unless bad.empty?
+    end
+
+    desc "Run the rite apps on the whole v2 circuit (core, caches, a model of the PSRAM shared with the video, clock, devices; Verilator) and compare the pin, lcd and psg lines with host PicoRuby (rake fpga:v2:sys[ms,blink+rhythm]; 2000 ms take about a minute an app)"
+    task :sys, [:until_ms, :names] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/sys_sim"
+      until_ms = args[:until_ms].to_s.empty? ? FpgaRite::UNTIL_MS : args[:until_ms].to_i
+      names = args[:names].to_s.split(/[ +]/)
+      apps = FpgaRite.programs.select { |rb| names.empty? || names.include?(File.basename(rb, ".rb")) }
+      FpgaV2::SysSim.sim_bin
+      FpgaV2::Build.booted(heap_size: FpgaV2::CoreSim::HEAP)
+      results = FpgaParallel.map(apps, timing: "v2sys") { |rb| FpgaV2::SysSim.check(rb, File.join(FpgaV2::CoreSim::BUILD, "sysrun", File.basename(rb, ".rb")), until_ms: until_ms) }
+      results.each do |r|
+        puts format("%-4s %-8s %5d line(s) up to %d ms, late %3d ms, %8d insns, %.1f%% busy  %s", r.ok ? "ok" : "DIFF", r.name, r.lines, until_ms, r.lag, r.insns.to_i, 100.0 * r.busy.to_i / [r.cycles.to_i, 1].max, r.ok ? (r.moved.zero? ? "" : "(#{r.moved} button edge(s) moved to the same turn of the loop on the host)") : r.text)
+      end
+      bad = results.reject(&:ok).map(&:name)
+      raise "differ from host: #{bad.join(', ')}" unless bad.empty?
+    end
+
+    desc "Assemble the microcode of the v2 core (fpga/v2/ucode/*.rb) into build/fpga/v2core/{ucode.hex,rite_v2_ucode_pkg.sv}, for a synthesis outside of rake"
+    task :ucode do
+      require_relative "../tools/fpga/v2/core_sim"
+      puts FpgaV2::CoreSim.write_ucode.map { |f| fpga_rel(f) }, "#{FpgaV2::CoreSim.ucode.code.size} of #{FpgaV2::Ucode::DEPTH} microinstructions"
+    end
+
+    desc "Write the board image of an app: the memory after the boot with the app in place, as the word stream that fpga/rtl/rite_v2_load.sv reads (rake fpga:v2:image[fpga/rite/rhythm.rb] -> build/fpga/v2core/<app>.img)"
+    task :image, [:app] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/board_image"
+      app = args[:app] || "fpga/rite/rhythm.rb"
+      out = File.join(FpgaV2::CoreSim::BUILD, "#{File.basename(app, '.*')}.img")
+      FpgaV2::CoreSim.write_ucode
+      stream = FpgaV2::BoardImage.stream(FpgaV2::BoardImage.memory(File.extname(app) == ".mrb" ? File.binread(app) : FpgaV2::Build.compile([app])))
+      File.binwrite(out, stream)
+      puts "#{fpga_rel(out)}: #{stream.bytesize} bytes"
     end
 
     desc "Lockstep: run the v2 core (RTL, microcode in fpga/v2/ucode) from the middle of a load and compare every instruction and the whole memory with the reference (rake fpga:v2:core[load,count])"
