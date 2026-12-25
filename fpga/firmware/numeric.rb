@@ -396,13 +396,13 @@ class Object
     base = x
     result = 1
     if __fpga_tag(y) == 5 # L:TAG_FLOAT
-      return __fpga_float_value(__fpga_f64_pow(__fpga_f64_from_int(base), __fpga_int(y)))
+      return __fpga_float_value(__fpga_libm_pow(__fpga_f64_from_int(base), __fpga_int(y)))
     elsif __fpga_tag(y) == 3 # L:TAG_INT
       exp = y
     else
       exp = __fpga_as_int(y)
     end
-    return __fpga_float_value(__fpga_f64_pow(__fpga_f64_from_int(base), __fpga_f64_from_int(exp))) if exp < 0
+    return __fpga_float_value(__fpga_libm_pow(__fpga_f64_from_int(base), __fpga_f64_from_int(exp))) if exp < 0
     while true
       if __fpga_and(exp, 1) == 1
         __fpga_raise(RangeError, "integer overflow in power") if __fpga_int_mul_overflow(result, base) # mrb_int_overflow

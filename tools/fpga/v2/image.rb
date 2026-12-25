@@ -25,7 +25,8 @@ module FpgaV2
     # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 486,152 バイト、2026-12-22) の約 4 倍の 2,092 KB 、起動の終わりに足す region (D189) の 129 KB。
     # iv の表の行を 24 バイトにして起動の used が 595,056 → 610,480 に増えたので、2,092 KB を同じ比で 2,146 KB に。
     # PicoRuby 09dbb9d の mrblib で 627,576 に増えたので、同じ比で 2,206 KB に
-    SMALL_HEAP = 2335 * 1024
+    # picoruby-psg と picoruby-lcd の mrblib とクラスで 675,200 に増えたので、同じ比で 2,512 KB に (2026-12-25)
+    SMALL_HEAP = 2512 * 1024
 
     # コアのクラス: [名前, 親, :class / :module]。mruby の C が定義するもの (class.c の mrb_init_class、object.c、numeric.c、error.c の
     # mrb_init_exception ...) と同じ親。mrblib が定義するもの (Comparable、NameError、NoMethodError、StopIteration) と include は mrblib がする
@@ -49,6 +50,8 @@ module FpgaV2
       # picoruby-gpio の gem_init の mrb_define_class_id)
       ["ENVClass", "Object", :class], ["IO", "Object", :class], ["IOError", "StandardError", :class], ["Machine", nil, :module],
       ["Base64", nil, :module], ["Encoding", nil, :module], ["GPIO", "Object", :class],
+      # picoruby-psg と fpga/gems の picoruby-lcd の gem_init
+      ["PSG", nil, :module], ["PSG::Driver", "Object", :class], ["LCD", "Object", :class],
       # picoruby-time、mruby-random、picoruby-picotest の gem_init
       ["Time", "Object", :class], ["Time::TimeMethods", "Object", :class], ["Random", "Object", :class],
       ["Picotest", nil, :module], ["Picotest::Double", "BasicObject", :class],

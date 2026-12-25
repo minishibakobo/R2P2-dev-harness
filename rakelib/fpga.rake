@@ -867,6 +867,41 @@ namespace :fpga do
       raise "differ from host: #{bad.join(', ')}" unless bad.empty?
     end
 
+    desc "Run the rite apps (fpga/rite/*.rb with their .stim, the game included) on the v2 reference with the board model, and compare the pin, lcd and psg lines with host PicoRuby (rake fpga:v2:apps[ms])"
+    task :apps, [:until_ms] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/pins"
+      until_ms = (args[:until_ms] || FpgaRite::UNTIL_MS).to_i
+      results = FpgaParallel.map(FpgaRite.programs, timing: "v2apps") { |rb| FpgaV2::Pins.app(rb, until_ms: until_ms) }
+      results.each do |r|
+        puts format("%-4s %-12s %5d line(s) up to %d ms, %9d insns", r.ok? ? "ok" : "DIFF", r.name, r.ref.size, until_ms, r.steps)
+        puts "  #{FpgaRite.first_difference(r.host, r.ref)}" unless r.ok?
+      end
+      bad = results.reject(&:ok?).map(&:name)
+      raise "differ from host: #{bad.join(', ')}" unless bad.empty?
+    end
+
+    desc "Make a playable page of an app on the v2 reference compiled to wasm: screen, sound, buttons, instructions per frame (rake fpga:v2:play[fpga/rite/rhythm.rb], open the .html in a browser). Building the engine needs Spinel and emcc; after that only mrbc"
+    task :play, [:app] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/emu_build"
+      puts fpga_rel(FpgaV2::Emu.page(args[:app] || "fpga/rite/rhythm.rb"))
+    end
+
+    desc "Run the rite apps in the wasm of fpga:v2:play (on node) and compare the pin, lcd and psg lines with host PicoRuby. Needs node, Spinel and emcc"
+    task play_check: "fpga:picoruby" do
+      require_relative "../tools/fpga/v2/emu_build"
+      require_relative "../tools/fpga/v2/pins"
+      FpgaV2::Emu.engine
+      bad = FpgaParallel.map(FpgaRite.programs, timing: "v2play") do |rb|
+        r = FpgaV2::Emu.run(rb, stim: FpgaV2::Pins.stim(rb), until_ms: FpgaRite::UNTIL_MS)
+        [rb, FpgaRite.first_difference(FpgaRite.host(rb), r.lines), r.lines == FpgaRite.host(rb), r.lines.size]
+      end.reject do |rb, diff, ok, n|
+        puts format("%-4s %-12s %5d line(s)", ok ? "ok" : "DIFF", File.basename(rb, ".rb"), n)
+        puts "  #{diff}" unless ok
+        ok
+      end
+      raise "differ from host: #{bad.map(&:first).join(', ')}" unless bad.empty?
+    end
+
     desc "Cost of v2 in instructions on the reference (firmware and GC included): one operation, and one frame of the game loads in fpga/v2/loads"
     task cost: "fpga:picoruby" do
       require_relative "../tools/fpga/v2/cost"

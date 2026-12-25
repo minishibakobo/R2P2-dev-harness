@@ -7,6 +7,7 @@
 require "open3"
 require "tmpdir"
 require_relative "build"
+require_relative "../rite_rtl"
 
 module FpgaV2
   module Pins
@@ -50,6 +51,31 @@ module FpgaV2
       host_pins, host_out = host(path, until_ms: until_ms, picoruby: picoruby)
       ref_pins, ref_out, r = ref(path, until_ms: until_ms)
       Result.new(name: File.basename(path, ".rb"), host_pins: host_pins, host_out: host_out, ref_pins: ref_pins, ref_out: ref_out, steps: r.steps)
+    end
+
+    # 画面と音とボタンを使う app (fpga/rite/*.rb、入力は .stim) を host と ref で走らせ、比べ方の行 (pin / lcd / psg) の列を比べる (D191)
+    App = Struct.new(:name, :host, :ref, :steps, keyword_init: true) do
+      def ok? = host == ref
+    end
+
+    def app(rb, until_ms: FpgaRite::UNTIL_MS)
+      r = app_ref(rb, until_ms: until_ms)
+      App.new(name: File.basename(rb, ".rb"), host: FpgaRite.host(rb, until_ms: until_ms), ref: r[0].map { |e| Board.line(e) }, steps: r[1])
+    end
+
+    # app の入力の列 [時刻 ms, pin, 値]
+    def stim(rb)
+      path = FpgaRite.stim_path(rb)
+      path ? File.readlines(path).map { |l| l.split.map(&:to_i) } : []
+    end
+
+    # [板の列, 命令の数]
+    def app_ref(rb, until_ms:, max_steps: 2_000_000_000)
+      Build.with_booted([Build.compile([rb])], max_steps: max_steps) do |r|
+        r.board = Board.new(until_ms: until_ms, stim: stim(rb))
+        r.run
+        [r.board.log, r.steps]
+      end
     end
 
     def format_pins(pins) = pins.map { |ms, pin, v| format("%6d ms  pin %2d  %d", ms, pin, v) }

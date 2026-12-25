@@ -223,6 +223,10 @@ gem_accept	GpioTest	7	7
 gem_accept	MachineTest	15	15
 gem_accept	SignalTest	5	5
 gem_accept	MIDIBASETest	21	21
+gem_accept	PSGTuningTest	4	4
+gem_accept	PSGVoiceProgramTest	5	5
+gem_accept	PSGMIDIControllerTest	4	4
+gem_accept	PSGSynthTest	21	21
 gem_accept	MIDIBASEMMLTest	11	11
 gem_accept	URITest	42	42
 gem_accept	PicoOptionParserTest	15	15

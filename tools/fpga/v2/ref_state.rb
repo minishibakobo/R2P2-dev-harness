@@ -4,8 +4,9 @@
 module FpgaV2
   class Board
     def dump_state(out)
-      out << "board #{@until_ms.nil? ? -1 : @until_ms} #{@out} #{@dir} #{@pull_up} #{@pull_down} #{@ticks} #{@irq} #{@rng}"
-      @events.each { |e| out << "event #{e[0]} #{e[1]} #{e[2]}" }
+      out << "board #{@until_ms.nil? ? -1 : @until_ms} #{@out} #{@dir} #{@pull_up} #{@pull_down} #{@ticks} #{@irq} #{@rng} #{@drive} #{@level} #{@stim_next}"
+      @stim.each { |e| out << "stim #{e[0]} #{e[1]} #{e[2]}" }
+      @log.each { |e| out << "log #{e[0]} #{e[1]} #{e[2]} #{e[3]} #{e[4]}" }
       nil
     end
 
@@ -18,12 +19,21 @@ module FpgaV2
       @ticks = v[5].to_i
       @irq = v[6].to_i
       @rng = v[7].to_i
-      @events.clear
+      @drive = v[8].to_i
+      @level = v[9].to_i
+      @stim_next = v[10].to_i
+      @stim.clear
+      @log.clear
       nil
     end
 
-    def load_event(v)
-      @events << [v[0].to_i, v[1].to_i, v[2].to_i]
+    def load_stim(v)
+      @stim << [v[0].to_i, v[1].to_i, v[2].to_i]
+      nil
+    end
+
+    def load_log(v)
+      @log << [v[0].to_i, v[1].to_i, v[2].to_i, v[3].to_i, v[4].to_i]
       nil
     end
   end
@@ -81,7 +91,8 @@ module FpgaV2
       when "op_trap" then v.each_with_index { |n, k| @n_op_trap[k] = n }
       when "cache" then @cache[v[0].to_i] = v[1].to_i
       when "board" then board.load_state(v)
-      when "event" then board.load_event(v)
+      when "stim" then board.load_stim(v)
+      when "log" then board.load_log(v)
       else
         if name.start_with?("stat_") then @stats[name.delete_prefix("stat_").to_sym] = v[0].to_i
         else load_check(name, v)

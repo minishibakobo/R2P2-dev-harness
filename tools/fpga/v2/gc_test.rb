@@ -82,7 +82,7 @@ class FpgaV2GcTest < Minitest::Test
   # 起動の後は region の枠が空いていて、負債の来るごとに minor GC が走り (gc_full は 0 のまま)、ごみは返り、古い page は印が付く
   def test_minor_gc_runs_without_a_major
     skip_without_mrbc!
-    src = "a = nil\ni = 0\nwhile i < 6000\n  a = [i, i]\n  i += 1\nend\nputs a[0]"
+    src = "a = nil\ni = 0\nwhile i < 9000\n  a = [i, i]\n  i += 1\nend\nputs a[0]"
     fulls = []
     spy = Module.new do
       define_method(:w32) do |a, v|
@@ -103,7 +103,7 @@ class FpgaV2GcTest < Minitest::Test
       end
       [text, fulls, ref.r32(L::IMG.fetch(:gc_live) * 4), old, pages]
     end
-    assert_equal "5999\n", out
+    assert_equal "8999\n", out
     assert_operator fulls.size, :>=, 4
     assert_equal [0], fulls.uniq, "every cycle is a minor one"
     assert_operator used, :<, 3200

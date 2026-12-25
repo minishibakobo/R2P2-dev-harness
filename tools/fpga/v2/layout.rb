@@ -506,7 +506,10 @@ module FpgaV2
       [:gc_gray_rescan, 1],
       # picoruby-regexp の正規表現の literal の置き場 (regexp.c の static の rx_slots の配列の番地と rx_next)。像だけの欄 (D18)
       # C: picoruby-regexp/src/mruby/regexp.c regexp_cached
-      [:rx_slots, 1], [:rx_next, 1]
+      [:rx_slots, 1], [:rx_next, 1],
+      # picoruby-psg の static: 列 (rb.buf) が在るか (select_pwm から deinit まで)、A4 の周波数 (double の上と下の語)、音程の表 (period × 256)。像だけの欄 (D18)
+      # C: picoruby-psg/src/mruby/psg.c psg_period_q8
+      [:psg_open, 1], [:psg_a4, 1], [:psg_a4_lo, 1], [:psg_period_q8, 128]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze
@@ -683,6 +686,11 @@ module FpgaV2
     # C: picoruby-random/ports/rp2040/random.c picorb_random_bytes (D161)
     MMIO_RNG            = FpgaMmio::RNG
     MMIO_IRQ_TICK       = FpgaMmio::IRQ_TICK
+    # 画面の文字の表と音源 (docs/spec.md の番地の表、D191)
+    MMIO_LCD_PUT        = FpgaMmio::LCD_PUT
+    MMIO_PSG_SELECT     = FpgaMmio::PSG_SELECT
+    MMIO_PSG_REG        = FpgaMmio::PSG_REG
+    MMIO_PSG_MUTE       = FpgaMmio::PSG_MUTE
     # C: none (D101)
     GPIO_PINS = 32
 

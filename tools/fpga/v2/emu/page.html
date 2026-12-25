@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>{{TITLE}} emulator</title>
+<meta name="claude:search" content="A playable handheld game emulator for {{TITLE}}. It runs mruby bytecode on a reference model of a small processor compiled to WebAssembly, with a 20 by 9 character screen, sound, touch buttons and keyboard control, and shows how many instructions each frame takes. It looks like a dark handheld console with a warm screen.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:dark;--case:#3b2a5c;--edge:#6d55a3;--deep:#22173a;--key:#17111f;--lip:#2c2140;--hot:#f05a4f;--ink:#f6efe1;--dim:#c3b5dc}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--deep);color:var(--ink);font:16px/1.5 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+main{max-width:460px;min-height:100%;margin:auto;padding:14px 16px 28px;background:linear-gradient(105deg,#4a3672,var(--case) 45%,#322350);display:flex;flex-direction:column;gap:14px;box-shadow:inset 2px 0 var(--edge),inset -2px 0 #1b1230}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+h1{font-size:20px;line-height:1.2;margin:0}
+header p{margin:0;font-size:14px;color:var(--dim)}
+.glass{position:relative;background:#0c0812;border-radius:14px 14px 34px 14px;padding:18px 20px 20px;box-shadow:0 2px 0 var(--edge)}
+canvas{display:block;width:100%;aspect-ratio:10/9;image-rendering:pixelated;background:rgb(74,16,8)}
+#led{position:absolute;left:7px;top:46%;width:7px;height:7px;border-radius:50%;background:#3a1512}
+#led.on{background:#ff6a55;box-shadow:0 0 8px #ff6a55}
+#cover{position:absolute;inset:18px 20px 20px;display:grid;place-items:center;border:0;background:rgba(12,8,18,.72);color:var(--ink);font:600 18px/1.4 inherit;font-family:inherit;padding:16px;text-align:center;cursor:pointer}
+#cover[hidden]{display:none}
+.pad{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:10px;touch-action:none}
+.cross{display:grid;grid-template:repeat(3,56px)/repeat(3,56px);justify-content:start}
+.ab{position:relative;height:150px}
+.k{border:0;background:var(--key);color:var(--dim);font:600 15px/1 inherit;font-family:inherit;box-shadow:0 4px 0 #0b0710,inset 0 1px 0 #453759;touch-action:none;-webkit-touch-callout:none;cursor:pointer}
+.k.on{transform:translateY(3px);box-shadow:0 1px 0 #0b0710;background:var(--lip);color:var(--ink)}
+.u{grid-area:1/2;border-radius:10px 10px 0 0}.d{grid-area:3/2;border-radius:0 0 10px 10px}.l{grid-area:2/1;border-radius:10px 0 0 10px}.r{grid-area:2/3;border-radius:0 10px 10px 0}
+.hub{grid-area:2/2;background:var(--key)}
+.a,.b{position:absolute;width:76px;height:76px;border-radius:50%;font-size:22px;background:var(--hot);color:#2a0b08;box-shadow:0 5px 0 #8f2620,inset 0 2px 0 #ff9187}
+.a.on,.b.on{background:#ff8a7f;color:#2a0b08;box-shadow:0 2px 0 #8f2620}
+.a{right:0;top:8px}.b{right:88px;top:62px}
+.sys{display:flex;justify-content:center;gap:12px}
+.sys .k{flex:0 1 104px;height:44px;border-radius:22px;font-size:14px}
+:focus-visible{outline:3px solid #ffd9a0;outline-offset:2px}
+section{background:var(--deep);border-radius:12px;padding:12px 14px;font-size:14px}
+dl{display:grid;grid-template-columns:1fr auto;gap:2px 12px;margin:0}
+dt{color:var(--dim)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+meter{width:100%;height:12px;margin:8px 0 4px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tools button,.tools label{min-height:44px;padding:0 14px;border:1px solid var(--edge);border-radius:8px;background:transparent;color:var(--ink);font:inherit;display:inline-flex;align-items:center;cursor:pointer}
+.tools input{position:absolute;opacity:0;width:1px;height:1px}
+.tools label:focus-within{outline:3px solid #ffd9a0}
+pre{margin:10px 0 0;max-height:140px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;user-select:text;-webkit-user-select:text}
+pre:empty{display:none}
+.keys{color:var(--dim);margin:10px 0 0}
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="name">{{TITLE}}</h1><p id="state">読み込み中</p></header>
+  <div class="glass"><canvas id="lcd" width="160" height="144" aria-label="ゲームの画面"></canvas><i id="led"></i><button id="cover" type="button" disabled>読み込み中</button></div>
+  <div class="pad">
+    <div class="cross"><button class="k u" data-pin="4" aria-label="上">▲</button><button class="k l" data-pin="6" aria-label="左">◀</button><i class="hub"></i><button class="k r" data-pin="7" aria-label="右">▶</button><button class="k d" data-pin="5" aria-label="下">▼</button></div>
+    <div class="ab"><button class="k b" data-pin="1">B</button><button class="k a" data-pin="0">A</button></div>
+  </div>
+  <div class="sys"><button class="k" data-pin="2">SELECT</button><button class="k" data-pin="3">START</button><button class="k" data-pin="8">MENU</button></div>
+  <section aria-label="計測">
+    <dl>
+      <dt>1 frame の命令</dt><dd id="now">0</dd>
+      <dt>最大 (起動の後)</dt><dd id="peak">0</dd>
+      <dt>板の速さに間に合わなかった frame</dt><dd id="late">0</dd>
+    </dl>
+    <meter id="load" min="0" max="1" high="0.9" low="0.7" optimum="0" value="0" aria-label="板の 1 frame に対する割合"></meter>
+    板の見込み (1 秒に 500 万命令) で 1 frame は約 83,000 命令。それより多く走る分は、板と同じく遅れて見えます。
+    <div class="tools"><button id="reset" type="button">はじめから</button><button id="sound" type="button">音を消す</button><label>.mrb を開く<input id="file" type="file" accept=".mrb"></label></div>
+    <p class="keys">キー: 矢印、X = A、Z = B、Enter = START、Shift = SELECT、M = MENU</p>
+    <pre id="out"></pre>
+  </section>
+</main>
+<script id="engine">{{ENGINE}}</script>
+<script>
+{
+const STATE = {{STATE}};
+let program = unbase64("{{PROGRAM}}");
+const FONT = unbase64("{{FONT}}");
+const $ = (id) => document.getElementById(id);
+const COLS = 20, ROWS = 9, RATE = 22050, SPEED = 5000; // SPEED: 1 ms に走る命令 (板の見込み)
+const FG = [31, 30, 26], BG = [9, 2, 1]; // chromatic_rite_video.sv の 5 bit の色
+const ctx = $("lcd").getContext("2d"), five = (c) => c.map((v) => Math.round(v * 255 / 31));
+let emu, files, running = false, buttons = 0, last = 0, goal = 0, peak = 0, late = 0, warm = 0, shown = 0;
+let audio, master, muted = false, playAt = 0, soundMs = 0, commands = [], playing = false;
+
+function unbase64(s) { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); }
+async function gunzip(s) {
+  return new Uint8Array(await new Response(new Blob([unbase64(s)]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+}
+
+function putChar(x, y, c) {
+  const img = ctx.createImageData(8, 16), fg = five(FG), bg = five(BG);
+  for (let r = 0; r < 16; r++) for (let b = 0; b < 8; b++) {
+    const p = (FONT[c * 16 + r] >> (7 - b)) & 1 ? fg : bg;
+    img.data.set([p[0], p[1], p[2], 255], (r * 8 + b) * 4);
+  }
+  ctx.putImageData(img, x * 8, y * 16);
+}
+function clear() { for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) putChar(x, y, 32); }
+
+// エンジンの 1 行 (emu.rb の頭)
+function line(l) {
+  const w = l.split(" ");
+  if (w[0] === "lcd") putChar(+w[2], +w[3], +w[4]);
+  else if (w[0] === "psg") commands.push([+w[1], w[2], +w[3], +w[4]]);
+  else if (w[0] === "pin") { if (w[2] === "28") $("led").classList.toggle("on", w[3] === "1"); }
+  else if (w[0] === "out") $("out").textContent += new TextDecoder().decode(Uint8Array.from(w[1].split(","), Number));
+  else if (w[0] === "error") { $("out").textContent += l + "\n"; $("state").textContent = "止まりました (エラー)"; }
+  else if (w[0] === "end") $("state").textContent = "プログラムが終わりました";
+}
+
+async function boot() {
+  running = false;
+  $("cover").hidden = false; $("cover").disabled = true; $("cover").textContent = "読み込み中";
+  $("out").textContent = ""; $("led").className = "";
+  clear();
+  goal = peak = late = warm = soundMs = 0; commands = []; playing = false;
+  if (!files) files = { mem: await gunzip(STATE.mem), state: await gunzip(STATE.state), console: await gunzip(STATE.console) };
+  emu = await createEmu({ print: line, printErr: (s) => line("error " + s), preRun: [(m) => {
+    m.FS.mkdir("/s");
+    for (const f in files) m.FS.writeFile("/s/" + f, files[f]);
+    m.FS.writeFile("/s/prog", program);
+  }] });
+  emu._emu_start();
+  emu.FS.unlink("/s/mem");
+  emu._emu_psg_init();
+  $("state").textContent = "準備できました";
+  $("cover").disabled = false; $("cover").textContent = "押して始める";
+}
+
+function start() {
+  $("cover").hidden = true;
+  if (!audio) {
+    audio = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: RATE });
+    const cut = audio.createBiquadFilter(); // 音源の値は 0 から上だけなので、真ん中へ寄せる
+    cut.type = "highpass"; cut.frequency.value = 20;
+    master = audio.createGain(); master.gain.value = muted ? 0 : 0.7;
+    cut.connect(master).connect(audio.destination);
+    audio.input = cut;
+  }
+  audio.resume().catch(() => {});
+  playAt = 0; last = performance.now(); running = true;
+  $("state").textContent = "動いています";
+  requestAnimationFrame(frame);
+}
+
+function frame(now) {
+  if (!running) return;
+  const dt = Math.min(now - last, 50);
+  last = now; goal += dt;
+  const n = emu._emu_step(Math.floor(goal), buttons, Math.ceil(dt * SPEED)), at = emu._emu_time();
+  if (emu._emu_done()) { running = false; $("cover").hidden = false; $("cover").textContent = "もう一度"; }
+  else if (at < goal - 4) { goal = at; if (warm > 30) late++; } // 間に合わない分は、板と同じく時刻が遅れる
+  if (++warm > 30 && n > peak) peak = n;
+  if (now - shown > 250) {
+    shown = now;
+    $("now").textContent = n.toLocaleString(); $("peak").textContent = peak.toLocaleString(); $("late").textContent = late.toLocaleString();
+    $("load").value = Math.min(1, n / (1000 / 60 * SPEED));
+  }
+  sound(goal);
+  requestAnimationFrame(frame);
+}
+
+// 時刻 to までの音を、命令を時刻の所で当てながら作って並べる
+function sound(to) {
+  const total = Math.min(4096, Math.floor((to - soundMs) * RATE / 1000));
+  if (total < 1) return;
+  const buf = audio.createBuffer(2, total, RATE), left = buf.getChannelData(0), right = buf.getChannelData(1);
+  let i = 0;
+  const render = (end) => {
+    if (end <= i) return;
+    const p = emu._emu_psg_render(end - i) >>> 2, h = emu.HEAPU32;
+    for (let k = 0; k < end - i; k++) { const v = h[p + k]; left[i + k] = (v >>> 16) / 4096; right[i + k] = (v & 0xffff) / 4096; }
+    i = end;
+  };
+  for (const [ms, op, a, v] of commands) {
+    render(Math.max(0, Math.min(total, Math.floor((ms - soundMs) * RATE / 1000))));
+    if (op === "init") { emu._emu_psg_init(); playing = true; } else emu._emu_psg_write(op === "mute" ? 1 : 0, a, v);
+  }
+  commands = [];
+  render(total);
+  soundMs += total * 1000 / RATE;
+  if (!playing || audio.state !== "running") return;
+  if (playAt < audio.currentTime + 0.01) playAt = audio.currentTime + 0.05;
+  const src = audio.createBufferSource();
+  src.buffer = buf; src.connect(audio.input); src.start(playAt);
+  playAt += total / RATE;
+}
+
+const held = new Map(); // 押している物 (指か key) → pin
+function hold(id, pin) {
+  if (pin === undefined) held.delete(id); else held.set(id, pin);
+  buttons = [...held.values()].reduce((m, p) => m | 1 << p, 0);
+  document.querySelectorAll(".k").forEach((k) => k.classList.toggle("on", (buttons >> k.dataset.pin & 1) === 1));
+}
+const under = (e) => { const k = document.elementFromPoint(e.clientX, e.clientY)?.closest(".k"); return k ? +k.dataset.pin : undefined; };
+addEventListener("pointerdown", (e) => { const k = e.target.closest?.(".k"); if (!k) return; e.preventDefault(); if (k.hasPointerCapture?.(e.pointerId)) k.releasePointerCapture(e.pointerId); hold(e.pointerId, +k.dataset.pin); });
+addEventListener("pointermove", (e) => { if (held.has(e.pointerId)) { const p = under(e); if (p !== undefined && p !== held.get(e.pointerId)) hold(e.pointerId, p); } });
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, (e) => hold(e.pointerId));
+addEventListener("contextmenu", (e) => { if (e.target.closest?.(".k")) e.preventDefault(); });
+const KEYS = { ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7, KeyX: 0, KeyZ: 1, Enter: 3, ShiftLeft: 2, ShiftRight: 2, KeyM: 8 };
+addEventListener("keydown", (e) => { if (!running || !(e.code in KEYS)) return; if (e.code === "Enter" && e.target.closest?.(".tools")) return; e.preventDefault(); if (!e.repeat) hold(e.code, KEYS[e.code]); });
+addEventListener("keyup", (e) => { if (e.code in KEYS) hold(e.code); });
+addEventListener("blur", () => { held.clear(); hold("none"); });
+
+$("cover").onclick = async () => { if (emu._emu_done()) await boot(); start(); $("cover").blur(); };
+$("reset").onclick = async () => { await boot(); start(); $("reset").blur(); };
+$("sound").onclick = () => { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.7; $("sound").textContent = muted ? "音を出す" : "音を消す"; };
+$("file").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  program = new Uint8Array(await f.arrayBuffer());
+  $("name").textContent = f.name.replace(/\.mrb$/, "");
+  e.target.value = "";
+  await boot();
+};
+boot().catch((e) => { $("state").textContent = "始められません"; $("cover").textContent = "このブラウザでは動きません"; $("out").textContent = String(e && e.stack || e); });
+}
+</script>
+</body>
+</html>
