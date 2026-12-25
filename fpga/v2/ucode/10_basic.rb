@@ -15,6 +15,7 @@ u call: :load_ctx
 u mem: :ld32, a: :ctx, imm: L::CTX_CI
 u dst: :ci, a: :mem
 u call: :load_frame
+u dst: :resumed, call: :activation
 u mem: :ldc32, imm: L::CI_PC
 u a: :mem, unit: :setpc
 u done: true

@@ -20,8 +20,10 @@ module FpgaV2
     SYM_CAPA = 65_536
     STACK_VALUES = 1024 # root の VM のスタックの始めの大きさ (値の並び、D81)。起動で使うのは 210
     CI_FRAMES = 128 # root の ci の並びの始めの数 (D81)。起動で使うのは 29。1 つは layout.rb の CI_SIZE バイト
-    # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ
-    POOL_BASE = 8 * 1024 * 1024
+    # estalloc の pool の頭 (heap_start、D86)。像の ROM (シンボル表、スタック、.mrb) はこの前、書き換わる物 (heap page、表) は後ろ。
+    # Chromatic の PSRAM (8 MB、うち画面の合成が頭の 1 MB) に、像と pool 4 MB がそのままの番地で入る。参照の普通の像はもっと上まで使う
+    POOL_BASE = 3 * 1024 * 1024
+    BOARD_HEAP = 4 * 1024 * 1024
     # 小さいヒープの pool (計画 S6 §9.3): 起動の後の estalloc の used (空のプログラムで 486,152 バイト、2026-12-22) の約 4 倍の 2,092 KB 、起動の終わりに足す region (D189) の 129 KB。
     # iv の表の行を 24 バイトにして起動の used が 595,056 → 610,480 に増えたので、2,092 KB を同じ比で 2,146 KB に。
     # PicoRuby 09dbb9d の mrblib で 627,576 に増えたので、同じ比で 2,206 KB に

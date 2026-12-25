@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 // v2 のコアを、参照の途中の記憶から走らせ、mruby の命令ごとに {pc, ci} を参照の列と突き合わせる (tools/fpga/v2/core_sim.rb が呼ぶ)
-//   +MEM=<file>: 始めの記憶 ($readmemh、64 bit の語、参照の番地を板の番地に畳んだ物)、+TRACE=<file>: 参照の列 (1 行 "pc ci")
-//   +AI=<n>: 始めの ai、+DEV=<file>: 板の装置の始めの値 (1 行に 10 進で out dir pull_up pull_down drive level ticks irq rng run、run は前の tick から走った Ruby の命令の数)、
+//   +MEM=<file>: 始めの記憶 ($readmemh、64 bit の語、番地は参照と同じ)、+TRACE=<file>: 参照の列 (1 行 "pc ci")
+//   +DEV=<file>: 板の装置の始めの値 (1 行に 10 進で out dir pull_up pull_down drive level ticks irq rng run、run は前の tick から走った Ruby の命令の数)、
 //   +OUT=<file>: 終わりの記憶、+STALL=1: 記憶が時々待たせる
 /* verilator lint_off BLKSEQ */
 /* verilator lint_off UNUSEDSIGNAL */
@@ -23,10 +23,6 @@ module rite_v2_core_tb;
   logic [11:0] err_code;
   rite_v2_core #(.UCODE(UCODE), .BOP_ADDR(BOP_ADDR)) dut (.*);
 
-  // 参照の番地 (pool は 8 MB から) → 板の番地 (3 MB から)
-  function automatic logic [31:0] phys(input logic [31:0] a);
-    phys = a >= 32'h80_0000 ? a - 32'h50_0000 : a;
-  endfunction
   // 板の装置 (tools/fpga/v2/board.rb と同じ)。時刻は tick の数で、WFI の書きと、Ruby のフレームの命令 INSNS_PER_TICK 個ごとに進む
   logic [31:0] g_out, g_dir, g_up, g_down, g_drive, g_level, ticks, irqs, rng, rng1, rng2, rng3;
   int          run, taken = 0;      // taken: 受けた割り込みの数
@@ -54,8 +50,8 @@ module rite_v2_core_tb;
   logic [63:0] q;
   logic [31:0] watch;               // +WATCH=<番地>: そこを含む 8 バイトへの書きを出す
   logic [31:0] pa, ia;
-  assign pa = phys(d_addr);
-  assign ia = phys({i_addr, 3'd0});
+  assign pa = d_addr;
+  assign ia = {i_addr, 3'd0};
   always_ff @(posedge clk) begin
     i_valid <= i_req && i_ready;
     d_valid <= d_req && d_ready;
@@ -100,7 +96,7 @@ module rite_v2_core_tb;
     logic [31:0] at;
     for (int i = 0; i < 512; i++)
       if (dut.window.mem[i].v && dut.window.mem[i].d) begin
-        at = phys({8'd0, dut.stbase} + {10'd0, dut.window.mem[i].tg, 9'(i), 4'd0});
+        at = {8'd0, dut.stbase} + {10'd0, dut.window.mem[i].tg, 9'(i), 4'd0};
         mem[at[22:3]] = {28'd0, dut.window.mem[i].vt, 32'd0};
         mem[at[22:3] + 1] = dut.window.mem[i].p;
       end
@@ -117,7 +113,7 @@ module rite_v2_core_tb;
   int     dbg;
   longint free, freed, spent;
   bit     freely;
-  int     fd, ai, n, cycles, idle, start_cycles;
+  int     fd, n, cycles, idle, start_cycles;
   logic [31:0] want_pc, want_ci;
   logic [6:0]  last_op;
   longint op_cycles [0:127], op_count [0:127];
@@ -137,7 +133,6 @@ module rite_v2_core_tb;
   initial begin
     freely = $value$plusargs("FREE=%d", free) != 0;
     if (!$value$plusargs("MEM=%s", mem_file) || (!freely && (!$value$plusargs("TRACE=%s", trace_file) || !$value$plusargs("OUT=%s", out_file)))) $fatal(1, "+MEM +TRACE +OUT");
-    if (!$value$plusargs("AI=%d", ai)) ai = 0;
     if (!$value$plusargs("DEBUG=%d", dbg)) dbg = 32'h7FFF_FFFF; // この番目の命令から、マイクロ命令を 1 つずつ出す
     if (!$value$plusargs("WATCH=%h", watch)) watch = '1;
     stall = $test$plusargs("STALL") != 0;
@@ -148,7 +143,6 @@ module rite_v2_core_tb;
     $fclose(fd);
     if (!freely) fd = $fopen(trace_file, "r");
     for (int i = 0; i < 32; i++) dut.rf.mem[i] = '0;
-    dut.rf.mem[rite_v2_ucode_pkg::R_AI[4:0]] = 64'(ai);
     for (int i = 0; i < 128; i++) begin op_cycles[i] = 0; op_count[i] = 0; end
     n = 0; cycles = 0; idle = 0; start_cycles = 0; last_op = '0;
     #22 rst_n = 1'b1;
@@ -158,7 +152,7 @@ module rite_v2_core_tb;
       spent++; idle++;
       if (con_valid) $write("%c", con_data);
       if (trace_valid) begin freed++; idle = 0; end
-      if (error || idle > 2000000) begin $display("\nFREE %s %0d %0d op %0d u %0d pc %h", error ? "error" : "stuck", freed, spent, err_code, dut.upc, dut.pc0); $finish; end
+      if (error || idle > 50000000) begin $display("\nFREE %s %0d %0d op %0d u %0d pc %h", error ? "error" : "stuck", freed, spent, err_code, dut.upc, dut.pc0); $finish; end
       if (halted || freed >= free) begin $display("\nFREE %s %0d %0d", halted ? "halted" : "limit", freed, spent); $finish; end
     end
     forever begin

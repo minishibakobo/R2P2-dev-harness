@@ -59,15 +59,15 @@ module FpgaV2
       mem = File.binread(File.join(LAST, "end.bin"))
       File.readlines(File.join(LAST, "trace.txt")).last(n).each do |l|
         pc, ci = l.split.map(&:hex)
-        at = CoreSim.phys(pc)
-        puts format("%x ci %x stack %x %s %s", pc, ci, mem[CoreSim.phys(ci) + Layout::CI_STACK, 4].unpack1("N"), Ops::NAMES[mem.getbyte(at)], mem[at + 1, 5].unpack("C*").inspect)
+        at = pc
+        puts format("%x ci %x stack %x %s %s", pc, ci, mem[ci + Layout::CI_STACK, 4].unpack1("N"), Ops::NAMES[mem.getbyte(at)], mem[at + 1, 5].unpack("C*").inspect)
       end
     end
 
     def sim(from)
       n = File.foreach(File.join(LAST, "trace.txt")).count
       args = %w[start.hex trace.txt out2.hex].map { |f| File.join(LAST, f) }
-      IO.popen([CoreSim.sim_bin, "+MEM=#{args[0]}", "+TRACE=#{args[1]}", "+OUT=#{args[2]}", "+AI=#{ENV['AI'] || 0}", "+DEV=#{File.join(LAST, 'dev.txt')}", "+DEBUG=#{from.(n)}", *("+WATCH=#{ENV['WATCH']}" if ENV["WATCH"])]).each_line do |l|
+      IO.popen([CoreSim.sim_bin, "+MEM=#{args[0]}", "+TRACE=#{args[1]}", "+OUT=#{args[2]}", "+DEV=#{File.join(LAST, 'dev.txt')}", "+DEBUG=#{from.(n)}", *("+WATCH=#{ENV['WATCH']}" if ENV["WATCH"])]).each_line do |l|
         yield l
         break if l.start_with?("SAME") # 後の行は、止まるまでの間に次の命令を比べた物
       end

@@ -12,9 +12,8 @@ module FpgaV2
     BUILD = File.join(ROOT, "build/fpga/v2core")
     RTL = %w[rite_v2_int rite_v2_window rite_v2_fetch rite_v2_core].map { |n| "fpga/rtl/#{n}.sv" }.freeze
     TB = "fpga/tb/rite_v2_core_tb.sv"
-    HEAP = 5 * 1024 * 1024 # 板の 8 MB に収まる pool
-    POOL_PHYS = 3 << 20 # rite_v2_core_tb.sv の phys と同じ
-    PHYS_SIZE = 8 << 20
+    HEAP = Image::BOARD_HEAP
+    SIZE = Image::POOL_BASE + HEAP # 板の記憶 (7 MB)
     class Error < StandardError; end
 
     module_function
@@ -46,12 +45,8 @@ module FpgaV2
       out
     end
 
-    # 参照の記憶 → 板の 8 MB (像は 0 から、pool は 3 MB から)
-    def phys_image(mem)
-      low = mem.get_string(0, POOL_PHYS)
-      raise Error, "the image does not fit below the pool" unless mem.get_string(POOL_PHYS, Image::POOL_BASE - POOL_PHYS).count("\0") == Image::POOL_BASE - POOL_PHYS
-      low + mem.get_string(Image::POOL_BASE, PHYS_SIZE - POOL_PHYS)
-    end
+    # 参照の記憶のうち板の分
+    def board_memory(r) = r.instance_variable_get(:@m).get_string(0, SIZE)
 
     # 0 でない語だけの $readmemh の file
     def memh(bytes)
@@ -105,20 +100,20 @@ module FpgaV2
       end
     end
 
-    # 参照の今の状態を、回路の始まりの状態 (記憶と装置) として dir に置く。ai を返す
+    # 参照の今の状態を、回路の始まりの状態 (記憶と装置) として dir に置く
     def write_state(r, dir)
-      File.write(File.join(dir, "start.hex"), memh(phys_image(r.instance_variable_get(:@m))))
+      File.write(File.join(dir, "start.hex"), memh(board_memory(r)))
       dev = %i[@out @dir @pull_up @pull_down @drive @level @ticks @irq @rng].map { |v| r.board.instance_variable_get(v) }
       File.write(File.join(dir, "dev.txt"), "#{[*dev, r.instance_variable_get(:@run_insns)].join(' ')}\n")
-      r.ai
+      nil
     end
 
     # 起動の直後から、プログラム (.mrb の並び) を回路だけで終わりまで (多くて max 命令)。[出力, 終わり方 (halted、limit、error ...), 命令, cycle]
     Free = Struct.new(:console, :how, :insns, :cycles, keyword_init: true)
     def free_run(programs, dir, max:, helpers: false)
       FileUtils.mkdir_p dir
-      ai = Build.with_booted(programs, max_steps: 0, heap_size: HEAP, helpers: helpers) { |r| write_state(r, dir) }
-      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+DEV=#{dir}/dev.txt", "+AI=#{ai}", "+FREE=#{max}")
+      Build.with_booted(programs, max_steps: 0, heap_size: HEAP, helpers: helpers) { |r| write_state(r, dir) }
+      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+DEV=#{dir}/dev.txt", "+FREE=#{max}")
       text, last = o.b.split("\nFREE ", 2)
       how, insns, cycles = last.to_s.split
       Free.new(console: text, how: how ? last.lines.first.chomp : "no answer: #{o[-300..] || o}", insns: insns.to_i, cycles: cycles.to_i)
@@ -126,7 +121,7 @@ module FpgaV2
       FileUtils.rm_f File.join(dir, "start.hex")
     end
 
-    # src を skip 命令走らせた所から count 命令。dir に始めの記憶と装置、列、終わりの記憶を置く。ai と、ci->pc を比べない番地を返す
+    # src を skip 命令走らせた所から count 命令。dir に始めの記憶と装置、列、終わりの記憶を置く。ci->pc を比べない番地を返す
     def record(src, dir, skip:, count:)
       Build.with_booted([Build.compile_source(src)], max_steps: 4_000_000_000, heap_size: HEAP) do |r|
         go = lambda do |n|
@@ -136,15 +131,14 @@ module FpgaV2
           raise unless e.message.start_with?("step limit")
         end
         go.(skip)
-        mem = r.instance_variable_get(:@m)
-        ai = write_state(r, dir)
+        write_state(r, dir)
         r.extend(Trace)
         r.lines = []
         r.pcs = {}
         go.(count)
         File.write(File.join(dir, "trace.txt"), r.lines.join)
-        File.binwrite(File.join(dir, "end.bin"), phys_image(mem))
-        [ai, r.pcs.select { |at, pc| r.r32(at) == pc }.keys]
+        File.binwrite(File.join(dir, "end.bin"), board_memory(r))
+        r.pcs.select { |at, pc| r.r32(at) == pc }.keys
       end
     end
 
@@ -152,9 +146,9 @@ module FpgaV2
     Result = Struct.new(:ok, :text, :insns, :cycles, :ops, :irqs, keyword_init: true)
     def check(src, dir, skip:, count:, stall: false)
       FileUtils.mkdir_p dir
-      ai, pcs = record(src, dir, skip: skip, count: count)
+      pcs = record(src, dir, skip: skip, count: count)
       out = File.join(dir, "out.hex")
-      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+TRACE=#{dir}/trace.txt", "+OUT=#{out}", "+AI=#{ai}", "+DEV=#{dir}/dev.txt", *(stall ? ["+STALL=1"] : []))
+      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+TRACE=#{dir}/trace.txt", "+OUT=#{out}", "+DEV=#{dir}/dev.txt", *(stall ? ["+STALL=1"] : []))
       m = o.match(/^SAME (\d+) insns (\d+) cycles/)
       return Result.new(ok: false, text: o.gsub(/u (\d+)/) { "u #{$1} #{ucode.where($1.to_i)}" }.strip) unless m
       ops = o.scan(/^op (\d+) (\d+) (\d+)/).to_h { |i, n, c| [Ops::NAMES[i.to_i], [n.to_i, c.to_i]] }
@@ -164,13 +158,11 @@ module FpgaV2
 
     # 記憶の違う語。pcs (ci->pc の番地) の所は、下の 32 bit を比べない
     def memory_differences(want, out, pcs)
-      skip = pcs.to_h { |at| [phys(at) / 8, true] }
+      skip = pcs.to_h { |at| [at / 8, true] }
       a = want.unpack("Q>*")
       b = File.foreach(out).reject { |l| l.start_with?("/", "@") }.flat_map { |l| l.split.map(&:hex) }
-      a.each_index.reject { |i| a[i] == b[i] || (skip.key?(i) && (a[i] ^ b[i]) >> 32 == 0) }.map { |i| format("%x: %016x want %016x", logical(i * 8), b[i], a[i]) }
+      a.each_index.reject { |i| a[i] == b[i] || (skip.key?(i) && (a[i] ^ b[i]) >> 32 == 0) }.map { |i| format("%x: %016x want %016x", i * 8, b[i], a[i]) }
     end
 
-    def phys(a) = a >= Image::POOL_BASE ? a - Image::POOL_BASE + POOL_PHYS : a
-    def logical(a) = a >= POOL_PHYS ? a - POOL_PHYS + Image::POOL_BASE : a
   end
 end
