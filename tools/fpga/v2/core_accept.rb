@@ -22,7 +22,10 @@ module FpgaV2
     def gem_scripts
       @gem_scripts ||= GemAccept::GEMS.flat_map do |gem|
         GemAccept.test_files(gem).flat_map do |path|
-          GemAccept.classes(File.read(path, encoding: "UTF-8")).map { |klass, tests| ["gem/#{gem}/#{klass}", GemAccept.script(gem, path, klass, tests)] }
+          GemAccept.classes(File.read(path, encoding: "UTF-8")).map do |klass, all|
+            tests = all.reject { |t| GemAccept.not_run?(GemAccept.scope, gem, "#{klass}##{t}") } # 51 億命令かかる 1 件 (D116)
+            ["gem/#{gem}/#{klass}", GemAccept.script(gem, path, klass, tests)]
+          end
         end
       end.to_h
     end

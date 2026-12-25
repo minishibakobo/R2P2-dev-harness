@@ -39,7 +39,7 @@ FPGA は v2 に一本化する (user と決めた)。`rite_core` は凍結し、
 **なぜ作るか**: 「エミュレーターで動く」を、板へ進む前の簡単な関所にするため (user と決めた、2026-12-25)。直して遊ぶ繰り返しが、合成も板も無しで回る。
 回路も同じ参照と命令ごとに突き合わせるので、関所で見た動きがそのまま回路の正になる。別の実装のエミュレーターを作らないのは、この正を 2 つにしないため。
 
-- 関所で見る物: app が最後まで動く、画面・音・ボタンの反応、1 frame の命令の数 (画面に出す)。数の目安は 60 fps で約 7.5〜10 万 (33.55 MHz、記憶の待ち無しの見込み)
+- 関所で見る物: app が最後まで動く、画面・音・ボタンの反応、1 frame の命令の数 (画面に出す)。数の目安は 60 fps で約 67,000 (束ねた回路のシミュレーションで 8.4 cycle / 命令、33.55 MHz)
 - 通っても分からない物は、下の「分からないこと」。そこは回路の突き合わせ (5) と板 (6) が見る
 
 - 速さの見込み: 参照は cloud で 1 秒に約 960 万命令 (accept、Spinel)。板の見込み (33.55 MHz で約 450〜630 万命令、記憶の待ち無し) より速い。Mac の速さは測っていない
@@ -48,8 +48,8 @@ FPGA は v2 に一本化する (user と決めた)。`rite_core` は凍結し、
 - **形 (2026-12-25 に作った):** 参照と同じソースを Spinel → C → emscripten で wasm にし、起動の後の状態と app の `.mrb` を入れた 1 枚の HTML。ブラウザで開くだけなので Mac にもスマホにも何も足さない。音は picoruby-psg の音源の C をそのまま wasm に。ソースは `tools/fpga/v2/emu/` と `tools/fpga/v2/emu_build.rb`
 - 作る: `rake "fpga:v2:play[fpga/rite/rhythm.rb]"` → `build/fpga/v2emu/rhythm.html`。エンジンを作る所だけ Spinel と emcc (cloud で `apt-get install -y emscripten`。Mac の host には入れない) が要る。ページの中で `.rb` を書き換えてその場で動かせる (`.rb` か `.mrb` を開いてもよい)
 - 確かめる: `rake fpga:v2:play_check` (node の上の wasm で `fpga/rite/` の app を走らせ、host と列を比べる)、`rake fpga:v2:apps` (native の参照で同じ比較。`picoruby:check` に入っている)
-- 測った数: `rhythm.rb` は 1 frame に多くて約 23,000 命令 (目安 83,000)。wasm は 1 秒に約 540 万命令 (cloud の node、8,900 万命令の loop)。スマホの速さは測っていない
-- 板の速さに合わせて、1 ms に 5,000 命令までしか走らせない。超えた分は時刻が遅れ、画面の「間に合わなかった frame」に数える
+- 測った数: `rhythm.rb` は 1 frame に多くて約 23,000 命令 (目安 67,000)。wasm は 1 秒に約 540 万命令 (cloud の node、8,900 万命令の loop)。スマホの速さは測っていない
+- 板の速さに合わせて、1 ms に 4,000 命令までしか走らせない。超えた分は時刻が遅れ、画面の「間に合わなかった frame」に数える
 - ページの中のコンパイラー: 上流の mruby-compiler と mrbc (C) をそのまま wasm にした物。見ている人のブラウザの中で動き、server も板も使わない。host の mrbc と同じ設定 (`-D` を host の build から取る) で、出る `.mrb` はバイトで同じ (`play_check` が 183 本で比べる)。FPGA の上のコンパイル (D30) とは別
 - VM は PicoRuby.wasm (上流の picoruby-wasm) と分け合わない: あちらは C の VM で、関所で見たいのは v2 の firmware と参照の動きのため
 - 分からないこと: Fmax、FPGA に入るか、PSRAM の待ち、本物の画面・音・ボタンの感じ。速さを板に合わせて遅くするのは、板で測ってから
@@ -79,5 +79,5 @@ user の指示 (2026-12-25): 実機が要ることは、後でまとめてする
 
 - コアを速くする: 1 命令 8.4 cycle のうち約 3 が記憶の待ち。重い命令は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md)
 - gem の test (gem_accept) も回路だけで走らせる
-- 絵を描く回路 (スプライト、背景) の設計 (順番 7)
+- 絵を描く回路 (順番 7): [設計案](../specs/2026-12-25-fpga-v2-graphics.md)。user がどの形にするかを決めてから
 - 環境「R2P2-dev-harness」の setup script に Spinel の行がまだ無い (user に頼んである)。`vendor/spinel` が無いと参照が 25〜35 倍遅い
