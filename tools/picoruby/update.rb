@@ -52,10 +52,10 @@ module PicorubyUpdate
     end
   end
 
-  # 検査の数の行: [検査, file か class, 範囲内, 合格]。走らせていない検査は前の行を残す
-  def result_rows(steps, before)
+  # 検査の数の行: [検査, file か class, 範囲内, 合格]。走らせていない検査は今の file の行を残す
+  def result_rows(steps, current)
     SUMMARIES.flat_map do |n, (path, col)|
-      next before.select { |r| r[0] == n } unless steps.key?(n)
+      next current.select { |r| r[0] == n } unless steps.key?(n)
       File.readlines(File.join(ROOT, path), chomp: true).then do |head, *rows|
         cols = head.split("\t")
         rows.map { |l| l.split("\t").then { |c| [n, c[col], c[cols.index("in_scope")], c[cols.index("same")]] } }
@@ -90,7 +90,7 @@ module PicorubyUpdate
 
   def report(cmp, steps)
     before = committed_results
-    rows = result_rows(steps, before)
+    rows = result_rows(steps, File.file?(RESULTS) ? read_results(File.read(RESULTS)) : before)
     write_results(rows)
     old = before.to_h { |r| [r[0, 2], r[2, 2]] }
     moved = rows.reject { |r| old[r[0, 2]] == r[2, 2] }
