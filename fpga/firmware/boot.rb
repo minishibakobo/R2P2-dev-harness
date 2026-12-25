@@ -465,7 +465,7 @@ end
 def __fpga_gv_get(sym)
   row = __fpga_tbl_find(__fpga_image(2), sym) # L:IMG_globals
   return nil if row == 0
-  v = __fpga_ldv(row + 4)
+  v = __fpga_ldv(row + 8) # L:IV_VAL
   vt = __fpga_gv_virtual_check(v)
   return __fpga_gv_virtual_call_get(__fpga_ld32(vt)) if vt > 0
   v
@@ -476,7 +476,7 @@ end
 def __fpga_gv_set(sym, v)
   row = __fpga_tbl_find(__fpga_image(2), sym) # L:IMG_globals
   if row > 0
-    vt = __fpga_gv_virtual_check(__fpga_ldv(row + 4))
+    vt = __fpga_gv_virtual_check(__fpga_ldv(row + 8)) # L:IV_VAL
     return __fpga_gv_virtual_call_set(__fpga_ld32(vt + 4), v) if vt > 0
   end
   __fpga_tbl_set(__fpga_image(2), sym, v) # L:IMG_globals

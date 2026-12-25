@@ -65,6 +65,14 @@ class FpgaV2CoreTest < Minitest::Test
     end
   end
 
+  # 小さい番地への書きは、番地を 1 度だけ足すこと (a が z、imm が番地)
+  def test_a_store_to_a_low_image_field_adds_the_address_once
+    m = FpgaV2::Ucode.new
+    m.instance_eval { u mem: :st32, **img_store(:gc_free_heaps, :t4) }
+    f = m.code.last.fields
+    assert_equal [0, FpgaV2::Layout::IMG.fetch(:gc_free_heaps) * FpgaV2::Layout::WORD], f.values_at(:a, :imm)
+  end
+
   # マイクロ命令: 飛び先が全部あり、記憶に収まり、名前の無い命令は罠へ行く
   def test_microcode_assembles
     m = FpgaV2::CoreSim.ucode

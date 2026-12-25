@@ -1535,7 +1535,7 @@ module FpgaV2
       return trap_op(i) unless iv_obj?(rtag(0), rval(0))
 
       row = iv_row(rval(0), sym)
-      row.zero? ? set_nil(a) : copyv(wreg_at(a), row + 4)
+      row.zero? ? set_nil(a) : copyv(wreg_at(a), row + IV_VAL)
     end
 
     # C: src/vm.c OP_SETIV
@@ -1544,7 +1544,7 @@ module FpgaV2
       row = iv_slot(rtag(0), rval(0), sym)
       return trap_op(i) if row.zero?
 
-      copyv(row + 4, reg_at(a))
+      copyv(row + IV_VAL, reg_at(a))
       field_write_barrier_value(rval(0), rtag(a), rval(a))
     end
 
@@ -1556,13 +1556,13 @@ module FpgaV2
         return false unless iv_obj?(rtag(a), rval(a))
 
         row = iv_row(rval(a), sym)
-        row.zero? ? set_nil(dst) : copyv(wreg_at(dst), row + 4)
+        row.zero? ? set_nil(dst) : copyv(wreg_at(dst), row + IV_VAL)
       else
         o = rval(a)
         row = iv_slot(rtag(a), o, sym)
         return false if row.zero?
 
-        copyv(row + 4, reg_at(a + 1))
+        copyv(row + IV_VAL, reg_at(a + 1))
         field_write_barrier_value(o, rtag(a + 1), rval(a + 1))
         copyv(wreg_at(dst), reg_at(a + 1))
       end
@@ -1975,8 +1975,11 @@ module FpgaV2
       when Prim::ST32
         x >= MMIO_BASE ? mmio_st32(x, y) : w32(x, y)
         set_nil(a)
-      when Prim::LDV then copyv(wreg_at(a), x)
+      when Prim::LDV
+        raise Error, "value at #{x}" if x & 7 != 0 # 回路の値の口は 8 バイト境界だけ
+        copyv(wreg_at(a), x)
       when Prim::STV
+        raise Error, "value at #{x}" if x & 7 != 0
         copyv(x, reg_at(a + 2))
         set_nil(a)
       when Prim::ADDR then set_int(a, x)

@@ -54,7 +54,7 @@ module rite_v2_core_tb;
     logic [31:0] at;
     for (int i = 0; i < 512; i++)
       if (dut.window.mem[i].v && dut.window.mem[i].d) begin
-        at = phys(dut.stbase + {10'd0, dut.window.mem[i].tg, 9'(i), 4'd0});
+        at = phys({8'd0, dut.stbase} + {10'd0, dut.window.mem[i].tg, 9'(i), 4'd0});
         mem[at[22:3]] = {28'd0, dut.window.mem[i].vt, 32'd0};
         mem[at[22:3] + 1] = dut.window.mem[i].p;
       end
@@ -62,9 +62,9 @@ module rite_v2_core_tb;
 
   // 窓に入っている値を、手順が窓を通さずに読み書きしたら止める (firmware が stack を生の番地で触った時に、黙って古い値を使わない)
   logic [31:0] rel;
-  assign rel = d_addr - dut.stbase;
+  assign rel = d_addr - {8'd0, dut.stbase};
   always_ff @(posedge clk)
-    if (rst_n && d_req && d_ready && !dut.w_port && rel < dut.wsize && dut.window.mem[rel[12:4]].v && dut.window.mem[rel[12:4]].tg == rel[21:13])
+    if (rst_n && d_req && d_ready && !dut.w_port && rel < {8'd0, dut.wsize} && dut.window.mem[rel[12:4]].v && dut.window.mem[rel[12:4]].tg == rel[21:13])
       $fatal(1, "%h is in the stack window (u %0d)", d_addr, dut.upc);
 
   string  mem_file, trace_file, out_file;

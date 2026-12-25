@@ -31,7 +31,7 @@ module FpgaV2
 
       rows = ref.r32(t + MT_ROWS)
       ref.r32(t + MT_CAPA).times do |k|
-        out << obj_at(ref, rows + k * IV_ENTRY + 4) unless ref.r32(rows + k * IV_ENTRY) == MT_EMPTY
+        out << obj_at(ref, rows + k * IV_ENTRY + IV_VAL) unless ref.r32(rows + k * IV_ENTRY) == MT_EMPTY
       end
     end
 

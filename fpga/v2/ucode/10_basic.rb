@@ -185,7 +185,8 @@ label :DIV_over
 u dst: :t0, imm: sym_no("/")
 u a: :yp, jmp: %i[nz overflow]
 u dst: :t1, call: :trap_window                           # 罠 __fpga_op_zerodiv(a)
-u a: :w, imm: 16, b: :opa, val: %i[wrt alu int]
+u dst: :t0, a: :opa
+u a: :w, imm: 16, b: :t0, val: %i[wrt alu int]
 u dst: :n, imm: 1
 u dst: :t0, imm: trap_no(:__fpga_op_zerodiv), jmp: :trap_advance
 { ADDI: "+", SUBI: "-" }.each do |name, sym|
@@ -227,7 +228,8 @@ u mem: :ld32, **img(:hw_syms)
 u dst: :t0, a: :t0, b: :mem, mem: :ld32
 u dst: :t3, a: :mem
 u dst: :t1, call: :trap_window
-u a: :w, imm: 16, b: :opa, val: %i[wrt alu int]
+u dst: :t0, a: :opa
+u a: :w, imm: 16, b: :t0, val: %i[wrt alu int]
 u a: :w, imm: 32, b: :t3, val: %i[wrt alu sym]
 u dst: :n, imm: 2
 u dst: :t0, imm: trap_no(:__fpga_op_overflow), jmp: :trap_advance

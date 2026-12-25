@@ -110,7 +110,7 @@ class Object
     __fpga_st32(__fpga_addr(keys) + 0, 0) # L:H_CLASS 写した key も隠す (隠した物へは send しない)
     k = 0
     while k < capa
-      sym = __fpga_ld32(rows + k * 20) # L:IV_ENTRY
+      sym = __fpga_ld32(rows + k * 24) # L:IV_ENTRY
       __fpga_ary_push(keys, sym) if sym < 4294967295 # L:MT_EMPTY
       k += 1
     end
@@ -123,8 +123,8 @@ class Object
       k += 1
       row = __fpga_tbl_find(__fpga_ld32(__fpga_addr(obj) + 60), sym) # L:IV 今の表から
       next if row == 0
-      v = __fpga_ldv(row + 4)
-      v = __fpga_ldv(row + 4)
+      v = __fpga_ldv(row + 8) # L:IV_VAL
+      v = __fpga_ldv(row + 8) # L:IV_VAL
       next unless __fpga_iv_name_sym_p(sym) # 名前が '@' で書けない iv は載せない
       if __fpga_tag(str) == 0 # L:TAG_NIL
         str = "#<" # C は "-<" で始めて最初の iv で '#' に書き換える
@@ -172,8 +172,8 @@ class Object
     rows = __fpga_ld32(t + 8) # L:MT_ROWS
     k = 0
     while k < capa
-      sym = __fpga_ld32(rows + k * 20) # L:IV_ENTRY
-      __fpga_tbl_set(__fpga_iv_tbl(__fpga_addr(dest)), sym, __fpga_ldv(rows + k * 20 + 4)) if sym < 4294967295 # L:MT_EMPTY
+      sym = __fpga_ld32(rows + k * 24) # L:IV_ENTRY
+      __fpga_tbl_set(__fpga_iv_tbl(__fpga_addr(dest)), sym, __fpga_ldv(rows + k * 24 + 8)) if sym < 4294967295 # L:IV_VAL L:MT_EMPTY
       k += 1
     end
     __fpga_write_barrier(__fpga_addr(dest))

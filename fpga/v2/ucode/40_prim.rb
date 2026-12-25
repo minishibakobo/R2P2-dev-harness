@@ -36,7 +36,7 @@ u a: :w, b: :xp, val: %i[wrt alu int], done: true
 label :__fpga_obj
 u a: :w, b: :xp, val: %i[wrt alu obj], done: true
 label :__fpga_tag
-u a: :w, b: :xt, val: %i[wrt alu int], done: true
+u dst: :t1, a: :xt, jmp: :prim_int
 label :__fpga_mkval
 u a: :w, b: :yp, val: %i[wrg alu], done: true
 label :__fpga_hi

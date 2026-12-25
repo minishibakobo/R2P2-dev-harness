@@ -59,7 +59,8 @@ module rite_v2_core
   assign upc = sel_q ? upc_b : upc_a;
 
   // --- 作業のレジスタ。回路がいつも見る物は写しを持つ
-  logic [31:0] ci, base, base_rel, stbase, wsize, heap; // base_rel は base - stbase
+  logic [23:0] base, base_rel, stbase, wsize;
+  logic [31:0] ci, heap; // base_rel は base - stbase
   logic [15:0] sym;
   logic        base_new;                                // base_rel がまだ古い
   logic        fw, bopz;
@@ -81,19 +82,18 @@ module rite_v2_core
 
   // --- 値の口 (stack の窓)
   logic        w_ready, w_idle, w_op, w_we, w_flush, w_setx, x_ready, y_ready;
-  logic [31:0] w_rel;
+  logic [23:0] w_rel;
   logic [3:0]  w_tag, xt, yt;
   logic [63:0] w_data, xp, yp;
   logic        w_port, w_req, w_dwe;
-  logic [1:0]  w_size;
   logic [31:0] w_addr;
   logic [63:0] w_wdata;
   logic        squash;
   typedef enum logic [1:0] {P_NONE, P_MEM, P_WIN} pend_t;
   pend_t       pend;
   rite_v2_window window (.clk, .rst_n, .stbase, .size(wsize), .op_ready(w_ready), .idle(w_idle), .op_valid(w_op), .op_we(w_we), .op_y(u.val == V_RDY),
-                         .op_rel(w_rel), .op_kill(squash), .op_tag(w_tag), .op_data(w_data), .flush(w_flush), .setx(w_setx), .setx_tag({1'b0, u.vtag}), .setx_data(result),
-                         .x_ready, .y_ready, .xt, .yt, .xp, .yp, .port(w_port), .d_req(w_req), .d_we(w_dwe), .d_size(w_size), .d_addr(w_addr),
+                         .op_rel(w_rel), .op_kill(squash), .op_tag(w_tag), .op_data(w_data), .flush(w_flush), .op_set(w_setx),
+                         .x_ready, .y_ready, .xt, .yt, .xp, .yp, .port(w_port), .d_req(w_req), .d_we(w_dwe), .d_addr(w_addr),
                          .d_wdata(w_wdata), .d_ready, .d_valid(d_valid && pend == P_WIN), .d_rdata);
 
   // --- 読みの結果
@@ -151,8 +151,8 @@ module rite_v2_core
       S_B16:      if (used[S_B16]) pick = {44'd0, opb, 4'd0};
       S_CN:       if (used[S_CN]) pick = {32'd0, opc[7:0], 24'd0};
       S_SB:       if (used[S_SB]) pick = {{48{opb[15]}}, opb};
-      S_SBC:      if (used[S_SBC]) pick = {{32{opb[15]}}, opb, opc};
       S_SA:       if (used[S_SA]) pick = {{48{opa[15]}}, opa[15:0]};
+      S_SBC:      if (used[S_SBC]) pick = {{32{opb[15]}}, opb, opc};
       S_PCN:      if (used[S_PCN]) pick = {32'd0, pcn};
       S_PC0:      if (used[S_PC0]) pick = {32'd0, pc0};
       S_INT_Q:    if (used[S_INT_Q]) pick = int_q;
@@ -163,6 +163,7 @@ module rite_v2_core
       S_B4:       if (used[S_B4]) pick = {46'd0, opb, 2'd0};
       S_K:        if (used[S_K]) pick = const_at(u.imm[5:0]);
       S_IMM:      if (used[S_IMM]) pick = imm;
+      S_IMG:      if (used[S_IMG]) pick = {51'd0, 1'b1, u.imm};
       default: ;
     endcase
   endfunction
@@ -195,28 +196,24 @@ module rite_v2_core
   assign ltu    = !add65[64];       // 引いた時だけ
   assign lts    = (a[63] != b[63]) ? a[63] : sum[63];
   assign ovf    = (a[63] == (b[63] ^ do_sub)) && sum[63] != a[63];
-  // shift: 右へ回して、要る所だけ残す
+  // shift: 右へ回して、下の keep 個 (shl は上の残り) だけを残す。ほかは 0 か、sar なら符号
   logic [5:0]  rot, lead;
-  logic [6:0]  keep;                // 残す下の bit の数 (shl は残さない方)
+  logic [6:0]  keep;
   logic [63:0] turned, low;
-  logic        big;
-  assign big = |b[63:6];
-  always_comb begin
-    rot  = b[5:0];
-    keep = 7'd64 - {1'b0, b[5:0]};
-    if (u.op == O_SHL) begin rot = -b[5:0]; keep = {1'b0, b[5:0]}; end
-    if (u.op == O_BFX) begin rot = u.imm[5:0]; keep = {1'b0, u.imm[11:6]}; end
-  end
+  logic [7:0]  low8;                // keep の下 3 bit より下
+  logic        big, left, fill;
+  assign big    = |b[63:6];
+  assign left   = u.op == O_SHL;
+  assign fill   = u.op == O_SAR && a[63];
+  assign rot    = u.op == O_BFX ? u.imm[5:0] : left ? -b[5:0] : b[5:0];
+  assign keep   = u.op == O_BFX ? {1'b0, u.imm[11:6]} : left ? {big, b[5:0]} : big ? 7'd0 : 7'd64 - {1'b0, b[5:0]};
   assign turned = 64'({a, a} >> rot);
-  assign low    = keep[6] ? '1 : ~(~64'd0 << keep[5:0]);
+  always_comb begin
+    for (int i = 0; i < 8; i++) low8[i] = keep[2:0] > 3'(i);
+    for (int i = 0; i < 8; i++) low[8*i +: 8] = keep[6:3] > 4'(i) ? 8'hFF : keep[6:3] == 4'(i) ? low8 : 8'h00;
+  end
   logic [63:0] shifted;
-  always_comb
-    unique case (u.op)
-      O_SHL:   shifted = big ? '0 : turned & ~low;
-      O_SAR:   shifted = big ? {64{a[63]}} : (turned & low) | ({64{a[63]}} & ~low);
-      O_SHR:   shifted = big ? '0 : turned & low;
-      default: shifted = turned & low;
-    endcase
+  always_comb for (int i = 0; i < 64; i++) shifted[i] = (low[i] != left) ? turned[i] : fill;
   always_comb begin
     lead = 6'd32;
     for (int i = 0; i < 32; i++) if (a[i]) lead = 6'(31 - i);
@@ -226,16 +223,15 @@ module rite_v2_core
   logic [63:0] logical;
   assign logical = u.op == O_AND ? a_l & b_l : u.op == O_OR ? a_l | b_l : u.op == O_XOR ? a_l ^ b_l : a_l; // ほかは O_MOV
   logic [63:0] unsummed;            // 足し算でない結果
-  assign result = u.op inside {O_ADD, O_SUB} ? sum : unsummed;
+  assign result = (u.op == O_ADD || u.op == O_SUB) ? sum : unsummed;
   always_comb
     unique case (u.op)
       O_SHL, O_SHR, O_SAR, O_BFX: unsummed = shifted;
       O_CLZ:        unsummed = {58'd0, lead};
-      O_IVROW:      unsummed = {44'd0, {iv_at, 4'd0} + {2'd0, iv_at, 2'd0}};
+      O_IVROW:      unsummed = {43'd0, {1'd0, iv_at, 4'd0} + {2'd0, iv_at, 3'd0}};
       default:      unsummed = logical;
     endcase
-  // 和が 0 かは、桁上げを待たずに分かる: どの桁も和が 0 なら、次の桁への桁上げは a | b
-  assign z  = u.op inside {O_ADD, O_SUB} ? (a ^ bs) == {a[62:0] | bs[62:0], do_sub} : unsummed == '0;
+  assign z = result == '0;
 
   // --- 条件。値の tag から決まる物 (cond_t) は、命令の取り出しの行き先を変えられる
   logic cond, cond_t, wait_c, x_int, y_int, x_falsy, plain;
@@ -309,7 +305,7 @@ module rite_v2_core
     unique case (u.unit)
       U_SETPC: if (!i_ready) go = 1'b0;
       U_INT:   if (int_busy || !x_ready || !y_ready) go = 1'b0;
-      U_SETX:  if (!x_ready) go = 1'b0;
+      U_SETX:  if (!w_ready) go = 1'b0;
       U_FLUSH: if (!w_idle) go = 1'b0;
       default: ;
     endcase
@@ -326,8 +322,8 @@ module rite_v2_core
   logic [31:0] off;
   assign by_ci    = u.mem inside {M_LDC, M_LDC8, M_LDC32, M_STC, M_STC32};
   assign is_store = u.mem inside {M_ST8, M_ST32, M_ST64, M_STC, M_STC32};
-  assign off      = (u.a == S_K || u.b == S_K) ? '0 : imm[31:0];
-  assign agu      = (by_ci ? ci : a_l[31:0]) + ((by_ci || is_store) ? off : b_l[31:0]);
+  assign off      = (u.a == S_K || u.b == S_K || u.a == S_IMG || u.b == S_IMG) ? '0 : imm[31:0];
+  assign agu      = {5'd0, (by_ci ? ci[26:0] : a_l[26:0]) + ((by_ci || is_store) ? off[26:0] : b_l[26:0])}; // 装置の番地 (MMIO_BASE) まで
   always_comb begin
     d_req = go && is_mem; d_we = is_store; d_addr = agu; d_wdata = u.mem == M_STC ? {a_l[31:0], b_l[31:0]} : b_l;
     unique case (u.mem)
@@ -336,7 +332,7 @@ module rite_v2_core
       M_LD64, M_ST64, M_LDC, M_STC: d_size = 2'd3;
       default:                      d_size = 2'd2;
     endcase
-    if (w_port) begin d_req = w_req; d_we = w_dwe; d_size = w_size; d_addr = w_addr; d_wdata = w_wdata; end
+    if (w_port) begin d_req = w_req; d_we = w_dwe; d_size = 2'd3; d_addr = w_addr; d_wdata = w_wdata; end
   end
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin pend <= P_NONE; mem_ok <= 1'b0; end
@@ -349,28 +345,28 @@ module rite_v2_core
 
   // --- 値の口へ出す。番地は stbase からのバイト: 今のフレームの R[...] か、a + b (書きは a + imm)
   logic        val_alu;
-  logic [31:0] v1, v2, v3, vs, vc;
+  logic [23:0] v1, v2, v3, vs, vc;   // 番地は 24 bit (記憶は 8 MB)
   assign val_alu = u.vsel == VS_ALU;
   always_comb begin
-    v1 = base_rel; v2 = {4'd0, opa, 4'd0}; v3 = '0;
+    v1 = base_rel; v2 = {opa[19:0], 4'd0}; v3 = '0;
     unique case (u.vsel)
-      VS_A1:   v3 = 32'd16;
-      VS_A2:   v3 = 32'd32;
-      VS_N1:   v3 = {12'd0, opc1, 4'd0};
-      VS_B:    v2 = {12'd0, opb, 4'd0};
-      VS_B1:   begin v2 = {12'd0, opb, 4'd0}; v3 = 32'd16; end
+      VS_A1:   v3 = 24'd16;
+      VS_A2:   v3 = 24'd32;
+      VS_N1:   v3 = {4'd0, opc1, 4'd0};
+      VS_B:    v2 = {4'd0, opb, 4'd0};
+      VS_B1:   begin v2 = {4'd0, opb, 4'd0}; v3 = 24'd16; end
       VS_SELF: v2 = '0;
-      VS_ALU:  begin v1 = a_l[31:0]; v2 = u.val inside {V_WRT, V_WRB, V_WRG} ? off : b_l[31:0]; v3 = ~stbase; end
+      VS_ALU:  begin v1 = a_l[23:0]; v2 = u.val inside {V_WRT, V_WRB, V_WRG} ? off[23:0] : b_l[23:0]; v3 = ~stbase; end
       default: ;
     endcase
   end
   assign vs    = v1 ^ v2 ^ v3;
-  assign vc    = {(v1[30:0] & v2[30:0]) | (v1[30:0] & v3[30:0]) | (v2[30:0] & v3[30:0]), val_alu}; // ~stbase + 1
+  assign vc    = {(v1[22:0] & v2[22:0]) | (v1[22:0] & v3[22:0]) | (v2[22:0] & v3[22:0]), val_alu}; // ~stbase + 1
   assign w_rel = vs + vc;
-  assign w_op    = commit && is_val;
+  assign w_op    = commit && (is_val || u.unit == U_SETX);
   assign w_we    = u.val inside {V_WRX, V_WRY, V_WRT, V_WRB, V_WRG};
   assign w_flush = commit && u.unit == U_FLUSH;
-  assign w_setx  = commit && u.unit == U_SETX;
+  assign w_setx  = u.unit == U_SETX;
   always_comb begin
     w_tag  = {1'b0, u.vtag};
     w_data = u.vtag < 3'd3 ? '0 : val_alu ? b_l : result; // nil、false、true の中身は 0
@@ -392,8 +388,8 @@ module rite_v2_core
     if (commit)
       unique case (u.dst)
         R_CI[4:0]:     ci     <= result[31:0];
-        R_BASE[4:0]:   base   <= result[31:0];
-        R_STBASE[4:0]: stbase <= result[31:0];
+        R_BASE[4:0]:   base   <= result[23:0];
+        R_STBASE[4:0]: stbase <= result[23:0];
         R_HEAP[4:0]:   heap   <= result[31:0];
         R_CTX[4:0]:    ctx    <= result[31:0];
         R_SYM[4:0]:    sym    <= result[15:0];
@@ -416,7 +412,7 @@ module rite_v2_core
         if (u.seq == Q_RET && cond) ret1 <= ret2;
         unique case (u.unit)
           U_SETFW: fw <= a_l[31:0] < heap; // irep が heap の下 (像の中) なら firmware
-          U_WSIZE: wsize <= result[31:0];
+          U_WSIZE: wsize <= result[23:0];
           U_HALT:  halted <= 1'b1;
           U_ERR:   begin error <= 1'b1; err_code <= {5'd0, op_q[6:0]}; end
           default: ;

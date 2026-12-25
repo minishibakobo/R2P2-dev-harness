@@ -246,7 +246,7 @@ class Object
     rows = __fpga_ld32(t + 8) # L:MT_ROWS
     k = 0
     while k < capa
-      sym = __fpga_ld32(rows + k * 20) # L:IV_ENTRY
+      sym = __fpga_ld32(rows + k * 24) # L:IV_ENTRY
       __fpga_ary_push(keys, sym) if sym < 4294967295 # L:MT_EMPTY
       k += 1
     end

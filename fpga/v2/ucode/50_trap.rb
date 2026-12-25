@@ -7,7 +7,8 @@ label :op_missing_restore                                # 終えたら arena �
 u dst: :fcall, imm: 1
 label :op_trap
 u dst: :t1, call: :trap_window
-u a: :w, imm: 16, b: :opa, val: %i[wrt alu int]
+u dst: :t0, a: :opa
+u a: :w, imm: 16, b: :t0, val: %i[wrt alu int]
 u a: :w, imm: 32, b: :opb, val: %i[wrt alu int]
 u a: :w, imm: 48, b: :opc, val: %i[wrt alu int]
 u dst: :n, imm: 3

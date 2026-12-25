@@ -108,10 +108,11 @@ module FpgaV2
     # C: include/mruby/object.h RObject (D06)
     O_IV = 60
     # iv の表 (インスタンス変数と定数) は、iv を持てる型 (mruby の obj_iv_p: OBJECT CLASS MODULE SCLASS HASH CDATA EXCEPTION) の枠の
-    # この位置 (最後の語)。表: 見出し {数, 容量, 行の並び} と、行 {シンボル (u32), 値 (VALUE)} (20 バイト)。空きはシンボル MT_EMPTY
+    # この位置 (最後の語)。表: 見出し {数, 容量, 行の並び} と、行 {シンボル (u32), 空き 4 バイト, 値 (VALUE)} (24 バイト)。空きはシンボル MT_EMPTY
     # C: src/variable.c iv_tbl (D06)
     IV = 60
-    IV_ENTRY = 20
+    IV_ENTRY = 24
+    IV_VAL = 8 # 行の中の値 (8 バイト境界に置く。回路の値の口は 64 bit ずつ読む)
     # RData (data.h): type (mrb_data_type の番号、D108) と data (C の構造体の番地)。iv の表は IV
     # C: include/mruby/data.h RData
     D_TYPE = 8
@@ -353,7 +354,7 @@ module FpgaV2
     MT_COUNT = 0
     MT_CAPA  = 4
     MT_ROWS  = 8
-    MT_HEAD  = 12
+    MT_HEAD  = 16 # 後ろに続けて置く行を 8 バイト境界に
     MT_ENTRY = 8
     MT_EMPTY = 0xFFFF_FFFF
     # remove_method が実行時の表に置く印 (MRB_MT_REMOVED_P: ROM の表を引かず、親へ進む)。undef は値 0 (MRB_METHOD_UNDEF_P: 親もたどらない)。

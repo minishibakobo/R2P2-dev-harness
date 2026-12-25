@@ -355,13 +355,13 @@ class Object
     return 0 if t == 0
     capa = __fpga_ld32(t + 4) # L:MT_CAPA
     p = __fpga_ld32(t + 8) # L:MT_ROWS
-    e = p + capa * 20 # L:IV_ENTRY
+    e = p + capa * 24 # L:IV_ENTRY
     while p < e
       if __fpga_ld32(p) < 4294967295 # L:MT_EMPTY
-        v = __fpga_ldv(p + 4)
+        v = __fpga_ldv(p + 8) # L:IV_VAL
         __fpga_gc_mark(__fpga_addr(v)) if __fpga_tag(v) == 7 # L:TAG_OBJ mrb_gc_mark_value
       end
-      p += 20 # L:IV_ENTRY
+      p += 24 # L:IV_ENTRY
     end
     __fpga_ld32(t + 0) # L:MT_COUNT
   end
@@ -1349,8 +1349,8 @@ class Object
     rows = __fpga_ld32(t + 8) # L:MT_ROWS
     k = 0
     while k < capa
-      sym = __fpga_ld32(rows + k * 20) # L:IV_ENTRY
-      __fpga_tbl_set(t2, sym, __fpga_ldv(rows + k * 20 + 4)) if sym < 4294967295 # L:MT_EMPTY
+      sym = __fpga_ld32(rows + k * 24) # L:IV_ENTRY
+      __fpga_tbl_set(t2, sym, __fpga_ldv(rows + k * 24 + 8)) if sym < 4294967295 # L:IV_VAL L:MT_EMPTY
       k += 1
     end
     t2

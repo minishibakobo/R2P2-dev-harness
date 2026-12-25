@@ -23,8 +23,12 @@ module FpgaV2
     REGS = %i[z base ci proc irep syms ctx stbase stlim cilim ai heap cont2 resumed cibase cifast
               t0 t1 t2 t3 t4 t5 t6 t7 w sym n ret_pc dst found fcall link].freeze
     # レジスタのほかの読み元 (32〜)。mem は読みの結果 (64 bit)、memh / meml はその上と下の 32 bit
-    SRCS = %i[mem meml memh xt xp yt yp opa opb opc a16 b16 cn sb sbc sa pcn pc0 int_q mc_val mc_proc mc_found opnum k b4 imm].freeze
-    OPS = %i[mov add sub and or xor shl shr sar bfx clz ivrow].freeze # ivrow は (a & (b - 1)) * 20 (iv の表の行の番地の差。b は行の数)
+    SRCS = %i[mem meml memh xt xp yt yp opa opb opc a16 b16 cn sb sbc sa pcn pc0 int_q mc_val mc_proc mc_found opnum k b4 imm img].freeze
+    # b には選べない読み元 (b の選び方を小さくする)。足し算と論理の演算では、アセンブラが a と入れ替える
+    A_ONLY = %i[a16 b16 b4 opa cn sb sbc sa pc0 int_q mc_val mc_proc mc_found opnum xt].freeze
+    COMMUTES = %i[add and or xor].freeze
+    OPS = %i[mov add sub and or xor shl shr sar bfx clz ivrow].freeze # ivrow は (a & (b - 1)) * 24 (iv の表の行の番地の差。b は行の数)
+    FIXED = %i[k img imm].freeze # imm の欄を使う読み元
     HEAVY = %i[add sub shl shr sar bfx clz].freeze # 今届いた読みの結果を、その cycle には使えない演算
     # val は値の口 (rdx / rdy 読み、wrx / wry 写し、wrt 決まった tag、wrb 条件を true / false に、wrg tag は x の値) (16 バイト)、
     # vsel はその番地: 今のフレームの R[a]、R[a+1]、R[a+2]、R[b]、R[b+1]、R[a+c+1] (n1)、R[0] か、a + b (alu)
@@ -71,10 +75,13 @@ module FpgaV2
     def img(name) = k(Layout::IMG.fetch(name) * Layout::WORD)
 
     # 書きの番地は a + imm なので、像の見出しへ書く時は番地を a に出す (reg は書く物)
-    def img_store(name, reg) = k(Layout::IMG.fetch(name) * Layout::WORD).then { |c| { a: :k, imm: c[:imm], b: reg } }
+    def img_store(name, reg) = k(Layout::IMG.fetch(name) * Layout::WORD).then { |c| { a: c[:b] == :imm ? :z : c[:b], imm: c[:imm], b: reg } }
 
-    # 長い定数 v を b に出す (imm は番号に使うので、足す数は 0)
+    # 長い定数 v を b に出す。12 bit に収まる物は imm、像の見出しの番地 (0x1000〜0x1FFF) は img、ほかは定数の表 (imm は番号)
     def k(v)
+      return { b: :imm, imm: v } if v.between?(-2048, 2047)
+      return { b: :img, imm: v - 0x1000 } if v.between?(0x1000, 0x1FFF)
+
       v &= (1 << 64) - 1
       @consts << v unless @consts.include?(v)
       { b: :k, imm: @consts.index(v) }
@@ -87,7 +94,7 @@ module FpgaV2
       cond, to = %i[done ret table].include?(kind) ? [arg == true ? :always : arg] : arg.is_a?(Array) ? arg : [:always, arg]
       store = STORES.include?(mem) || (val && val[1] == :alu && %i[wrt wrb wrg].include?(val[0]))
       op ||= (b || imm != 0) && !store && !BY_CI.include?(mem) ? :add : :mov
-      if op == :add && b && b != :k && imm != 0 && !store && a != :k && !BY_CI.include?(mem)
+      if op == :add && b && !FIXED.include?(b) && imm != 0 && !store && !BY_CI.include?(mem)
         raise Error, "a + b + imm needs dst" if !dst || mem != :none || (val && val[1] == :alu)
         first, rest = b == dst ? [b, a] : [a, b]
         u(dst: dst, a: first, imm: imm)
@@ -102,8 +109,14 @@ module FpgaV2
         mask < 2048 ? imm = mask : (b, imm = k(mask).values_at(:b, :imm))
       end
       b ||= store ? :z : :imm unless op == :bfx
+      agu = STORES.include?(mem) || BY_CI.include?(mem) || (val && val[1] == :alu && store) ? false : true # 番地が a + b なら入れ替えてよい
+      if op == :mov && a == :pcn then a, b, op = :z, :pcn, :or # pcn は b だけ
+      elsif agu && A_ONLY.include?(b) && (COMMUTES.include?(op) || (op == :mov && !dst && !kind)) then a, b = b, a
+      end
+      raise Error, "b cannot be #{b}" if A_ONLY.include?(b)
+      raise Error, "a cannot be pcn" if a == :pcn
       f = { op: index(OPS, op), dst: dst ? index(REGS, dst) : 0, a: src(a), b: src(b || :z), imm: imm & 0xFFF, mem: index(MEMS, mem), unit: index(UNITS, unit) }
-      raise Error, "imm #{imm} does not fit in 12 bits" unless op == :bfx ? imm.between?(0, 4095) : imm.between?(-2048, 2047)
+      raise Error, "imm #{imm} does not fit in 12 bits" unless op == :bfx || a == :img || b == :img ? imm.between?(0, 4095) : imm.between?(-2048, 2047)
       if val
         f[:val] = index(VALS, val[0])
         f[:vsel] = index(VSELS, val[1])
@@ -129,8 +142,9 @@ module FpgaV2
       raise Error, "squash stops only writes to the stack" if %i[jmpd jmpq].include?(kind) && (dst || (val && %i[rdx rdy].include?(val[0])))
       raise Error, "jmpd takes an integer condition, not #{cond}" if kind == :jmpd && !%i[badadd xbadadd].include?(cond)
       raise Error, "the condition #{cond} of done" if kind == :done && cond != :always && val&.first != :wrb
+      raise Error, "the store would add imm twice" if store && ([a, b].include?(:imm) && imm != 0) && !(op == :add && b == :imm && val)
       raise Error, "imm is used twice" if imm != 0 && (op == :bfx || op == :shl) && (agu || (val && val[1] == :alu))
-      raise Error, "k and an offset" if BY_CI.include?(mem) && [a, b].include?(:k)
+      raise Error, "k and an offset" if BY_CI.include?(mem) && ([a, b] & %i[k img]).any?
       raise Error, "mc_look takes sym" if unit == :mc_look && ![:imm, nil].include?(b)
       raise Error, "store and address" if store && mem != :none && val && val[1] == :alu
     end

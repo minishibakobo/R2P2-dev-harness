@@ -111,7 +111,7 @@ class Object
     while c > 0
       row = __fpga_const_row(c, sym)
       if row > 0
-        v = __fpga_ldv(row + 4)
+        v = __fpga_ldv(row + 8) # L:IV_VAL
         given = true
       end
       c = __fpga_ld32(c + 8) # L:C_SUPER
@@ -123,7 +123,7 @@ class Object
         while c > 0
           row = __fpga_const_row(c, sym)
           if row > 0
-            v = __fpga_ldv(row + 4)
+            v = __fpga_ldv(row + 8) # L:IV_VAL
             given = true
           end
           c = __fpga_ld32(c + 8) # L:C_SUPER
@@ -141,7 +141,7 @@ class Object
       row = __fpga_const_row(c, sym)
       if row > 0
         __fpga_check_frozen(c)
-        __fpga_stv(row + 4, v)
+        __fpga_stv(row + 8, v) # L:IV_VAL
         __fpga_field_write_barrier_value(c, v)
         return
       end
@@ -306,7 +306,7 @@ class Module
       return __fpga_const_get(mod, id)
     end
     row = __fpga_const_lookup(__fpga_addr(mod), id, true) # mrb_const_lookup_at
-    return __fpga_ldv(row + 4) if row > 0
+    return __fpga_ldv(row + 8) if row > 0 # L:IV_VAL
     mod.const_missing(__fpga_mkval(4, id)) # L:TAG_SYM
   end
 
@@ -456,7 +456,7 @@ class Module
     __fpga_check_frozen(__fpga_addr(self)) # mrb_iv_remove は先に凍った物を調べる
     row = __fpga_const_row(__fpga_addr(self), id)
     __fpga_name_error(id, "constant %n not defined", [__fpga_mkval(4, id)]) if row == 0 # L:TAG_SYM
-    v = __fpga_ldv(row + 4)
+    v = __fpga_ldv(row + 8) # L:IV_VAL
     __fpga_tbl_delete(__fpga_ld32(__fpga_addr(self) + 60), id) # L:C_IV mrb_iv_remove
     __fpga_const_flags_set(__fpga_addr(self), id, __fpga_or(1, 2), false) # L:CONST_PRIVATE L:CONST_DEPRECATED 置き直した定数は印が無い
     return nil if __fpga_autoload_check(v) > 0 # 待っている autoload は何も残さずに消える
