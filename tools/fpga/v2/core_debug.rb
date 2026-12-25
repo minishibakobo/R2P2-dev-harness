@@ -2,6 +2,7 @@
 #   ruby tools/fpga/v2/core_debug.rb run <load> [skip] [count] [stall]   突き合わせと、命令ごとの cycle
 #   ruby tools/fpga/v2/core_debug.rb bisect <load> [skip] [count]        最初に食い違う命令の数を二分で探し、その状態を last/ に残す
 #   ruby tools/fpga/v2/core_debug.rb trace [n]                           last/ の終わりの n 命令を、マイクロ命令ごとに出す
+#   ruby tools/fpga/v2/core_debug.rb watch <番地>                        last/ の間の、その 8 バイトへの書き (窓の書き戻しも)
 #   ruby tools/fpga/v2/core_debug.rb profile <load> [skip] [count]       通った手順ごとの cycle
 # 参照の途中の記憶は時刻を含むので、走らせるたびに少し違う。食い違いが出た時の状態 (start.hex、trace.txt、end.bin) は消さずに使う
 require_relative "core_sim"
@@ -66,7 +67,7 @@ module FpgaV2
     def sim(from)
       n = File.foreach(File.join(LAST, "trace.txt")).count
       args = %w[start.hex trace.txt out2.hex].map { |f| File.join(LAST, f) }
-      IO.popen([CoreSim.sim_bin, "+MEM=#{args[0]}", "+TRACE=#{args[1]}", "+OUT=#{args[2]}", "+AI=#{ENV['AI'] || 0}", "+DEBUG=#{from.(n)}"]).each_line do |l|
+      IO.popen([CoreSim.sim_bin, "+MEM=#{args[0]}", "+TRACE=#{args[1]}", "+OUT=#{args[2]}", "+AI=#{ENV['AI'] || 0}", "+DEV=#{File.join(LAST, 'dev.txt')}", "+DEBUG=#{from.(n)}", *("+WATCH=#{ENV['WATCH']}" if ENV["WATCH"])]).each_line do |l|
         yield l
         break if l.start_with?("SAME") # 後の行は、止まるまでの間に次の命令を比べた物
       end
@@ -74,6 +75,11 @@ module FpgaV2
 
     def trace(n = 1)
       sim(->(all) { all - n.to_i + 1 }) { |l| puts l.sub(/^U (\d+)/) { CoreSim.ucode.where($1.to_i) } if l.match?(/^U|SAME|DIFF|ERR|STUCK|Fatal/) }
+    end
+
+    def watch(at)
+      ENV["WATCH"] = at
+      sim(->(all) { all + 1 }) { |l| puts l.sub(/u (\d+)/) { CoreSim.ucode.where($1.to_i) } if l.start_with?("WRITE") }
     end
 
     def profile(name, skip = 1_500_000, count = 20_000)
@@ -103,6 +109,6 @@ end
 
 if $PROGRAM_NAME == __FILE__
   command, *args = ARGV
-  abort File.readlines(__FILE__).take_while { |l| l.start_with?("#") }.join unless %w[run bisect trace profile].include?(command)
+  abort File.readlines(__FILE__).take_while { |l| l.start_with?("#") }.join unless %w[run bisect trace watch profile].include?(command)
   FpgaV2::CoreDebug.public_send(command, *args)
 end

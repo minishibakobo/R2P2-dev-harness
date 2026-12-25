@@ -119,7 +119,12 @@ label :loadl_undef
 u a: :xp, jmp: %i[z loadl_big]
 u val: %i[wrt a nil], done: true
 label :loadl_big
-u unit: :err, jmp: :loadl_big
+u dst: :t1, call: :trap_window                           # 罠 __fpga_op_overflow(a, nil)
+u dst: :t0, a: :opa
+u a: :w, imm: 16, b: :t0, val: %i[wrt alu int]
+u a: :w, imm: 32, val: %i[wrt alu nil]
+u dst: :n, imm: 2
+u dst: :t0, imm: trap_no(:__fpga_op_overflow), jmp: :trap_advance
 
 # --- 飛ぶ命令。Ruby のフレームでは、飛んだ先で task の切り替えを見る
 label :JMP
@@ -276,7 +281,5 @@ u mem: :ld32, a: :mem, imm: L::H_FLAGS
 u op: :bfx, a: :mem, imm: 1 << 6 | 28, jmp: %i[nz send_op1]
 u jmp: :eq_true
 
-%i[prim_missing task_maybe].each do |name|
-  label name
-  u unit: :err, jmp: name
-end
+label :prim_missing
+u unit: :err, jmp: :prim_missing

@@ -31,6 +31,8 @@ module rite_v2_core
   input  logic        d_ready,
   input  logic        d_valid,
   input  logic [63:0] d_rdata,
+  input  logic        irq,         // 時刻の割り込みの頼み (受けるまで 1 のまま)
+  output logic        irq_ack,     // 受けた。Ruby のフレームの、次の命令の手前で受ける (firmware の間は待つ)
   output logic        con_valid,   // __fpga_putc
   output logic [7:0]  con_data,
   output logic        halted,
@@ -44,7 +46,7 @@ module rite_v2_core
   // --- マイクロ命令の記憶 (BSRAM、同期読み、読みの口 2 つ)
   logic [UW-1:0] urom [0:UDEPTH-1];
   initial $readmemh(UCODE, urom);
-  logic [10:0] ua, ub, upc_a, upc_b, upc;
+  logic [11:0] ua, ub, upc_a, upc_b, upc;
   uop_t       ucode_a, ucode_b, u;
   logic       sel, sel_q, commit, started;
   always_ff @(posedge clk)
@@ -283,14 +285,15 @@ module rite_v2_core
   end
 
   // --- 次の番地
-  logic [10:0] ret1, ret2;         // 手順の戻り先 (2 段)
-  logic        next_insn, is_mem, is_val, go;
+  logic [11:0] ret1, ret2;         // 手順の戻り先 (2 段)
+  logic        next_insn, irq_now, enter, is_mem, is_val, go;
   // JMPD の条件は、整数の足し引きができない時だけ
   logic        cond_d;
   assign cond_d    = !x_int || (u.cond == C_BADADD && !y_int) || !plain || ovf;
   assign squash    = (u.seq == Q_JMPD && cond_d) || (u.seq == Q_JMPQ && cond_t);
-  assign next_insn = u.seq == Q_DONE || u.seq == Q_JMPD; // 口 A は次の mruby の命令
-  assign ua  = !started ? '0 : next_insn ? op_entry(f_op[6:0]) : upc + 11'd1;
+  assign next_insn = u.seq == Q_DONE || u.seq == Q_JMPD; // 口 A は次の mruby の命令か、割り込みの手順
+  assign irq_now   = irq && !fw;
+  assign ua  = !started ? '0 : next_insn ? (irq_now ? IRQ_ENTRY : op_entry(f_op[6:0])) : upc + 12'd1;
   assign ub  = u.seq == Q_RET ? ret1 : u.seq == Q_TABLE ? prim_entry(pt_rd.num) : u.target;
   assign sel = u.seq != Q_NEXT && u.seq != Q_DONE && cond;
   // x の tag を見て飛ぶ時は、その読みを出さない (x が物でなければ、番地はごみ)
@@ -307,13 +310,16 @@ module rite_v2_core
       U_INT:   if (int_busy || !x_ready || !y_ready) go = 1'b0;
       U_SETX:  if (!w_ready) go = 1'b0;
       U_FLUSH: if (!w_idle) go = 1'b0;
+      U_TAKE:  if (!f_valid) go = 1'b0;
       default: ;
     endcase
   end
   assign commit      = go && (!is_mem || (d_ready && !w_port));
-  assign f_take      = commit && next_insn && !(u.seq == Q_JMPD && cond_d);
+  assign enter       = commit && next_insn && !(u.seq == Q_JMPD && cond_d);
+  assign f_take      = (enter && !irq_now) || (commit && u.unit == U_TAKE);
+  assign irq_ack     = enter && irq_now;
   assign f_jump      = commit && u.unit == U_SETPC && !(u.seq == Q_JMPQ && cond_t);
-  assign trace_valid = f_take;
+  assign trace_valid = enter && !irq_now;
   assign trace_pc    = f_pc;
   assign trace_ci    = ci;
 
@@ -323,7 +329,7 @@ module rite_v2_core
   assign by_ci    = u.mem inside {M_LDC, M_LDC8, M_LDC32, M_STC, M_STC32};
   assign is_store = u.mem inside {M_ST8, M_ST32, M_ST64, M_STC, M_STC32};
   assign off      = (u.a == S_K || u.b == S_K || u.a == S_IMG || u.b == S_IMG) ? '0 : imm[31:0];
-  assign agu      = {5'd0, (by_ci ? ci[26:0] : a_l[26:0]) + ((by_ci || is_store) ? off[26:0] : b_l[26:0])}; // 装置の番地 (MMIO_BASE) まで
+  assign agu      = {5'd0, (by_ci ? ci[26:0] : a_l[26:0]) + ((by_ci || is_store) ? off[26:0] : b_l[26:0])}; // 装置の番地 (MMIO_BASE から) も、そのまま記憶の側へ出す
   always_comb begin
     d_req = go && is_mem; d_we = is_store; d_addr = agu; d_wdata = u.mem == M_STC ? {a_l[31:0], b_l[31:0]} : b_l;
     unique case (u.mem)
@@ -406,9 +412,9 @@ module rite_v2_core
       if (commit && u.unit == U_CALM) look <= 1'b0;
       if ((commit && u.dst == R_CTX[4:0]) || (d_req && d_ready && d_we && (d_addr == SWITCHING || d_addr == ctx + CTX_STATUS))) look <= 1'b1;
       if (d_req && d_ready && d_we && d_addr == BOP_ADDR) bopz <= d_wdata[31:0] == '0;
-      if (f_take) begin opa <= f_a; opb <= f_b; opc <= f_c; opc1 <= f_c + 16'd1; op_q <= f_op; pc0 <= f_pc; pcn <= f_pc_next; end
+      if (f_take || irq_ack) begin opa <= f_a; opb <= f_b; opc <= f_c; opc1 <= f_c + 16'd1; op_q <= f_op; pc0 <= f_pc; pcn <= f_pc_next; end
       if (commit) begin
-        if (u.seq == Q_CALL && cond) begin ret1 <= upc + 11'd1; ret2 <= ret1; end
+        if (u.seq == Q_CALL && cond) begin ret1 <= upc + 12'd1; ret2 <= ret1; end
         if (u.seq == Q_RET && cond) ret1 <= ret2;
         unique case (u.unit)
           U_SETFW: fw <= a_l[31:0] < heap; // irep が heap の下 (像の中) なら firmware
@@ -426,7 +432,8 @@ module rite_v2_core
   assign mc_we   = commit && u.unit == U_MC_FILL;
   logic [9:0] mc_ra, mc_clr_q;
   logic       mc_scan;             // mc_rd が mc_clr_q の行
-  assign mc_ra = mc_clearing ? mc_clr : (commit && u.unit == U_MC_LOOK) ? mc_hash(a_l[31:0], sym) : mc_row;
+  // 引く時は commit を待たずに番地を出す: 待っている間に読んだ行は使わない (mc_look のマイクロ命令は mc_* を読まない)
+  assign mc_ra = mc_clearing ? mc_clr : u.unit == U_MC_LOOK ? mc_hash(a_l[31:0], sym) : mc_row;
   always_ff @(posedge clk) begin
     if (mc_we) mc_mem[mc_row] <= mc_wd;
     else if (mc_scan && mc_kill) mc_mem[mc_clr_q] <= '0;

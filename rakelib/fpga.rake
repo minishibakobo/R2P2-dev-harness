@@ -913,6 +913,20 @@ namespace :fpga do
       FpgaV2::Cost.ops.each { |op, v| puts format("%-24s %8.0f insns", op, v) }
     end
 
+    desc "Run mruby's tests (accept) and fpga/v2/programs from the end of the boot to the end on the v2 core alone (RTL, Verilator), and compare the output with the reference. All files take about 40 minutes (rake fpga:v2:core_accept[array+programs/basics])"
+    task :core_accept, [:names] => "fpga:picoruby" do |_, args|
+      require_relative "../tools/fpga/v2/core_accept"
+      names = args[:names].to_s.empty? ? FpgaV2::CoreAccept.names : args[:names].split(/[ +]/)
+      FpgaV2::CoreAccept.prepare(names)
+      results = FpgaParallel.map(names, timing: "v2coreaccept") do |n|
+        FpgaV2::CoreAccept.check(n).tap { |r| warn format("%-4s %-28s %10d insns %11d cycles  %s", r.ok ? "ok" : "BAD", r.name, r.insns, r.cycles, r.text) }
+      end
+      insns, cycles = %i[insns cycles].map { |k| results.sum(&k) }
+      bad = results.reject(&:ok)
+      puts "v2 core accept: #{results.size - bad.size} of #{results.size} file(s) same as the reference, #{insns} insns, #{format('%.2f', cycles.fdiv([insns, 1].max))} cycles/insn"
+      raise "the core differs: #{bad.map(&:name).join(', ')}" unless bad.empty?
+    end
+
     desc "Lockstep: run the v2 core (RTL, microcode in fpga/v2/ucode) from the middle of a load and compare every instruction and the whole memory with the reference (rake fpga:v2:core[load,count])"
     task :core, [:load, :count] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/core_sim"

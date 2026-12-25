@@ -93,7 +93,7 @@ TARGETS = {
   # v2 のコア (マイクロプログラム式、設計 doc 2026-12-24 core-microarch)。package は rake が先に作る。乗算器は DSP に入る。
   # 段数は作業のレジスタを FF と mux で作った時の数 (分散 RAM の読みより深く出る)
   "rite_v2_core" => { files: %w[build/fpga/v2core/rite_v2_ucode_pkg.sv fpga/rtl/rite_v2_int.sv fpga/rtl/rite_v2_window.sv fpga/rtl/rite_v2_fetch.sv fpga/rtl/rite_v2_core.sv], top: "rite_v2_core",
-                      blackbox: %w[rite_v2_mul32], flatten: true, budget: { gw5a: { lut: 9200, ff: 1600, bsram: 18, depth: 31 } } },
+                      blackbox: %w[rite_v2_mul32], flatten: true, budget: { gw5a: { lut: 9200, ff: 1600, bsram: 22, depth: 31 } } }, # BSRAM: マイクロ命令 12、メソッドの cache と窓と primitive の表 10
   # mruby のバイトコードを直接実行する回路 (ROM は blackbox)。段数は下の部品 (rite_int) の中を数えない。gw5a の LUT は、
   # rite_core と装置の予算 12,114 (docs/superpowers/plans/2026-12-16-chromatic-rite.md の「資源の予算」) から決めた:
   # C3b の実合成 6,823 (装置込み) に、64bit の Integer の増分 (yosys で約 3,700) を足しても予算に入る所

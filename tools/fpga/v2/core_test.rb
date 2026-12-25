@@ -28,8 +28,7 @@ class FpgaV2CoreTest < Minitest::Test
     end
   end
 
-  # 比べるプログラム (fpga/v2/programs) の途中から。まだ無い手順に出会う物は、違う答えを出さずに ERROR で止まること
-  MISSING = %w[basics errno globals_splat].freeze # context の一番下の戻り、task を動かす primitive
+  # 比べるプログラム (fpga/v2/programs) を起動の直後から。短い物は終わり (halt) まで
   def test_the_programs_run_like_the_reference
     FpgaV2::CoreSim.sim_bin
     FpgaV2::Build.booted(heap_size: FpgaV2::CoreSim::HEAP)
@@ -42,13 +41,22 @@ class FpgaV2CoreTest < Minitest::Test
           out = []
           while (f = files.pop)
             name = File.basename(f, ".rb")
-            out << [name, FpgaV2::CoreSim.check(File.read(f), File.join(dir, name), skip: 30_000, count: 10_000)]
+            out << [name, FpgaV2::CoreSim.check(File.read(f), File.join(dir, name), skip: 0, count: 100_000)]
           end
           out
         end
-      end.flat_map(&:value).each do |name, r|
-        MISSING.include?(name) ? assert_match(/ERROR at insn/, r.text, name) : assert(r.ok, "#{name}: #{r.text}")
-      end
+      end.flat_map(&:value).each { |name, r| assert r.ok, "#{name}: #{r.text}" }
+    end
+  end
+
+  # 時刻の割り込み: Ruby の命令だけの loop が 1 tick (Board::INSNS_PER_TICK 命令) を越える。task が 2 つなら、そこで切り替わる
+  def test_the_timer_interrupt_switches_tasks
+    src = "t = [1, 2].map { |k| Task.new { i = 0; while i < 40_000; i += k; end; puts i } }\nt.each(&:join)\n"
+    Dir.mktmpdir do |dir|
+      r = FpgaV2::CoreSim.check(src, dir, skip: 0, count: 900_000)
+      assert r.ok, r.text
+      assert_operator r.irqs, :>=, 4
+      assert_operator r.insns, :<, 900_000, "終わりまで走ること"
     end
   end
 
@@ -77,6 +85,7 @@ class FpgaV2CoreTest < Minitest::Test
   def test_microcode_assembles
     m = FpgaV2::CoreSim.ucode
     assert_operator m.words.size, :<=, FpgaV2::Ucode::DEPTH
+    assert_equal FpgaV2::Ref::INLINE_DEFS, FpgaV2::Image::HW_SYMS.drop(FpgaV2::Image::HW_SYMS.index("method_missing") + 1)
     names = FpgaV2::Ops::NAMES
     assert_equal m.labels.fetch(:op_missing_restore), m.dispatch[names.index("STRING")]
     assert_equal m.labels.fetch(:op_missing), m.dispatch[names.index("GETGV")]

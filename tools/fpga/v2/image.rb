@@ -109,7 +109,9 @@ module FpgaV2
     ].freeze
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)
-    HW_SYMS = %w[+ - * / == < <= > >= [] []= method_missing].freeze
+    # method_missing の後ろは、task の切り替えが C の関数の境に数えない def (ref.rb の INLINE_DEFS と同じ並び、D184)
+    HW_SYMS = %w[+ - * / == < <= > >= [] []= method_missing
+                 send __send__ public_send instance_eval instance_exec class_eval module_eval class_exec module_exec call bind_call].freeze
 
     # 回路が番号で呼ぶ罠 (Object の firmware の def)。命令の罠 __fpga_op_<命令の名前> は命令の番号の所、ほかはその後ろ
     HW_TRAPS = %w[__fpga_op_overflow __fpga_op_zerodiv __fpga_op_kwpack __fpga_op_ensure_block __fpga_vis_error __fpga_op_stack_err
@@ -405,7 +407,12 @@ end
         case tt
         when 0, 2 # IREP_TT_STR / SSTR
           len = (@mem.getbyte(p) << 8) | @mem.getbyte(p + 1)
-          wval(pool + k * VALUE, TAG_UNDEF, (len << 32) | (p + 2))
+          at = p + 2
+          if len >= WORD && at % WORD != 0 # firmware の表 (pow10_tab、libm ほか) は語で読む。回路は半端な番地の語を読めない
+            at = alloc(len + 1, 8)
+            @mem[at, len] = @mem.byteslice(p + 2, len)
+          end
+          wval(pool + k * VALUE, TAG_UNDEF, (len << 32) | at)
           p += 2 + len + 1
         when 1 # IREP_TT_INT32
           v = r32(p)

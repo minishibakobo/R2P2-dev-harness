@@ -12,19 +12,16 @@ u a: :w, val: %i[wrt alu nil], done: true
 label :prim_int                                          # t1 を Integer で
 u a: :w, b: :t1, val: %i[wrt alu int], done: true
 
+# 装置の番地 (MMIO_BASE から) も同じ道で出し、記憶の側が分ける
 { __fpga_ld8: :ld8, __fpga_ld32: :ld32 }.each do |name, mem|
   label name
-  u op: :sub, a: :xp, **k(L::MMIO_BASE), jmp: %i[geu prim_mmio]
   u mem: mem, a: :xp
   u a: :w, b: :mem, val: %i[wrt alu int], done: true
 end
 { __fpga_st8: :st8, __fpga_st32: :st32 }.each do |name, mem|
   label name
-  u op: :sub, a: :xp, **k(L::MMIO_BASE), jmp: %i[geu prim_mmio]
   u mem: mem, a: :xp, b: :yp, jmp: :prim_nil
 end
-label :prim_mmio
-u unit: :err, jmp: :prim_mmio
 
 label :__fpga_ldv
 u a: :xp, val: %i[rdy alu]
