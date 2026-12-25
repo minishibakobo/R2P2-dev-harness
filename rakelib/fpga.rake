@@ -886,7 +886,7 @@ namespace :fpga do
       puts fpga_rel(FpgaV2::Emu.page(args[:app] || "fpga/rite/rhythm.rb"))
     end
 
-    desc "Run the rite apps in the wasm of fpga:v2:play (on node) and compare the pin, lcd and psg lines with host PicoRuby. Needs node, Spinel and emcc"
+    desc "Run the rite apps in the wasm of fpga:v2:play (on node) and compare the pin, lcd and psg lines with host PicoRuby. Also compare the .mrb of the page's compiler with the host mrbc, byte for byte. Needs node, Spinel and emcc"
     task play_check: "fpga:picoruby" do
       require_relative "../tools/fpga/v2/emu_build"
       require_relative "../tools/fpga/v2/pins"
@@ -900,6 +900,10 @@ namespace :fpga do
         ok
       end
       raise "differ from host: #{bad.map(&:first).join(', ')}" unless bad.empty?
+
+      n, wrong = FpgaV2::Emu.check_compiler
+      puts "compiler: #{n - wrong.size} of #{n} .rb files give the same .mrb as the host mrbc"
+      raise "the page's compiler differs: #{wrong.join(', ')}" unless wrong.empty?
     end
 
     desc "Cost of v2 in instructions on the reference (firmware and GC included): one operation, and one frame of the game loads in fpga/v2/loads"

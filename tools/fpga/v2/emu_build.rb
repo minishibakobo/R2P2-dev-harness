@@ -2,12 +2,14 @@
 # 1 枚の HTML に入れる。ブラウザで開けば、画面・音・ボタンで遊べる (rake fpga:v2:play)。
 #
 # - エンジン (build/fpga/v2emu/engine-<key>.js): wasm を抱えた JS。作るには Spinel (setup_spinel.sh) と emcc (apt の emscripten) が要る
-# - ページ (build/fpga/v2emu/<app>.html): エンジン + 起動の状態 + .mrb。emu/page.html の {{...}} を置き換える
+# - コンパイラー (build/fpga/v2emu/compiler-<key>.js): 上流の mrbc の wasm。ページの中で .rb を .mrb にする。作るには emcc が要る
+# - ページ (build/fpga/v2emu/<app>.html): エンジン + コンパイラー + 起動の状態 + app の .rb と .mrb。emu/page.html の {{...}} を置き換える
 require "digest"
 require "etc"
 require "fileutils"
 require "json"
 require "open3"
+require "shellwords"
 require "tmpdir"
 require "zlib"
 require_relative "build"
@@ -26,6 +28,9 @@ module FpgaV2
     LINK = %w[-O3 -ffp-contract=off -fno-delete-null-pointer-checks -w -DSP_INT_OVERFLOW_MODE_RAISE -sSUPPORT_LONGJMP=emscripten -sTOTAL_STACK=8MB
               -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=134217728 -sSINGLE_FILE=1 -sFORCE_FILESYSTEM=1 -sMODULARIZE=1 -sEXPORT_NAME=createEmu
               -sEXPORTED_RUNTIME_METHODS=FS,HEAPU32 -sENVIRONMENT=web,node -lm].freeze
+    # stack は上流の build_config/mrbc-wasm.rb と同じ 8 MB (構文の入れ子で深く再帰する)
+    MRBC_LINK = %w[-Os -w -sTOTAL_STACK=8MB -sINITIAL_MEMORY=33554432 -sALLOW_MEMORY_GROWTH -sSINGLE_FILE=1 -sFORCE_FILESYSTEM=1 -sMODULARIZE=1 -sEXPORT_NAME=createMrbc
+                   -sEXPORTED_RUNTIME_METHODS=FS -sENVIRONMENT=web,node].freeze
     class Error < StandardError; end
 
     module_function
@@ -73,6 +78,57 @@ module FpgaV2
       out
     end
 
+    # ページの中で .rb を .mrb にするコンパイラー (上流の mruby-compiler と mrbc) の JS の path。host の mrbc の build が残した
+    # ソースの並び (.d) と -D / -I (.flags) をそのまま使うので、出る .mrb は host の mrbc と同じ
+    def compiler
+      root = File.join(ROOT, "build", "picoruby-fpga")
+      objs = Dir[File.join(root, "host", "mrbc", "mrbgems", "**", "*.o")].sort
+      raise Error, "the host mrbc is missing. Run rake fpga:picoruby" if objs.empty?
+
+      srcs = objs.map { |o| File.expand_path(File.read(o.sub(/\.o\z/, ".d"))[/:\s*\\?\s*(\S+)/, 1], root) }
+      main = srcs.find { |p| p.end_with?("/tools/mrbc/mrbc.c") } or raise Error, "mrbc.c is not in the build"
+      flags = File.read(objs.find { |o| o.end_with?("/codegen.o") } + ".flags")[/^flags: (.*)/, 1]
+      flags = Shellwords.split(flags).grep(/\A-[DI]/).reject { |a| a.start_with?("-DMRC_COMMIT_", "-DHEAP_SIZE") } + ["-DMRB_32BIT", "-DMRBC_C=\"#{main}\""]
+      wrapper = File.join(SRC, "compiler.c")
+      key = Digest::SHA256.hexdigest([flags, MRBC_LINK, File.read(wrapper), srcs.map { |p| File.read(p) }].inspect)[0, 16]
+      out = File.join(OUT, "compiler-#{key}.js")
+      return out if File.file?(out)
+      raise Error, "emcc is missing. Install it in the container (apt-get install -y emscripten), not on the Mac" unless emcc?
+
+      FileUtils.mkdir_p(OUT)
+      Dir.mktmpdir do |dir|
+        sh("emcc", *flags, wrapper, *(srcs - [main]), *MRBC_LINK, "-o", File.join(dir, "compiler.js"), chdir: root)
+        FileUtils.cp(File.join(dir, "compiler.js"), "#{out}.tmp")
+      end
+      File.rename("#{out}.tmp", out)
+      out
+    end
+
+    # 検査の道具: {名前 => .rb の中身} を wasm のコンパイラーで {名前 => .mrb か nil} にし、出た誤りの行も返す
+    def compile_wasm(files)
+      js = compiler
+      Dir.mktmpdir do |dir|
+        files.each { |n, text| File.binwrite(File.join(dir, "#{n}.rb"), text) }
+        errors = sh("node", File.join(SRC, "compile.js"), js, dir).lines(chomp: true)
+        [files.keys.to_h { |n| [n, (File.binread(File.join(dir, "#{n}.mrb")) if File.file?(File.join(dir, "#{n}.mrb")))] }, errors]
+      end
+    end
+
+    # wasm のコンパイラーと host の mrbc の .mrb をバイトで比べる: [比べた数, 違う .rb の並び]。app、firmware、mruby の mrblib と test
+    def check_compiler
+      mruby = File.join(ROOT, "vendor", "picoruby", "mrbgems", "picoruby-mruby", "lib", "mruby")
+      files = Dir[File.join(ROOT, "fpga", "{rite,firmware,corpus,v2/programs}", "*.rb")].sort + Dir[File.join(mruby, "{mrblib,test/t}", "*.rb")].sort
+      got, = compile_wasm(files.each_with_index.to_h { |path, i| [i.to_s, File.binread(path)] })
+      wrong = files.each_with_index.reject do |path, i|
+        Dir.mktmpdir do |dir|
+          FileUtils.cp(path, File.join(dir, "app.rb")) # 名前は .mrb の debug の情報に入る
+          sh(Build.mrbc, "-g", "-o", "out.mrb", "app.rb", chdir: dir)
+          got[i.to_s] == File.binread(File.join(dir, "out.mrb"))
+        end
+      end
+      [files.size, wrong.map { |path, _| path.delete_prefix("#{ROOT}/") }]
+    end
+
     # 命令の loop (advance) を、例外を受ける frame の中に開かせない (emu.rb の頭)
     def noinline(c)
       n = 0
@@ -95,11 +151,14 @@ module FpgaV2
       end
     end
 
+    # HTML の <script> の中に置ける形
+    def script(path) = File.read(path).gsub("</script", "<\\/script")
+
     # app (.rb か .mrb) の遊べる HTML を書いて path を返す
     def page(app)
       name = File.basename(app, ".*")
       mrb = File.extname(app) == ".mrb" ? File.binread(app) : Build.compile([app])
-      values = { "TITLE" => name, "ENGINE" => File.read(engine).gsub("</script", "<\\/script"), "STATE" => JSON.generate(state),
+      values = { "TITLE" => name, "ENGINE" => script(engine), "COMPILER" => script(compiler), "SOURCE" => JSON.generate(File.extname(app) == ".rb" ? File.read(app) : "").gsub("</", "<\\/"), "STATE" => JSON.generate(state),
                  "PROGRAM" => [mrb].pack("m0"), "FONT" => [[File.read(FONT).split.join].pack("H*")].pack("m0") }
       html = File.read(File.join(SRC, "page.html")).gsub(/\{\{(\w+)\}\}/) { values.fetch($1) }
       path = File.join(OUT, "#{name}.html")

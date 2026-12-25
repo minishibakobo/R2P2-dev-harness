@@ -46,11 +46,12 @@ FPGA は v2 に一本化する (user と決めた)。`rite_core` は凍結し、
 - 板と同じ番地 (`tools/fpga/mmio.rb`) の装置を通す。app は板と同じ物を、変えずに走らせる
 - 自動の検査 (`.stim` を入力にした、host との列の比較) は今のまま残す。エミュレーターは人が遊んで確かめる物で、検査の代わりにはしない
 - **形 (2026-12-25 に作った):** 参照と同じソースを Spinel → C → emscripten で wasm にし、起動の後の状態と app の `.mrb` を入れた 1 枚の HTML。ブラウザで開くだけなので Mac にもスマホにも何も足さない。音は picoruby-psg の音源の C をそのまま wasm に。ソースは `tools/fpga/v2/emu/` と `tools/fpga/v2/emu_build.rb`
-- 作る: `rake "fpga:v2:play[fpga/rite/rhythm.rb]"` → `build/fpga/v2emu/rhythm.html`。エンジンを作る所だけ Spinel と emcc (cloud で `apt-get install -y emscripten`。Mac の host には入れない) が要る。出来た HTML の「.mrb を開く」で、ほかの app の `.mrb` に差し替えられる (そこで要るのは mrbc だけ)
+- 作る: `rake "fpga:v2:play[fpga/rite/rhythm.rb]"` → `build/fpga/v2emu/rhythm.html`。エンジンを作る所だけ Spinel と emcc (cloud で `apt-get install -y emscripten`。Mac の host には入れない) が要る。ページの中で `.rb` を書き換えてその場で動かせる (`.rb` か `.mrb` を開いてもよい)
 - 確かめる: `rake fpga:v2:play_check` (node の上の wasm で `fpga/rite/` の app を走らせ、host と列を比べる)、`rake fpga:v2:apps` (native の参照で同じ比較。`picoruby:check` に入っている)
 - 測った数: `rhythm.rb` は 1 frame に多くて約 23,000 命令 (目安 83,000)。wasm は 1 秒に約 540 万命令 (cloud の node、8,900 万命令の loop)。スマホの速さは測っていない
 - 板の速さに合わせて、1 ms に 5,000 命令までしか走らせない。超えた分は時刻が遅れ、画面の「間に合わなかった frame」に数える
-- PicoRuby.wasm (上流の picoruby-wasm) と分け合えるのは、画面・音・ボタンの層とコンパイラー (`mrbc-wasm` で `.rb` をページの中で `.mrb` に)。VM は分け合えない: PicoRuby.wasm は C の VM で、関所で見たいのは v2 の firmware と参照の動きのため
+- ページの中のコンパイラー: 上流の mruby-compiler と mrbc (C) をそのまま wasm にした物。見ている人のブラウザの中で動き、server も板も使わない。host の mrbc と同じ設定 (`-D` を host の build から取る) で、出る `.mrb` はバイトで同じ (`play_check` が 183 本で比べる)。FPGA の上のコンパイル (D30) とは別
+- VM は PicoRuby.wasm (上流の picoruby-wasm) と分け合わない: あちらは C の VM で、関所で見たいのは v2 の firmware と参照の動きのため
 - 分からないこと: Fmax、FPGA に入るか、PSRAM の待ち、本物の画面・音・ボタンの感じ。速さを板に合わせて遅くするのは、板で測ってから
 
 ## cloud の始め方 (2〜5)
