@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>{{TITLE}} emulator</title>
-<meta name="claude:search" content="A playable handheld game emulator for {{TITLE}}. It runs mruby bytecode on a reference model of a small processor compiled to WebAssembly, with a 20 by 9 character screen, sound, touch buttons and keyboard control, and shows how many instructions each frame takes. It looks like a dark handheld console with a warm screen.">
+<meta name="claude:search" content="A playable handheld game emulator for {{TITLE}}. A person can edit the game's Ruby code in the page and run it at once. It runs mruby bytecode on a reference model of a small processor compiled to WebAssembly, with a 20 by 9 character screen, sound, touch buttons and keyboard control, and shows how many instructions each frame takes. It looks like a dark handheld console with a warm screen.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root{color-scheme:dark;--case:#3b2a5c;--edge:#6d55a3;--deep:#22173a;--key:#17111f;--lip:#2c2140;--hot:#f05a4f;--ink:#f6efe1;--dim:#c3b5dc}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--deep);color:var(--ink);font:16px/1.5 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-main{max-width:460px;min-height:100%;margin:auto;padding:14px 16px 28px;background:linear-gradient(105deg,#4a3672,var(--case) 45%,#322350);display:flex;flex-direction:column;gap:14px;box-shadow:inset 2px 0 var(--edge),inset -2px 0 #1b1230}
+main{max-width:460px;margin:auto;padding:14px 16px 28px;background:linear-gradient(105deg,#4a3672,var(--case) 45%,#322350);display:flex;flex-direction:column;gap:14px;box-shadow:inset 2px 0 var(--edge),inset -2px 0 #1b1230}
 header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 h1{font-size:20px;line-height:1.2;margin:0}
 header p{margin:0;font-size:14px;color:var(--dim)}
@@ -44,6 +44,14 @@ meter{width:100%;height:12px;margin:8px 0 4px}
 pre{margin:10px 0 0;max-height:140px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;user-select:text;-webkit-user-select:text}
 pre:empty{display:none}
 .keys{color:var(--dim);margin:10px 0 0}
+#edit{max-width:460px;margin:auto;padding:14px 16px 28px;background:var(--deep);border-radius:0;display:flex;flex-direction:column;gap:10px}
+#edit h2{font-size:18px;line-height:1.2;margin:0}
+#code{width:100%;height:60vh;min-height:300px;resize:vertical;padding:10px;border:1px solid var(--edge);border-radius:8px;background:#120c1d;color:var(--ink);font:16px/1.5 ui-monospace,Menlo,Consolas,monospace;tab-size:2;white-space:pre;overflow:auto;-webkit-user-select:text;user-select:text}
+#errors{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#errors button{width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:8px;background:#5a1f26;color:#ffe3dc;font:inherit;font-size:14px;text-align:start;overflow-wrap:anywhere;cursor:pointer}
+#edit .tools{margin:0}#edit #run{background:var(--hot);border-color:var(--hot);color:#2a0b08;font-weight:600}
+#where{margin:0;color:var(--dim);font-size:14px}
+@media(min-width:900px){body{display:grid;grid-template-columns:460px minmax(0,1fr)}main{margin:0;min-height:100vh}#edit{max-width:none;margin:0;width:100%;padding-inline:24px;position:sticky;top:0;height:100vh}#code{flex:1;height:auto;resize:none}}
 </style>
 </head>
 <body>
@@ -63,16 +71,25 @@ pre:empty{display:none}
     </dl>
     <meter id="load" min="0" max="1" high="0.9" low="0.7" optimum="0" value="0" aria-label="板の 1 frame に対する割合"></meter>
     板の見込み (1 秒に 500 万命令) で 1 frame は約 83,000 命令。それより多く走る分は、板と同じく遅れて見えます。
-    <div class="tools"><button id="reset" type="button">はじめから</button><button id="sound" type="button">音を消す</button><label>.mrb を開く<input id="file" type="file" accept=".mrb"></label></div>
+    <div class="tools"><button id="reset" type="button">はじめから</button><button id="sound" type="button">音を消す</button><label>.rb か .mrb を開く<input id="file" type="file" accept=".rb,.mrb"></label></div>
     <p class="keys">キー: 矢印、X = A、Z = B、Enter = START、Shift = SELECT、M = MENU</p>
     <pre id="out"></pre>
   </section>
 </main>
-<script id="engine">{{ENGINE}}</script>
+<section id="edit" aria-label="コード">
+  <h2>コード</h2>
+  <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="ゲームの Ruby のコード"></textarea>
+  <ul id="errors" aria-live="polite"></ul>
+  <div class="tools"><button id="run" type="button">動かす</button><button id="revert" type="button">もとのコードに戻す</button><button id="copy" type="button">コピー</button></div>
+  <p id="where">Ctrl (Command) + Enter でも動きます。書いた物はこのブラウザに残ります。</p>
+</section>
+<script>{{ENGINE}}</script>
+<script>{{COMPILER}}</script>
 <script>
 {
 const STATE = {{STATE}};
 let program = unbase64("{{PROGRAM}}");
+const SOURCE = {{SOURCE}}, DRAFT = "v2emu:" + document.title; // もとのコード (.mrb から作ったページでは空) と、書きかけの置き場
 const FONT = unbase64("{{FONT}}");
 const $ = (id) => document.getElementById(id);
 const COLS = 20, ROWS = 9, RATE = 22050, SPEED = 5000; // SPEED: 1 ms に走る命令 (板の見込み)
@@ -197,22 +214,71 @@ addEventListener("pointermove", (e) => { if (held.has(e.pointerId)) { const p = 
 for (const t of ["pointerup", "pointercancel"]) addEventListener(t, (e) => hold(e.pointerId));
 addEventListener("contextmenu", (e) => { if (e.target.closest?.(".k")) e.preventDefault(); });
 const KEYS = { ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7, KeyX: 0, KeyZ: 1, Enter: 3, ShiftLeft: 2, ShiftRight: 2, KeyM: 8 };
-addEventListener("keydown", (e) => { if (!running || !(e.code in KEYS)) return; if (e.code === "Enter" && e.target.closest?.(".tools")) return; e.preventDefault(); if (!e.repeat) hold(e.code, KEYS[e.code]); });
+addEventListener("keydown", (e) => { if (!running || !(e.code in KEYS) || e.target === $("code")) return; if (e.code === "Enter" && e.target.closest?.(".tools")) return; e.preventDefault(); if (!e.repeat) hold(e.code, KEYS[e.code]); });
 addEventListener("keyup", (e) => { if (e.code in KEYS) hold(e.code); });
 addEventListener("blur", () => { held.clear(); hold("none"); });
 
 $("cover").onclick = async () => { if (emu._emu_done()) await boot(); start(); $("cover").blur(); };
 $("reset").onclick = async () => { await boot(); start(); $("reset").blur(); };
 $("sound").onclick = () => { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.7; $("sound").textContent = muted ? "音を出す" : "音を消す"; };
+
+// ページの中のコンパイラー (上流の mrbc)。.mrb か、誤りの行の並び [{line, column, text}] を返す
+async function compile(source) {
+  const errors = [];
+  const m = await createMrbc({ print: () => {}, printErr: (l) => { const w = l.match(/^app\.rb:(\d+):(\d+): (.*)/); errors.push(w ? { line: +w[1], column: +w[2], text: w[3] } : { line: 0, text: l }); } });
+  m.FS.writeFile("app.rb", source);
+  return m._emu_compile() === 0 ? { mrb: m.FS.readFile("out.mrb") } : { errors };
+}
+function goTo(e) {
+  const c = $("code"), lines = c.value.split("\n");
+  const at = lines.slice(0, e.line - 1).reduce((n, l) => n + l.length + 1, 0);
+  c.focus(); c.setSelectionRange(at, at + (lines[e.line - 1] || "").length);
+  c.scrollTop = Math.max(0, (e.line - 4) * 24);
+}
+async function run() {
+  $("run").disabled = true;
+  try {
+    const r = await compile($("code").value);
+    $("errors").replaceChildren(...(r.errors || []).slice(0, 5).map((e) => {
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.type = "button"; b.textContent = e.line ? `${e.line} 行目: ${e.text}` : e.text;
+      if (e.line) b.onclick = () => goTo(e);
+      li.append(b);
+      return li;
+    }));
+    if (r.errors) return;
+    program = r.mrb;
+    await boot();
+    start();
+    if (document.activeElement === $("code")) $("code").blur(); // キーをゲームへ
+    if (innerWidth < 900) $("lcd").scrollIntoView({ block: "center" });
+  } finally { $("run").disabled = false; }
+}
+const save = (v) => { try { if (v === SOURCE) localStorage.removeItem(DRAFT); else localStorage.setItem(DRAFT, v); } catch { /* 残せないブラウザでは残さない */ } };
+$("code").value = SOURCE;
+try { $("code").value = localStorage.getItem(DRAFT) ?? SOURCE; } catch { /* 同上 */ }
+$("code").oninput = () => save($("code").value);
+$("code").onkeydown = (e) => { if (e.code === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } };
+$("run").onclick = run;
+$("revert").onclick = () => { $("code").value = SOURCE; save(SOURCE); $("errors").replaceChildren(); };
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("code").value); $("copy").textContent = "コピーしました"; } catch { $("code").select(); $("copy").textContent = "選びました"; }
+  setTimeout(() => { $("copy").textContent = "コピー"; }, 1500);
+};
 $("file").onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
+  $("name").textContent = f.name.replace(/\.(rb|mrb)$/, "");
+  if (f.name.endsWith(".rb")) { $("code").value = await f.text(); save($("code").value); e.target.value = ""; await run(); return; }
   program = new Uint8Array(await f.arrayBuffer());
-  $("name").textContent = f.name.replace(/\.mrb$/, "");
   e.target.value = "";
   await boot();
 };
-boot().catch((e) => { $("state").textContent = "始められません"; $("cover").textContent = "このブラウザでは動きません"; $("out").textContent = String(e && e.stack || e); });
+async function first() {
+  if ($("code").value !== SOURCE) { const r = await compile($("code").value); if (r.mrb) program = r.mrb; } // 書きかけがあれば、それを
+  await boot();
+}
+first().catch((e) => { $("state").textContent = "始められません"; $("cover").textContent = "このブラウザでは動きません"; $("out").textContent = String(e && e.stack || e); });
 }
 </script>
 </body>
