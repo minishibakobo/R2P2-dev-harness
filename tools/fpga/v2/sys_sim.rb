@@ -2,7 +2,9 @@
 # ピン・画面・音の行を host の PicoRuby と比べる (rake fpga:v2:sys)。
 #
 # 参照と host の時刻は命令の数で進むが、この回路の時刻は本当の時計 (4 ms ごとの tick) で、起動や絵の書き出しに実時間がかかる。
-# 比べるのは、時刻を除いた行の並び (ボタンの行と app の行を別に) と、時刻の差が SLACK_MS に収まること
+# 比べるのは、時刻を除いた行の並び (ボタンの行と app の行を別に) と、時刻の差が SLACK_MS に収まること。
+# 遅れのせいでボタンが host と違う周回に入ると、app の行は正しくても変わる。その時は、ボタンが回路で入ったのと同じ
+# app の行の間に host でも入るように stim の時刻を動かし、host を走らせ直して全部の行を比べる (Result#moved が動かした数)
 require_relative "core_sim"
 require_relative "pins"
 
@@ -15,7 +17,7 @@ module FpgaV2
     TOP = "rite_v2_sys_tb"
     SLACK_MS = 100
     LINE = /\A(?:pin|lcd|psg) (\d+) /
-    Result = Struct.new(:name, :ok, :text, :ref, :lines, :insns, :cycles, :busy, :lag, keyword_init: true)
+    Result = Struct.new(:name, :ok, :text, :ref, :lines, :insns, :cycles, :busy, :lag, :moved, keyword_init: true)
 
     module_function
 
@@ -49,14 +51,45 @@ module FpgaV2
       last = out.reverse.find { |l| l.start_with?("END", "ERROR") } || out.last(3).join(" / ")
       n = last.scan(/(\w+) (\d+)/).to_h { |k, v| [k, v.to_i] }
       File.write(File.join(dir, "sys.txt"), "#{out.join("\n")}\n")
-      File.write(File.join(dir, "host.txt"), "#{want.join("\n")}\n")
       # ボタンの行は stim の時刻に出て、app の行は遅れるので、並びは別に比べる
-      pressed = Pins.stim(rb).map { |_, pin, _| pin }.uniq
+      stim = Pins.stim(rb)
+      pressed = stim.map { |_, pin, _| pin }.uniq
       button = ->(l) { l.start_with?("pin ") && pressed.include?(l.split[2].to_i) }
-      lags = [got, want].map { |lines| lines.partition(&button) }.transpose.map { |a, b| difference(a, b, until_ms) }
-      bad = lags.filter_map(&:first).first
-      lag = lags.map(&:last).max
-      Result.new(name: name, ok: bad.nil? && last.start_with?("END"), text: bad || last, ref: want.size, lines: got.size, insns: n["insns"], cycles: n["cycles"], busy: n["busy"], lag: lag)
+      bad, lag = compare(got, want, button, until_ms)
+      moved = 0
+      if bad && !stim.empty?
+        want, moved = align(rb, dir, stim, got, want, button, until_ms)
+        bad, lag = compare(got, want, button, until_ms)
+      end
+      File.write(File.join(dir, "host.txt"), "#{want.join("\n")}\n")
+      Result.new(name: name, ok: bad.nil? && last.start_with?("END"), text: bad || last, ref: want.size, lines: got.size, insns: n["insns"], cycles: n["cycles"], busy: n["busy"], lag: lag, moved: moved)
+    end
+
+    def compare(got, want, button, until_ms)
+      diffs = [got, want].map { |lines| lines.partition(&button) }.transpose.map { |a, b| difference(a, b, until_ms) }
+      [diffs.filter_map(&:first).first, diffs.map(&:last).max]
+    end
+
+    # stim を前から 1 つずつ、回路で入った app の行の間へ動かして host を走らせ直す。[host の行, 動かした数]。
+    # host のその 2 行が同じ ms なら間に入れられないので、動かさない (違いとして残る)
+    def align(rb, dir, stim, got, want, button, until_ms)
+      place = ->(lines) { lines.each_with_index.filter_map { |l, i| i if button[l] }.each_with_index.map { |i, j| i - j } }
+      rows = stim.map(&:dup)
+      moved = 0
+      core = place[got]
+      core.each_with_index do |k, j|
+        break if rows[j].nil?
+        next if place[want][j] == k
+        before, after = [k - 1, k].map { |i| i.negative? ? 0 : want.reject(&button)[i]&.[](LINE, 1)&.to_i }
+        next unless before && after && after - before > 1
+        rows[j][0] = (before + after) / 2
+        rows[(j + 1)..].each { |r| r[0] = [r[0], rows[j][0]].max }
+        moved += 1
+        path = File.join(dir, "aligned.stim")
+        File.write(path, rows.map { |r| "#{r.join(' ')}\n" }.join)
+        want = FpgaRite.host(rb, until_ms: until_ms, stim: path)
+      end
+      [want, moved]
     end
 
     # 時刻を除いた並びが同じで、時刻の差が SLACK_MS までなら [nil, 一番大きい差]。違えば説明。

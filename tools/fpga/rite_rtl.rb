@@ -92,8 +92,8 @@ module FpgaRite
     Sim.new(events: event_lines(o), tables: o[/^tables (.*)$/, 1], halted: e[1] == "1", error: e[2] == "1", op: e[3].to_i, pc: e[4].to_i)
   end
 
-  def host(rb, until_ms: UNTIL_MS, picoruby: FpgaConverter.default_picoruby)
-    env = { "FPGA_BOARD_UNTIL_MS" => until_ms.to_s, "FPGA_BOARD_STIM" => stim_path(rb) }
+  def host(rb, until_ms: UNTIL_MS, picoruby: FpgaConverter.default_picoruby, stim: stim_path(rb))
+    env = { "FPGA_BOARD_UNTIL_MS" => until_ms.to_s, "FPGA_BOARD_STIM" => stim }
     _out, err, = Open3.capture3(env, picoruby, rb)
     event_lines(err)
   end
