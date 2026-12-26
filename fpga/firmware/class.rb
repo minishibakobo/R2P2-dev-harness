@@ -3,6 +3,7 @@
 # 定義は実行した時点から効く (mruby と同じ)。コアで走る mruby ソースコード
 class Object
   # --- 記憶の上の型
+  #: %a{place:microcode} (Integer addr) -> Integer
   # C: include/mruby/boxing_no.h mrb_type
   def __fpga_tt(addr)
     __fpga_and(__fpga_ld32(addr + 4), 255) # L:H_FLAGS
@@ -15,6 +16,7 @@ class Object
   end
 
   # iv を持てる型 (variable.c の obj_iv_p: OBJECT CLASS MODULE SCLASS HASH CDATA EXCEPTION)
+  #: %a{place:microcode} (untyped v) -> bool
   # C: src/variable.c obj_iv_p
   def __fpga_iv_p(v)
     return false unless __fpga_tag(v) == 7 # L:TAG_OBJ
@@ -1502,6 +1504,7 @@ class Object
   end
 
   # MRB_CLASS_ORIGIN: prepend された class / module は、表を持つ origin の iclass へ
+  #: %a{place:microcode} (Integer c) -> Integer
   # C: include/mruby/class.h MRB_CLASS_ORIGIN
   def __fpga_class_origin(c)
     if __fpga_and(__fpga_ld32(c + 4), 2147483648) > 0 # L:H_FLAGS L:CLASS_IS_PREPENDED

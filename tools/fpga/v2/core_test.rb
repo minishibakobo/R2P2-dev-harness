@@ -18,6 +18,18 @@ class FpgaV2CoreTest < Minitest::Test
     assert_equal FpgaV2::Ugen.ref_source, File.read(File.expand_path("ref_gen.rb", __dir__), encoding: "UTF-8"), "rake fpga:v2:ugen"
   end
 
+  # 引数を値と数の両方に使う、真偽と数を 1 つの変数に入れる、は断る。型の印と真偽の変数は、混ぜなければ使える
+  def test_values_and_booleans_do_not_mix_with_numbers
+    func = ->(params, body) { FpgaV2::Ugen::Func.new(name: "__fpga_try", node: Prism.parse("def __fpga_try(#{params})\n  #{body}\nend").value.statements.body[0]) }
+    ok = func.("v, n", "hit = __fpga_tag(v) == 7 && n > 2\n  return __fpga_addr(v) if hit\n  0")
+    ok.emit(FpgaV2::Ucode.new)
+    assert ok.value?(:v)
+    refute ok.value?(:n)
+    assert_includes ok.ref_def, "def gen_try(v, v_tag, n)"
+    assert_raises(FpgaV2::Ugen::Error) { func.("v", "__fpga_tag(v) == 7 ? v + 1 : 0") }
+    assert_raises(FpgaV2::Ugen::Error) { func.("n", "f = n > 1\n  f = 3 if n > 5\n  f ? 1 : 0").emit(FpgaV2::Ucode.new) }
+  end
+
   # 置き場の注釈の間違いを、黙って捨てない
   def test_a_wrong_annotation_stops
     good = "#: %a{place:microcode} (Integer a) -> Integer\n# C: src/x.c x\ndef __fpga_try(a) = a + 1\n"

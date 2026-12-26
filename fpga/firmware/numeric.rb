@@ -416,6 +416,7 @@ class Object
     result
   end
 
+  #: %a{place:microcode} (Integer a, Integer b) -> bool
   # C: include/mruby/numeric.h mrb_int_add_overflow
   def __fpga_int_add_overflow(a, b)
     (b > 0 && a > 9223372036854775807 - b) || (b < 0 && a < -9223372036854775807 - 1 - b)

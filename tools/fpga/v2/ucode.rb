@@ -175,10 +175,23 @@ module FpgaV2
     # primitive の番号 → 入口
     def prims(names) = names.map { |n| @labels[n.to_sym] || @labels.fetch(:prim_missing) }
 
+    # 名前の表 (回路の pt_mem、1,024 行) の行は、名前の番号の [13:4] に、残りの 6 bit (タグ) を幾つかの回し方で xor した物。
+    # 重ならない回し方を、少ない数から順に探す (タグと行から番号は 1 つに決まるので、どの回し方でも取り違えない)
+    def pt_mix(ids)
+      (0..4).each do |n|
+        (0..9).to_a.combination(n) { |mix| return mix if ids.map { |a| pt_row(a, mix) }.uniq.size == ids.size }
+      end
+      raise Error, "two primitives share a row of the table (rite_v2_core.sv pt_mem)"
+    end
+
+    def pt_row(sym, mix)
+      tag = (sym >> 14 & 3) << 4 | (sym & 15)
+      mix.reduce(sym >> 4 & 1023) { |row, by| row ^ ((tag << by | tag >> (10 - by)) & 1023) }
+    end
+
     # 回路が読む package (欄の名前と番号、定数、入口の表)
     def package(prim_names)
-      rows = prim_names.map { |n| Image.sym_hash(n) >> 4 & 1023 } # 回路の pt_mem の行
-      raise Error, "two primitives share a row of the table: change the bits (rite_v2_core.sv pt_mem)" unless rows.uniq.size == rows.size
+      mix = pt_mix(prim_names.map { |n| Image.sym_hash(n) })
       o = +"`timescale 1ns / 1ps\n// tools/fpga/v2/ucode.rb の生成物 (rake fpga:v2:ucode)。手で変えない\npackage rite_v2_ucode_pkg;\n"
       o << "  localparam int UW = #{WIDTH};\n  localparam int UDEPTH = #{DEPTH};\n"
       o << "  typedef struct packed {\n"
@@ -190,11 +203,12 @@ module FpgaV2
         list.each_with_index { |n, i| o << "  localparam logic [#{width - 1}:0] #{p}_#{n.to_s.upcase} = #{width}'d#{base + i};\n" }
       end
       { TT_IV_LO: Layout::TT[:OBJECT], TT_IV_HI: Layout::TT[:EXCEPTION], CTX_STATUS: Layout::CTX_STATUS, SWITCHING: Layout::IMG.fetch(:task_switching) * Layout::WORD }.each { |n, v| o << "  localparam logic [31:0] #{n} = 32'd#{v};\n" }
+      4.times { |i| o << "  localparam int PT_MIX#{i} = #{mix[i] || -1};\n" }
       # 手順が a と b に使う読み元 (使わない物の配線を作らない)
       %i[a b].each { |n| o << "  localparam logic [63:0] USED_#{n.upcase} = 64'h#{format('%016x', @code.map { |i| i.fields[n] }.uniq.sum { |s| 1 << s })};\n" }
       o << table_function("const_at", 6, 64, @consts.map { |c| format("64'h%016x", c) })
       o << table_function("op_entry", 7, 12, dispatch.map { |e| "12'd#{e}" })
-      o << table_function("prim_entry", 6, 12, prims(prim_names).map { |e| "12'd#{e}" })
+      o << table_function("prim_entry", 7, 12, prims(prim_names).map { |e| "12'd#{e}" })
       o << "  localparam logic [11:0] IRQ_ENTRY = 12'd#{@labels.fetch(:irq)};\n"
       fmt = Ops::FORMATS
       kinds = %w[Z B BB BBB BS BSS S W]

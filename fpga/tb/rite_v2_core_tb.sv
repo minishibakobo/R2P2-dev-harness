@@ -109,7 +109,9 @@ module rite_v2_core_tb;
     if (rst_n && d_req && d_ready && !dut.w_port && rel < {8'd0, dut.wsize} && dut.window.mem[rel[12:4]].v && dut.window.mem[rel[12:4]].tg == rel[21:13])
       $fatal(1, "%h is in the stack window (u %0d)", d_addr, dut.upc);
 
-  string  mem_file, trace_file, out_file, dev_file;
+  string  mem_file, trace_file, out_file, dev_file, cost_file; // +COST: 命令ごとの cycle を 1 行ずつ、+COST.u にマイクロ命令の行ごとの cycle
+  int     cost_fd = 0;
+  longint u_cycles [0:4095];
   int     dbg;
   longint free, freed, spent;
   bit     freely;
@@ -127,6 +129,7 @@ module rite_v2_core_tb;
     $writememh(out_file, mem);
     $display("\nSAME %0d insns %0d cycles", n, cycles);
     $display("IRQS %0d", taken);
+    if (cost_fd != 0) $writememh({cost_file, ".u"}, u_cycles);
     for (int i = 0; i < 128; i++) if (op_count[i] > 0) $display("op %0d %0d %0d", i, op_count[i], op_cycles[i]);
     $finish;
   endtask
@@ -136,6 +139,7 @@ module rite_v2_core_tb;
     if (!$value$plusargs("DEBUG=%d", dbg)) dbg = 32'h7FFF_FFFF; // この番目の命令から、マイクロ命令を 1 つずつ出す
     if (!$value$plusargs("WATCH=%h", watch)) watch = '1;
     stall = $test$plusargs("STALL") != 0;
+    if ($value$plusargs("COST=%s", cost_file)) cost_fd = $fopen(cost_file, "w");
     $readmemh(mem_file, mem);
     if (!$value$plusargs("DEV=%s", dev_file)) $fatal(1, "+DEV");
     fd = $fopen(dev_file, "r");
@@ -158,6 +162,7 @@ module rite_v2_core_tb;
     forever begin
       @(negedge clk);
       cycles++; idle++;
+      if (cost_fd != 0 && n > 0) u_cycles[dut.upc]++;
       if (halted) begin // 終わりの命令で参照も止まっていること
         if ($fscanf(fd, "%h %h", want_pc, want_ci) != 2) same();
         $display("\nHALTED at insn %0d, reference pc %h ci %h", n, want_pc, want_ci);
@@ -170,7 +175,7 @@ module rite_v2_core_tb;
       if (trace_valid) begin
         idle = 0;
         if (n == 0) start_cycles = cycles;
-        else begin op_cycles[last_op] += longint'(cycles) - longint'(start_cycles); op_count[last_op]++; start_cycles = cycles; end
+        else begin if (cost_fd != 0) $fdisplay(cost_fd, "%0d", cycles - start_cycles); op_cycles[last_op] += longint'(cycles) - longint'(start_cycles); op_count[last_op]++; start_cycles = cycles; end
         last_op = dut.f_op[6:0];
         if ($fscanf(fd, "%h %h", want_pc, want_ci) != 2) begin
           same();

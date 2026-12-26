@@ -375,6 +375,7 @@ end
   end
 
   # ci の target class (env があれば env の見出しのクラス)
+  #: %a{place:microcode} (Integer ci) -> Integer
   # C: src/vm.c mrb_vm_ci_target_class
   def __fpga_ci_tclass(ci)
     e = __fpga_ci_env(ci)

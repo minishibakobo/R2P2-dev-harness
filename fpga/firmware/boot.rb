@@ -116,6 +116,7 @@ class Object
     __fpga_exc_set(__fpga_exc_new_str(ScriptError, "irep load error"))
   end
 
+  #: %a{place:microcode} (Integer p) -> Integer
   # C: include/mruby/dump.h bin_to_uint16
   def __fpga_u16(p)
     __fpga_ld8(p) * 256 + __fpga_ld8(p + 1)
@@ -383,6 +384,7 @@ end
     __fpga_obj(s)
   end
 
+  #: %a{place:microcode} (Integer ir, Integer k) -> Integer
   # C: include/mruby/irep.h mrb_irep
   def __fpga_irep_sym(ir, k)
     __fpga_ld32(__fpga_ld32(ir + 12) + k * 4) # L:I_SYMS

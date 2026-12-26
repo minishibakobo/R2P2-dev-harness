@@ -133,7 +133,7 @@ module FpgaV2
     end
 
     # src を skip 命令走らせた所から count 命令。dir に始めの記憶と装置、列、終わりの記憶を置く。ci->pc を比べない番地を返す
-    def record(src, dir, skip:, count:)
+    def record(src, dir, skip:, count:, with: nil)
       Build.with_booted([Build.compile_source(src)], max_steps: 4_000_000_000, heap_size: HEAP) do |r|
         go = lambda do |n|
           r.max = r.steps + n
@@ -144,6 +144,7 @@ module FpgaV2
         go.(skip)
         write_state(r, dir)
         r.extend(Trace)
+        r.extend(with) if with
         r.lines = []
         r.pcs = {}
         go.(count)
@@ -155,11 +156,11 @@ module FpgaV2
 
     # 回路の答え (:same か、違いの説明) と、命令ごとの cycle {名前 => [数, cycle]}
     Result = Struct.new(:ok, :text, :insns, :cycles, :ops, :irqs, keyword_init: true)
-    def check(src, dir, skip:, count:, stall: false)
+    def check(src, dir, skip:, count:, stall: false, with: nil)
       FileUtils.mkdir_p dir
-      pcs = record(src, dir, skip: skip, count: count)
+      pcs = record(src, dir, skip: skip, count: count, with: with)
       out = File.join(dir, "out.hex")
-      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+TRACE=#{dir}/trace.txt", "+OUT=#{out}", "+DEV=#{dir}/dev.txt", *(stall ? ["+STALL=1"] : []))
+      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+TRACE=#{dir}/trace.txt", "+OUT=#{out}", "+DEV=#{dir}/dev.txt", *(stall ? ["+STALL=1"] : []), *(with ? ["+COST=#{dir}/cost.txt"] : []))
       m = o.match(/^SAME (\d+) insns (\d+) cycles/)
       return Result.new(ok: false, text: o.gsub(/u (\d+)/) { "u #{$1} #{ucode.where($1.to_i)}" }.strip) unless m
       ops = o.scan(/^op (\d+) (\d+) (\d+)/).to_h { |i, n, c| [Ops::NAMES[i.to_i], [n.to_i, c.to_i]] }

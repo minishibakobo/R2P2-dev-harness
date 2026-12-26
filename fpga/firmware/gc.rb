@@ -203,6 +203,7 @@ class Object
     end
   end
 
+  #: %a{place:microcode} (Integer p) -> void
   # C: src/gc.c gc_protect
   def __fpga_gc_protect(p)
     idx = __fpga_image(1074) # L:IMG_gc_arena_idx
@@ -220,6 +221,7 @@ class Object
     __fpga_gc_protect(p)
   end
 
+  #: %a{place:microcode} () -> Integer
   # C: include/mruby.h mrb_gc_arena_save
   def __fpga_gc_arena_save
     __fpga_image(1074) # L:IMG_gc_arena_idx
@@ -301,6 +303,7 @@ class Object
   end
 
   # --- 色 (gc.c の paint_* と is_*)。色は見出しの語の bit 8〜10 (gray 0、white A 1、white B 2、black 4、red 7)
+  #: %a{place:microcode} (Integer o) -> Integer
   # C: src/gc.c GC_COLOR_MASK
   def __fpga_gc_color(o)
     __fpga_and(__fpga_shr(__fpga_ld32(o + 4), 8), 7) # L:H_FLAGS L:H_COLOR_SHIFT L:GC_COLOR_MASK
@@ -733,6 +736,7 @@ class Object
   end
 
   # 位置 i の flags の bit (empty 2、del 1) が立っているか
+  #: %a{place:microcode} (Integer flags, Integer i, Integer bit) -> bool
   # C: include/mruby/khash.h __ac_isempty
   def __fpga_kh_flag(flags, i, bit)
     __fpga_and(__fpga_ld8(flags + __fpga_shr(i, 2)), __fpga_shl(bit, __fpga_and(i, 3) * 2)) > 0
@@ -1336,6 +1340,7 @@ class Object
     end
   end
 
+  #: %a{place:microcode} (Integer obj, untyped v) -> void
   # C: include/mruby.h mrb_field_write_barrier_value
   def __fpga_field_write_barrier_value(obj, v)
     __fpga_field_write_barrier(obj, __fpga_addr(v)) if __fpga_tag(v) == 7 # L:TAG_OBJ
@@ -1362,6 +1367,7 @@ class Object
     t == 18 || t == 17 || t == 22 || t == 21 || t == 23 || t == 16 # L:TT_STRING L:TT_ARRAY L:TT_STRUCT L:TT_FIBER L:TT_ISTRUCT L:TT_PROC
   end
 
+  #: %a{place:microcode} (Integer obj) -> bool
   # C: include/mruby/internal.h mrb_gc_giv_p
   def __fpga_gc_giv_p(obj)
     return false if __fpga_image(1110) == 0 # L:IMG_giv

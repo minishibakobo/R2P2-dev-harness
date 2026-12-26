@@ -124,13 +124,21 @@ module rite_v2_core
   assign mc_hit = mc_rd.v && mc_rd.cls == mc_cls && mc_rd.sym == mc_sym;
 
   // --- 名前 → primitive の番号 (1,024 行、直接写像)。起動の時にマイクロ命令が像の表から入れる。
-  // 名前の番号は名前の hash なので、行が重ならない bit を選んである (重なればアセンブラが止まる)
-  typedef struct packed {logic v; logic [5:0] tg; logic [5:0] num;} pt_t;
+  // 名前の番号は名前の hash。行は、その [13:4] に残りの 6 bit (タグ) を回して xor した物で、重ならない回し方をアセンブラが選ぶ (ucode.rb の pt_mix、-1 は使わない)
+  typedef struct packed {logic v; logic [5:0] tg; logic [6:0] num;} pt_t;
   (* no_rw_check *) pt_t pt_mem [0:1023];
   pt_t         pt_rd;
   logic [15:0] pt_sym;
   logic        pt_hit;
   initial for (int i = 0; i < 1024; i++) pt_mem[i] = '0;
+  function automatic logic [9:0] pt_turn(input logic [15:0] s, input int by);
+    logic [9:0] t;
+    t = {4'd0, s[15:14], s[3:0]};
+    pt_turn = by < 0 ? 10'd0 : (t << by) | (t >> (10 - by));
+  endfunction
+  function automatic logic [9:0] pt_row(input logic [15:0] s);
+    pt_row = s[13:4] ^ pt_turn(s, PT_MIX0) ^ pt_turn(s, PT_MIX1) ^ pt_turn(s, PT_MIX2) ^ pt_turn(s, PT_MIX3);
+  endfunction
   assign pt_hit = pt_rd.v && pt_rd.tg == {pt_sym[15:14], pt_sym[3:0]};
 
   // --- operand。a_l / b_l は今届いた読みの結果も使う方
@@ -460,8 +468,8 @@ module rite_v2_core
 
   // --- primitive の表の読み書き
   always_ff @(posedge clk) begin
-    if (commit && u.unit == U_PT_FILL) pt_mem[a[13:4]] <= '{v: 1'b1, tg: {a[15:14], a[3:0]}, num: b[5:0]};
-    if (commit && u.unit == U_PT_LOOK) begin pt_rd <= pt_mem[a_l[13:4]]; pt_sym <= a_l[15:0]; end
+    if (commit && u.unit == U_PT_FILL) pt_mem[pt_row(a[15:0])] <= '{v: 1'b1, tg: {a[15:14], a[3:0]}, num: b[6:0]};
+    if (commit && u.unit == U_PT_LOOK) begin pt_rd <= pt_mem[pt_row(a_l[15:0])]; pt_sym <= a_l[15:0]; end
   end
 endmodule
 

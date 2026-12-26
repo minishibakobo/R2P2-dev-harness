@@ -36,7 +36,7 @@ class FpgaV2MicrocodeCopTest < Minitest::Test
 
   def test_a_wrong_annotation_is_shown_on_its_line
     text = "#: %a{place:microcode} (Integer t, Integer sym) -> Integer"
-    assert_equal [line(text)], offenses("place:microcode", "place:microcod").map(&:first)
+    assert_equal [line(text)], offenses(text, text.sub("microcode", "microcod")).map(&:first)
     got = offenses(text, text.sub("-> Integer", "-> bool"))
     assert_equal 1, got.size
     assert_includes got[0][1], "the annotation says"

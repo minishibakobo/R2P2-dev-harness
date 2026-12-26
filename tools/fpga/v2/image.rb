@@ -112,7 +112,7 @@ module FpgaV2
     ].freeze
     # 後ろは、firmware の def からマイクロ命令を生成した物 (ugen.rb)
     PRIMS = (HAND_PRIMS + Ugen.names).freeze
-    raise "#{PRIMS.size} primitives do not fit in 6 bits" if PRIMS.size > 64
+    raise "#{PRIMS.size} primitives do not fit in 7 bits" if PRIMS.size > 128 # rite_v2_core.sv の pt_t
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)
     # method_missing の後ろは、task の切り替えが C の関数の境に数えない def (ref.rb の INLINE_DEFS と同じ並び、D184)
@@ -627,7 +627,7 @@ end
       init_pool
       gc_init
       @sym_table = alloc(SYM_CAPA * 8, 8)
-      prims = mtable(64)
+      prims = mtable(128)
       PRIMS.each_with_index { |n, k| mt_set(prims, intern(n), k) }
       HW_SYMS.each { |n| intern(n) }
       build_classes

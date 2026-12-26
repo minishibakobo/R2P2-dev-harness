@@ -9,8 +9,18 @@ module FpgaV2
       z = n > 2 ? rval(a + 3) : 0
       v = n > 3 ? rval(a + 4) : 0
       case k
+      when Prim::BT_CFUNC_P then set_bool(a, gen_bt_cfunc_p(x))
+      when Prim::U16 then set_int(a, gen_u16(x))
+      when Prim::IREP_SYM then set_int(a, gen_irep_sym(x, y))
+      when Prim::TT then set_int(a, gen_tt(x))
+      when Prim::IV_P then set_bool(a, gen_iv_p(x, rtag(a + 1)))
       when Prim::TBL_FIND then set_int(a, gen_tbl_find(x, y))
       when Prim::MT_GET then set_int(a, gen_mt_get(x, y))
+      when Prim::CLASS_ORIGIN then set_int(a, gen_class_origin(x))
+      when Prim::EST_NLZ16 then set_int(a, gen_est_nlz16(x))
+      when Prim::EST_NLZ8 then set_int(a, gen_est_nlz8(x))
+      when Prim::EST_LD16 then set_int(a, gen_est_ld16(x))
+      when Prim::EST_ST16 then (gen_est_st16(x, y); set_nil(a))
       when Prim::EST_BLOCK_SIZE then set_int(a, gen_est_block_size(x))
       when Prim::EST_FB then set_int(a, gen_est_fb(x, y))
       when Prim::EST_SET_FB then (gen_est_set_fb(x, y, z); set_nil(a))
@@ -20,12 +30,63 @@ module FpgaV2
       when Prim::EST_SPLIT_BLOCK then set_int(a, gen_est_split_block(x, y))
       when Prim::EST_MERGE_BLOCK then (gen_est_merge_block(x, y); set_nil(a))
       when Prim::EST_ALLOC_SIZE then set_int(a, gen_est_alloc_size(x))
+      when Prim::GC_PROTECT then (gen_gc_protect(x); set_nil(a))
+      when Prim::GC_ARENA_SAVE then set_int(a, gen_gc_arena_save())
+      when Prim::GC_COLOR then set_int(a, gen_gc_color(x))
+      when Prim::KH_FLAG then set_bool(a, gen_kh_flag(x, y, z))
+      when Prim::FIELD_WRITE_BARRIER_VALUE then (gen_field_write_barrier_value(x, y, rtag(a + 2)); set_nil(a))
+      when Prim::GC_GIV_P then set_bool(a, gen_gc_giv_p(x))
+      when Prim::H_FLAGS then set_int(a, gen_h_flags(x))
+      when Prim::AR_EA_CAPA then set_int(a, gen_ar_ea_capa(x))
+      when Prim::H_IDENTITY_P then set_bool(a, gen_h_identity_p(x))
+      when Prim::H_HT_P then set_bool(a, gen_h_ht_p(x))
+      when Prim::H_SIZE then set_int(a, gen_h_size(x))
+      when Prim::ENTRY_SKIP_DELETED_BOUNDED then set_int(a, gen_entry_skip_deleted_bounded(x, y))
+      when Prim::INT_ADD_OVERFLOW then set_bool(a, gen_int_add_overflow(x, y))
+      when Prim::FROZEN_P then set_bool(a, gen_frozen_p(x))
       when Prim::CREF_CLASS then set_int(a, gen_cref_class(x))
       when Prim::PROC_ENV then set_int(a, gen_proc_env(x))
       when Prim::CI_ENV then set_int(a, gen_ci_env(x))
+      when Prim::CI_TCLASS then set_int(a, gen_ci_tclass(x))
+      when Prim::STR_BINARY_P then set_bool(a, gen_str_binary_p(x))
+      when Prim::ALEN then set_int(a, gen_alen(x))
+      when Prim::SVAR_SCOPELESS_FRAME_P then set_bool(a, gen_svar_scopeless_frame_p(x))
+      when Prim::CI_SVAR then set_int(a, gen_ci_svar(x, y))
       else return false
       end
       true
+    end
+
+    # __fpga_bt_cfunc_p
+    #: (Integer) -> bool
+    def gen_bt_cfunc_p(pr)
+      pr < gen_image(1085) || gen_and(gen_ld32(pr + 12), 3) > 0 # L:IMG_heap_start L:P_FLAGS PROC_IREP でない
+    end
+
+    # __fpga_u16
+    #: (Integer) -> Integer
+    def gen_u16(p)
+      r8(p) * 256 + r8(p + 1)
+    end
+
+    # __fpga_irep_sym
+    #: (Integer, Integer) -> Integer
+    def gen_irep_sym(ir, k)
+      gen_ld32(gen_ld32(ir + 12) + k * 4) # L:I_SYMS
+    end
+
+    # __fpga_tt
+    #: (Integer) -> Integer
+    def gen_tt(addr)
+      gen_and(gen_ld32(addr + 4), 255) # L:H_FLAGS
+    end
+
+    # __fpga_iv_p
+    #: (Integer, Integer) -> bool
+    def gen_iv_p(v, v_tag)
+      return false unless v_tag == 7 # L:TAG_OBJ
+      t = gen_tt(gen_addr(v))
+      t >= 8 && t <= 14 # L:TT_OBJECT L:TT_EXCEPTION
     end
 
     # __fpga_tbl_find
@@ -62,6 +123,43 @@ module FpgaV2
         n += 1
       end
       -1
+    end
+
+    # __fpga_class_origin
+    #: (Integer) -> Integer
+    def gen_class_origin(c)
+      if gen_and(gen_ld32(c + 4), 2147483648) > 0 # L:H_FLAGS L:CLASS_IS_PREPENDED
+        c = gen_ld32(c + 8) # L:C_SUPER
+        while gen_and(gen_ld32(c + 4), 1073741824) == 0 # L:H_FLAGS L:CLASS_IS_ORIGIN
+          c = gen_ld32(c + 8) # L:C_SUPER
+        end
+      end
+      c
+    end
+
+    # __fpga_est_nlz16
+    #: (Integer) -> Integer
+    def gen_est_nlz16(x)
+      gen_clz(x) - 16
+    end
+
+    # __fpga_est_nlz8
+    #: (Integer) -> Integer
+    def gen_est_nlz8(x)
+      gen_clz(x) - 24
+    end
+
+    # __fpga_est_ld16
+    #: (Integer) -> Integer
+    def gen_est_ld16(a)
+      gen_shr(gen_ld32(a), 16) # 語の境界にある欄の上の半分
+    end
+
+    # __fpga_est_st16
+    #: (Integer, Integer) -> void
+    def gen_est_st16(a, v)
+      w8(a, gen_shr(v, 8))
+      w8(a + 1, v)
     end
 
     # __fpga_est_block_size
@@ -158,6 +256,97 @@ module FpgaV2
       a < 32 ? 32 : a # L:ESTALLOC_MIN_MEMORY_BLOCK_SIZE
     end
 
+    # __fpga_gc_protect
+    #: (Integer) -> void
+    def gen_gc_protect(p)
+      idx = gen_image(1074) # L:IMG_gc_arena_idx
+      gen_st32(gen_image(1072) + idx * 4, p) # L:IMG_gc_arena L:WORD
+      gen_st32(1074 * 4, idx + 1) # L:IMG_gc_arena_idx L:WORD
+    end
+
+    # __fpga_gc_arena_save
+    #: () -> Integer
+    def gen_gc_arena_save
+      gen_image(1074) # L:IMG_gc_arena_idx
+    end
+
+    # __fpga_gc_color
+    #: (Integer) -> Integer
+    def gen_gc_color(o)
+      gen_and(gen_shr(gen_ld32(o + 4), 8), 7) # L:H_FLAGS L:H_COLOR_SHIFT L:GC_COLOR_MASK
+    end
+
+    # __fpga_kh_flag
+    #: (Integer, Integer, Integer) -> bool
+    def gen_kh_flag(flags, i, bit)
+      gen_and(r8(flags + gen_shr(i, 2)), gen_shl(bit, gen_and(i, 3) * 2)) > 0
+    end
+
+    # __fpga_field_write_barrier_value
+    #: (Integer, Integer, Integer) -> void
+    def gen_field_write_barrier_value(obj, v, v_tag)
+      gen_field_write_barrier(obj, gen_addr(v)) if v_tag == 7 # L:TAG_OBJ
+    end
+
+    # __fpga_gc_giv_p
+    #: (Integer) -> bool
+    def gen_gc_giv_p(obj)
+      return false if gen_image(1110) == 0 # L:IMG_giv
+      t = gen_tt(obj)
+      return gen_image(1109) > 0 if t == 16 # L:IMG_gc_giv_proc L:TT_PROC
+      return gen_and(gen_ld32(obj + 4), 2147483648) > 0 if t == 18 || t == 17 || t == 22 || t == 21 || t == 23 # L:H_FLAGS L:MRB_FL_HAS_GIV L:TT_STRING L:TT_ARRAY L:TT_STRUCT L:TT_FIBER L:TT_ISTRUCT
+      false
+    end
+
+    # __fpga_h_flags
+    #: (Integer) -> Integer
+    def gen_h_flags(h)
+      gen_shr(gen_ld32(h + 4), 12) # L:H_FLAGS L:H_FLAGS_SHIFT
+    end
+
+    # __fpga_ar_ea_capa
+    #: (Integer) -> Integer
+    def gen_ar_ea_capa(h)
+      gen_and(gen_h_flags(h), 31) # L:MRB_HASH_AR_EA_CAPA_MASK
+    end
+
+    # __fpga_h_identity_p
+    #: (Integer) -> bool
+    def gen_h_identity_p(h)
+      gen_and(gen_h_flags(h), 8192) > 0 # L:MRB_HASH_COMPARE_BY_IDENTITY
+    end
+
+    # __fpga_h_ht_p
+    #: (Integer) -> bool
+    def gen_h_ht_p(h)
+      gen_and(gen_h_flags(h), 4096) > 0 # L:MRB_HASH_HT
+    end
+
+    # __fpga_h_size
+    #: (Integer) -> Integer
+    def gen_h_size(h)
+      gen_ld32(h + 8) # L:HS_SIZE
+    end
+
+    # __fpga_entry_skip_deleted_bounded
+    #: (Integer, Integer) -> Integer
+    def gen_entry_skip_deleted_bounded(e, en)
+      e += 32 while e < en && gen_entry_deleted_p(e) # L:HASH_ENTRY
+      e
+    end
+
+    # __fpga_int_add_overflow
+    #: (Integer, Integer) -> bool
+    def gen_int_add_overflow(a, b)
+      (b > 0 && a > 9223372036854775807 - b) || (b < 0 && a < -9223372036854775807 - 1 - b)
+    end
+
+    # __fpga_frozen_p
+    #: (Integer) -> bool
+    def gen_frozen_p(o)
+      gen_and(gen_ld32(o + 4), 2048) > 0 # L:H_FLAGS L:H_FROZEN
+    end
+
     # __fpga_cref_class
     #: (Integer) -> Integer
     def gen_cref_class(ci)
@@ -186,17 +375,58 @@ module FpgaV2
       gen_and(gen_ld32(u + 4), 255) == 20 ? u : 0 # L:H_FLAGS L:TT_ENV
     end
 
-    # __fpga_est_st16
-    #: (Integer, Integer) -> void
-    def gen_est_st16(a, v)
-      w8(a, gen_shr(v, 8))
-      w8(a + 1, v)
+    # __fpga_ci_tclass
+    #: (Integer) -> Integer
+    def gen_ci_tclass(ci)
+      e = gen_ci_env(ci)
+      e == 0 ? gen_ld32(ci + 24) : gen_ld32(e) # L:CI_U L:H_CLASS
     end
 
-    # __fpga_est_ld16
+    # __fpga_str_binary_p
+    #: (Integer) -> bool
+    def gen_str_binary_p(s)
+      gen_and(gen_ld32(gen_addr(s) + 4), 8388608) > 0 # L:H_FLAGS L:STR_BINARY
+    end
+
+    # __fpga_alen
     #: (Integer) -> Integer
-    def gen_est_ld16(a)
-      gen_shr(gen_ld32(a), 16) # 語の境界にある欄の上の半分
+    def gen_alen(a)
+      gen_ld32(gen_addr(a) + 8) # L:A_LEN
+    end
+
+    # __fpga_svar_scopeless_frame_p
+    #: (Integer) -> bool
+    def gen_svar_scopeless_frame_p(ci)
+      p = gen_ld32(ci + 8) # L:CI_PROC
+      p > 0 && gen_bt_cfunc_p(p) == false && gen_and(gen_ld32(p + 12), 2048) == 0 && gen_and(gen_ld32(p + 12), 1024) == 0 # L:P_FLAGS L:PROC_SCOPE L:P_FLAGS L:PROC_ENVSET
+    end
+
+    # __fpga_ci_svar
+    #: (Integer, Integer) -> Integer
+    def gen_ci_svar(c, ci)
+      svars = gen_ld32(c + 24) # L:CTX_SVARS
+      return 0 if svars == 0
+      gen_ld32(svars + gen_shr(ci - gen_ld32(c + 16), 6) * 4) # L:CTX_CIBASE L:CI_SIZE (64 は 6 bit)
+    end
+
+    # __fpga_field_write_barrier
+    #: (Integer, Integer) -> void
+    def gen_field_write_barrier(obj, value)
+      return if value == 0
+      return unless gen_gc_color(obj) == 4 # L:GC_BLACK is_black
+      return unless gen_is_white(value)
+      return if gen_gc_color(value) == 7 # L:GC_RED is_red
+      if gen_image(1062) > 0 || gen_image(1056) == 1 # L:IMG_gc_generational L:IMG_gc_state L:MRB_GC_STATE_MARK
+        gen_add_gray_list(value)
+      else
+        gen_gc_paint(obj, gen_image(1059)) # L:IMG_gc_current_white_part paint_partial_white for never write barriers
+      end
+    end
+
+    # __fpga_entry_deleted_p
+    #: (Integer) -> bool
+    def gen_entry_deleted_p(e)
+      gen_ld32(e + 0) == 6 # L:HE_KEY L:TAG_UNDEF
     end
 
     # __fpga_proc_target_class
@@ -204,6 +434,31 @@ module FpgaV2
     def gen_proc_target_class(p)
       e = gen_proc_env(p)
       e > 0 ? gen_ld32(e + 0) : gen_ld32(p + 20) # L:H_CLASS L:P_TCLASS
+    end
+
+    # __fpga_is_white
+    #: (Integer) -> bool
+    def gen_is_white(o)
+      gen_and(gen_gc_color(o), 3) > 0 # L:GC_WHITES
+    end
+
+    # __fpga_add_gray_list
+    #: (Integer) -> void
+    def gen_add_gray_list(obj)
+      gen_st32(obj + 4, gen_and(gen_ld32(obj + 4), -1793)) # L:H_FLAGS paint_gray
+      top = gen_image(1049) # L:IMG_gc_gray_stack_top
+      if top < 256 # L:MRB_GRAY_STACK_SIZE
+        gen_st32((25 + top) * 4, obj) # L:IMG_gc_gray_stack L:WORD
+        gen_st32(1049 * 4, top + 1) # L:IMG_gc_gray_stack_top L:WORD
+      else
+        gen_st32(1050 * 4, 1) # L:IMG_gc_gray_overflow L:WORD
+      end
+    end
+
+    # __fpga_gc_paint
+    #: (Integer, Integer) -> void
+    def gen_gc_paint(o, color)
+      gen_st32(o + 4, gen_or(gen_and(gen_ld32(o + 4), -1793), gen_shl(color, 8))) # L:H_FLAGS L:H_COLOR_SHIFT -1793 は色の 3bit を消す
     end
   end
 end
