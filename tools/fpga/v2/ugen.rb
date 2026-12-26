@@ -1,7 +1,8 @@
 # firmware の関数 (fpga/firmware/*.rb の def、mruby ソースコード) を、マイクロ命令の手順へ変える生成器 (Ruby コード)。
 #
-# - どれを変えるかは fpga/v2/ucode/generated.txt (1 行に 1 つ、関数の名前)。載せた関数は、名前で引く primitive になる (Image::PRIMS の後ろ)。
-#   firmware の中の呼び方も、写し元の注釈 (# C:) も変わらない。外せばバイトコードに戻る
+# - どれを変えるかは、関数の上の注釈に書く (`# C:` の上。型も書く。RBS の annotation の書式で、コメントなのでバイトコードは変わらない):
+#     #: %a{place:microcode} (Integer t, Integer sym) -> Integer
+#   付けた関数は、名前で引く primitive になる (Image::PRIMS の後ろ)。firmware の中の呼び方も、写し元の注釈 (# C:) も変わらない。外せばバイトコードに戻る
 # - 同じソースから、参照 (ref.rb) が使う Ruby の本体も作る (ref_gen.rb)。だから参照とコアの突き合わせが、この変換の検査になる
 # - 変えられるのは: 必須の引数が 4 つまで、整数の局所変数、+ - と定数倍、比較、&& || !、if / unless / while / return、記憶の読み書き、__fpga_and などの計算。
 #   ほかの物は Error (黙って別の意味にしない)。整数は 64 bit で回り、桁あふれは見ない (番地と小さい数だけを扱う関数に使う)
@@ -12,7 +13,8 @@ module FpgaV2
   module Ugen
     class Error < StandardError; end
     ROOT = File.expand_path("../../..", __dir__)
-    LIST = File.join(ROOT, "fpga/v2/ucode/generated.txt")
+    PLACE = /\A#: %a\{place:microcode\} \((.*)\) -> (\S+)\z/
+    TYPES = { int: "Integer", bool: "bool", nil: "void", opt: "Integer?" }.freeze
     # 手順の間だけ使ってよいレジスタ (w は結果の置き場なので使わない)
     POOL = %i[t0 t1 t2 t3 t4 t5 t6 t7 n ret_pc dst found fcall link sym].freeze
     LOADS = { __fpga_ld32: :ld32, __fpga_ld8: :ld8 }.freeze
@@ -28,23 +30,63 @@ module FpgaV2
 
     module_function
 
-    def names = File.readlines(LIST, chomp: true).map { |l| l.sub(/#.*/, "").strip }.reject(&:empty?)
+    # 注釈の付いた関数の名前 (file と行の順)
+    def names = placed.keys.map(&:to_s)
 
-    # 名前 → DefNode (firmware の全部から)
-    def defs
-      @defs ||= Dir[File.join(ROOT, "fpga/firmware/*.rb")].sort.each_with_object({}) do |f, h|
-        todo = [Prism.parse_file(f).value]
-        while (n = todo.shift)
-          h[n.name] ||= [n, "#{File.basename(f)}:#{n.location.start_line}"] if n.is_a?(Prism::DefNode)
-          todo.concat(n.compact_child_nodes)
-        end
-      end
+    # 名前 → [DefNode, "file:行"] (firmware の全部から)
+    def defs = (scan; @defs)
+
+    # 名前 → 注釈に書いた [引数, 返す物]
+    def placed = (scan; @placed)
+
+    def scan
+      return if @defs
+      @defs = {}
+      @placed = {}
+      Dir[File.join(ROOT, "fpga/firmware/*.rb")].sort.each { |f| scan_file(f, Prism.parse_file(f)) }
     end
 
-    def find(name) = defs[name.to_sym] || raise(Error, "#{LIST}: no def #{name} in fpga/firmware")
+    # 注釈は def のすぐ上に続くコメントの中 (`# C:` の上)。書式が違う、def に付いていない、同じ名前の別の def が先にある物は、黙って捨てない
+    def scan_file(file, parsed)
+      lines = parsed.comments.reject(&:trailing?).map { |c| c.location.start_line }.to_set
+      marks = parsed.comments.select { |c| c.slice.include?("%a{place:") }.to_h { |c| [c.location.start_line, c.slice] }
+      todo = [parsed.value]
+      while (n = todo.shift)
+        if n.is_a?(Prism::DefNode)
+          line = n.location.start_line
+          first = !@defs.key?(n.name)
+          @defs[n.name] = [n, "#{File.basename(file)}:#{line}"] if first
+          at = line - 1
+          at -= 1 while lines.include?(at) && !marks.key?(at)
+          if (m = marks.delete(at))
+            sig = PLACE.match(m) || raise(Error, "#{file}:#{at}: not `#: %a{place:microcode} (Integer a, ...) -> Integer`: #{m}")
+            raise Error, "#{file}:#{line}: #{n.name} is defined twice" unless first
+            @placed[n.name] = [sig[1], sig[2]]
+          end
+        end
+        todo.concat(n.compact_child_nodes)
+      end
+      raise Error, "#{file}:#{marks.keys[0]}: no def below: #{marks.values[0]}" unless marks.empty?
+    end
+
+    def find(name) = defs[name.to_sym] || raise(Error, "no def #{name} in fpga/firmware")
+
+    # 注釈の型が、def の引数と、本体から決まる返す物に合うか
+    def check(func, at)
+      got = placed.fetch(func.name.to_sym)
+      want = [func.params.map { |p| "Integer #{p}" }.join(", "), TYPES.fetch(func.kind)]
+      raise Error, "#{at}: #{func.name} is (#{want[0]}) -> #{want[1]}, the annotation says (#{got[0]}) -> #{got[1]}" unless got == want
+    end
 
     # マイクロ命令の列を ucode (Ucode) に足す
-    def emit(ucode) = names.each { |n| Func.new(name: n, node: find(n)[0]).emit(ucode) }
+    def emit(ucode)
+      names.each do |n|
+        node, at = find(n)
+        f = Func.new(name: n, node: node)
+        check(f, at)
+        f.emit(ucode)
+      end
+    end
 
     # 呼ぶ所に埋め込む関数: firmware の def で、この生成器が扱える形の物。自分を (回って) 呼ぶ関数は埋め込まない
     def inline(name)

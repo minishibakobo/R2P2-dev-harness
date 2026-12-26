@@ -11,18 +11,18 @@ module FpgaV2
       case k
       when Prim::TBL_FIND then set_int(a, gen_tbl_find(x, y))
       when Prim::MT_GET then set_int(a, gen_mt_get(x, y))
-      when Prim::CREF_CLASS then set_int(a, gen_cref_class(x))
-      when Prim::PROC_ENV then set_int(a, gen_proc_env(x))
-      when Prim::CI_ENV then set_int(a, gen_ci_env(x))
+      when Prim::EST_BLOCK_SIZE then set_int(a, gen_est_block_size(x))
+      when Prim::EST_FB then set_int(a, gen_est_fb(x, y))
+      when Prim::EST_SET_FB then (gen_est_set_fb(x, y, z); set_nil(a))
       when Prim::EST_CALC_INDEX then set_int(a, gen_est_calc_index(x))
       when Prim::EST_ADD_FREE_BLOCK then (gen_est_add_free_block(x, y); set_nil(a))
       when Prim::EST_REMOVE_FREE_BLOCK then (gen_est_remove_free_block(x, y); set_nil(a))
       when Prim::EST_SPLIT_BLOCK then set_int(a, gen_est_split_block(x, y))
       when Prim::EST_MERGE_BLOCK then (gen_est_merge_block(x, y); set_nil(a))
       when Prim::EST_ALLOC_SIZE then set_int(a, gen_est_alloc_size(x))
-      when Prim::EST_BLOCK_SIZE then set_int(a, gen_est_block_size(x))
-      when Prim::EST_FB then set_int(a, gen_est_fb(x, y))
-      when Prim::EST_SET_FB then (gen_est_set_fb(x, y, z); set_nil(a))
+      when Prim::CREF_CLASS then set_int(a, gen_cref_class(x))
+      when Prim::PROC_ENV then set_int(a, gen_proc_env(x))
+      when Prim::CI_ENV then set_int(a, gen_ci_env(x))
       else return false
       end
       true
@@ -64,32 +64,22 @@ module FpgaV2
       -1
     end
 
-    # __fpga_cref_class
+    # __fpga_est_block_size
     #: (Integer) -> Integer
-    def gen_cref_class(ci)
-      p = gen_ld32(ci + 8) # L:CI_PROC
-      while p > 0
-        f = gen_ld32(p + 12) # L:P_FLAGS
-        return 0 if gen_and(f, 3) > 0 # MRB_PROC_CFUNC_P
-        break if gen_and(f, 49152) == 16384 # L:PROC_CREF があり MRB_PROC_GIVEN (32768) が無い
-        p = gen_ld32(p + 24) # L:P_UPPER
-      end
-      return 0 if p == 0
-      gen_proc_target_class(p)
+    def gen_est_block_size(p)
+      gen_and(gen_ld32(p), -8) # ~ALIGNMENT_MASK
     end
 
-    # __fpga_proc_env
-    #: (Integer) -> Integer
-    def gen_proc_env(p)
-      gen_and(gen_ld32(p + 12), 1024) > 0 ? gen_ld32(p + 16) : 0 # L:P_FLAGS L:PROC_ENVSET L:P_ENV
+    # __fpga_est_fb
+    #: (Integer, Integer) -> Integer
+    def gen_est_fb(pool, index)
+      gen_ld32(pool + 52 + index * 4) # L:MP_FREE_BLOCKS
     end
 
-    # __fpga_ci_env
-    #: (Integer) -> Integer
-    def gen_ci_env(ci)
-      u = gen_ld32(ci + 24) # L:CI_U
-      return 0 if u == 0
-      gen_and(gen_ld32(u + 4), 255) == 20 ? u : 0 # L:H_FLAGS L:TT_ENV
+    # __fpga_est_set_fb
+    #: (Integer, Integer, Integer) -> void
+    def gen_est_set_fb(pool, index, v)
+      gen_st32(pool + 52 + index * 4, v) # L:MP_FREE_BLOCKS
     end
 
     # __fpga_est_calc_index
@@ -168,29 +158,32 @@ module FpgaV2
       a < 32 ? 32 : a # L:ESTALLOC_MIN_MEMORY_BLOCK_SIZE
     end
 
-    # __fpga_est_block_size
+    # __fpga_cref_class
     #: (Integer) -> Integer
-    def gen_est_block_size(p)
-      gen_and(gen_ld32(p), -8) # ~ALIGNMENT_MASK
+    def gen_cref_class(ci)
+      p = gen_ld32(ci + 8) # L:CI_PROC
+      while p > 0
+        f = gen_ld32(p + 12) # L:P_FLAGS
+        return 0 if gen_and(f, 3) > 0 # MRB_PROC_CFUNC_P
+        break if gen_and(f, 49152) == 16384 # L:PROC_CREF があり MRB_PROC_GIVEN (32768) が無い
+        p = gen_ld32(p + 24) # L:P_UPPER
+      end
+      return 0 if p == 0
+      gen_proc_target_class(p)
     end
 
-    # __fpga_est_fb
-    #: (Integer, Integer) -> Integer
-    def gen_est_fb(pool, index)
-      gen_ld32(pool + 52 + index * 4) # L:MP_FREE_BLOCKS
-    end
-
-    # __fpga_est_set_fb
-    #: (Integer, Integer, Integer) -> void
-    def gen_est_set_fb(pool, index, v)
-      gen_st32(pool + 52 + index * 4, v) # L:MP_FREE_BLOCKS
-    end
-
-    # __fpga_proc_target_class
+    # __fpga_proc_env
     #: (Integer) -> Integer
-    def gen_proc_target_class(p)
-      e = gen_proc_env(p)
-      e > 0 ? gen_ld32(e + 0) : gen_ld32(p + 20) # L:H_CLASS L:P_TCLASS
+    def gen_proc_env(p)
+      gen_and(gen_ld32(p + 12), 1024) > 0 ? gen_ld32(p + 16) : 0 # L:P_FLAGS L:PROC_ENVSET L:P_ENV
+    end
+
+    # __fpga_ci_env
+    #: (Integer) -> Integer
+    def gen_ci_env(ci)
+      u = gen_ld32(ci + 24) # L:CI_U
+      return 0 if u == 0
+      gen_and(gen_ld32(u + 4), 255) == 20 ? u : 0 # L:H_FLAGS L:TT_ENV
     end
 
     # __fpga_est_st16
@@ -204,6 +197,13 @@ module FpgaV2
     #: (Integer) -> Integer
     def gen_est_ld16(a)
       gen_shr(gen_ld32(a), 16) # 語の境界にある欄の上の半分
+    end
+
+    # __fpga_proc_target_class
+    #: (Integer) -> Integer
+    def gen_proc_target_class(p)
+      e = gen_proc_env(p)
+      e > 0 ? gen_ld32(e + 0) : gen_ld32(p + 20) # L:H_CLASS L:P_TCLASS
     end
   end
 end
