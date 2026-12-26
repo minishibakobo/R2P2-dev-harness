@@ -77,6 +77,16 @@ class FpgaV2CoreTest < Minitest::Test
     end
   end
 
+  # GC の stress の間だけ通る道 (確保した所と返した所を決まったバイトで埋める)。stress の像では回路が確保を罠に回すので、命令ごとには比べられない。出力を比べる
+  def test_gc_stress_keeps_live_objects
+    src = "a = []\n12.times { |i| a << [i.to_s, { i => \"v\#{i}\" }] }\nputs a.size, a[-1].inspect, a[0].inspect\n"
+    Dir.mktmpdir do |dir|
+      r = FpgaV2::CoreSim.free_run([FpgaV2::Build.compile_source(src)], dir, max: 20_000_000, gc_stress: 16)
+      assert_equal "12\n[\"11\", {11 => \"v11\"}]\n[\"0\", {0 => \"v0\"}]\n", r.console, r.how
+      assert_match(/\Ahalted/, r.how)
+    end
+  end
+
   # 比べるプログラム (fpga/v2/programs) を起動の直後から。短い物は終わり (halt) まで
   def test_the_programs_run_like_the_reference
     FpgaV2::CoreSim.sim_bin

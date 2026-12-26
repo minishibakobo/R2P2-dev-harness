@@ -123,9 +123,9 @@ module FpgaV2
     # 起動の直後から、プログラム (.mrb の並び) を回路だけで終わりまで (多くて max 命令)。[出力, 終わり方 (halted、limit、error ...), 命令, cycle]
     # books: cycle の内訳 {kinds: {[命令, フレームを積んだか] => [数, cycle, 動いた, データ待ち, 命令待ち, 中の待ち]}, owners: {関数の名前か :app => [呼ばれた数, cycle]}, lines: {行 => cycle}, waits: [...]}
     Free = Struct.new(:console, :how, :insns, :cycles, :books, keyword_init: true)
-    def free_run(programs, dir, max:, helpers: false, books: false)
+    def free_run(programs, dir, max:, helpers: false, books: false, **boot)
       FileUtils.mkdir_p dir
-      Build.with_booted(programs, max_steps: 0, heap_size: HEAP, helpers: helpers) { |r| write_state(r, dir) }
+      Build.with_booted(programs, max_steps: 0, heap_size: HEAP, helpers: helpers, **boot) { |r| write_state(r, dir) }
       o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+DEV=#{dir}/dev.txt", "+FREE=#{max}", *(books ? ["+BOOKS=1"] : []))
       text, last = o.b.split("\nFREE ", 2)
       how, insns, cycles = last.to_s.split
