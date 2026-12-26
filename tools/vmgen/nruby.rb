@@ -26,7 +26,9 @@ module VmGen
                  __fpga_incremental_gc_phase __fpga_run_incremental __fpga_gc_drive __fpga_root_scan_phase __fpga_final_marking_phase __fpga_task_mark_all
                  __fpga_mark_gc_roots __fpga_prepare_incremental_sweep __fpga_gc_credit __fpga_incremental_gc_run __fpga_write_barrier __fpga_field_write_barrier].freeze
     # 罠で呼ばれる関数 (命令の遅い道)。__fpga_reg / __fpga_setreg は罠を起こした枠のレジスタ
-    TRAPS = %w[__fpga_op_ARYCAT].freeze
+    TRAPS = %w[__fpga_op_ARYCAT __fpga_op_BLOCK].freeze
+    # 罠を起こした枠を見る primitive。C にできるのは、罠から来た関数の中だけ
+    TRAPPED = %i[__fpga_ci __fpga_irep __fpga_reg __fpga_setreg].freeze
     # 途中で GC も例外も起きないと、入口の条件で確かめてから始める物。A(k) は k 番目の引数の値、T(k) は tag (0 は受け手)。
     # quiet(M, 枠の数, バイト): それだけ確保しても、GC が始まらず、足りなくもならない
     ARRAY_OK = ->(k, more) { "T(#{k}) == 7 && (LD32C(A(#{k}) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(A(#{k}) + #{L::A_LEN}) + #{more} <= 400" }
@@ -43,7 +45,9 @@ module VmGen
       "__fpga_slot" => "quiet(M, 1, 0)",
       "__fpga_env_new" => "quiet(M, 1, 8192)",
       "__fpga_op_ARYCAT" => "(RT(0) == 0 || (RT(0) == 7 && (LD32C(RV(0) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(RV(0) + #{L::A_LEN}) <= 200)) && " \
-                            "RT(1) == 7 && (LD32C(RV(1) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(RV(1) + #{L::A_LEN}) <= 200 && quiet(M, 1, 16384)"
+                            "RT(1) == 7 && (LD32C(RV(1) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(RV(1) + #{L::A_LEN}) <= 200 && quiet(M, 1, 16384)",
+      # Proc と env。特別な変数 ($~ など) を使う program では、枠ごとの表を先に作る事があるので降りる
+      "__fpga_op_BLOCK" => "!LD32C(#{L::IMG.fetch(:svar_used) * 4}) && quiet(M, 2, 0)"
     }.freeze
     # SURE の中では起きない事。C にせず、来たら降りる (書いた後なら止まる)
     NEVER = %w[__fpga_full_gc __fpga_incremental_gc __fpga_incremental_gc_finish __fpga_raise_nomemory __fpga_raise __fpga_raisef __fpga_exc_raise __fpga_obj_alloc_core].freeze
@@ -76,7 +80,7 @@ module VmGen
       @names = wanted.select do |m|
         name = m.sub(/\AObject#(?=__fpga_)/, "")
         next if !@defs.key?(name) || ENV["VMGEN_NO"].to_s.split(",").include?(name) # VMGEN_NO: 食い違いを追う時に外す
-        @alone[m] = fn(name, {}, sure: SURE.key?(name))[:c]
+        @alone[m] = fn(name, {}, sure: SURE.key?(name), trap: TRAPS.include?(name))[:c]
       rescue Unfit => e
         @skipped[m] = e.message
         false
@@ -239,10 +243,11 @@ module VmGen
     # 関数 1 つ。中で呼ぶ物を先に出す。答えは {stores: 記憶に書くか, gives: 降り得るか, req:, opt:}
     # known: 呼ぶ所で値の決まっている引数 (true、false、nil)。通らない道は出さない
     # sure: 途中で GC も例外も起きないと確かめてから呼ぶ版 (SURE)
-    def fn(m, known = {}, sure: false)
+    # trap: 罠から来た関数の中 (TRAPPED が使える)
+    def fn(m, known = {}, sure: false, trap: false)
       node = @defs.fetch(m)
       base = m
-      m = [m, *known.map { |k, v| "#{k}_#{v.inspect}" }, *("sure" if sure)].join("__")
+      m = [m, *known.map { |k, v| "#{k}_#{v.inspect}" }, *("sure" if sure), *("trap" if trap)].join("__")
       return @done.fetch(m) if @done.key?(m)
       raise Unfit, @unfit[m] if @unfit.key?(m)
       # 自分を呼んでいる途中: 書く、降りない、と仮に決め、できた後で確かめる
@@ -250,8 +255,9 @@ module VmGen
 
       @busy << m
       before = @done.keys
-      saved = [@body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left, @sure, @rest]
+      saved = [@body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left, @sure, @rest, @trap]
       @sure = sure
+      @trap = trap
       @rest = rest(node)
       @left = false
       req, opt = arity(node)
@@ -281,7 +287,7 @@ module VmGen
     ensure
       if saved
         @busy.delete(m)
-        @body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left, @sure, @rest = saved
+        @body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left, @sure, @rest, @trap = saved
       end
     end
 
@@ -518,7 +524,7 @@ module VmGen
     end
 
     def prim(name, args)
-      return give_up(name) if name == :__fpga_obj_alloc && !@sure
+      return give_up(name) if name == :__fpga_obj_alloc && !@sure || TRAPPED.include?(name) && !@trap
       # *vals は配列を作らず、渡されたレジスタを直に見る。ほかの使い方は降りる
       if @rest && args[0].is_a?(Prism::LocalVariableReadNode) && args[0].name == @rest
         return "V(3, n_)" if name == :__fpga_alen
@@ -546,6 +552,8 @@ module VmGen
       when *BITS.keys then "V(3, #{a[0]} #{BITS[name]} #{a[1]})"
       when :__fpga_core then "V(7, LD32C(LD32C(#{L::IMG.fetch(:core_classes) * 4}) + #{a[0]} * 4))"
       when :__fpga_reg then "V(GETT(vm->trap_base + (uint32_t)#{a[0]} * 16), GETP(vm->trap_base + (uint32_t)#{a[0]} * 16))"
+      when :__fpga_ci then "V(3, vm->trap_ci)"
+      when :__fpga_irep then "V(3, LD32C(LD32C(vm->trap_ci + #{L::CI_PROC}) + #{L::P_BODY}))"
       when :__fpga_setreg
         x = hold("val_t", val(args[1]))
         store("PUTV(vm->trap_base + (uint32_t)#{a[0]} * 16, #{x}.t, #{x}.p)")
@@ -579,7 +587,7 @@ module VmGen
       ps = (@defs[name].parameters&.requireds || []).map(&:name)
       known = ps.zip(args).filter_map { |k, x| [k, false] if x.is_a?(Prism::FalseNode) }.to_h # 今は false だけ (true の道は、作る側で重い)
       f = begin
-        fn(name, known, sure: @sure)
+        fn(name, known, sure: @sure, trap: @trap)
       rescue Unfit => e
         return give_up("#{name}: #{e.message}")
       end

@@ -403,7 +403,7 @@ module VmGen
       jumped = go([@m.labels.fetch(:jumped), r1, r2])
       # 罠: 値は捨てて次の命令へ (CONT_ADVANCE)。arena を戻すのは、そう頼まれた時だけ (fcall)
       if @flow.native_at[i] == :trap_go
-        return " if (#{v(:r_t4)} == #{L::CONT_ADVANCE} && #{v(:r_fcall)} <= 1) { const uint32_t k = trap_native(#{u32(v(:r_t0))}); val_t out; vm->trap_base = (uint32_t)r_base;" \
+        return " if (#{v(:r_t4)} == #{L::CONT_ADVANCE} && #{v(:r_fcall)} <= 1) { const uint32_t k = trap_native(#{u32(v(:r_t0))}); val_t out; vm->trap_base = (uint32_t)r_base; vm->trap_ci = (uint32_t)r_ci;" \
                " if (k && NATIVE[k](vm, M, #{u32(v(:r_w))}, #{u32(v(:r_n))}, &out)) { SKIPPED(#{v(:r_w)}); fpc = #{u32(v(:r_ret_pc))};" \
                " if (!fw && #{v(:r_fcall)}) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{jumped} } #{finish} } }"
       end
