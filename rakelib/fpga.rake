@@ -951,6 +951,11 @@ namespace :fpga do
       puts "#{FpgaV2::Ugen.names.size} function(s)"
     end
 
+    desc "RuboCop: can the firmware functions annotated %a{place:microcode} become microcode? (.rubocop.yml, tools/fpga/v2/microcode_cop.rb)"
+    task :lint do
+      ruby Gem.bin_path("rubocop", "rubocop"), "--cache", "false"
+    end
+
     desc "Assemble the microcode of the v2 core (fpga/v2/ucode/*.rb) into build/fpga/v2core/{ucode.hex,rite_v2_ucode_pkg.sv}, for a synthesis outside of rake"
     task :ucode do
       require_relative "../tools/fpga/v2/core_sim"

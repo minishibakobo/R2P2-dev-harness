@@ -1,0 +1,11 @@
+# 見るのは firmware の、マイクロ命令へ移す関数の書き方だけ (tools/fpga/v2/microcode_cop.rb)。普通の書き方の cop は使わない
+require:
+  - ./tools/fpga/v2/microcode_cop.rb
+AllCops:
+  DisabledByDefault: true
+  SuggestExtensions: false
+  NewCops: disable
+  Include:
+    - fpga/firmware/*.rb
+Fpga/Microcode:
+  Enabled: true
