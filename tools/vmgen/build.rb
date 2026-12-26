@@ -4,7 +4,7 @@ require "fileutils"
 require "open3"
 require_relative "c"
 module VmGen
-  OUT = File.join(FpgaV2::CoreSim::ROOT, "build/vmgen")
+  OUT = ENV.fetch("VMGEN_OUT", File.join(FpgaV2::CoreSim::ROOT, "build/vmgen")) # VMGEN_OUT: 作業場所を分けて並べて進める時
   PROFILE = File.join(__dir__, "profile.tsv")
   FLAGS = %w[-O2 -fno-strict-aliasing -fwrapv -DMEM_BYTES].freeze # MEM_BYTES: 記憶のバイトの並び (vm_body.h)
   module_function
