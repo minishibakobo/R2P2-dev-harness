@@ -57,7 +57,7 @@ module WebDemo
     VmGen.put(gen, VmGen::C.new(VmGen.profile(S.ucode), herd: herd).source)
     layout
     wasm = Thread.new do
-      system("emcc", "-O2", "-fno-strict-aliasing", "-fwrapv", "-w", "-DVM_SLICE", "-I#{__dir__}/..", "-I#{OUT}", gen, "#{__dir__}/web.c", "-o", "#{OUT}/vm.wasm", "--no-entry", "-sSTANDALONE_WASM",
+      system("emcc", "-O2", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off", "-w", "-DVM_SLICE", "-I#{__dir__}/..", "-I#{OUT}", gen, "#{__dir__}/web.c", "-o", "#{OUT}/vm.wasm", "--no-entry", "-sSTANDALONE_WASM",
              "-sALLOW_MEMORY_GROWTH=1", "-sEXPORTED_FUNCTIONS=#{EXPORTS.map { |e| "_#{e}" }.join(',')}") || raise("emcc failed")
       Base64.strict_encode64(Zlib.gzip(File.binread("#{OUT}/vm.wasm"), level: 9))
     end

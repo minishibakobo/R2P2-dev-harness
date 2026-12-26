@@ -24,6 +24,7 @@ int main(int argc, char **argv) {
   if (!f || fscanf(f, "%u %u %u %u %u %u %u %u %u %d", &vm.out, &vm.dir, &vm.up, &vm.down, &vm.drive, &vm.level, &vm.ticks, &vm.irqs, &vm.rng, &vm.run) != 10) die(argv[2]);
   fclose(f);
   if (argc > 3 && !(vm.trace = fopen(argv[3], "r"))) die(argv[4]);
+  vm.herd_off = getenv("HERD_OFF") != NULL; // 群れを使わない時と比べる
   struct timespec a, b;
   clock_gettime(CLOCK_MONOTONIC, &a);
   const int r = vm_run(&vm);

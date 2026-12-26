@@ -7,7 +7,7 @@ require_relative "flock_vm"
 module VmGen
   OUT = ENV.fetch("VMGEN_OUT", File.join(FpgaV2::CoreSim::ROOT, "build/vmgen")) # VMGEN_OUT: 作業場所を分けて並べて進める時
   PROFILE = File.join(__dir__, "profile.tsv")
-  FLAGS = %w[-O2 -fno-strict-aliasing -fwrapv -DMEM_BYTES].freeze # MEM_BYTES: 記憶のバイトの並び (vm_body.h)
+  FLAGS = %w[-O2 -fno-strict-aliasing -fwrapv -ffp-contract=off -DMEM_BYTES].freeze # -ffp-contract=off: 小数の掛け算と足し算を 1 度に丸めない (mruby と同じ答え)。MEM_BYTES: 記憶のバイトの並び (vm_body.h)
   module_function
 
   def put(file, text) = (File.write(file, text) unless File.file?(file) && File.read(file) == text)

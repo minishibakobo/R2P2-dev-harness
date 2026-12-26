@@ -11,7 +11,7 @@ module WebDemo
     File.write("#{OUT}/dev.txt", dev.join(" "))
     VmGen.put("#{OUT}/vm_gen.c", VmGen::C.new(VmGen.profile(S.ucode), herd: VmGen::FlockVm.new(VmGen.herd_sources)).source)
     layout
-    system(ENV.fetch("CC", "cc"), "-O2", "-g", "-w", "-fno-strict-aliasing", "-fwrapv", "-DVM_SLICE", "-DMEM_BYTES", "-I#{__dir__}/..", "-I#{OUT}", "-o", "#{OUT}/native", "#{OUT}/vm_gen.c", "#{__dir__}/web.c", "#{__dir__}/native.c") || raise("cc failed")
+    system(ENV.fetch("CC", "cc"), "-O2", "-g", "-w", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off", "-DVM_SLICE", "-DMEM_BYTES", "-I#{__dir__}/..", "-I#{OUT}", "-o", "#{OUT}/native", "#{OUT}/vm_gen.c", "#{__dir__}/web.c", "#{__dir__}/native.c") || raise("cc failed")
   end
 
   def ours(mode, n, frames) = Array.new(3) { `#{OUT}/native #{mode} #{n} #{frames} #{OUT}`.split.then { |t, s| [t.to_f, s.to_i] } }.min

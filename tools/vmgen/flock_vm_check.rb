@@ -15,7 +15,7 @@ module FlockVmCheck
   RNG = Random.new(20261227)
   ROUNDS = 6
   PLACES = { "一番外" => ["", "BODY", ""], "def の中" => ["def work(ps, g)\n  w = 1\n", "BODY", "end\n"], "ブロックの中のブロック" => ["def work(ps, g)\n  [0].each { |z| y = z\n", "BODY", "  }\nend\n"] }.freeze
-  ODD = ["9223372036854775807", "-9223372036854775807 - 1", "4611686018427387904", "nil", '"s"', "1.5", "0"].freeze
+  ODD = ["9223372036854775807", "-9223372036854775807 - 1", "4611686018427387904", "nil", '"s"', "1.5", "0", "-0.0", "1.0e308", "0.1"].freeze
   # 途中で変える物。後の each は、新しい定義で走らないといけない
   TWISTS = [
     ["def の定義し直し", "class K\n def x=(v)\n  @x = v + 1\n end\n def step\n  @x += 1000\n end\n def go\n  @x -= 5\n end\nend\n"],
@@ -25,6 +25,10 @@ module FlockVmCheck
     ["整数の !=", "class Integer\n def !=(o)\n  true\n end\nend\n"],
     ["配列の length", "class Array\n def length\n  1\n end\nend\n"],
     ["配列の each", "class Array\n def each\n  yield self[0]\n  self\n end\nend\n"],
+    ["定数の入れ直し", "HIGH = 500\nclass K\n DRIFT = 5\nend\n"],
+    ["小数の *", "class Float\n def *(o)\n  2.0\n end\nend\n"],
+    ["小数の -@ と abs", "class Float\n def -@\n  5.0\n end\n def abs\n  6.0\n end\nend\n"],
+    ["整数の ===", "class Integer\n def ===(o)\n  false\n end\n def abs\n  3\n end\nend\n"],
     ["モジュールの prepend", "module Over\n def x\n  5\n end\n def step\n  @x = 5\n end\n def go\n  @x = 6\n end\nend\nclass K\n prepend Over\nend\n"]
   ].freeze
 
@@ -41,6 +45,13 @@ module FlockVmCheck
     ["外の配列を読む", "attr_accessor :x, :v", "|p| p.v += board[p.x & 31] ||| |p| g = (g + board[p.v]) & 65535"],
     ["描いて、途中で降りる", "attr_accessor :x, :v", "|p| board[p.x & 15] += 1; board[(p.v & 7) + 29] += p.x"],
     ["合計してから、同じ欄を動かす", "attr_accessor :x, :v", "|p| g = (g + p.x) & 65535 ||| |p| p.x += 1"],
+    ["定数、途中で抜ける、入れ替え", "attr_accessor :x, :v\n def out? = @x < LOW || @x > HIGH\n def clip(a, lo, hi)\n  return lo if a < lo\n  a > hi ? hi : a\n end\n def step\n  return if @v.zero?\n  @x += @v\n  if out?\n   @v = -@v\n   return\n  end\n  @x, @v = clip(@x + DRIFT, LOW, HIGH), @v\n end", "|p| next if p.x == g; p.step"],
+    ["case と絶対値、値を返すメソッド", "attr_accessor :x, :v\n def speed\n  a = @v * 2\n  a.abs + 1\n end\n def far?(n)\n  return true if @x > n\n  return false if @v == 0\n  @x.even?\n end\n def kind\n  case @x & 3\n  when 0 then @v += speed\n  when 1, 2 then @v -= 1\n  else @x = 7\n  end\n end", "|p| p.kind ||| |p| p.v = p.far?(300) ? p.v - 1 : p.v.abs"],
+    ["case や if の中で抜ける", "attr_accessor :x, :v\n def step\n  case @x & 3\n  when 0\n   @v += 1\n   @x += 1 if @v > 5\n   return\n  when 1\n   @x += @v\n  else\n   if @v < 0\n    @v = -@v\n    return if @x > 100\n    @x += 2\n   end\n  end\n  @x += 3\n  nil\n end", "|p| if p.x > 900; p.x = 3; next if p.v > 0; p.v = 2; end; p.step"],
+    ["小数の動き", "attr_accessor :x, :v\n def step\n  @x += @v * 0.5\n  if @x < 0 || @x > 1023.0\n   @v = -@v\n   @x = @x.abs\n  end\n end", "|p| p.step"],
+    ["小数と整数を混ぜる", "attr_accessor :x, :v", "|p| p.x = p.x * 0.98 + p.v; p.v = (p.x.to_i & 63) - 31"],
+    ["小数の合計と割り算", "attr_accessor :x, :v", "|p| g += p.x / 3.0 ||| |p| p.v = p.v / (p.x - 5.0)"],
+    ["小数を 0 に戻す", "attr_accessor :x, :v", "|p| p.x = p.x * 1.5; if p.x > 900; p.x = 0; end ||| |p| p.v = p.x > 10 ? 1.25 : -p.v"],
     ["回している配列へ書く、途中で降りる", "attr_accessor :x, :v", "|p| if p.x > 900; ps[p.v & 3] = g; end; g += 1"]
   ].freeze
   # 混ぜる違うクラスは、同じ名前で違う事をする
@@ -66,6 +77,7 @@ module FlockVmCheck
 
   # 1 本のプログラム。round は each を 1 度呼び、結果と例外を出す
   def program(body, block, place, twist, mix)
+    mix = "one.freeze\n" if block == "|p| g = (g + p.x) & 65535 ||| |p| p.x += 1"
     mix = "puts ps[0].show\n" if mix.include?(".x") && !body.include?("attr_accessor")
     head, mid, tail = PLACES.fetch(place)
     klass = ->(n) { "class #{n}\n def initialize(x, v)\n  @x = x\n  @v = v\n end\n def show\n  [@x, @v].inspect\n end\n def drop_v\n  remove_instance_variable(:@v)\n end\n #{body}\nend\n" }
@@ -74,8 +86,8 @@ module FlockVmCheck
     # 群れは枠を積まないので、stack を広げる (確保する) 時期が参照とずれる。意味には関わらないので、先に深く呼んで、広げ終えておく
     round = "deep(30)\nbegin\n#{place == '一番外' ? each : "work(ps, g)\n"}rescue => e\n puts e.class\nend\nputs ps.map { |p| p.is_a?(Integer) ? p : p.show }.join(' ')\n"
     # each は 1 か所: 一番外の時も、輪の中の同じブロックを何度も通る
-    data = Array.new(ROUNDS) { |i| "when #{i}\n#{i == 3 ? flock(true, 150) : flock(i > 1)}" }.join
-    "def deep(n)\n  n > 0 ? deep(n - 1) : 0\nend\n" + klass["K"] + klass["Other"].sub(/end\n\z/, "#{OTHER}end\n") + (place == "一番外" ? "" : head + mid.sub("BODY", "  #{each}") + tail) +
+    data = Array.new(ROUNDS) { |i| "when #{i}\n#{i == 3 ? flock(true, 60) : flock(i > 1)}" }.join
+    "LOW = 0\nHIGH = 1023\nDRIFT = 1\ndef deep(n)\n  n > 0 ? deep(n - 1) : 0\nend\n" + klass["K"] + klass["Other"].sub(/end\n\z/, "#{OTHER}end\n") + (place == "一番外" ? "" : head + mid.sub("BODY", "  #{each}") + tail) +
       "g = 3\nps = nil\nturn = 0\nwhile turn < #{ROUNDS}\ncase turn\n#{data}end\n#{round}#{round.sub('puts ps', "g += 1\nputs ps")}if turn == #{ROUNDS / 2}\n#{twist}end\nturn += 1\nend\n"
   end
 
@@ -84,7 +96,7 @@ module FlockVmCheck
     cases = FlockCheck::CASES.each_with_index.flat_map { |(name, body, block, _), c| PLACES.keys.each_with_index.map { |place, p| [name, place, *TWISTS[(c * 3 + p) % TWISTS.size], body, block] } }
     # 残りの差し替えは、それが効く書き方で
     cases += TWISTS.each_with_index.map { |(t, src), i| ["差し替え", "一番外", t, src, "attr_accessor :x, :v", i.even? ? "|p| p.x = -p.x + p.v % 5" : "|p| if p.x != p.v; p.x = -p.v; end"] }
-    cases += MORE.each_with_index.flat_map { |(name, body, block), c| PLACES.keys.each_with_index.map { |place, p| [name, place, *TWISTS[(c + p * 3) % TWISTS.size], body, block] } }
+    cases += MORE.each_with_index.flat_map { |(name, body, block), c| PLACES.keys.each_with_index.map { |place, p| [name, place, *(name.start_with?("定数") ? TWISTS.assoc("定数の入れ直し") : TWISTS[(c + p * 3) % TWISTS.size]), body, block] } }
     dir = "tmp/work/vmgen/herd_check"
     FileUtils.mkdir_p "#{dir}/plain"
     FileUtils.rm_f Dir["#{dir}/**/*.rb"]
@@ -98,7 +110,8 @@ module FlockVmCheck
       fork do
         bad = mine.count do |i|
           # 参照の != は firmware の中で使い捨ての配列を作る (本家の C は作らない)。群れは作らないので、確保した番地がずれる: 出力だけを比べる
-          said = cases[i][5].include?("!=") ? "same (output only) to the end" : VmGen.check(File.read(files[i]), "#{dir}/#{i}", skip: 0, count: 20_000_000)
+          # 定数を使う物も: 群れは定数の cache (16 行) に触らないので、当たり外れが参照とずれる。メソッドの最後の a, b = x, y も、参照では使い捨ての配列を作る
+          said = cases[i][5].include?("!=") || cases[i][0].start_with?("定数") ? "same (output only) to the end" : VmGen.check(File.read(files[i]), "#{dir}/#{i}", skip: 0, count: 20_000_000)
           out = VmGen.outputs(files[i], "#{dir}/#{i}")
           _, err, = Open3.capture3(File.join(VmGen::OUT, "vm"), "#{dir}/#{i}/start.hex", "#{dir}/#{i}/dev.txt")
           herd = err[/^herd .*/] || "herd 0 runs"

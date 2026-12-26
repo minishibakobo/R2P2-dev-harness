@@ -212,7 +212,7 @@ module VmGen
           return 0;
         }
                 typedef int (*native_t)(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out);
-        #{table.each_with_index.map { |(c, lo, hi, guard, rest), i| wrapper(c, lo, hi, guard, rest, i + 1) }.join}#{@herd&.source}static const native_t NATIVE[] = {0, #{[*(1..table.size).map { |i| "native_#{i}" }, *("herd_each" if @herd)].join(', ')}};
+        #{table.each_with_index.map { |(c, lo, hi, guard, rest), i| wrapper(c, lo, hi, guard, rest, i + 1) }.join}#{@herd&.source}static const native_t NATIVE[] = {0, #{[*(1..table.size).map { |i| "native_#{i}" }, *(%w[herd_each herd_const_clear] if @herd)].join(', ')}};
         // 罠の番号 → C の関数の番号
         static inline uint32_t trap_native(uint32_t no) { switch (no) { #{TRAPS.filter_map { |t| (i = @names.index("Object##{t}")) && "case #{trap_no(t)}: return #{i + 1};" }.join(' ')} default: return 0; } }
       C
@@ -282,6 +282,7 @@ module VmGen
       @dirty = @stores = @gives = false
       params = (node.parameters&.requireds || []).map(&:name) + (node.parameters&.optionals || []).map(&:name)
       params.each { |p| @vars[p] = true }
+      put("vm->consts++;") if base == "__fpga_const_cache_clear" # flock_vm.rb が定数の値を覚えている
       (node.parameters&.optionals || []).each { |o| put("if (l_#{o.name}.t == 15) {"); put("l_#{o.name} = #{val(o.value)}; }") }
       last = node.body ? val(node.body) : "V(0, 0)"
       put("*out = #{last}; return 1;")

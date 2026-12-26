@@ -11,7 +11,7 @@ class Herd
     @made = Flock.compile(source, klass, at: at)
     dir = Dir.mktmpdir("herd")
     File.write("#{dir}/h.c", @made.c)
-    system("cc", "-O3", "-march=native", "-w", "-shared", "-fPIC", "-o", "#{dir}/h.so", "#{dir}/h.c") || raise("cc failed")
+    system("cc", "-O3", "-march=native", "-ffp-contract=off", "-w", "-shared", "-fPIC", "-o", "#{dir}/h.so", "#{dir}/h.c") || raise("cc failed")
     @lib = Fiddle.dlopen("#{dir}/h.so")
     ptrs = [Fiddle::TYPE_VOIDP] * (@made.fields.size + @made.written.size + 2)
     @run = Fiddle::Function.new(@lib["#{@made.name}_run"], ptrs + [Fiddle::TYPE_INT, Fiddle::TYPE_INT], Fiddle::TYPE_VOID)

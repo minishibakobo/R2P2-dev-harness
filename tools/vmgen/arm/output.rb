@@ -4,7 +4,7 @@ require "open3"
 OUT = ENV.fetch("VMGEN_OUT", "build/vmgen")
 bins = { "tail" => [], "goto" => ["-DVM_GOTO"] }.map do |name, more|
   Thread.new do
-    system("clang", "--target=aarch64-linux-gnu", "-mcpu=apple-m1", "-std=gnu11", "-w", "-O2", "-fno-strict-aliasing", "-fwrapv", "-DMEM_BYTES", "-Itools/vmgen", *more, "-static",
+    system("clang", "--target=aarch64-linux-gnu", "-mcpu=apple-m1", "-std=gnu11", "-w", "-O2", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off", "-DMEM_BYTES", "-Itools/vmgen", *more, "-static",
            "-fuse-ld=/usr/bin/aarch64-linux-gnu-ld", "-o", "#{OUT}/arm_#{name}", "#{OUT}/vm_gen.c", "tools/vmgen/main.c") || raise("clang failed")
     [name, "#{OUT}/arm_#{name}"]
   end

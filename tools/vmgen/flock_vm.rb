@@ -17,12 +17,13 @@ module VmGen
     L = FpgaV2::Layout
     Error = Flock::Error
     # 起動の直後のままであってほしいメソッド: [クラスの出所, 名前]。数字は値の tag
-    PRISTINE = [[:array_class, %w[length size [] []=]], [:integer_class, %w[+ - * / % & | ^ << >> -@ == != < > <= >=]], [1, %w[!]], [2, %w[!]]].freeze
+    PRISTINE = [[:array_class, %w[length size [] []=]], [:integer_class, %w[+ - * / % & | ^ << >> -@ == != < > <= >= === abs zero? positive? negative? even? odd? to_i to_f]],
+                [5, %w[+ - * / -@ == != < > <= >= abs zero? positive? negative? to_i to_f]], [1, %w[!]], [2, %w[!]]].freeze
 
-    Code = Struct.new(:iseq, :syms, :nregs)
+    Code = Struct.new(:iseq, :syms, :nregs, :pool) # pool は [tag, 64 bit の中身]
     # from: 名前のシンボルの番号を、どのコードの何番目のシンボルから知るか。kind: 0 本体のあるメソッド、1 attr_reader、2 attr_writer
     Method = Struct.new(:name, :from, :kind, :code, :ivar)
-    One = Struct.new(:made, :codes, :methods, :fields, :outer)
+    One = Struct.new(:made, :codes, :methods, :fields, :outer, :consts, :more)
 
     attr_reader :ones, :refused
 
@@ -37,9 +38,12 @@ module VmGen
     end
 
     def add(src, klass, at)
-      made = Flock.compile(src, klass, at: at, carry: true)
-      one = resolve(made)
-      @ones << one unless @ones.any? { |o| o.made.c == one.made.c && o.codes == one.codes && o.methods == one.methods }
+      group = Flock.variants(src, klass, at: at, carry: true).map { |m| resolve(m) }
+      key = group.map { |o| [o.made.c, o.codes, o.methods, o.consts, o.outer] }
+      return if (@keys ||= []).include?(key)
+      @keys << key
+      group.each_with_index { |o, i| o.more = group.size - 1 - i } # 値の種類の違う兄弟が、後ろに何個並ぶか
+      @ones.concat(group)
     rescue Error => e
       @refused << "#{klass} #{at}: #{e.message}"
     end
@@ -49,9 +53,10 @@ module VmGen
     def find(ir, path) = path.reduce(ir) { |i, k| i.reps.fetch(k) }
 
     def code(ir)
-      raise Error, "the bytecode has a pool, a child or a handler" unless ir.pool.empty? && ir.reps.empty? && ir.catches.empty?
+      raise Error, "the bytecode has a child or a handler" unless ir.reps.empty? && ir.catches.empty?
+      pool = ir.pool.map { |k, a, b| k == :int ? [3, a & (2**64 - 1)] : k == :float ? [5, a << 32 | b] : raise(Error, "the bytecode has a #{k} in its pool") }
       raise Error, "a symbol without a name" if ir.syms.any?(&:nil?)
-      Code.new(ir.iseq, ir.syms, ir.nregs)
+      Code.new(ir.iseq, ir.syms, ir.nregs, pool)
     end
 
     # each を囲む物 (外から) を、同じ局所変数の並びで作り直す
@@ -85,9 +90,11 @@ module VmGen
         [at + 1 + (at >= (ps&.compact_child_nodes&.size || 0) ? hidden[up] : 0), up]
       end
       used = Rite.decode(code.iseq).filter_map { |i| i.operands[1, 2] if %w[GETUPVAR SETUPVAR].include?(i.name) }.uniq.sort
-      fits = [0, 1].repeated_permutation(around.size).map { |hidden| made.outer.map { |name| place.(name, hidden) } }.uniq.select { |out| out.sort == used }
+      fits = [0, 1].repeated_permutation(around.size).map { |hidden| (made.outer - made.consts.keys).map { |name| place.(name, hidden) } }.uniq.select { |out| out.sort == used }
       raise Error, "outer variables do not match the bytecode: #{made.outer} #{used}" unless fits.size == 1
-      fits[0]
+      # 定数は {番号、255}
+      vars = fits[0].dup
+      made.outer.map { |name| made.consts.key?(name) ? [made.consts.keys.index(name), 255] : vars.shift }
     end
 
     def resolve(made)
@@ -108,7 +115,12 @@ module VmGen
         c = codes.index { |x| x.syms.include?("@#{f}".b) }
         c ? [:code, c, codes[c].syms.index("@#{f}".b)] : [:method, methods.index { |m| m.ivar == "@#{f}" } || raise(Error, "@#{f}: nowhere")]
       end
-      One.new(made, codes, methods, fields, outer(made, codes[0]))
+      # 定数: それを読むコードと、その中の何番目のシンボルか
+      consts = made.consts.map do |name, by|
+        c = by ? methods.find { |m| m.name == by && m.kind.zero? }.code : 0
+        [c, codes[c].syms.index(name.to_s.b) || raise(Error, "#{name} is not in the bytecode")]
+      end
+      One.new(made, codes, methods, fields, outer(made, codes[0]), consts)
     end
 
     # --- VM の側
@@ -142,7 +154,9 @@ module VmGen
       y = code.index { |i| i.name == "BLKCALL" }
       raise "Array#each has another shape" unless code[y + 1].name == "ADDILV" && code[y + 1].operands[2] == 1 && code.count { |i| i.name == "BLKCALL" } == 1
       @yield = [at + code[y].addr, code[y + 1].operands[0], code[y].operands[0]]
-      { ir => number }
+      # 定数が増えた、変わった時に呼ばれる firmware の関数。数えるだけで、中身はいつものバイトコードに任せる
+      clear = ref.method_in(ref.r32(L::IMG.fetch(:object_class) * L::WORD), ref.sym_id("__fpga_const_cache_clear"))
+      { ir => number, ref.r32((clear & ~7) + L::P_BODY) => number + 1 }
     end
 
     def bytes(s) = "{#{s.bytes.join(',')}}"
@@ -167,11 +181,11 @@ module VmGen
           PUTV(at, 3, v);
         }
         static void herd_undo(uint64_t *M, herd_undo_t *undo, uint32_t to) { while (undo->n > to) { undo->n--; PUTV(undo->old[undo->n].at, undo->old[undo->n].t, undo->old[undo->n].p); } }
-        typedef struct { uint32_t ilen, slen, nregs; const uint8_t *iseq; const char *const *syms; } herd_code_t;
+        typedef struct { uint32_t ilen, slen, nregs, plen; const uint8_t *iseq; const char *const *syms; const uint64_t (*pool)[2]; } herd_code_t;
         typedef struct { const char *name; uint32_t code, at, kind, body; const char *ivar; } herd_method_t; // code の at 番目のシンボルが名前。body は code の番号
         typedef struct { uint32_t code, at; } herd_field_t;   // code が 0xFFFF なら、at 番目のメソッド (attr_*) の @x
-        typedef struct { uint32_t ncodes, nmethods, nfields, nwritten, nouter, ncarried, narrays; const herd_code_t *codes; const herd_method_t *methods; const herd_field_t *fields; const uint8_t *written; const uint8_t (*outer)[2]; const uint8_t *carried; const uint8_t (*arrays)[2];
-                         unsigned (*run)(int64_t *const *in, int64_t *const *out, unsigned char *trap, int64_t *outer, unsigned n, uint64_t *M, const herd_ary_t *arys, herd_undo_t *undo); } herd_t; // run は、前から何個できたかを返す。 carried: 書く外の変数。run が outer に入れて返す。arrays: {外の変数の番号、書くか}
+        typedef struct { uint32_t more, ncodes, nmethods, nfields, nwritten, nouter, ncarried, narrays, nconsts; const herd_code_t *codes; const herd_method_t *methods; const herd_field_t *fields; const uint8_t *written; const uint8_t (*outer)[2]; const uint8_t *carried; const uint8_t (*arrays)[2]; const herd_field_t *consts; const uint8_t *fkind, *okind;
+                         unsigned (*run)(int64_t *const *in, int64_t *const *out, unsigned char *trap, int64_t *outer, unsigned n, uint64_t *M, const herd_ary_t *arys, herd_undo_t *undo); } herd_t; // run は、前から何個できたかを返す。 carried: 書く外の変数。run が outer に入れて返す。arrays: {外の変数の番号、書くか}。fkind、okind: 欄と外の変数の値の tag (3 整数、5 小数)。more: 後ろに並ぶ、値の種類の違う兄弟の数
         #{@ones.each_with_index.map { |o, i| one(o, i) }.join}static const herd_t HERDS[] = {#{@ones.each_index.map { |i| row(@ones[i], i) }.join(",\n")}#{'{0}' if @ones.empty?}};
         #define NHERDS #{@ones.size}
         #define HERD_FIELDS #{wide}
@@ -194,37 +208,42 @@ module VmGen
       f = o.made.fields
       w = o.made.written
       body = o.made.fn.gsub(o.made.name, n)
-      out = +"#{Rb2Msl::PRELUDE.sub('typedef long i64;', 'typedef int64_t i64;').sub('typedef unsigned long u64;', 'typedef uint64_t u64;') if i.zero?}\n#{body}"
+      out = +"#{Rb2Msl::PRELUDE.sub('typedef long i64;', 'typedef int64_t i64;').sub('typedef unsigned long u64;', 'typedef uint64_t u64;') + Flock::REAL + "static inline f64 herd_real(int64_t x) { f64 r; memcpy(&r, &x, 8); return r; }\nstatic inline int64_t herd_bits(f64 x) { int64_t r; memcpy(&r, &x, 8); return r; }\n" if i.zero?}\n#{body}"
       out << "static unsigned #{n}_run(int64_t *const *in, int64_t *const *out, unsigned char *restrict trap, int64_t *outer, unsigned n, uint64_t *M, const herd_ary_t *arys, herd_undo_t *undo) {\n"
-      f.each_with_index { |x, k| out << "  const int64_t *restrict #{x} = in[#{k}];\n" }
-      w.each_with_index { |x, k| out << "  int64_t *restrict new_#{x} = out[#{k}];\n" }
+      real = ->(v) { o.made.kinds[v.to_sym] == :f ? "f64" : "int64_t" }
+      f.each_with_index { |x, k| out << "  const #{real.("f_#{x}")} *restrict col_#{x} = (const #{real.("f_#{x}")} *)in[#{k}];\n" }
+      w.each_with_index { |x, k| out << "  #{real.("f_#{x}")} *restrict new_#{x} = (#{real.("f_#{x}")} *)out[#{k}];\n" }
       # 書く外の変数は、機械のレジスタに置いて順に渡す
       c = o.made.carried.map { |x| o.made.outer.index(x) }
-      args = o.made.args.gsub(/\bouter\[(\d+)\]/) { c.include?($1.to_i) ? "c#{$1}" : $& }
-      c.each { |k| out << "  int64_t c#{k} = outer[#{k}];\n" }
+      args = o.made.args.gsub(/\bouter\[(\d+)\]/) { k = $1.to_i; c.include?(k) || real.("o_#{o.made.outer[k]}") == "f64" ? "c#{k}" : $& }
+      o.made.outer.each_with_index { |x, k| real.("o_#{x}") == "f64" ? out << "  f64 c#{k} = herd_real(outer[#{k}]);\n" : (out << "  int64_t c#{k} = outer[#{k}];\n" if c.include?(k)) unless o.made.arrays.key?(x) }
       ordered = !c.empty? || !o.made.arrays.empty?
       out << "  unsigned i;\n  for (i = 0; i < n; i++) {\n#{"    const uint32_t mark = undo->n;\n" unless o.made.arrays.empty?}    const struct S_#{n} r = #{n}(#{args});\n"
       # 順に回す時は、できない 1 個の手前で止まる (その 1 個が途中まで書いた分は戻す)。並べる時は、全部した後で印を見る
       out << "    if (UNLIKELY(r.trap)) { #{'herd_undo(M, undo, mark); ' unless o.made.arrays.empty?}break; }\n" if ordered
-      out << w.map { |x| "    new_#{x}[i] = r.#{x};\n" }.join
+      out << w.map { |x| "    new_#{x}[i] = r.f_#{x};\n" }.join
       out << (ordered ? c.map { |k| "    c#{k} = r.o_#{o.made.outer[k]};\n" }.join : "    trap[i] = (unsigned char)r.trap;\n")
-      out << "  }\n#{c.map { |k| "  outer[#{k}] = c#{k};\n" }.join}"
+      out << "  }\n#{c.map { |k| "  outer[#{k}] = #{real.("o_#{o.made.outer[k]}") == 'f64' ? "herd_bits(c#{k})" : "c#{k}"};\n" }.join}"
       out << "  unsigned char any = 0;\n  for (i = 0; i < n; i++) any |= trap[i];\n  if (any) for (i = 0; !trap[i];) i++;\n" unless ordered
       out << "  return i;\n}\n"
       o.codes.each_with_index do |c, k|
         out << "static const uint8_t herd#{i}_i#{k}[] = #{bytes(c.iseq)};\nstatic const char *const herd#{i}_s#{k}[] = {#{c.syms.map(&:dump).join(', ')}#{'0' if c.syms.empty?}};\n"
+        out << "static const uint64_t herd#{i}_p#{k}[][2] = {#{c.pool.empty? ? '{0}' : c.pool.map { |t, v| "{#{t}, #{v}ull}" }.join(', ')}};\n"
       end
-      out << "static const herd_code_t herd#{i}_codes[] = {#{o.codes.each_with_index.map { |c, k| "{#{c.iseq.bytesize}, #{c.syms.size}, #{c.nregs}, herd#{i}_i#{k}, herd#{i}_s#{k}}" }.join(', ')}};\n"
+      out << "static const herd_code_t herd#{i}_codes[] = {#{o.codes.each_with_index.map { |c, k| "{#{c.iseq.bytesize}, #{c.syms.size}, #{c.nregs}, #{c.pool.size}, herd#{i}_i#{k}, herd#{i}_s#{k}, herd#{i}_p#{k}}" }.join(', ')}};\n"
       out << "static const herd_method_t herd#{i}_methods[] = {#{o.methods.map { |m| "{#{m.name.dump}, #{m.from.join(', ')}, #{m.kind}, #{m.code || 0}, #{m.ivar ? m.ivar.dump : 0}}" }.join(', ')}#{'{0}' if o.methods.empty?}};\n"
       out << "static const herd_field_t herd#{i}_fields[] = {#{o.fields.map { |k, a, b| k == :code ? "{#{a}, #{b}}" : "{0xFFFF, #{a}}" }.join(', ')}};\n"
       out << "static const uint8_t herd#{i}_written[] = {#{w.map { |x| f.index(x) }.join(', ')}#{'0' if w.empty?}};\n"
       out << "static const uint8_t herd#{i}_outer[][2] = {#{o.outer.map { |r, u| "{#{r}, #{u}}" }.join(', ')}#{'{0}' if o.outer.empty?}};\n"
       out << "static const uint8_t herd#{i}_carried[] = {#{c.empty? ? 0 : c.join(', ')}};\n"
+      tag = ->(v) { o.made.kinds[v] == :f ? 5 : 3 }
+      out << "static const uint8_t herd#{i}_fkind[] = {#{f.map { |x| tag.(:"f_#{x}") }.join(', ')}}, herd#{i}_okind[] = {#{o.outer.empty? ? 0 : o.made.outer.map { |x| tag.(:"o_#{x}") }.join(', ')}};\n"
+      out << "static const herd_field_t herd#{i}_consts[] = {#{o.consts.empty? ? '{0}' : o.consts.map { |c, k| "{#{c}, #{k}}" }.join(', ')}};\n"
       out << "static const uint8_t herd#{i}_arrays[][2] = {#{o.made.arrays.map { |a, x| "{#{o.made.outer.index(a)}, #{x ? 1 : 0}}" }.join(', ')}#{'{0}' if o.made.arrays.empty?}};\n"
     end
 
     def row(o, i)
-      "{#{o.codes.size}, #{o.methods.size}, #{o.fields.size}, #{o.made.written.size}, #{o.outer.size}, #{o.made.carried.size}, #{o.made.arrays.size}, herd#{i}_codes, herd#{i}_methods, herd#{i}_fields, herd#{i}_written, herd#{i}_outer, herd#{i}_carried, herd#{i}_arrays, #{o.made.name}_#{i}_run}"
+      "{#{o.more}, #{o.codes.size}, #{o.methods.size}, #{o.fields.size}, #{o.made.written.size}, #{o.outer.size}, #{o.made.carried.size}, #{o.made.arrays.size}, #{o.consts.size}, herd#{i}_codes, herd#{i}_methods, herd#{i}_fields, herd#{i}_written, herd#{i}_outer, herd#{i}_carried, herd#{i}_arrays, herd#{i}_consts, herd#{i}_fkind, herd#{i}_okind, #{o.made.name}_#{i}_run}"
     end
 
     CALM = %w[NOP MOVE LOADL LOADI8 LOADINEG LOADI__1 LOADI_0 LOADI_1 LOADI_2 LOADI_3 LOADI_4 LOADI_5 LOADI_6 LOADI_7 LOADI16 LOADI32 LOADSYM LOADNIL LOADSELF LOADTRUE LOADFALSE
@@ -237,9 +256,10 @@ module VmGen
       #else
       #define HERD_WINDOW 64
       #endif
-      typedef struct { uint32_t gen, irep, cls, herd, syms[16], fields[HERD_FIELDS]; } herd_seen_t; // herd は番号 + 1。0 は「群れではない」
+      typedef struct { uint32_t gen, irep, cls, herd, syms[16], fields[HERD_FIELDS], consts[16][2], known[16], ctag[16]; int64_t value[16]; } herd_seen_t; // consts: {読むコード、名前}。value は、定数の cache で 1 度見た値。known が vm->consts + 1 の間だけ正しい
+      // herd は番号 + 1。0 は「群れではない」
       // ary、ptr、len、cls: 列に載っている群れ (vm->live の時)。載せた欄は nf 個で、sym が欄の名前、cur が今の値の列、alt が次の答えの書き先、dirty は物へまだ書き戻していない欄。違う each でも、同じ配列なら使い回す
-      typedef struct { herd_seen_t seen[HERD_CACHE]; uint32_t ary, ptr, len, cls, nf, sym[HERD_FIELDS]; int dirty[HERD_FIELDS], unique, frozen; int64_t *cur[HERD_FIELDS], *alt[HERD_FIELDS]; int64_t *cols; uint32_t *rows; unsigned char *trap; uint64_t *marks; herd_undo_t undo; uint32_t capa; } herd_work_t;
+      typedef struct { herd_seen_t seen[HERD_CACHE]; uint32_t ary, ptr, len, cls, nf, sym[HERD_FIELDS]; uint8_t kind[HERD_FIELDS]; int dirty[HERD_FIELDS], unique, frozen; int64_t *cur[HERD_FIELDS], *alt[HERD_FIELDS]; int64_t *cols; uint32_t *rows; unsigned char *trap; uint64_t *marks; herd_undo_t undo; uint32_t capa; } herd_work_t;
       static _Thread_local herd_work_t herd_work; // 途中の物だけ。覚えは VM の走り始めに捨てる (別の VM の、同じ番地の別の物に当たらないように)
       static void herd_start(void) { memset(herd_work.seen, 0, sizeof herd_work.seen); }
 
@@ -278,8 +298,9 @@ module VmGen
       #endif
       }
       static int herd_same_code(const uint64_t *M, uint32_t irep, const herd_code_t *c) {
-        if (!herd_same_bytes(M, irep, c) || LD32C(irep + @I_CLEN@) || LD32C(irep + @I_PLEN@) || LD32C(irep + @I_RLEN@) || LD32C(irep + @I_SLEN@) != c->slen) return 0;
+        if (!herd_same_bytes(M, irep, c) || LD32C(irep + @I_CLEN@) || LD32C(irep + @I_PLEN@) != c->plen || LD32C(irep + @I_RLEN@) || LD32C(irep + @I_SLEN@) != c->slen) return 0;
         for (uint32_t i = 0; i < c->slen; i++) if (!herd_name(M, (uint32_t)LD32C(LD32C(irep + @I_SYMS@) + 4 * i), c->syms[i])) return 0;
+        for (uint32_t i = 0; i < c->plen; i++) { const uint32_t p = (uint32_t)LD32C(irep + @I_POOL@) + 16 * i; if (GETT(p) != c->pool[i][0] || GETP(p) != c->pool[i][1]) return 0; }
         return 1;
       }
       static uint32_t herd_sym(const uint64_t *M, uint32_t irep, uint32_t i) { return (uint32_t)LD32C(LD32C(irep + @I_SYMS@) + 4 * i); }
@@ -289,10 +310,10 @@ module VmGen
         s->herd = 0;
         if (herd_method(M, (uint32_t)LD32C(%array_class%), ARRAY_EACH_SYM) != ARRAY_EACH) return;
         for (uint32_t i = 0; i < sizeof PRISTINE / sizeof *PRISTINE; i++) if (herd_method(M, PRISTINE[i][0], PRISTINE[i][1]) != PRISTINE[i][2]) return;
-        for (uint32_t h = 0; h < NHERDS; h++) {
+        for (uint32_t h = 0; h < NHERDS; h += HERDS[h].more + 1) {
           const herd_t *d = &HERDS[h];
           uint32_t at[16], ivar[16], i;
-          if (d->ncodes > 16 || d->nmethods > 16 || d->codes[0].slen > 16 || !herd_same_code(M, irep, &d->codes[0])) continue;
+          if (d->ncodes > 16 || d->nmethods > 16 || d->nconsts > 16 || d->codes[0].slen > 16 || !herd_same_code(M, irep, &d->codes[0])) continue;
           at[0] = irep;
           for (i = 0; i < d->nmethods; i++) { // 呼ぶ側が先に並んでいる
             const herd_method_t *m = &d->methods[i];
@@ -305,12 +326,25 @@ module VmGen
           }
           if (i < d->nmethods) continue;
           for (i = 0; i < d->nfields; i++) s->fields[i] = d->fields[i].code == 0xFFFF ? ivar[d->fields[i].at] : herd_sym(M, at[d->fields[i].code], d->fields[i].at);
+          for (i = 0; i < d->nconsts; i++) { s->known[i] = 0; s->consts[i][0] = at[d->consts[i].code]; s->consts[i][1] = herd_sym(M, at[d->consts[i].code], d->consts[i].at); }
           for (i = 0; i < d->codes[0].slen; i++) s->syms[i] = herd_sym(M, irep, i);
           s->herd = h + 1;
           return;
         }
       }
 
+      // 物 o の欄の値の番地 (無ければ 0)
+      static uint32_t herd_iv(const uint64_t *M, uint32_t o, uint32_t sym) {
+        const uint32_t t = (uint32_t)LD32C(o + @O_IV@);
+        if (!t) return 0;
+        const uint32_t vars = (uint32_t)LD32C(t + @MT_CAPA@), rows = (uint32_t)LD32C(t + @MT_ROWS@);
+        for (uint32_t k = sym & (vars - 1), n = 0; n < vars; n++, k = (k + 1) & (vars - 1)) {
+          const uint32_t e = (uint32_t)LD32C(rows + k * @IV_ENTRY@);
+          if (e == sym) return rows + k * @IV_ENTRY@ + @IV_VAL@;
+          if (e == @MT_EMPTY@u) return 0;
+        }
+        return 0;
+      }
       static int herd_room(uint32_t n) {
         herd_work_t *w = &herd_work;
         if (n <= w->capa) return 1;
@@ -372,37 +406,53 @@ module VmGen
         int same = whole && vm->live && w->ary == ary && w->ptr == ptr && w->len == len && w->cls == cls;
         if (!same) herd_flush(vm, M);
         if (!s->herd) return 0;
-        const herd_t *const d = &HERDS[s->herd - 1];
+        const herd_t *d = &HERDS[s->herd - 1];
         if (!herd_same_bytes(M, irep, &d->codes[0]) || LD32C(irep + @I_SLEN@) != d->codes[0].slen) return 0;
         for (uint32_t i = 0; i < d->codes[0].slen; i++) if (herd_sym(M, irep, i) != s->syms[i]) return 0;
 
         // 外の変数 (ref.rb の uvenv と getupvar)
         int64_t outer[16];
         uint32_t outer_at[16], outer_env[16];
-        int is_array[16];
+        uint32_t otag[16];
         herd_ary_t arys[16];
         if (d->nouter > 16) return 0;
         for (uint32_t i = 0; i < d->nouter; i++) {
+          if (d->outer[i][1] == 255) { // 定数 (ref.rb の getconst)。cache に無ければできない: 1 個ずつの道が 1 度読めば入る
+            const uint32_t *const c = s->consts[d->outer[i][0]], e = %const_cache% + (((c[0] >> 3) + c[1]) & (@CONST_CACHE_SIZE@ - 1)) * @CONST_CACHE_ROW@;
+            const uint32_t k = d->outer[i][0];
+            if (LD32C(e) == c[0] && LD32C(e + 4) == c[1]) { s->ctag[k] = GETT(e + 8); s->value[k] = (int64_t)GETP(e + 8); s->known[k] = vm->consts + 1; }
+            else if (s->known[k] != vm->consts + 1) return 0; // cache は 16 行だけなので、ほかの定数に追い出されていることがある
+            outer[i] = s->value[k]; otag[i] = s->ctag[k];
+            continue;
+          }
           uint32_t pr = blk;
           for (uint32_t up = d->outer[i][1]; up && pr; up--) pr = (uint32_t)LD32C(pr + @P_UPPER@);
           if (!pr || !(LD32C(pr + @P_FLAGS@) & @PROC_ENVSET@)) return 0;
           const uint32_t e = (uint32_t)LD32C(pr + @P_ENV@);
           if (!e || d->outer[i][0] >= ((LD32C(e + @H_FLAGS@) >> @H_FLAGS_SHIFT@) & 255)) return 0;
           const uint32_t at = (uint32_t)LD32C(e + @E_STACK@) + 16 * d->outer[i][0];
-          is_array[i] = GETT(at) == 7;
-          if (GETT(at) != 3 && !is_array[i]) return 0;
+          otag[i] = GETT(at);
           outer[i] = (int64_t)GETP(at); outer_at[i] = at; outer_env[i] = e;
         }
 
         // 外の配列 (ref.rb の getidx と setidx)。書く配列は、凍っていない事と、今回している配列でない事も
         for (uint32_t k = 0; k < d->narrays; k++) {
           const uint32_t o = d->arrays[k][0], a = (uint32_t)outer[o];
-          if (!is_array[o] || (LD32C(a + @H_FLAGS@) & 255) != &ARRAY& || LD32C(a + @H_CLASS@) != LD32C(%array_class%)) return 0;
+          if (otag[o] != 7 || (LD32C(a + @H_FLAGS@) & 255) != &ARRAY& || LD32C(a + @H_CLASS@) != LD32C(%array_class%)) return 0;
           if (d->arrays[k][1] && (a == ary || (LD32C(a + @H_FLAGS@) & @H_FROZEN@))) return 0;
           arys[k] = (herd_ary_t){(uint32_t)LD32C(a + @A_PTR@), (uint32_t)LD32C(a + @A_LEN@)};
-          is_array[o] = 0;
+          otag[o] = 3; // 配列は済み
         }
-        for (uint32_t i = 0; i < d->nouter; i++) if (is_array[i]) return 0;
+        // 値の種類の合う兄弟を、最初の物の欄と、外の変数から選ぶ (兄弟は、種類と計算のほかは同じ)
+        for (uint32_t v = d->more;; v--, d++) {
+          uint32_t k = 0;
+          while (k < d->nouter && d->okind[k] == otag[k]) k++;
+          if (k == d->nouter) {
+            for (k = 0; k < d->nfields; k++) { const uint32_t at = herd_iv(M, (uint32_t)GETP(ptr), s->fields[k]); if (!at || GETT(at) != d->fkind[k]) break; }
+            if (k == d->nfields) break;
+          }
+          if (!v) return 0;
+        }
         if (d->narrays && w->undo.capa < 4 * len + 64) {
           free(w->undo.old);
           w->undo.capa = 4 * len + 64;
@@ -419,6 +469,7 @@ module VmGen
         for (uint32_t f = 0; f < nf; f++) {
           uint32_t g = 0;
           while (g < have && w->sym[g] != s->fields[f]) g++;
+          if (g < have && w->kind[g] != d->fkind[f]) { herd_flush(vm, M); same = 0; goto again; }
           if (g == have) { g = have + nm; miss[nm++] = f; }
           slot[f] = g;
         }
@@ -457,7 +508,7 @@ module VmGen
                 hint[m] = k;
               }
               const uint32_t at = rows + k * @IV_ENTRY@ + @IV_VAL@;
-              if (GETT(at) != 3) break;
+              if (GETT(at) != d->fkind[miss[m]]) break;
               w->cols[(size_t)capa * (have + m) + i] = (int64_t)GETP(at);
               w->rows[(size_t)capa * (have + m) + i] = at;
             }
@@ -480,7 +531,7 @@ module VmGen
         }
 
         // 新しく集めた列は、計算の前に載せてよい (物と同じ値で、dirty でない)。場所は、使い回しで入れ替わった後の空きを使わないよう、欄の番号で決まる 2 枚
-        for (uint32_t m = 0; m < nm; m++) { const uint32_t g = have + m; w->sym[g] = s->fields[miss[m]]; w->dirty[g] = 0; w->cur[g] = w->cols + (size_t)capa * g; w->alt[g] = w->cols + (size_t)capa * (HERD_FIELDS + g); }
+        for (uint32_t m = 0; m < nm; m++) { const uint32_t g = have + m; w->sym[g] = s->fields[miss[m]]; w->kind[g] = d->fkind[miss[m]]; w->dirty[g] = 0; w->cur[g] = w->cols + (size_t)capa * g; w->alt[g] = w->cols + (size_t)capa * (HERD_FIELDS + g); }
         w->nf = have + nm;
         w->ary = ary; w->ptr = ptr; w->len = len; w->cls = cls;
         vm->live = 1;
@@ -493,7 +544,7 @@ module VmGen
         for (uint32_t k = 0; k < d->ncarried; k++) {
           const uint32_t o = d->carried[k];
           val_t none;
-          PUTV(outer_at[o], 3, outer[o]);
+          PUTV(outer_at[o], d->okind[o], outer[o]);
           if ((LD32C(outer_env[o] + @H_FLAGS@) >> @H_COLOR_SHIFT@ & 7) == @GC_BLACK@ && !n___fpga_write_barrier(vm, M, V(0, 0), V(3, outer_env[o]), &none)) LOST();
         }
         for (uint32_t k = 0; k < d->nwritten; k++) { const uint32_t f = slot[d->written[k]]; int64_t *const t = w->cur[f]; w->cur[f] = w->alt[f]; w->alt[f] = t; w->dirty[f] = 1; }
@@ -517,7 +568,9 @@ module VmGen
         return 1;
               }
 
-        // Array#each の yield の所。今の番号から、群れにできるだけ進める。base は each の枠のレジスタ
+        static int herd_const_clear(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out) { vm->consts++; return 0; }
+
+      // Array#each の yield の所。今の番号から、群れにできるだけ進める。base は each の枠のレジスタ
         // 0: 今の物は 1 個ずつ (いつもの yield へ。番号は進んでいることがある)、1: 終わりまで済んだ
         static __attribute__((noinline)) int herd_part(vm_t *vm, uint64_t *M, uint32_t base) {
           const uint32_t at = base + 16 * EACH_INDEX, val = base + 16 * EACH_VALUE;
