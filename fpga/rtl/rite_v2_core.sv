@@ -43,6 +43,7 @@ module rite_v2_core
   output logic [31:0] trace_pc,
   output logic [31:0] trace_ci
 );
+  typedef struct packed {logic [12:0] tg; logic fw; logic own; logic [23:0] pc;} card_t;
   // --- マイクロ命令の記憶 (BSRAM、同期読み、読みの口 2 つ)
   logic [UW-1:0] urom [0:UDEPTH-1];
   initial $readmemh(UCODE, urom);
@@ -67,10 +68,13 @@ module rite_v2_core
   logic        base_new;                                // base_rel がまだ古い
   logic        fw, bopz;
   logic [31:0] ctx;
+  logic [63:0] rf_wd;                                    // レジスタへ書く物: 演算の結果か、枠の控え
+  logic        own, card_hit, card_fresh;                // 枠の控え (下)
+  card_t       card;
   logic [15:0] count;                                   // くり返しの残り (unit count と条件 more)
   logic        look;                                    // task の切り替えの印 (mrb->task.switching、context の STOPPED) が、最後に見た後で変わったかもしれない
   logic [63:0] ra, rb, result;
-  rite_v2_rf rf (.clk, .we(commit && u.dst != 5'd0), .wa(u.dst), .wd(result), .aa(u.a[4:0]), .ab(u.b[4:0]), .qa(ra), .qb(rb));
+  rite_v2_rf rf (.clk, .we(commit && u.dst != 5'd0), .wa(u.dst), .wd(rf_wd), .aa(u.a[4:0]), .ab(u.b[4:0]), .qa(ra), .qb(rb));
 
   // --- 命令の取り出し
   logic        f_valid, f_take, f_jump;
@@ -79,7 +83,7 @@ module rite_v2_core
   logic [23:0] f_a, opa;
   logic [15:0] f_b, f_c, opb, opc, opc1; // opc1 は opc + 1
   logic [31:0] pc0, pcn;          // 走っている命令の pc と、その次
-  rite_v2_fetch fetch (.clk, .rst_n, .take(f_take), .jump(f_jump), .target(agu), .valid(f_valid), .pc(f_pc), .pc_next(f_pc_next),
+  rite_v2_fetch fetch (.clk, .rst_n, .take(f_take), .jump(f_jump), .target(u.unit == U_BACK ? {8'd0, card.pc} : agu), .valid(f_valid), .pc(f_pc), .pc_next(f_pc_next),
                        .op(f_op), .a(f_a), .b(f_b), .c(f_c), .i_req, .i_addr, .i_ready, .i_valid, .i_data);
 
   // --- 値の口 (stack の窓)
@@ -281,6 +285,7 @@ module rite_v2_core
       C_PRIM:     cond = pt_hit;
       C_LOOK:     cond = !fw && look;
       C_MORE:     cond = count != 16'd1;
+      C_NOCARD:   cond = !(own && card_hit);
       C_NOIV:     cond = a_l[7:0] < TT_IV_LO[7:0] || a_l[7:0] > TT_IV_HI[7:0];
       default:    cond = cond_t;
     endcase
@@ -288,6 +293,7 @@ module rite_v2_core
       C_BADINT, C_BADADD:   wait_c = !x_ready || !y_ready;
       C_XBADINT, C_XBADADD, C_XFALSY, C_XTRUTHY, C_XNIL, C_XNNIL, C_XOBJ, C_XNOBJ: wait_c = !x_ready;
       C_INT_ERR:            wait_c = int_busy;
+      C_NOCARD:             wait_c = !card_fresh;
       default:              wait_c = 1'b0;
     endcase
   end
@@ -314,7 +320,7 @@ module rite_v2_core
     if (is_val && (!w_ready || (base_new && u.vsel != VS_ALU))) go = 1'b0;
     if (next_insn && !f_valid) go = 1'b0;
     unique case (u.unit)
-      U_SETPC: if (!i_ready) go = 1'b0;
+      U_SETPC, U_BACK: if (!i_ready) go = 1'b0;
       U_INT:   if (int_busy || !x_ready || !y_ready) go = 1'b0;
       U_SETX:  if (!w_ready) go = 1'b0;
       U_FLUSH: if (!w_idle) go = 1'b0;
@@ -326,7 +332,7 @@ module rite_v2_core
   assign enter       = commit && next_insn && !(u.seq == Q_JMPD && cond_d);
   assign f_take      = (enter && !irq_now) || (commit && u.unit == U_TAKE);
   assign irq_ack     = enter && irq_now;
-  assign f_jump      = commit && u.unit == U_SETPC && !(u.seq == Q_JMPQ && cond_t);
+  assign f_jump      = commit && u.unit inside {U_SETPC, U_BACK} && !(u.seq == Q_JMPQ && cond_t);
   assign trace_valid = enter && !irq_now;
   assign trace_pc    = f_pc;
   assign trace_ci    = ci;
@@ -402,7 +408,7 @@ module rite_v2_core
     if (commit)
       unique case (u.dst)
         R_CI[4:0]:     ci     <= result[31:0];
-        R_BASE[4:0]:   base   <= result[23:0];
+        R_BASE[4:0]:   base   <= rf_wd[23:0];
         R_STBASE[4:0]: stbase <= result[23:0];
         R_HEAP[4:0]:   heap   <= result[31:0];
         R_CTX[4:0]:    ctx    <= result[31:0];
@@ -426,12 +432,62 @@ module rite_v2_core
         if (u.seq == Q_RET && cond) ret1 <= ret2;
         unique case (u.unit)
           U_SETFW: fw <= a_l[31:0] < heap; // irep が heap の下 (像の中) なら firmware
+          U_BACK:  fw <= card.fw;
           U_WSIZE: wsize <= result[23:0];
           U_HALT:  halted <= 1'b1;
           U_ERR:   begin error <= 1'b1; err_code <= {5'd0, op_q[6:0]}; end
           default: ;
         endcase
       end
+    end
+
+  // --- 枠の控え: 枠のレジスタ (base、proc、irep、syms) は、書くたびに 16 段の表の今の枠の行にも書く。呼ぶ時 (unit card、ci を進めるマイクロ命令) に
+  // 戻り先と印を足して行を有効にし、戻る時 (unit back) は 1 cycle で前の行へ飛び、レジスタへは続くマイクロ命令の空いた書きの口で移す (unit fill、dst の物)。
+  // 戻り先と印の行 (card_mem) は、呼ばれた側の ci の [9:6] で引き、鍵はその上 (引き算が要らない)。枠のレジスタの行は、その枠の ci の [9:6]。
+  // 枠は 64 バイトごとに並ぶが、並びの始まりは 64 の倍数とは限らない (下の 6 bit は並びの中で同じ)。
+  // 書きの見張りは今の並びの下の 6 bit で数えるので、並びが替われば (context を替えた、並びを広げて動かした) 全部捨てる。
+  // own は、走っている枠が普通の形 (env も続きも置き場所の指定も無い) だという印: 速い道で積んだ時に立て (unit plain)、その枠へ CI_PC のほかを書くか、ci が替われば落とす
+  card_t       card_mem [0:15], card_rd;
+  logic [12:0] card_tag [0:15];     // 書きを見張る側の鍵の写し
+  logic [15:0] card_v;
+  logic [3:0]  st_row;              // 書いた枠が呼んだ側である行
+  logic [23:0] card_base [0:15], card_proc [0:15], card_irep [0:15], card_syms [0:15], card_reg;
+  assign card_reg = u.dst == R_BASE[4:0] ? card_base[ci[9:6]] : u.dst == R_PROC[4:0] ? card_proc[ci[9:6]] : u.dst == R_IREP[4:0] ? card_irep[ci[9:6]] : card_syms[ci[9:6]];
+  assign rf_wd    = u.unit == U_FILL ? {40'd0, card_reg} : result;
+  logic [22:0] st_at, st_rel;       // 前の cycle の書きと、その番地を枠の並びの始まりから数えた物
+  logic        st_mem, st_q, st_word, st_kill, st_own, card_we, card_moved;
+  assign card_rd    = card_mem[ci[9:6]];
+  assign st_row     = st_rel[9:6] + 4'd1;
+  assign card_we    = commit && u.unit == U_CARD;
+  assign card_moved = commit && (u.dst == R_CTX[4:0] || (u.dst == R_CI[4:0] && result[5:0] != ci[5:0]));
+  assign st_mem     = d_req && d_ready && d_we && d_addr[26:23] == '0;
+  assign st_rel     = st_at - {17'd0, ci[5:0]};
+  assign st_kill    = st_q && card_v[st_row] && card_tag[st_rel[9:6]] == st_rel[22:10];
+  assign st_own     = st_q && st_rel[22:6] == ci[22:6] && !(st_rel[5:0] == CI_PC_AT && st_word);
+  always_ff @(posedge clk) begin
+    if (commit && u.dst == R_BASE[4:0]) card_base[ci[9:6]] <= rf_wd[23:0];
+    if (commit && u.dst == R_PROC[4:0]) card_proc[ci[9:6]] <= rf_wd[23:0];
+    if (commit && u.dst == R_IREP[4:0]) card_irep[ci[9:6]] <= rf_wd[23:0];
+    if (commit && u.dst == R_SYMS[4:0]) card_syms[ci[9:6]] <= rf_wd[23:0];
+    if (card_we) begin
+      card_mem[result[9:6]] <= '{tg: result[22:10], fw: fw, own: own, pc: pcn[23:0]};
+      card_tag[ci[9:6]] <= ci[22:10];
+    end
+    card <= card_rd;
+    st_at <= d_addr[22:0]; st_word <= d_size == 2'd2;
+  end
+  always_ff @(posedge clk or negedge rst_n)
+    if (!rst_n) begin card_v <= '0; card_hit <= 1'b0; card_fresh <= 1'b0; own <= 1'b0; st_q <= 1'b0; end
+    else begin
+      st_q <= st_mem && u.unit != U_PLAIN; // 積み終わりの書きは、普通の形を作る物
+      if (st_kill) card_v[st_row] <= 1'b0;
+      if (card_we) card_v[result[9:6]] <= 1'b1;
+      if (card_moved) card_v <= '0;
+      card_hit   <= card_v[ci[9:6]] && card_rd.tg == ci[22:10];
+      card_fresh <= !(card_we || st_mem || st_q || (commit && (u.dst == R_CI[4:0] || u.dst == R_CTX[4:0])));
+      if (commit && u.unit == U_PLAIN) own <= 1'b1;
+      else if (commit && u.unit == U_BACK) own <= card.own;
+      else if (st_own || (commit && u.dst == R_CI[4:0])) own <= 1'b0;
     end
 
   // --- メソッドの cache の読み書き

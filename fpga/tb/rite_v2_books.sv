@@ -42,8 +42,8 @@ module rite_v2_books (
     end
   endtask
   always @(negedge clk) if (on) begin
-    if (st && st_addr[5:0] == 6'd0 && st_size == 2'd3) mid_at[int'(st_addr)] = int'(st_data[31:0]);
-    if (st && st_addr[5:0] == 6'd4 && st_size == 2'd2) mid_at[int'(st_addr - 32'd4)] = int'(st_data[31:0]);
+    if (st && st_addr[2:0] == 3'd0 && st_size == 2'd3) mid_at[int'(st_addr)] = int'(st_data[31:0]);
+    if (st && st_addr[2:0] == 3'd4 && st_size == 2'd2) mid_at[int'(st_addr - 32'd4)] = int'(st_data[31:0]);
     if (open && !asleep) begin
       why = commit ? 0 : d_wait ? 1 : i_wait ? 2 : 3;
       spent++; by_line[upc]++; by_wait[why]++; waited[why]++;

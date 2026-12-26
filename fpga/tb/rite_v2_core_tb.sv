@@ -109,6 +109,12 @@ module rite_v2_core_tb;
     if (rst_n && d_req && d_ready && !dut.w_port && rel < {8'd0, dut.wsize} && dut.window.mem[rel[12:4]].v && dut.window.mem[rel[12:4]].tg == rel[21:13])
       $fatal(1, "%h is in the stack window (u %0d)", d_addr, dut.upc);
 
+  // 枠の控え: 行を有効にする時、控えとレジスタが同じ (枠のレジスタを、ci を替える前に書いた手順があれば、ここで止まる)
+  always_ff @(posedge clk)
+    if (rst_n && dut.card_we && (dut.card_base[dut.ci[9:6]] != dut.rf.mem[rite_v2_ucode_pkg::R_BASE[4:0]][23:0] || dut.card_proc[dut.ci[9:6]] != dut.rf.mem[rite_v2_ucode_pkg::R_PROC[4:0]][23:0]
+        || dut.card_irep[dut.ci[9:6]] != dut.rf.mem[rite_v2_ucode_pkg::R_IREP[4:0]][23:0] || dut.card_syms[dut.ci[9:6]] != dut.rf.mem[rite_v2_ucode_pkg::R_SYMS[4:0]][23:0]))
+      $fatal(1, "the frame card of ci %h is not the registers (u %0d)", dut.ci, dut.upc);
+
   string  mem_file, trace_file, out_file, dev_file, cost_file; // +COST: 命令ごとの cycle を 1 行ずつ、+COST.u にマイクロ命令の行ごとの cycle
   int     cost_fd = 0;
   longint u_cycles [0:4095];
