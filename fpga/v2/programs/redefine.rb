@@ -32,3 +32,28 @@ class Integer
   alias_method :*, :old_mul
 end
 p all(7, 2), turn(10)
+# 再定義がある間の、桁あふれと、整数でない物
+class Integer
+  def /(o) = "div"
+end
+BIG = 4611686018427387904
+def over(a, b)
+  r = []
+  r << (a + b rescue "over")
+  r << (a - b rescue "over")
+  r << (b - a rescue "over")
+  r << (a + 1 rescue "over")
+  r << (b - 1 rescue "over")
+  r
+end
+p over(BIG, BIG), over(BIG, -BIG), over(BIG + (BIG - 1), -BIG - BIG), over(-1, 1)
+p over(1.5, 2), over("a", "b"), over(nil, 1)
+def step(x, up)
+  up ? x += 1 : x -= 1
+  x
+rescue => e
+  e.class
+end
+MAX = BIG + (BIG - 1)
+p step(MAX, true), step(-MAX - 1, false), step(5, true), step("s", false), step(1.5, true)
+p 7 / 2, 6 * 7, (BIG * 4 rescue "over"), 1.5 < 2, 3 > 2.5

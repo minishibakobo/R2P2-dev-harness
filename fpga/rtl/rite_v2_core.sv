@@ -65,10 +65,7 @@ module rite_v2_core
   logic [31:0] ci, heap; // base_rel は base - stbase
   logic [15:0] sym;
   logic        base_new;                                // base_rel がまだ古い
-  logic        fw, bopz;           // bopz: 今の命令の整数の演算が再定義されていない。op_q の次の cycle に揃う (手順の 2 つ目から使える)
-  logic [8:0]  bops;               // mrb_state.bop_redefined の、整数の演算と比較の bit
-  logic [15:0] bop_all;
-  assign bop_all = {7'd0, bops};
+  logic        fw, bopz;
   logic [31:0] ctx;
   logic [15:0] count;                                   // くり返しの残り (unit count と条件 more)
   logic        look;                                    // task の切り替えの印 (mrb->task.switching、context の STOPPED) が、最後に見た後で変わったかもしれない
@@ -407,15 +404,14 @@ module rite_v2_core
   end
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin
-      fw <= 1'b1; bopz <= 1'b1; bops <= '0; halted <= 1'b0; error <= 1'b0; err_code <= '0; ret1 <= '0; ret2 <= '0; base_new <= 1'b0; wsize <= '0; look <= 1'b1; count <= '0;
+      fw <= 1'b1; bopz <= 1'b1; halted <= 1'b0; error <= 1'b0; err_code <= '0; ret1 <= '0; ret2 <= '0; base_new <= 1'b0; wsize <= '0; look <= 1'b1; count <= '0;
       opa <= '0; opb <= '0; opc <= '0; opc1 <= '0; op_q <= '0; pc0 <= '0; pcn <= '0;
     end else begin
       base_new <= commit && (u.dst == R_BASE[4:0] || u.dst == R_STBASE[4:0]);
       if (commit && u.unit == U_COUNT) count <= result[15:0]; else if (commit && u.cond == C_MORE) count <= count - 16'd1;
       if (commit && u.unit == U_CALM) look <= 1'b0;
       if ((commit && u.dst == R_CTX[4:0]) || (d_req && d_ready && d_we && (d_addr == SWITCHING || d_addr == ctx + CTX_STATUS))) look <= 1'b1;
-      if (d_req && d_ready && d_we && d_addr == BOP_ADDR) bops <= d_wdata[8:0];
-      bopz <= !bop_all[op_bop(op_q[6:0])];
+      if (d_req && d_ready && d_we && d_addr == BOP_ADDR) bopz <= d_wdata[31:0] == '0;
       if (f_take || irq_ack) begin opa <= f_a; opb <= f_b; opc <= f_c; opc1 <= f_c + 16'd1; op_q <= f_op; pc0 <= f_pc; pcn <= f_pc_next; end
       if (commit) begin
         if (u.seq == Q_CALL && cond) begin ret1 <= upc + 12'd1; ret2 <= ret1; end

@@ -46,7 +46,7 @@ u op: :bfx, dst: :t0, a: :t0, imm: (L::CONST_CACHE_SIZE - 1).bit_length << 6
 u op: :shl, dst: :t0, a: :t0, imm: 5                     # CONST_CACHE_ROW
 u dst: :t0, a: :t0, **img(:const_cache)
 u mem: :ld64, a: :t0
-u op: :sub, a: :memh, b: :irep, jmp: %i[nz op_missing]
+u op: :sub, a: :irep, b: :memh, jmp: %i[nz op_missing]
 u op: :sub, a: :meml, b: :t1, jmp: %i[nz op_missing]
 u a: :t0, imm: 8, val: %i[rdy alu]
 u val: %i[wry a], done: true

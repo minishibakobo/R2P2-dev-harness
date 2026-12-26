@@ -172,9 +172,6 @@ module FpgaV2
     # primitive の番号 → 入口
     def prims(names) = names.map { |n| @labels[n.to_sym] || @labels.fetch(:prim_missing) }
 
-    # 整数の近道を持つ命令 → mrb_state.bop_redefined の bit (MRB_BOP_*)。ほかの命令は 15 (いつも 0 の bit)
-    BOP_BITS = { ADD: 0, ADDI: 0, ADDILV: 0, SUB: 1, SUBI: 1, SUBILV: 1, MUL: 2, DIV: 3, EQ: 4, LT: 5, LE: 6, GT: 7, GE: 8 }.freeze
-
     # 回路が読む package (欄の名前と番号、定数、入口の表)
     def package(prim_names)
       rows = prim_names.map { |n| Image.sym_hash(n) >> 4 & 1023 } # 回路の pt_mem の行
@@ -196,7 +193,6 @@ module FpgaV2
       o << table_function("op_entry", 7, 12, dispatch.map { |e| "12'd#{e}" })
       o << table_function("prim_entry", 6, 12, prims(prim_names).map { |e| "12'd#{e}" })
       o << "  localparam logic [11:0] IRQ_ENTRY = 12'd#{@labels.fetch(:irq)};\n"
-      o << table_function("op_bop", 7, 4, Ops::NAMES.map { |n| "4'd#{BOP_BITS.fetch(n.to_sym, 15)}" })
       fmt = Ops::FORMATS
       kinds = %w[Z B BB BBB BS BSS S W]
       o << table_function("op_format", 7, 3, Ops::NAMES.map { |n| "3'd#{kinds.index(fmt.fetch(n))}" })
