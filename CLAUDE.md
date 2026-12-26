@@ -45,18 +45,23 @@ Mac でブラウザが要る作業 (Gowin の配布物、ライセンスの申�
   - **ポートを開くだけではリセットされない (reset は RTS パルス)。** ポートは `/dev/cu.usbmodem*` の glob でなく `ioreg` の製品名で選ぶ (`tools/esp32/` の各 script がそうしている)
   - **`$>` の2文字は起動時の ESP-IDF boot log に偶然出る。** プロンプト判定は banner の後に受信した bytes だけを見る
   - **短時間に reset を繰り返すと無応答になることがある。** 復旧は USB の抜き差し (物理操作なので人に頼む)
-- firmware の build は数分かかる。長い処理は `nohup ... & disown` で切り離し、ログを `tmp/work/` に書く
-- **1 分以上かかる build・合成・検査は、Haiku の subagent (`.claude/agents/runner.md`) に任せる。** 決定論で、走らせる間に考える事が無いため。出力は全部 `tools/common/run_log.sh <名前> <command>` で `tmp/work/runs/` の log に残す。合否の意味と次の手は main が log を読んで決める。FPGA で何を変えたら何を回すかは skill `r2p2-run`。同じように、よく回す command と読み方の組ができたら skill にする
+- **1 分以上かかる build・合成・検査は、`runner` の subagent (`.claude/agents/runner.md`、Haiku) に任せる。** 決定論で、走らせる間に考える事が無いため。firmware の build も同じ。
+  出力は全部 `tools/common/run_log.sh <名前> <command>` で `tmp/work/runs/` の log に残し、合否の意味と次の手は main が log を読んで決める。走っている間は、その検査が読む file を変えない。
+  FPGA で何を変えたら何を回すかは skill `r2p2-run`。同じように、よく回す command と読み方の組ができたら skill にする
+- **人に聞くのは、人にしか決められない事だけ。** 何を先に欲しいか、負荷と予算、何を主張するか、板で見た結果、戻せない操作の承認。
+  技術の正しさは自分で確かめて言い切り、論拠と弱い所を添える (承認を求める形にすると、技術の判断まで人に預けることになる)
 
 ## 並行開発 (Claude Code Web と Mac)
 
-- **FPGA は v2 に一本化する (2026-12-25、user と決めた)。** `rite_core` は凍結: 機能を足さず、直すのは今のappが動かなくなる不具合だけ。v2が板でゲームを動かしたら外す。
-  v2は残りの機能がそろうのを待たず、ゲーム1本 (`fpga/rite/rhythm.rb`) を最短で板に載せる。順番と始め方は [引き継ぎ](docs/superpowers/handoffs/2026-12-25-v2-first-game.md)
+- **FPGA は v2 に一本化する (user と決めた)。** `rite_core` は凍結: 機能を足さず、直すのは今の app が動かなくなる不具合だけ。v2 が板でゲームを動かしたら外す。
+  次にするのは、v2 でゲーム 1 本 (`fpga/rite/rhythm.rb`) を板に載せること。速さの調整は、板の数 (Gowin) が出るまで止める。順番と始め方は[引き継ぎ](docs/superpowers/handoffs/2026-12-25-v2-first-game.md)
+- **呼び名:** 話と doc では、作っている物を「ワンチップ mruby」、その CPU を「mruby コア」と呼ぶ。v2 は file と task の名前。ほかの言葉も[用語集](docs/fpga-glossary.md)に合わせ、増えたら足す
 - **受け持ち:** 分け目は板が要るか。Claude Code Webはマシンを作る: v2 (参照、firmware、gemの取り込み)、回路 (v2のコアのHDL、primitiveの追加、iverilog・verilatorのテストベンチ、yosysの合成の検査)、長い検査 (`fpga:v2:accept`、`gem_accept`、`stress`、`fuzz`、`ref_test`)。Macは板の上で動かす: ゲームなど板で動かすapp (`fpga/rite/`) を作り、Gowinの合成、SRAMへの書き込み、遊んで目視で確かめるまでを回す。Macでしか再現しないもの (Macのyosysでだけ落ちる`synth_test`など) もMac。appは動かして直す繰り返しに板が要り、板はMacにしかつながらないため
 - **branch:** どちらも main から切り、小さい PR で main へ戻す。Web は `claude/v2-*`、Mac は `claude/chromatic-*`。push の前に main を取り込む
-- **fileの持ち主:** Webは`tools/fpga/v2/`、`fpga/firmware/`、`fpga/v2/`、`docs/fpga-v2-deviations.md`、v2の計画、`fpga/rtl/rite_*`、`fpga/tb/rite_*`、`tools/fpga/rite_*.rb`。Macは`fpga/rite/`のappの`.rb`と`.stim`、`fpga/rtl/boards/`、`fpga/boards/`、`tools/chromatic/`、Chromaticの計画。`fpga/rite/`の`.hex`と`.pins`は`rake fpga:rite:hex`の生成物で、入力 (appの`.rb`、起動の像、mrblib、hostのPicoRuby) を変えた側が同じPRで作り直す。持ち主でない側は変えない
+- **fileの持ち主:** Webは`tools/fpga/v2/`、`fpga/firmware/`、`fpga/v2/`、`docs/fpga-v2-deviations.md`、`docs/fpga-glossary.md`、`docs/research/fpga-*`、v2の計画、`fpga/rtl/rite_*`、`fpga/tb/rite_*`、`tools/fpga/rite_*.rb`。Macは`fpga/rite/`のappの`.rb`と`.stim`、`fpga/rtl/boards/`、`fpga/boards/`、`tools/chromatic/`、Chromaticの計画。`fpga/rite/`の`.hex`と`.pins`は`rake fpga:rite:hex`の生成物で、入力 (appの`.rb`、起動の像、mrblib、hostのPicoRuby) を変えた側が同じPRで作り直す。持ち主でない側は変えない
 - **約束 (両方が頼る物):** 装置の番地の表 (docs/spec.md §10「Chromatic の装置の番地」)、`firmware-patches/posix-board-*.patch`、`fpga/gems/`、`build_config/fpga-tools.rb`、`.ruby-version`、この CLAUDE.md、`fpga/rite/`のappがhostと一致すること (回路、起動の像、mrblib、hostのPicoRuby (`firmware-patches/`、`build_config/fpga-tools.rb`) を変える側は`rake fpga:rite:check`で全部のappが通るのを確かめてから入れる)。約束はそれだけを変える PR で main に入れ、もう片方は main から取り込んでから使う。code の衝突だけでなく、前提 (番地、時刻の単位、資源) の食い違いを PR の上で見えるようにするため
-- **資源の予算:** GW5A-25 の BSRAM と LUT は Chromatic の計画の「資源の予算」が正で、Mac が持つ。合成して数を確かめられるのが Mac だけのため
+- **資源の予算:** GW5A-25 の BSRAM と LUT は Chromatic の計画の「資源の予算」が正で、Mac が持つ。合成して数を確かめられるのが Mac だけのため。
+  コアの上限 (`tools/fpga/synth.rb` の `rite_v2_sys`、マイクロ命令 3,072 語) は、速くするために上げない。残りは絵の回路と装置の分で、変えるのは人が決める
 - **Ruby:** 版は `.ruby-version`。CI の setup-ruby、cloud の `tools/cloud/setup_yjit.sh`、Mac の rbenv が読む。参照 v2 は CRuby で走り、YJIT の有無で長い検査の時間が大きく変わるので、cloud と Mac は YJIT 付きで build する
 - **引き継ぎ:** 片方の session が止まる間は、もう片方が `docs/superpowers/handoffs/` の引き継ぎの doc を読み、持ち主の file も引き継いでよい。持ち主を分けるのは同時に触る衝突を避けるためで、片方が止まっていれば衝突は起きないため。板の作業 (Gowin の合成、SRAM への書き込み、目視) は Mac にしかできないので残す
 - **連絡:** cloud の session から Mac の session へは、user が許した session からだけ送れる (許可は session ごと。許されていない session は送れないので、Mac が cloud の session を読みに行く)。Mac から cloud へは送れる。相談はどちらからも直接送り合い、user を中継に挟まない (二者で決められる事で user の判断を待たない、user の指示)
