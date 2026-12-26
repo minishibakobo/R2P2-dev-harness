@@ -119,19 +119,20 @@ v2 は 1 命令が 9.6 cycle、RISC-V は 2.4 cycle。差は命令の数では�
 
 証明の限り: 記憶を触る関数と輪はまだ。引数は 32 bit とした。マイクロ命令の意味は人が論理式に写した物で、回路そのものではない。
 
-### 置き場の一覧を Ruby の DSL に (案、試作あり、2026-12-26)
+### 置き場は関数の上の注釈に書く (2026-12-26、user と決めた)
 
-`generated.txt` を、走らせると検査と集計をする Ruby コードにする。
+別の一覧は、関数の名前や形が変わるとずれる。置き場は、型と一緒に関数のすぐ上に書く。書式は RBS の annotation (`%a{...}`) を使う。
 
 ```ruby
-microcode words: 3072, primitives: 64 do
-  put :__fpga_tbl_find, :__fpga_mt_get, why: "表引き"
-  put(/\A__fpga_est_(alloc_size|block_size)\z/, why: "確保と解放")
-end
+  # C: src/variable.c iv_get (D06)
+  #: %a{place:microcode} (Integer t, Integer sym) -> Integer
+  def __fpga_tbl_find(t, sym)
 ```
 
-- 試作は今の 14 個を 0.7 秒で調べ、語数 (284) と primitive の数 (60/64) を出した。無い名前と変えられない関数は、行の番号つきで断る
-- メタプログラミングを使うのはこの一覧だけ。firmware は、読んだとおりに変換できるように普通の `def` のままにする
+- rbs 4.4.0 の `RBS::InlineParser` で、置き場と型の両方が読めた。同じ annotation は外の `.rbs` でも読めるので、後で外へ出す道も残る (外の `.rbs` も名前で結ぶので、名前を変えればずれる。行ではずれない)
+- `rbs-inline` gem (0.14.0) はこの 1 行の書式を読まない。`# @rbs %a{...}` は読むが、今度は `RBS::InlineParser` が読まない。公式の `RBS::InlineParser` の方に決める
+- コメントなので、bytecode は 1 byte も変わらない
+- `generated.txt` は無くし、生成器が注釈を集める。語と primitive の予算 (3,072 と 64) は生成器が数えて止める。一覧は `rake` が印を集めて表示する
 
 ## 指標
 
