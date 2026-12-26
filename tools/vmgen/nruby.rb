@@ -18,6 +18,8 @@ module VmGen
     # C にするメソッド。よく呼ばれる物から足す (答えは変わらないので、足し引きは速さだけの事)
     METHODS = %w[Array#[] Array#[]= Array#size Array#empty? Integer#>> Integer#<< Integer#& Integer#| Integer#^ Integer#== Integer#<=> Integer#~ Integer#%
                  String#size String#empty? Hash#size Hash#empty? NilClass#nil? Object#nil?].freeze
+    # 呼び出しの命令の中に開く物 (c.rb の site)。記憶に書かない関数だけ。引数の数 → メソッド
+    INLINE = { 0 => "Array#size", 1 => "Array#[]" }.freeze
     # firmware の中の関数 (確保、GC)
     HELPERS = %w[__fpga_incremental_sweep_phase __fpga_obj_free __fpga_gc_mark __fpga_gc_mark_children __fpga_gc_mark_mt __fpga_gc_mark_tbl __fpga_add_gray_list
                  __fpga_incremental_marking_phase __fpga_gc_mark_value __fpga_gc_mark_values __fpga_mark_context_stack __fpga_mark_context
@@ -44,6 +46,7 @@ module VmGen
       "__fpga_malloc_simple" => "A(1) <= 8192 && quiet(M, 0, 8192)",
       "__fpga_slot" => "quiet(M, 1, 0)",
       "__fpga_env_new" => "quiet(M, 1, 8192)",
+      "__fpga_env_unshare" => "quiet(M, 0, 8192)",
       "__fpga_op_ARYCAT" => "(RT(0) == 0 || (RT(0) == 7 && (LD32C(RV(0) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(RV(0) + #{L::A_LEN}) <= 200)) && " \
                             "RT(1) == 7 && (LD32C(RV(1) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(RV(1) + #{L::A_LEN}) <= 200 && quiet(M, 1, 16384)",
       # Proc と env。特別な変数 ($~ など) を使う program では、枠ごとの表を先に作る事があるので降りる
@@ -87,6 +90,15 @@ module VmGen
       end
     end
     attr_reader :skipped
+    # [番号, C の関数の名前, 渡さない引数の数]
+    def inline(argc)
+      m = INLINE.fetch(argc)
+      d = @done.fetch(m)
+      raise "#{m} stores" if d[:stores]
+      [@names.index(m) + 1, d[:c], d[:req] + d[:opt] - argc]
+    end
+    # C の側からじかに呼ぶ時の、関数の名前と、入口の条件
+    def direct(m) = [@alone.fetch("Object##{m}"), SURE.fetch(m)]
 
     # バイトコードの番地 → C の関数の番号。像の中の番地は、同じ firmware なら変わらない。user が再定義したメソッドは別の番地なので、当たらない
     def ireps(ref)
@@ -274,7 +286,7 @@ module VmGen
       put("*out = #{last}; return 1;")
       raise Unfit, "calls itself and may give up" if @again&.key?(m) && @gives
       locals = (@vars.keys - params).map { |v| " val_t l_#{v} = V(0, 0);" }.join
-      head = "static int #{cname(m)}(vm_t *vm, uint64_t *M, val_t self#{params.map { |p| ", val_t l_#{p}" }.join}#{', uint32_t rest_, uint32_t n_' if @rest}, val_t *out)"
+      head = "static #{'inline __attribute__((always_inline)) ' if INLINE.value?(m)}int #{cname(m)}(vm_t *vm, uint64_t *M, val_t self#{params.map { |p| ", val_t l_#{p}" }.join}#{', uint32_t rest_, uint32_t n_' if @rest}, val_t *out)"
       frame = FpgaV2::Image::PRIMS.include?(base) ? "" : " FRAME();" # マイクロ命令の手順になった関数は、参照でも枠を積まない
       @body.map! { |l| l.sub(/INT\(V\(3, ARITH\(add, (\w+), INT64_C\(1\), LOST\(\)\)\), LOST\(\)\)/) { "INT(V(3, ARITH(add, #{$1} + DEPTH(M, l_c), INT64_C(1), LOST())), LOST())" } } if m == "__fpga_gc_mark_children" # children += (ci - cibase) / 64 + 1 の所だけ
       @code[m] = ["#{head};\n", "#{head} {#{frame}#{locals}\n  #{@body.join("\n  ")}\n}\n"]

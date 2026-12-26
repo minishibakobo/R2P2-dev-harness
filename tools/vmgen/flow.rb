@@ -26,6 +26,9 @@ module VmGen
     # C にした firmware のメソッド (nruby.rb) を試す所: メソッドが見つかって、枠を積む前。cache に当たった速い道と、外れて引き直した道と、罠
     NATIVE_USES = { call_fast: %i[mc_row opa opc r_base fw r_ctx r_ai], call_proc: %i[r_w r_n r_fcall r_dst r_resumed r_ret_pc r_link fw r_ctx r_ai],
                     trap_go: %i[r_w r_n r_t0 r_t4 r_fcall r_ret_pc r_base r_ci fw r_ctx r_ai] }.freeze
+    # 戻る枠の env を閉じてから戻る所 (c.rb の close_env)
+    CLOSE_USES = %i[xt xp r_ci r_irep r_proc r_ctx r_base].freeze
+    def close_at = @close_at ||= m.labels.fetch(:return_trap)
     def native_at = @native_at ||= NATIVE_USES.keys.to_h { |l| [m.labels.fetch(l), l] }
     def initialize(ucode = FpgaV2::CoreSim.ucode, prims = FpgaV2::Image::PRIMS)
       @m = ucode
@@ -45,6 +48,7 @@ module VmGen
       f = @rows[i]
       fall = [i + 1, r1, r2]
       return [:next, [[m.labels.fetch(:jumped), r1, r2], *step(i, r1, r2)[1]]] if native_at.key?(i)
+      return [nil, [[m.labels.fetch(:ret_pop), r1, r2], *step(i, r1, r2)[1]]] if i == close_at
 
       step(i, r1, r2)
     end
@@ -74,6 +78,7 @@ module VmGen
         kill = []
         use += COND.fetch(f[:cond], []) if f[:seq] != :next || f[:val] == :wrb || f[:cond] == :more
         use += NATIVE_USES.fetch(native_at[i]) if native_at.key?(i)
+        use += CLOSE_USES if i == close_at
         use << :r_ci if %i[ldc ldc8 ldc32 stc stc32].include?(f[:mem])
         kill << :m if f[:mem].to_s.start_with?("ld") && !(f[:seq] == :jmp && tag_cond?(f))
         if f[:val] != :none
