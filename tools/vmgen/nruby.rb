@@ -18,6 +18,8 @@ module VmGen
     # C にするメソッド。よく呼ばれる物から足す (答えは変わらないので、足し引きは速さだけの事)
     METHODS = %w[Array#[] Array#[]= Array#size Array#empty? Integer#>> Integer#<< Integer#& Integer#| Integer#^ Integer#== Integer#<=> Integer#~ Integer#%
                  String#size String#empty? Hash#size Hash#empty? NilClass#nil? Object#nil?].freeze
+    # 呼び出しの命令の中に開く物 (c.rb の site)。記憶に書かない関数だけ。引数の数 → メソッド
+    INLINE = { 0 => "Array#size", 1 => "Array#[]" }.freeze
     # firmware の中の関数 (確保、GC)
     HELPERS = %w[__fpga_incremental_sweep_phase __fpga_obj_free __fpga_gc_mark __fpga_gc_mark_children __fpga_gc_mark_mt __fpga_gc_mark_tbl __fpga_add_gray_list
                  __fpga_incremental_marking_phase __fpga_gc_mark_value __fpga_gc_mark_values __fpga_mark_context_stack __fpga_mark_context
@@ -26,7 +28,9 @@ module VmGen
                  __fpga_incremental_gc_phase __fpga_run_incremental __fpga_gc_drive __fpga_root_scan_phase __fpga_final_marking_phase __fpga_task_mark_all
                  __fpga_mark_gc_roots __fpga_prepare_incremental_sweep __fpga_gc_credit __fpga_incremental_gc_run __fpga_write_barrier __fpga_field_write_barrier].freeze
     # 罠で呼ばれる関数 (命令の遅い道)。__fpga_reg / __fpga_setreg は罠を起こした枠のレジスタ
-    TRAPS = %w[__fpga_op_ARYCAT].freeze
+    TRAPS = %w[__fpga_op_ARYCAT __fpga_op_BLOCK].freeze
+    # 罠を起こした枠を見る primitive。C にできるのは、罠から来た関数の中だけ
+    TRAPPED = %i[__fpga_ci __fpga_irep __fpga_reg __fpga_setreg].freeze
     # 途中で GC も例外も起きないと、入口の条件で確かめてから始める物。A(k) は k 番目の引数の値、T(k) は tag (0 は受け手)。
     # quiet(M, 枠の数, バイト): それだけ確保しても、GC が始まらず、足りなくもならない
     ARRAY_OK = ->(k, more) { "T(#{k}) == 7 && (LD32C(A(#{k}) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(A(#{k}) + #{L::A_LEN}) + #{more} <= 400" }
@@ -42,8 +46,11 @@ module VmGen
       "__fpga_malloc_simple" => "A(1) <= 8192 && quiet(M, 0, 8192)",
       "__fpga_slot" => "quiet(M, 1, 0)",
       "__fpga_env_new" => "quiet(M, 1, 8192)",
+      "__fpga_env_unshare" => "quiet(M, 0, 8192)",
       "__fpga_op_ARYCAT" => "(RT(0) == 0 || (RT(0) == 7 && (LD32C(RV(0) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(RV(0) + #{L::A_LEN}) <= 200)) && " \
-                            "RT(1) == 7 && (LD32C(RV(1) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(RV(1) + #{L::A_LEN}) <= 200 && quiet(M, 1, 16384)"
+                            "RT(1) == 7 && (LD32C(RV(1) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(RV(1) + #{L::A_LEN}) <= 200 && quiet(M, 1, 16384)",
+      # Proc と env。特別な変数 ($~ など) を使う program では、枠ごとの表を先に作る事があるので降りる
+      "__fpga_op_BLOCK" => "!LD32C(#{L::IMG.fetch(:svar_used) * 4}) && quiet(M, 2, 0)"
     }.freeze
     # SURE の中では起きない事。C にせず、来たら降りる (書いた後なら止まる)
     NEVER = %w[__fpga_full_gc __fpga_incremental_gc __fpga_incremental_gc_finish __fpga_raise_nomemory __fpga_raise __fpga_raisef __fpga_exc_raise __fpga_obj_alloc_core].freeze
@@ -76,7 +83,7 @@ module VmGen
       @names = wanted.select do |m|
         name = m.sub(/\AObject#(?=__fpga_)/, "")
         next if !@defs.key?(name) || ENV["VMGEN_NO"].to_s.split(",").include?(name) # VMGEN_NO: 食い違いを追う時に外す
-        @alone[m] = fn(name, {}, sure: SURE.key?(name))[:c]
+        @alone[m] = fn(name, {}, sure: SURE.key?(name), trap: TRAPS.include?(name))[:c]
       rescue Unfit => e
         @skipped[m] = e.message
         false
@@ -84,6 +91,15 @@ module VmGen
     end
     attr_reader :skipped
     attr_accessor :herd # 群れ (flock_vm.rb)。表の最後に足す
+    # [番号, C の関数の名前, 渡さない引数の数]
+    def inline(argc)
+      m = INLINE.fetch(argc)
+      d = @done.fetch(m)
+      raise "#{m} stores" if d[:stores]
+      [@names.index(m) + 1, d[:c], d[:req] + d[:opt] - argc]
+    end
+    # C の側からじかに呼ぶ時の、関数の名前と、入口の条件
+    def direct(m) = [@alone.fetch("Object##{m}"), SURE.fetch(m)]
 
     # バイトコードの番地 → C の関数の番号。像の中の番地は、同じ firmware なら変わらない。user が再定義したメソッドは別の番地なので、当たらない
     def ireps(ref)
@@ -240,10 +256,11 @@ module VmGen
     # 関数 1 つ。中で呼ぶ物を先に出す。答えは {stores: 記憶に書くか, gives: 降り得るか, req:, opt:}
     # known: 呼ぶ所で値の決まっている引数 (true、false、nil)。通らない道は出さない
     # sure: 途中で GC も例外も起きないと確かめてから呼ぶ版 (SURE)
-    def fn(m, known = {}, sure: false)
+    # trap: 罠から来た関数の中 (TRAPPED が使える)
+    def fn(m, known = {}, sure: false, trap: false)
       node = @defs.fetch(m)
       base = m
-      m = [m, *known.map { |k, v| "#{k}_#{v.inspect}" }, *("sure" if sure)].join("__")
+      m = [m, *known.map { |k, v| "#{k}_#{v.inspect}" }, *("sure" if sure), *("trap" if trap)].join("__")
       return @done.fetch(m) if @done.key?(m)
       raise Unfit, @unfit[m] if @unfit.key?(m)
       # 自分を呼んでいる途中: 書く、降りない、と仮に決め、できた後で確かめる
@@ -251,8 +268,9 @@ module VmGen
 
       @busy << m
       before = @done.keys
-      saved = [@body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left, @sure, @rest]
+      saved = [@body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left, @sure, @rest, @trap]
       @sure = sure
+      @trap = trap
       @rest = rest(node)
       @left = false
       req, opt = arity(node)
@@ -269,7 +287,7 @@ module VmGen
       put("*out = #{last}; return 1;")
       raise Unfit, "calls itself and may give up" if @again&.key?(m) && @gives
       locals = (@vars.keys - params).map { |v| " val_t l_#{v} = V(0, 0);" }.join
-      head = "static int #{cname(m)}(vm_t *vm, uint64_t *M, val_t self#{params.map { |p| ", val_t l_#{p}" }.join}#{', uint32_t rest_, uint32_t n_' if @rest}, val_t *out)"
+      head = "static #{'inline __attribute__((always_inline)) ' if INLINE.value?(m)}int #{cname(m)}(vm_t *vm, uint64_t *M, val_t self#{params.map { |p| ", val_t l_#{p}" }.join}#{', uint32_t rest_, uint32_t n_' if @rest}, val_t *out)"
       frame = FpgaV2::Image::PRIMS.include?(base) ? "" : " FRAME();" # マイクロ命令の手順になった関数は、参照でも枠を積まない
       @body.map! { |l| l.sub(/INT\(V\(3, ARITH\(add, (\w+), INT64_C\(1\), LOST\(\)\)\), LOST\(\)\)/) { "INT(V(3, ARITH(add, #{$1} + DEPTH(M, l_c), INT64_C(1), LOST())), LOST())" } } if m == "__fpga_gc_mark_children" # children += (ci - cibase) / 64 + 1 の所だけ
       @code[m] = ["#{head};\n", "#{head} {#{frame}#{locals}\n  #{@body.join("\n  ")}\n}\n"]
@@ -282,7 +300,7 @@ module VmGen
     ensure
       if saved
         @busy.delete(m)
-        @body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left, @sure, @rest = saved
+        @body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left, @sure, @rest, @trap = saved
       end
     end
 
@@ -519,7 +537,7 @@ module VmGen
     end
 
     def prim(name, args)
-      return give_up(name) if name == :__fpga_obj_alloc && !@sure
+      return give_up(name) if name == :__fpga_obj_alloc && !@sure || TRAPPED.include?(name) && !@trap
       # *vals は配列を作らず、渡されたレジスタを直に見る。ほかの使い方は降りる
       if @rest && args[0].is_a?(Prism::LocalVariableReadNode) && args[0].name == @rest
         return "V(3, n_)" if name == :__fpga_alen
@@ -547,6 +565,8 @@ module VmGen
       when *BITS.keys then "V(3, #{a[0]} #{BITS[name]} #{a[1]})"
       when :__fpga_core then "V(7, LD32C(LD32C(#{L::IMG.fetch(:core_classes) * 4}) + #{a[0]} * 4))"
       when :__fpga_reg then "V(GETT(vm->trap_base + (uint32_t)#{a[0]} * 16), GETP(vm->trap_base + (uint32_t)#{a[0]} * 16))"
+      when :__fpga_ci then "V(3, vm->trap_ci)"
+      when :__fpga_irep then "V(3, LD32C(LD32C(vm->trap_ci + #{L::CI_PROC}) + #{L::P_BODY}))"
       when :__fpga_setreg
         x = hold("val_t", val(args[1]))
         store("PUTV(vm->trap_base + (uint32_t)#{a[0]} * 16, #{x}.t, #{x}.p)")
@@ -580,7 +600,7 @@ module VmGen
       ps = (@defs[name].parameters&.requireds || []).map(&:name)
       known = ps.zip(args).filter_map { |k, x| [k, false] if x.is_a?(Prism::FalseNode) }.to_h # 今は false だけ (true の道は、作る側で重い)
       f = begin
-        fn(name, known, sure: @sure)
+        fn(name, known, sure: @sure, trap: @trap)
       rescue Unfit => e
         return give_up("#{name}: #{e.message}")
       end

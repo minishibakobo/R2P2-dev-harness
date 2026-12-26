@@ -7,9 +7,18 @@
 
 typedef struct { _Alignas(32) uint8_t v; uint32_t cls; uint16_t sym; uint32_t val, found, native; } mc_t; // native は C にしたメソッドの番号 (0 は無し)
 typedef struct { uint8_t v, tg, num; } pt_t;
-// 呼び出しの場所ごとの覚え: 前にここで呼んだのが、どのクラスのどの名前で、どの C の関数だったか。鍵は {クラス、名前} (場所は行を選ぶだけなので、
-// 場所のコードが入れ替わっても間違えない)。メソッドの cache を捨てる時に、一緒に捨てる
-typedef struct { uint32_t cls, sym, native, pad; } site_t; // native が 0 なら空
+// 呼び出しの場所ごとの覚え: 前にここで呼んだのが、どのクラスのどの名前で、何だったか (C の関数、attr、mruby のメソッド)。鍵は {クラス、名前} (場所は行を選ぶ
+// だけなので、場所のコードが入れ替わっても間違えない)。中身はメソッドの cache の行と、そこからたどれる変わらない値だけで、メソッドの cache を捨てる時
+// (再定義、クラスの変更) に一緒に全部捨てる。public でないメソッドには印を付け、受け手を書いた呼び出し (SEND) では当てない
+enum { SITE_NATIVE, SITE_READ, SITE_WRITE, SITE_RUBY };
+#define SITE_KEY(cls, sym) ((uint64_t)(sym) << 32 | (cls)) // クラスの番地は 0 でないので、0 は空
+#define SITE_ODD (1ull << 63) // public でない
+typedef struct {
+  uint64_t key;
+  uint8_t kind, helper;          // helper: 名前が __fpga_ の、firmware から呼べる物
+  uint16_t n;                    // C の関数の番号、mruby のメソッドのレジスタの数
+  uint32_t proc, found, irep, iseq, syms; // attr は proc に変数の名前
+} site_t;
 typedef struct { uint32_t op, a, b, c, len; } decoded_t;
 typedef struct {
   uint64_t *mem;                 // 8 MB。64 bit の語を機械の並びで持つ (番地はビッグエンディアン)
@@ -26,8 +35,8 @@ typedef struct {
   char text[256];                // VM_CAPTURE の時の出力 (あふれた分は捨てる)
   uint32_t text_n;
   uint32_t window, last_ci, last_ctx, last_at; // 使い終わったレジスタの掃除 (VM_TRACE の時)
-  uint32_t trap_base;            // C にした罠の関数が見る、罠を起こした枠のレジスタ
   uint32_t ci;                   // C にした関数が見る、呼んだ側の枠 (引き直した道 call_proc から呼ぶ時だけ。0 は不明)
+  uint32_t trap_base, trap_ci;   // C にした罠の関数が見る、罠を起こした枠のレジスタと、枠 (mrb_callinfo)
   int skipped;                   // C の関数で済ませた (参照は、その間バイトコードを走らせている)
   uint32_t ctxs[64][5], nctx;       // 走った context (VM_TRACE の時)
   FILE *trace;                   // 参照の列 (pc ci)。命令ごとに比べる (VM_TRACE の時)

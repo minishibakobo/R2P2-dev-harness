@@ -95,6 +95,15 @@ typedef uint64_t __attribute__((may_alias, aligned(1))) u64u;
 #endif
 #define MC_CLEAR() do { vm->gen++; memset(vm->mc, 0, sizeof vm->mc); memset(vm->site, 0, sizeof vm->site); } while (0)
 #define SITE(pc) (&vm->site[((pc) ^ (pc) >> 10) & 1023])
+// 物 p の iv の行の番地。表の 1 つ目の行で当たらなければ 0 (手順の iv_type と iv_row の、よく通る道)
+static inline uint64_t iv_at(const uint64_t *M, uint64_t p, uint32_t sym) {
+  const uint32_t tt = (uint32_t)LD8C(p + H_FLAGS + 3);
+  if (UNLIKELY(tt < TT_OBJECT || tt > TT_EXCEPTION)) return 0;
+  const uint64_t t = LD32C(p + IV);
+  if (UNLIKELY(!t)) return 0;
+  const uint64_t at = LD32C(t + MT_ROWS) + (sym & (LD32C(t + MT_CAPA) - 1) & 0xFFFF) * 24;
+  return LD32C(at) == sym ? at : 0;
+}
 static inline uint32_t mc_hash(uint32_t cls, uint32_t s) { return ((cls >> 6) ^ s ^ (s >> 10) ^ (cls >> 16 & 255)) & 1023; }
 
 static inline uint32_t int_op(int op, uint64_t x, uint64_t y, uint64_t *q) {

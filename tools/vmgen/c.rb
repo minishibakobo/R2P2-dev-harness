@@ -7,6 +7,7 @@
 # 出す物は 2 つ:
 #   速い道: 命令ごとに、よく通る行 (profile) だけを切り出した塊。一時の値は塊の中の変数なので、機械のレジスタに収まる。並べ方は C の側で選ぶ (中身は同じ):
 #     1 つの関数に並べて番地で飛ぶ (x86-64、gcc)、命令ごとに関数にして「最後の呼び出し」で次へ飛ぶ (VM_TAIL。引数がそのままレジスタになる。ARM64 の clang)
+#     呼び出し、yield、戻り、iv の一番多い形は、行を並べる代わりに短く書いた物 (quick) を先に試し、合わなければ何も書かないうちに手順へ
 #   slow:   手順の全部。速い道から外れた時に、その時に生きている値だけ (flow.rb) を受けて、その命令の終わりまで走る
 require_relative "../fpga/mmio"
 require_relative "flow"
@@ -22,6 +23,8 @@ module VmGen
     SCRATCH = %i[r_t3 r_t4 r_dst m yp yt].freeze
     # 速い道で機械のレジスタに置く物。ほかの、境目をまたぐ値は S の中
     HOT = %i[fpc r_base r_syms r_ci fw].freeze
+    # fw は !step で足りるので、速い道では変数にしない
+    REGS = (HOT - %i[fw]).freeze
     # 装置の番地を触り得る primitive。ほかの行の 32 bit の読み書きは、装置を見ない
     DEVICE = %w[__fpga_ld32 __fpga_st32].freeze
 
@@ -49,7 +52,8 @@ module VmGen
         #define BOP_ADDR #{L::IMG.fetch(:bop_redefined) * L::WORD}u
         #define SWITCHING #{L::IMG.fetch(:task_switching) * L::WORD}u
         #{%i[STBASE STEND CIBASE CIEND].map { |n| "#define CTX_#{n} #{L.const_get(:"CTX_#{n}")}" }.join("\n")}
-        #{{ CI_SIZE: L::CI_SIZE, CI_STACK: L::CI_STACK, CI_N: L::CI_N, CI_PROC: L::CI_PROC, P_BODY: L::P_BODY, I_NREGS: L::I_NREGS, I_ISEQ: L::I_ISEQ }.map { |n, v| "#define #{n} #{v}" }.join("\n")}
+        #{{ CI_SIZE: L::CI_SIZE, CI_STACK: L::CI_STACK, CI_N: L::CI_N, CI_PROC: L::CI_PROC, P_BODY: L::P_BODY, I_NREGS: L::I_NREGS, I_ISEQ: L::I_ISEQ, H_FLAGS: L::H_FLAGS, IV: L::IV, MT_ROWS: L::MT_ROWS, MT_CAPA: L::MT_CAPA,
+            TT_OBJECT: L::TT[:OBJECT], TT_EXCEPTION: L::TT[:EXCEPTION] }.map { |n, v| "#define #{n} #{v}" }.join("\n")}
         #define TICK #{FpgaV2::Board::INSNS_PER_TICK}
         #define MMIO_BASE #{FpgaMmio::BASE}u
         #{FpgaMmio::TABLE.map { |n, a| "#define MMIO_#{n} #{a}u" }.join("\n")}
@@ -115,11 +119,13 @@ module VmGen
           return to_slow(&state, vm->mem, 0, 0, 0, TICK - 1 - vm->run, 0, 0);
         }
         #else
-        #define SETFW(c) (fw = (c), step = !fw)
+        #define SETFW(c) (step = !(c))
         #define NEXT() do { left -= step; if (UNLIKELY(left < 0)) goto TICKED; SEEN(); FETCH(); goto *OP[w >> 56 & 127]; } while (0)
         #define TO_SLOW(n) do { row = (n); goto SLOW; } while (0)
         #define OP_BEGIN(name) OP_##name:
         #define OP_END
+        #undef SAVE
+        #define SAVE() do { #{REGS.map { |v| "S->#{v} = #{v};" }.join(' ')} S->fw = !step; } while (0)
         int vm_run(vm_t *vm) {
           state_t state = {0};
           #{'herd_start();' if @native.herd}
@@ -129,19 +135,20 @@ module VmGen
           uint64_t w;
           int left = TICK - 1 - vm->run, step = 0;
           uint32_t row = #{cold([0, nil, nil])};
-          #{HOT.map { |v| "#{VARS[v]} #{v} = 0;" }.join(' ')}
-          fw = 1;
+          #{REGS.map { |v| "#{VARS[v]} #{v} = 0;" }.join(' ')}
           static const void *const OP[128] = {#{O::NAMES.map { |n| "&&OP_#{n}" }.join(', ')}, #{(['&&OP_BAD'] * (128 - O::NAMES.size)).join(', ')}};
         SLOW:
           SAVE();
           { const int r = slow(vm, S, row); if (UNLIKELY(r)) return r; }
-          #{HOT.map { |v| "#{v} = S->#{v};" }.join(' ')}
-          step = !fw;
+          #{REGS.map { |v| "#{v} = S->#{v};" }.join(' ')}
+          step = !S->fw;
           NEXT();
         TICKED: left = TICK; #{ticked}
         OP_BAD: vm->error = 3; return 3;
+        #define fw (!step)
         #{fast}
         }
+        #undef fw
         #endif
       C
     end
@@ -208,7 +215,7 @@ module VmGen
       @todo = [start]
       @seen = { start => true }
       @outs = {}
-      body = +(%w[SEND SEND0 SSEND SSEND0].include?(name) ? site(name) : "")
+      body = +quick(name)
       if @rows_hot.key?(start[0])
         until @todo.empty?
           s = @todo.pop
@@ -240,19 +247,131 @@ module VmGen
     # 値の名前: 速い道では、境目をまたいで、レジスタに置かない物は S の中
     def v(name) = @where == :fast && @kept.include?(name) && !HOT.include?(name) ? "S->#{name}" : name.to_s
 
-    # 可視性の印が無い物だけ (SEND と SSEND で見方が違う)
-    def remember = " if (!(mc[mc_row].val & 3)) *SITE(pc0) = (site_t){mc_cls << 3, mc_sym, k, 0};"
-
-    # 呼び出しの場所の覚えに当たれば、名前の表もメソッドの表も引かずに、C の関数へ。降りたら、いつもの道を初めから
-    def site(name)
-      me = name.start_with?("SS") ? "r_base" : "v"
-      " { const uint64_t v = r_base + ((uint64_t)opa << 4); const uint32_t t = GETT(#{me}); const uint64_t p = GETP(#{me}); const site_t *const at = SITE(pc0);" \
-        " const uint32_t cls = (uint32_t)(t == #{L::TAG_OBJ} ? LD32C(p) : LD32C(LD32C(#{L::IMG.fetch(:core_classes) * L::WORD}) + t * 4));" \
-        " if (at->native && at->cls == cls && at->sym == (uint32_t)LD32C(r_syms + ((uint64_t)opb << 2)) && opc < 15) { val_t out; ST32C(r_ci + #{L::CI_PC}, pcn);" \
-        "#{" PUTV(v, t, p);" if me == 'r_base'} PUTV(v + 16 + ((uint64_t)opc << 4), 0, 0);" \
-        " if (NATIVE[at->native](vm, M, (uint32_t)v, opc, &out)) { PUTV(v, out.t, out.p); SKIPPED(v);" \
-        " if (!fw) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{go([@m.labels.fetch(:jumped), nil, nil])} } #{finish} } } }\n"
+    # 見つけたメソッドを、この場所に覚える
+    def remember(kind, n: 0, proc: 0, more: "0, 0, 0, 0")
+      " *SITE(pc0) = (site_t){SITE_KEY(mc_cls << 3, mc_sym) | (mc[mc_row].val & 3 ? SITE_ODD : 0), SITE_#{kind}, mc[mc_row].val >> 2 & 1, #{n}, #{proc}, #{more}};"
     end
+
+    # 手順のこの行に来たら覚える (呼び出しの命令の、速い道だけ)
+    def remember_at(i)
+      return "" unless @where == :fast && SENDS.include?(@op)
+      @sites ||= { call_fast_push: 0, call_attr_fast: 7, attr_write: 3 }.to_h { |l, k| [@m.labels.fetch(l) + k, l] }
+      case @sites[i] # C の関数があるのに降りて来た時は、覚えを替えない (次はまた C で試す)
+      when :call_fast_push then " if (!mc[mc_row].native)" + remember(:RUBY, n: "(uint16_t)LD16C(r_t6 + I_NREGS)", proc: u32("r_t7"), more: %i[found t6].map { |x| u32("r_#{x}") }.join(", ") + ", (uint32_t)LD32C(r_t6 + I_ISEQ), (uint32_t)LD32C(r_t6 + #{L::I_SYMS})")
+      when :call_attr_fast then remember(:READ, proc: u32("r_t1"))
+      when :attr_write then remember(:WRITE, proc: u32("r_t1"))
+      else ""
+      end
+    end
+
+    SENDS = %w[SEND SEND0 SSEND SSEND0].freeze
+    # 手順の行を並べるより短く書ける、よく通る形。条件を全部先に見て、合わなければ何も書かないうちに手順へ。する事は手順と同じ (突き合わせで確かめる)
+    def quick(name)
+      case name
+      when *SENDS then site(name)
+      when "BLKCALL" then yield_block
+      when "RETURN" then return_near
+      when "GETIV", "SETIV" then own_iv(name)
+      else ""
+      end
+    end
+
+    # よく呼ぶ小さい関数は、番号が合えばここに開く。書かない関数なので、降りても、表から呼び直して同じ
+    def inline(argc)
+      n, f, rest = @native.inline(argc)
+      args = (1..argc).map { |k| "V(GETT(v + #{16 * k}), GETP(v + #{16 * k}))" } + ["V(15, 0)"] * rest
+      "(at->n == #{n} && opc == #{argc} && #{f}(vm, M, V(t, p)#{args.map { |a| ", #{a}" }.join}, &out))"
+    end
+
+    # 枠を 1 つ積む (手順の push のうち、ブロックも続きも活性化の印も無い形)。sym、found、proc、irep、iseq、syms は C の式
+    def push_frame(argc, sym, found, proc, irep, iseq, syms)
+      "ST32C(r_ci + #{L::CI_PC}, pcn); r_ci += CI_SIZE;" \
+        " ST64C(r_ci + #{L::CI_N}, (uint64_t)#{argc} << 56 | #{sym}); ST64C(r_ci + #{L::CI_PROC}, (uint64_t)#{proc} << 32);" \
+        " ST64C(r_ci + #{L::CI_STACK}, v << 32 | #{iseq}); ST64C(r_ci + #{L::CI_U}, (uint64_t)#{found} << 32 | #{argc});" \
+        " ST64C(r_ci + #{L::CI_CDST}, 0); ST64C(r_ci + #{L::CI_AI}, 0); ST32C(S->r_ctx + #{L::CTX_CI}, r_ci);" \
+        " r_base = v; fpc = #{iseq}; r_syms = #{syms}; S->r_proc = #{proc}; S->r_irep = #{irep}; SETFW(#{irep} < S->r_heap);"
+    end
+
+    # BLKCALL (yield): Ruby の枠から、普通の Proc を。引数は 14 個まで
+    def yield_block
+      <<~C
+        { const uint64_t v = r_base + ((uint64_t)opa << 4), p = GETP(v);
+          if (GETT(v) == #{L::TAG_OBJ} && LD8C(p + H_FLAGS + 3) == #{L::TT[:PROC]} && !fw && opb < 15 && r_ci < S->r_cifast && !LD32C(S->r_ctx + #{L::CTX_SVARS})) {
+            const uint64_t body = LD64C(p + P_BODY), irep = body >> 32, code = LD64C(irep + I_ISEQ), iseq = code >> 32;
+            const uint64_t top = v + (LD16C(irep + I_NREGS) << 4);
+            if (S->r_stlim >= top) { // stlim は 16 個の余裕を引いてあるので、引数の分は見なくてよい
+              uint64_t sym = 0, found;
+              if (body & #{L::PROC_ENVSET}) { const uint64_t e = LD32C(p + #{L::P_ENV}), self = LD32C(e + #{L::E_STACK}); sym = LD32C(e + #{L::E_MID}); found = LD32C(e + #{L::H_CLASS}); const uint32_t t = GETT(self); const uint64_t q = GETP(self); PUTV(v, t, q); }
+              else found = LD32C(p + #{L::P_TCLASS});
+              #{push_frame('opb', 'sym', 'found', 'p', 'irep', 'iseq', '(uint32_t)code')}
+              for (uint64_t q = v + ((uint64_t)opb << 4) + 16; q < top; q += 16) PUTV(q, 0, 0);
+              #{look} #{finish}
+            }
+          }
+        }
+      C
+    end
+
+    # GETIV と SETIV: 普通の物の、もうある変数で、iv の表の 1 つ目の行で当たる時。黒い物に物を入れる時は write barrier のある道へ
+    def own_iv(name)
+      v = "r_base + ((uint64_t)opa << 4)"
+      from, to = name == "GETIV" ? ["row + #{L::IV_VAL}", v] : [v, "row + #{L::IV_VAL}"]
+      ok = "const uint32_t f = (uint32_t)LD32C(p + H_FLAGS); if (!(f & FROZEN) && (t != #{L::TAG_OBJ} || (f >> #{L::H_COLOR_SHIFT} & 7) != #{L::GC_BLACK}))" if name == "SETIV"
+      <<~C
+        { const uint64_t p = GETP(r_base), row = GETT(r_base) == #{L::TAG_OBJ} ? iv_at(M, p, (uint32_t)LD32C(r_syms + ((uint64_t)opb << 2))) : 0;
+          if (row) { const uint32_t t = GETT(#{from}); const uint64_t q = GETP(#{from}); #{ok} { PUTV(#{to}, t, q); #{finish} } } }
+      C
+    end
+
+    # RETURN: env も catch も渡したブロックも続きも置き場所も活性化の印も無い枠から (手順の return_far)
+    def return_near
+      <<~C
+        { const uint64_t found = LD32C(r_ci + #{L::CI_U});
+          if (found && LD8C(found + H_FLAGS + 3) != #{L::TT[:ENV]} && !LD32C(S->r_irep + #{L::I_CLEN}) && r_ci != S->r_cibase &&
+              !(LD32C(r_ci + #{L::CI_BLK}) | LD8C(r_ci + #{L::CI_CONT}) | LD64C(r_ci + #{L::CI_CDST}) | LD32C(r_ci + #{L::CI_AI}))) {
+            const uint64_t v = r_base + ((uint64_t)opa << 4); const uint32_t t = GETT(v); const uint64_t p = GETP(v);
+            PUTV(r_base, t, p);
+            r_ci -= CI_SIZE; ST32C(S->r_ctx + #{L::CTX_CI}, r_ci);
+            const uint64_t at = LD64C(r_ci + #{L::CI_STACK}), proc = LD32C(r_ci + #{L::CI_PROC}), irep = LD32C(proc + P_BODY); const int was = fw;
+            r_base = at >> 32; fpc = (uint32_t)at; S->r_proc = proc; S->r_irep = irep; r_syms = LD32C(irep + #{L::I_SYMS}); SETFW(irep < S->r_heap);
+            if (!fw) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (was) #{look} }
+            #{finish}
+          }
+        }
+      C
+    end
+    # 呼び出しの場所の覚えに当たれば、名前の表もメソッドの表も引かずに進む。どの種類も、合わなければ何も書かないうちに、いつもの道へ (C の関数は、いつもの道が書く物だけ書いてある)
+    def site(name)
+      own = name.start_with?("SS") # 自分へ: 受け手は R[0]。public でなくてもよい
+      me = own ? "r_base" : "v"
+      nil_block = "PUTV(v + 16 + ((uint64_t)opc << 4), 0, 0);"
+      <<~C
+        { const uint64_t v = r_base + ((uint64_t)opa << 4); const uint32_t t = GETT(#{me}); const uint64_t p = GETP(#{me}); const site_t *const at = SITE(pc0);
+          const uint32_t cls = (uint32_t)(t == #{L::TAG_OBJ} ? LD32C(p) : LD32C(LD32C(#{L::IMG.fetch(:core_classes) * L::WORD}) + t * 4));
+          if ((at->key#{' & ~SITE_ODD' if own}) == SITE_KEY(cls, LD32C(r_syms + ((uint64_t)opb << 2))) && opc < 15) switch (at->kind) {
+          case SITE_NATIVE: { val_t out; ST32C(r_ci + #{L::CI_PC}, pcn);
+            if (#{inline(name.end_with?('0') ? 0 : 1)} || ({#{' PUTV(v, t, p);' if own} #{nil_block} NATIVE[at->n](vm, M, (uint32_t)v, opc, &out); })) { PUTV(v, out.t, out.p); SKIPPED(v);
+              if (!fw) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); #{look} } #{finish} }
+            break; }
+          case SITE_READ: { uint64_t row; if (t != #{L::TAG_OBJ} || opc || !(row = iv_at(M, p, at->proc))) break;
+            ST32C(r_ci + #{L::CI_PC}, pcn); #{nil_block} const uint32_t xt = GETT(row + #{L::IV_VAL}); const uint64_t xp = GETP(row + #{L::IV_VAL}); PUTV(v, xt, xp);
+            #{look} #{finish} }
+          case SITE_WRITE: { uint64_t row; if (t != #{L::TAG_OBJ} || opc != 1 || !(row = iv_at(M, p, at->proc))) break;
+            const uint32_t flags = (uint32_t)LD32C(p + H_FLAGS), xt = GETT(v + 16); const uint64_t xp = GETP(v + 16);
+            if ((flags & FROZEN) || (xt == #{L::TAG_OBJ} && (flags >> #{L::H_COLOR_SHIFT} & 7) == #{L::GC_BLACK})) break; // 黒い物に物を入れる時は、write barrier のある道へ
+            ST32C(r_ci + #{L::CI_PC}, pcn); #{nil_block} PUTV(row + #{L::IV_VAL}, xt, xp); PUTV(v, xt, xp);
+            S->r_resumed = 0; #{look} #{finish} }
+          case SITE_RUBY: { if ((fw && !at->helper) || r_ci >= S->r_cifast || S->r_stlim < v + ((uint64_t)at->n << 4) || LD32C(S->r_ctx + #{L::CTX_SVARS})) break;
+            #{'PUTV(v, t, p); ' if own}#{nil_block}
+            #{push_frame('opc', '(at->key >> 32 & 0xFFFF)', 'at->found', 'at->proc', 'at->irep', 'at->iseq', 'at->syms')}
+            #{look} #{finish} }
+          }
+        }
+      C
+    end
+
+    # task の切り替えの印を見る
+    def look = "if (#{cond(:look, {})}) #{go([@m.labels.fetch(:jumped), nil, nil])}"
 
     # --- 1 行
     def u32(e) = "(uint32_t)(#{e})"
@@ -375,6 +494,8 @@ module VmGen
       return " vm->error = 2; return #{i};" if %i[back fill].include?(f[:unit]) # 枠の控えの道。nocard がいつも真なので来ない
 
       o = +(@flow.native_at.key?(i) ? native_call(state) : "")
+      o << remember_at(i)
+      o << close_env(state) if i == @flow.close_at
       o << " const uint64_t a = #{src(f[:a], f)}, b = #{src(f[:b], f)}, r = #{alu(f)}; (void)a; (void)b; (void)r;"
       c = cond(f[:cond], f)
       o << " const int c = #{c};" if c && (%i[jmp call ret jmpd jmpq table].include?(f[:seq]) || f[:val] == :wrb)
@@ -401,12 +522,21 @@ module VmGen
       o << next_row(state, f, c)
     end
 
+    # 戻る枠に、stack の上の env がある (罠 __fpga_op_return → __fpga_unwinding → __fpga_unwind_close → __fpga_unwind_ret)。catch も特別な変数も無い
+    # メソッドの枠なら、ここで env を閉じて (中身を確保して写す)、普通に戻る
+    def close_env((_, r1, r2))
+      f, sure = @native.direct("__fpga_env_unshare")
+      " { const uint64_t e = LD32C(r_ci + #{L::CI_U}); val_t out; if (!LD32C(#{v(:r_irep)} + #{L::I_CLEN}) && !LD32C(#{L::IMG.fetch(:svar_used) * L::WORD}) && !LD32C(#{v(:r_ctx)} + #{L::CTX_SVARS})" \
+        " && (LD32C(#{v(:r_proc)} + #{L::P_FLAGS}) & #{L::PROC_SCOPE}) && #{sure} && #{f}(vm, M, V(0, 0), V(3, e), V(1, 0), &out)) {" \
+        " ST32C(#{L::IMG.fetch(:exc) * L::WORD}, 0); SKIPPED(r_base); #{go([@m.labels.fetch(:ret_pop), r1, r2])} } }"
+    end
+
     # C にしたメソッドがあれば、枠を積まずに呼ぶ。降りたら (0) いつもの道。戻った後は、firmware から戻った時 (RETURN の手順) と同じ事をする
     def native_call((i, r1, r2))
       jumped = go([@m.labels.fetch(:jumped), r1, r2])
       # 罠: 値は捨てて次の命令へ (CONT_ADVANCE)。arena を戻すのは、そう頼まれた時だけ (fcall)
       if @flow.native_at[i] == :trap_go
-        return " if (#{v(:r_t4)} == #{L::CONT_ADVANCE} && #{v(:r_fcall)} <= 1) { const uint32_t k = trap_native(#{u32(v(:r_t0))}); val_t out; vm->trap_base = (uint32_t)r_base;" \
+        return " if (#{v(:r_t4)} == #{L::CONT_ADVANCE} && #{v(:r_fcall)} <= 1) { const uint32_t k = trap_native(#{u32(v(:r_t0))}); val_t out; vm->trap_base = (uint32_t)r_base; vm->trap_ci = (uint32_t)r_ci;" \
                " if (k && NATIVE[k](vm, M, #{u32(v(:r_w))}, #{u32(v(:r_n))}, &out)) { SKIPPED(#{v(:r_w)}); fpc = #{u32(v(:r_ret_pc))};" \
                " if (!fw && #{v(:r_fcall)}) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{jumped} } #{finish} } }"
       end
@@ -415,7 +545,7 @@ module VmGen
                            ["#{v(:r_dst)} == 0 && #{v(:r_resumed)} == 0 && #{v(:r_fcall)} <= 1 && #{v(:r_n)} < 15 && (vm->ci = (uint32_t)r_ci)", "native_of(M, #{u32(v(:r_link))})", v(:r_w), u32(v(:r_n)), " fpc = #{u32(v(:r_ret_pc))};"]
                          end
       " if (#{ok}) { const uint32_t k = #{k}; val_t out; const uint32_t v = (uint32_t)(#{at});" \
-        " if (k && NATIVE[k](vm, M, v, #{n}, &out)) { PUTV(v, out.t, out.p); SKIPPED(v);#{to}#{remember if @flow.native_at[i] == :call_fast}" \
+        " if (k && NATIVE[k](vm, M, v, #{n}, &out)) { PUTV(v, out.t, out.p); SKIPPED(v);#{to}#{remember(:NATIVE, n: "k") if @flow.native_at[i] == :call_fast && @where == :fast}" \
         " if (!fw) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{jumped} } #{finish} } }"
     end
 
