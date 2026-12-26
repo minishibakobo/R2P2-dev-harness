@@ -51,3 +51,11 @@ const uint32_t *web_picture(void) {
   for (uint32_t i = 0; i < WEB_CELLS; i++) rgba[i] = PALETTE[WORD(vm->mem[(at + 16 * i + 8) >> 3]) & 7];
   return rgba;
 }
+// 画面の配列の全部をまぜた数 (bench.rb で、公式の VM の画面と同じかを見る)
+uint32_t web_sum(void) {
+  if (!screen_at) screen_at = find_screen();
+  const uint32_t at = screen_at ? W32(screen_at + WEB_A_PTR) : 0;
+  uint64_t t = 0;
+  for (uint32_t i = 0; at && i < WEB_CELLS; i++) t = (t * 31 + WORD(vm->mem[(at + 16 * i + 8) >> 3])) & 65535;
+  return (uint32_t)t;
+}

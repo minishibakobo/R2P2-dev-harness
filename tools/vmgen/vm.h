@@ -29,6 +29,8 @@ typedef struct {
   int run;                       // 前の tick から走った Ruby の命令の数
   int halted, error;
   uint32_t gen;                  // メソッドの cache を捨てた回数
+  uint32_t part, part_window, part_tries, part_done; // 変な物が混ざった each: 今その中にいる配列 (0 は無し)、次に試す個数、試した回数、できた数
+  int times;                     // skipped の時、参照がそこを何度目に通る所か (VM_TRACE の時。0 は 1 度目)
   int herd_off;                  // 群れを使わない (比べる時)
   int pause; void *state;        // VM_SLICE: 画面の 1 コマ (LCD.put) で vm_run から戻り、次に呼ぶと続きから
   int live;                      // 群れの答えが列にあって、物へまだ書き戻していない

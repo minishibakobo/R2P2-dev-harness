@@ -135,7 +135,14 @@ module VmGen
       int = ref.method_in(ref.r32(L::IMG.fetch(:object_class) * L::WORD), ref.sym_id("__fpga_as_int"))
       @lcd = [lcd, put, val]
       @quiet = [val, int].map { |m| ir = ref.r32((m & ~7) + L::P_BODY); at = ref.r32(ir + L::I_ISEQ); [at, at + ref.r32(ir + L::I_ILEN)] }
-      { ref.r32((v & ~7) + L::P_BODY) => number }
+      # Array#each の中の yield の番地と、番号と要素のレジスタ (変な物だけを 1 個ずつにする時に、ここから続ける)
+      ir = ref.r32((v & ~7) + L::P_BODY)
+      at = ref.r32(ir + L::I_ISEQ)
+      code = Rite.decode((0...ref.r32(ir + L::I_ILEN)).map { |i| ref.r8(at + i) }.pack("C*"))
+      y = code.index { |i| i.name == "BLKCALL" }
+      raise "Array#each has another shape" unless code[y + 1].name == "ADDILV" && code[y + 1].operands[2] == 1 && code.count { |i| i.name == "BLKCALL" } == 1
+      @yield = [at + code[y].addr, code[y + 1].operands[0], code[y].operands[0]]
+      { ir => number }
     end
 
     def bytes(s) = "{#{s.bytes.join(',')}}"
@@ -159,11 +166,12 @@ module VmGen
           undo->old[undo->n].at = at; undo->old[undo->n].t = GETT(at); undo->old[undo->n++].p = GETP(at);
           PUTV(at, 3, v);
         }
+        static void herd_undo(uint64_t *M, herd_undo_t *undo, uint32_t to) { while (undo->n > to) { undo->n--; PUTV(undo->old[undo->n].at, undo->old[undo->n].t, undo->old[undo->n].p); } }
         typedef struct { uint32_t ilen, slen, nregs; const uint8_t *iseq; const char *const *syms; } herd_code_t;
         typedef struct { const char *name; uint32_t code, at, kind, body; const char *ivar; } herd_method_t; // code の at 番目のシンボルが名前。body は code の番号
         typedef struct { uint32_t code, at; } herd_field_t;   // code が 0xFFFF なら、at 番目のメソッド (attr_*) の @x
         typedef struct { uint32_t ncodes, nmethods, nfields, nwritten, nouter, ncarried, narrays; const herd_code_t *codes; const herd_method_t *methods; const herd_field_t *fields; const uint8_t *written; const uint8_t (*outer)[2]; const uint8_t *carried; const uint8_t (*arrays)[2];
-                         void (*run)(int64_t *const *in, int64_t *const *out, unsigned char *trap, int64_t *outer, unsigned n, uint64_t *M, const herd_ary_t *arys, herd_undo_t *undo); } herd_t; // carried: 書く外の変数。run が outer に入れて返す。arrays: {外の変数の番号、書くか}
+                         unsigned (*run)(int64_t *const *in, int64_t *const *out, unsigned char *trap, int64_t *outer, unsigned n, uint64_t *M, const herd_ary_t *arys, herd_undo_t *undo); } herd_t; // run は、前から何個できたかを返す。 carried: 書く外の変数。run が outer に入れて返す。arrays: {外の変数の番号、書くか}
         #{@ones.each_with_index.map { |o, i| one(o, i) }.join}static const herd_t HERDS[] = {#{@ones.each_index.map { |i| row(@ones[i], i) }.join(",\n")}#{'{0}' if @ones.empty?}};
         #define NHERDS #{@ones.size}
         #define HERD_FIELDS #{wide}
@@ -172,6 +180,9 @@ module VmGen
         #define LCD_PUT_SYM #{@lcd[1]}u
         #define LCD_PUT #{@lcd[2]}u
         #define HERD_QUIET(pc) (#{@quiet.map { |a, b| "((pc) >= #{a}u && (pc) < #{b}u)" }.join(' || ')})
+        #define EACH_YIELD #{@yield[0]}u
+        #define EACH_INDEX #{@yield[1]}u
+        #define EACH_VALUE #{@yield[2]}u
         #define ARRAY_EACH_SYM #{@each[0]}u
         #define ARRAY_EACH #{@each[1]}u
         #{BODY}
@@ -184,14 +195,22 @@ module VmGen
       w = o.made.written
       body = o.made.fn.gsub(o.made.name, n)
       out = +"#{Rb2Msl::PRELUDE.sub('typedef long i64;', 'typedef int64_t i64;').sub('typedef unsigned long u64;', 'typedef uint64_t u64;') if i.zero?}\n#{body}"
-      out << "static void #{n}_run(int64_t *const *in, int64_t *const *out, unsigned char *restrict trap, int64_t *outer, unsigned n, uint64_t *M, const herd_ary_t *arys, herd_undo_t *undo) {\n"
+      out << "static unsigned #{n}_run(int64_t *const *in, int64_t *const *out, unsigned char *restrict trap, int64_t *outer, unsigned n, uint64_t *M, const herd_ary_t *arys, herd_undo_t *undo) {\n"
       f.each_with_index { |x, k| out << "  const int64_t *restrict #{x} = in[#{k}];\n" }
       w.each_with_index { |x, k| out << "  int64_t *restrict new_#{x} = out[#{k}];\n" }
       # 書く外の変数は、機械のレジスタに置いて順に渡す
       c = o.made.carried.map { |x| o.made.outer.index(x) }
       args = o.made.args.gsub(/\bouter\[(\d+)\]/) { c.include?($1.to_i) ? "c#{$1}" : $& }
       c.each { |k| out << "  int64_t c#{k} = outer[#{k}];\n" }
-      out << "  for (unsigned i = 0; i < n; i++) {\n    const struct S_#{n} r = #{n}(#{args});\n#{w.map { |x| "    new_#{x}[i] = r.#{x};\n" }.join}    trap[i] = (unsigned char)r.trap;\n#{'    if (r.trap) return;' unless c.empty? && o.made.arrays.empty?}#{c.map { |k| " c#{k} = r.o_#{o.made.outer[k]};" }.join}\n  }\n#{c.map { |k| "  outer[#{k}] = c#{k};\n" }.join}}\n"
+      ordered = !c.empty? || !o.made.arrays.empty?
+      out << "  unsigned i;\n  for (i = 0; i < n; i++) {\n#{"    const uint32_t mark = undo->n;\n" unless o.made.arrays.empty?}    const struct S_#{n} r = #{n}(#{args});\n"
+      # 順に回す時は、できない 1 個の手前で止まる (その 1 個が途中まで書いた分は戻す)。並べる時は、全部した後で印を見る
+      out << "    if (UNLIKELY(r.trap)) { #{'herd_undo(M, undo, mark); ' unless o.made.arrays.empty?}break; }\n" if ordered
+      out << w.map { |x| "    new_#{x}[i] = r.#{x};\n" }.join
+      out << (ordered ? c.map { |k| "    c#{k} = r.o_#{o.made.outer[k]};\n" }.join : "    trap[i] = (unsigned char)r.trap;\n")
+      out << "  }\n#{c.map { |k| "  outer[#{k}] = c#{k};\n" }.join}"
+      out << "  unsigned char any = 0;\n  for (i = 0; i < n; i++) any |= trap[i];\n  if (any) for (i = 0; !trap[i];) i++;\n" unless ordered
+      out << "  return i;\n}\n"
       o.codes.each_with_index do |c, k|
         out << "static const uint8_t herd#{i}_i#{k}[] = #{bytes(c.iseq)};\nstatic const char *const herd#{i}_s#{k}[] = {#{c.syms.map(&:dump).join(', ')}#{'0' if c.syms.empty?}};\n"
       end
@@ -213,6 +232,11 @@ module VmGen
 
     BODY = <<~C.gsub(/@(\w+)@/) { L.const_get($1).to_s }.gsub(/%(\w+)%/) { (L::IMG.fetch($1.to_sym) * L::WORD).to_s }.gsub(/&(\w+)&/) { L::TT.fetch($1.to_sym).to_s }
       #define HERD_CACHE 64
+      #ifdef VM_TRACE
+      #define HERD_WINDOW 4 // 検査では、範囲の境目を小さい配列でも踏む
+      #else
+      #define HERD_WINDOW 64
+      #endif
       typedef struct { uint32_t gen, irep, cls, herd, syms[16], fields[HERD_FIELDS]; } herd_seen_t; // herd は番号 + 1。0 は「群れではない」
       // ary、ptr、len、cls: 列に載っている群れ (vm->live の時)。載せた欄は nf 個で、sym が欄の名前、cur が今の値の列、alt が次の答えの書き先、dirty は物へまだ書き戻していない欄。違う each でも、同じ配列なら使い回す
       typedef struct { herd_seen_t seen[HERD_CACHE]; uint32_t ary, ptr, len, cls, nf, sym[HERD_FIELDS]; int dirty[HERD_FIELDS], unique, frozen; int64_t *cur[HERD_FIELDS], *alt[HERD_FIELDS]; int64_t *cols; uint32_t *rows; unsigned char *trap; uint64_t *marks; herd_undo_t undo; uint32_t capa; } herd_work_t;
@@ -334,20 +358,18 @@ module VmGen
       // 今の命令が書き戻しを待てるかを、命令ごとに見る仕掛け。時刻の割り込みの数 (left) を負にしておき、本当の数は S->left に。だから普段の費用は無い
       #define HERD_LEFT (-(1 << 30))
       #define HERD_ARM() do { if (UNLIKELY(vm->live) && left > HERD_LEFT) { S->left = left; left = HERD_LEFT; } } while (0)
-      // Array#each。ブロックは引数の後ろ (v + 16)
-      static int herd_each(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out) {
+      // 配列 ary の from 番目から、多くて most 個を群れとして。前から何個できたかを返す (残りの初めの 1 個は、群れにできない物)。
+      // whole なら、終わりまで全部できた時だけ (できなければ何も書かずに 0)。答えは列に置いたままにする。whole でなければ、できた分をすぐ物へ
+      static uint32_t herd_span(vm_t *vm, uint64_t *M, uint32_t ary, uint32_t blk, uint32_t from, uint32_t most, int whole) {
         herd_work_t *const w = &herd_work;
-        const uint32_t ci = vm->ci;
-        vm->ci = 0;
-        if (!ci || n || vm->herd_off || GETT(v) != 7 || GETT(v + 16) != 7) return 0;
-        const uint32_t ary = (uint32_t)GETP(v), blk = (uint32_t)GETP(v + 16);
         if ((LD32C(ary + @H_FLAGS@) & 255) != &ARRAY& || LD32C(ary + @H_CLASS@) != LD32C(%array_class%) || (LD32C(blk + @H_FLAGS@) & 255) != &PROC& || (LD32C(blk + @P_FLAGS@) & 3)) return 0;
-        const uint32_t len = (uint32_t)LD32C(ary + @A_LEN@), ptr = (uint32_t)LD32C(ary + @A_PTR@);
-        if (!len || GETT(ptr) != 7) return 0;
+        const uint32_t all = (uint32_t)LD32C(ary + @A_LEN@), ptr = (uint32_t)LD32C(ary + @A_PTR@) + 16 * from;
+        if (from >= all || GETT(ptr) != 7 || (LD32C(GETP(ptr) + @H_FLAGS@) & 255) != &OBJECT&) return 0;
+        uint32_t len = all - from < most ? all - from : most; // できないと分かった所で縮む
         const uint32_t irep = (uint32_t)LD32C(blk + @P_BODY@), cls = (uint32_t)LD32C(GETP(ptr) + @H_CLASS@);
         herd_seen_t *const s = &w->seen[(irep >> 3 ^ cls >> 6) % HERD_CACHE];
         if (s->gen != vm->gen + 1 || s->irep != irep || s->cls != cls) { s->gen = vm->gen + 1; s->irep = irep; s->cls = cls; herd_find(M, irep, cls, s); }
-        int same = vm->live && w->ary == ary && w->ptr == ptr && w->len == len && w->cls == cls;
+        int same = whole && vm->live && w->ary == ary && w->ptr == ptr && w->len == len && w->cls == cls;
         if (!same) herd_flush(vm, M);
         if (!s->herd) return 0;
         const herd_t *const d = &HERDS[s->herd - 1];
@@ -376,7 +398,7 @@ module VmGen
         for (uint32_t k = 0; k < d->narrays; k++) {
           const uint32_t o = d->arrays[k][0], a = (uint32_t)outer[o];
           if (!is_array[o] || (LD32C(a + @H_FLAGS@) & 255) != &ARRAY& || LD32C(a + @H_CLASS@) != LD32C(%array_class%)) return 0;
-          if (d->arrays[k][1] && (a == ary || (LD32C(a + @H_FLAGS@) & @H_FROZEN@))) { vm->herd_gave_up++; return 0; }
+          if (d->arrays[k][1] && (a == ary || (LD32C(a + @H_FLAGS@) & @H_FROZEN@))) return 0;
           arys[k] = (herd_ary_t){(uint32_t)LD32C(a + @A_PTR@), (uint32_t)LD32C(a + @A_LEN@)};
           is_array[o] = 0;
         }
@@ -413,6 +435,7 @@ module VmGen
             const uint32_t o = (uint32_t)GETP(ptr + 16 * i);
             const uint64_t head = LD64C(o + @H_CLASS@); // クラスと flags
             if ((uint32_t)(head >> 32) != cls || (head & 255) != &OBJECT&) break;
+            if ((head & @H_FROZEN@) && d->nwritten) break;
             frozen |= (head & @H_FROZEN@) != 0;
             rising &= o > last;
             last = o;
@@ -440,18 +463,20 @@ module VmGen
             }
             if (m < nm) break;
           }
-          if (i < len) { herd_flush(vm, M); vm->herd_gave_up++; return 0; }
+          if (i < len) { if (whole || !i) { herd_flush(vm, M); return 0; } len = i; }
           if (!same) { w->unique = rising; w->frozen = frozen; }
         }
         // 書く each だけの条件: 凍結した物が無い。同じ物が 2 度無い (2 度目は 1 度目の答えを読むはず)。番地が増える一方なら重複は無い
         if (d->nwritten) {
           uint32_t twice = 0;
           if (!w->unique) {
-            for (i = 0; i < len && !twice; i++) { const uint32_t b = (uint32_t)GETP(ptr + 16 * i) / @SLOT@; twice = w->marks[b >> 6] >> (b & 63) & 1; w->marks[b >> 6] |= 1ull << (b & 63); }
-            while (i--) w->marks[(uint32_t)GETP(ptr + 16 * i) / @SLOT@ >> 6] = 0;
-            w->unique = !twice;
-          }
-          if (twice || w->frozen) { herd_flush(vm, M); vm->herd_gave_up++; return 0; }
+              uint32_t seen = 0;
+              for (; seen < len && !twice; seen++) { const uint32_t b = (uint32_t)GETP(ptr + 16 * seen) / @SLOT@; twice = w->marks[b >> 6] >> (b & 63) & 1; w->marks[b >> 6] |= 1ull << (b & 63); }
+              for (i = 0; i < seen; i++) w->marks[(uint32_t)GETP(ptr + 16 * i) / @SLOT@ >> 6] = 0;
+              w->unique = !twice;
+              if (twice && !whole) { len = seen - 1; twice = 0; } // 2 度目の手前まで。続きは次の範囲で
+            }
+            if (twice || w->frozen) { herd_flush(vm, M); return 0; }
         }
 
         // 新しく集めた列は、計算の前に載せてよい (物と同じ値で、dirty でない)。場所は、使い回しで入れ替わった後の空きを使わないよう、欄の番号で決まる 2 枚
@@ -462,11 +487,8 @@ module VmGen
         int64_t *in[HERD_FIELDS], *to[HERD_FIELDS];
         for (uint32_t f = 0; f < nf; f++) in[f] = w->cur[slot[f]];
         for (uint32_t k = 0; k < d->nwritten; k++) to[k] = w->alt[slot[d->written[k]]];
-        d->run(in, to, w->trap, outer, len, M, arys, &w->undo);
-        unsigned char any = 0;
-        for (i = 0; i < len; i++) any |= w->trap[i];
-        if (any) while (w->undo.n) { w->undo.n--; PUTV(w->undo.old[w->undo.n].at, w->undo.old[w->undo.n].t, w->undo.old[w->undo.n].p); }
-        if (any) { herd_flush(vm, M); vm->herd_gave_up++; return 0; } // 列にある、前の each までの答えを返してから
+        const uint32_t done = d->run(in, to, w->trap, outer, len, M, arys, &w->undo);
+        if (done < len && (whole || !done)) { herd_undo(M, &w->undo, 0); herd_flush(vm, M); vm->live = 0; return 0; } // 列にある、前の each までの答えを返してから
         // 書く外の変数 (ref.rb の setupvar。env への write barrier も)
         for (uint32_t k = 0; k < d->ncarried; k++) {
           const uint32_t o = d->carried[k];
@@ -475,13 +497,55 @@ module VmGen
           if ((LD32C(outer_env[o] + @H_FLAGS@) >> @H_COLOR_SHIFT@ & 7) == @GC_BLACK@ && !n___fpga_write_barrier(vm, M, V(0, 0), V(3, outer_env[o]), &none)) LOST();
         }
         for (uint32_t k = 0; k < d->nwritten; k++) { const uint32_t f = slot[d->written[k]]; int64_t *const t = w->cur[f]; w->cur[f] = w->alt[f]; w->alt[f] = t; w->dirty[f] = 1; }
+        if (!whole) { w->len = done; herd_flush(vm, M); }
+        vm->herd_runs++; vm->herd_objects += done;
+        return done;
+      }
+
+      // Array#each。ブロックは引数の後ろ (v + 16)。全部を群れにできなければ、いつもの each を始めさせて、その中の yield で続ける (herd_part)
+      static int herd_each(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out) {
+        const uint32_t ci = vm->ci;
+        vm->ci = 0;
+        vm->part = 0;
+        if (!ci || n || vm->herd_off || GETT(v) != 7 || GETT(v + 16) != 7) return 0;
+        const uint32_t ary = (uint32_t)GETP(v), blk = (uint32_t)GETP(v + 16);
+        if (!herd_span(vm, M, ary, blk, 0, 0xFFFFFFFF, 1)) { herd_flush(vm, M); vm->part = ary; vm->part_window = HERD_WINDOW; vm->part_tries = vm->part_done = 0; vm->herd_gave_up++; return 0; }
         // each から戻る時に、渡したブロックを「作った枠の外」にする印 (ref.rb の cipop)
         const uint32_t pf = (uint32_t)LD32C(blk + @P_FLAGS@), below = (uint32_t)LD32C(ci + @CI_U@);
         if (!(pf & @PROC_STRICT@) && (pf & @PROC_ENVSET@) && below && (LD32C(below + @H_FLAGS@) & 255) == &ENV& && LD32C(blk + @P_ENV@) == below) ST32C(blk + @P_FLAGS@, pf | @PROC_ORPHAN@);
-        vm->herd_runs++; vm->herd_objects += len;
         *out = V(7, ary);
         return 1;
-      }
+              }
+
+        // Array#each の yield の所。今の番号から、群れにできるだけ進める。base は each の枠のレジスタ
+        // 0: 今の物は 1 個ずつ (いつもの yield へ。番号は進んでいることがある)、1: 終わりまで済んだ
+        static __attribute__((noinline)) int herd_part(vm_t *vm, uint64_t *M, uint32_t base) {
+          const uint32_t at = base + 16 * EACH_INDEX, val = base + 16 * EACH_VALUE;
+          if (GETP(base) != vm->part || GETT(base) != 7 || GETT(at) != 3 || GETT(val) != 7) return 0;
+          const uint32_t ary = vm->part, len = (uint32_t)LD32C(ary + @A_LEN@), start = (uint32_t)GETP(at);
+          uint32_t i = start;
+          while (i < len) {
+            const uint32_t most = vm->part_window, done = herd_span(vm, M, ary, (uint32_t)GETP(val), i, most, 0);
+            i += done;
+            vm->part_tries++; vm->part_done += done;
+            // 失敗した所までの仕事は捨てるので、幅は、うまくいった時だけ倍に。進まないままなら、この each ではあきらめる
+            if (done == most) { if (most < 1u << 20) vm->part_window = most * 2; continue; }
+            vm->part_window = done < 8 ? 16 : done * 2;
+            if (!done) break;
+          }
+          if (vm->part_tries >= 16 && vm->part_done < 8 * vm->part_tries) vm->part = 0;
+          if (i == start) return 0;
+          if (i < len) {
+            const uint32_t e = (uint32_t)LD32C(ary + @A_PTR@) + 16 * i, t = GETT(e);
+            const uint64_t p = GETP(e);
+            PUTV(at, 3, i); PUTV(val + 16, t, p);
+            PART_SKIPPED(0, i - start + 1);
+            return 0;
+          }
+          PUTV(at, 3, len - 1); PUTV(val, 0, 0);
+          PART_SKIPPED(val, len - start);
+          return 1;
+        }
     C
   end
 end

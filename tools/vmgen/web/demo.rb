@@ -17,7 +17,7 @@ module WebDemo
   L = FpgaV2::Layout
   S = FpgaV2::CoreSim
   OUT = VmGen::OUT
-  EXPORTS = %w[web_reset web_words web_count web_frame web_runs web_gave_up web_picture malloc free].freeze
+  EXPORTS = %w[web_reset web_words web_count web_frame web_runs web_gave_up web_picture web_sum malloc free].freeze
   module_function
 
   # [0 でない語の {番地 => 語}, 装置の状態]

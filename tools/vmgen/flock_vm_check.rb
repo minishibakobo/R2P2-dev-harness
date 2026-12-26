@@ -40,6 +40,7 @@ module FlockVmCheck
     ["外の配列に描く", "attr_accessor :x, :v", "|p| board[(p.x >> 4) & 63] = p.v ||| |p| p.x += p.v ||| |p| board[(p.x >> 5) & 63] += 1"],
     ["外の配列を読む", "attr_accessor :x, :v", "|p| p.v += board[p.x & 31] ||| |p| g = (g + board[p.v]) & 65535"],
     ["描いて、途中で降りる", "attr_accessor :x, :v", "|p| board[p.x & 15] += 1; board[(p.v & 7) + 29] += p.x"],
+    ["合計してから、同じ欄を動かす", "attr_accessor :x, :v", "|p| g = (g + p.x) & 65535 ||| |p| p.x += 1"],
     ["回している配列へ書く、途中で降りる", "attr_accessor :x, :v", "|p| if p.x > 900; ps[p.v & 3] = g; end; g += 1"]
   ].freeze
   # 混ぜる違うクラスは、同じ名前で違う事をする
@@ -52,8 +53,7 @@ module FlockVmCheck
 
   def value(range, wild) = wild && RNG.rand(40).zero? ? ODD.sample(random: RNG) : RNG.rand(range).to_s
 
-  def flock(wild)
-    n = RNG.rand(1..24)
+  def flock(wild, n = RNG.rand(1..24))
     o = Array.new(n) { "#{wild && RNG.rand(60).zero? ? 'Other' : 'K'}.new(#{value(0..1023, wild)}, #{value(-63..64, wild)})" }
     s = "ps = [#{o.join(', ')}]\n"
     s << "ps[#{RNG.rand(n)}] = ps[#{RNG.rand(n)}]\n" if wild && RNG.rand(6).zero?
@@ -74,7 +74,7 @@ module FlockVmCheck
     # 群れは枠を積まないので、stack を広げる (確保する) 時期が参照とずれる。意味には関わらないので、先に深く呼んで、広げ終えておく
     round = "deep(30)\nbegin\n#{place == '一番外' ? each : "work(ps, g)\n"}rescue => e\n puts e.class\nend\nputs ps.map { |p| p.is_a?(Integer) ? p : p.show }.join(' ')\n"
     # each は 1 か所: 一番外の時も、輪の中の同じブロックを何度も通る
-    data = Array.new(ROUNDS) { |i| "when #{i}\n#{flock(i > 1)}" }.join
+    data = Array.new(ROUNDS) { |i| "when #{i}\n#{i == 3 ? flock(true, 150) : flock(i > 1)}" }.join
     "def deep(n)\n  n > 0 ? deep(n - 1) : 0\nend\n" + klass["K"] + klass["Other"].sub(/end\n\z/, "#{OTHER}end\n") + (place == "一番外" ? "" : head + mid.sub("BODY", "  #{each}") + tail) +
       "g = 3\nps = nil\nturn = 0\nwhile turn < #{ROUNDS}\ncase turn\n#{data}end\n#{round}#{round.sub('puts ps', "g += 1\nputs ps")}if turn == #{ROUNDS / 2}\n#{twist}end\nturn += 1\nend\n"
   end

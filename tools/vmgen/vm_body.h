@@ -158,15 +158,18 @@ static void seen_context(vm_t *vm, uint64_t *M, uint32_t ctx) {
     do { \
       if (fscanf(vm->trace, "%x %x", &a_, &b_) != 2) { herd_flush(vm, M); vm->halted = late_ ? 3 : 2; return 0; } \
       vm->insns++; \
-    } while (--wait_ && (a_ != fpc || b_ != (uint32_t)r_ci)); \
+    } while (--wait_ && (a_ != fpc || b_ != (uint32_t)r_ci || --vm->times > 0)); \
     if (a_ != fpc || b_ != (uint32_t)r_ci) { fprintf(stderr, "DIFF at insn %llu: pc %x ci %x, reference pc %x ci %x\n", (unsigned long long)vm->insns, fpc, (uint32_t)r_ci, a_, b_); return 9; } \
     } while (0)
-#define SKIPPED(w) (vm->skipped = 1, vm->window = (uint32_t)(w))
+#define SKIPPED(w) (vm->skipped = 1, vm->window = (uint32_t)(w), vm->times = 0)
+#define PART_SKIPPED(w, n) (vm->skipped = 1, vm->window = (uint32_t)(w), vm->times = (int)(n))
 #elif defined(VM_COUNT)
 #define SKIPPED(w)
+#define PART_SKIPPED(w, n)
 #define SEEN() (vm->insns++)
 #else
 #define SKIPPED(w)
+#define PART_SKIPPED(w, n)
 #define SEEN()
 #endif
 #ifdef VM_COUNT

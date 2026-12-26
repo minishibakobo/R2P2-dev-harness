@@ -318,6 +318,7 @@ module VmGen
     def yield_block
       <<~C
         { const uint64_t v = r_base + ((uint64_t)opa << 4), p = GETP(v);
+          #{'if (UNLIKELY(vm->part) && pc0 == EACH_YIELD && herd_part(vm, M, (uint32_t)r_base)) NEXT();' if @native.herd}
           if (GETT(v) == #{L::TAG_OBJ} && LD8C(p + H_FLAGS + 3) == #{L::TT[:PROC]} && !fw && opb < 15 && r_ci < S->r_cifast && !LD32C(S->r_ctx + #{L::CTX_SVARS})) {
             const uint64_t body = LD64C(p + P_BODY), irep = body >> 32, code = LD64C(irep + I_ISEQ), iseq = code >> 32;
             const uint64_t top = v + (LD16C(irep + I_NREGS) << 4);
