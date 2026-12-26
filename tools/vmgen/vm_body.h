@@ -93,7 +93,7 @@ typedef uint64_t __attribute__((may_alias, aligned(1))) u64u;
 #define LD32 LD32C
 #define ST32 ST32C
 #endif
-#define MC_CLEAR() do { memset(vm->mc, 0, sizeof vm->mc); memset(vm->site, 0, sizeof vm->site); } while (0)
+#define MC_CLEAR() do { vm->gen++; memset(vm->mc, 0, sizeof vm->mc); memset(vm->site, 0, sizeof vm->site); } while (0)
 #define SITE(pc) (&vm->site[((pc) ^ (pc) >> 10) & 1023])
 static inline uint32_t mc_hash(uint32_t cls, uint32_t s) { return ((cls >> 6) ^ s ^ (s >> 10) ^ (cls >> 16 & 255)) & 1023; }
 

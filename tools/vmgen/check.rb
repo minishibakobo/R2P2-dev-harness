@@ -2,7 +2,7 @@
 # 参照を途中まで走らせた記憶から始めて、命令ごとの {pc, ci} と、終わりの記憶の全部を比べる (回路の core_accept と同じ物差し)
 require_relative "build"
 module VmGen
-  S = FpgaV2::CoreSim
+  S = FpgaV2::CoreSim unless const_defined?(:S, false)
   module_function
 
   # 参照の側の掃除: 呼び出しから戻った時、使い終わった一時のレジスタを、枠に入った時、まだ書いていないレジスタを nil にする (vm_body.h の clean と同じ)

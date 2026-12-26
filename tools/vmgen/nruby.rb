@@ -83,6 +83,7 @@ module VmGen
       end
     end
     attr_reader :skipped
+    attr_accessor :herd # 群れ (flock_vm.rb)。表の最後に足す
 
     # バイトコードの番地 → C の関数の番号。像の中の番地は、同じ firmware なら変わらない。user が再定義したメソッドは別の番地なので、当たらない
     def ireps(ref)
@@ -92,7 +93,7 @@ module VmGen
         v = ref.method_in(c, ref.sym_id(name))
         raise "#{m} is not a method" if v == L::MT_REMOVED || v.zero?
         [ref.r32((v & ~7) + L::P_BODY), i + 1]
-      end
+      end.merge(@herd ? @herd.ireps(ref, @names.size + 1) : {})
     end
 
     # C の関数の全部と、番号で呼ぶ表。番号 0 は無し
@@ -195,7 +196,7 @@ module VmGen
           return 0;
         }
                 typedef int (*native_t)(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out);
-        #{table.each_with_index.map { |(c, lo, hi, guard, rest), i| wrapper(c, lo, hi, guard, rest, i + 1) }.join}static const native_t NATIVE[] = {0, #{(1..table.size).map { |i| "native_#{i}" }.join(', ')}};
+        #{table.each_with_index.map { |(c, lo, hi, guard, rest), i| wrapper(c, lo, hi, guard, rest, i + 1) }.join}#{@herd&.source}static const native_t NATIVE[] = {0, #{[*(1..table.size).map { |i| "native_#{i}" }, *("herd_each" if @herd)].join(', ')}};
         // 罠の番号 → C の関数の番号
         static inline uint32_t trap_native(uint32_t no) { switch (no) { #{TRAPS.filter_map { |t| (i = @names.index("Object##{t}")) && "case #{trap_no(t)}: return #{i + 1};" }.join(' ')} default: return 0; } }
       C

@@ -6,7 +6,7 @@ module VmGen
   module_function
 
   D = "tmp/work/vmgen/bench"
-  S = FpgaV2::CoreSim
+  S = FpgaV2::CoreSim unless const_defined?(:S, false)
   def start(src, name)
     dir = File.join(D, name)
     FileUtils.mkdir_p dir

@@ -1,7 +1,7 @@
 # 普通の build (検査用の細工の無い VM) の出力が、参照と同じか (Ruby コード): ruby tools/vmgen/output.rb [<プログラム.rb> ...]。無ければ programs の全部
 require_relative "build"
 module VmGen
-  S = FpgaV2::CoreSim
+  S = FpgaV2::CoreSim unless const_defined?(:S, false)
   def self.outputs(file, dir)
     mrb = FpgaV2::Build.compile_source(File.read(file))
     FileUtils.mkdir_p dir

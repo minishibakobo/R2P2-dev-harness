@@ -53,7 +53,7 @@ module Flock
 
   # ブロックの本体 → 小さい木 (rb2msl.rb の Lower と同じ形)。欄は変数 f_<名前>、外の変数は o_<名前>
   class Lower < Rb2Msl::Lower
-    attr_reader :fields, :outer, :written
+    attr_reader :fields, :outer, :written, :uses # uses: 使ったメソッド [種類, 名前, 呼んだメソッド (nil はブロック), def]。呼ぶ順
 
     def initialize(each, klass) # rubocop:disable Lint/MissingSuper -- 親は注釈つきの def から始める
       @k = klass
@@ -67,6 +67,7 @@ module Flock
       @it = ps.requireds[0].name
       @scope = [""] # 局所変数の名前の頭 (埋め込んだメソッドごとに変える)
       @inlined = []
+      @uses = []
       @own = [locals_of(each.block)]
       @set = []
       body = each.block.body ? stmts(each.block.body) : []
@@ -122,8 +123,9 @@ module Flock
 
     def put(name, e) = (@set |= [name]; [[:set, name, e]])
     def op(n) = BIN.include?(n.binary_operator) ? n.binary_operator : bad(n, "operator #{n.binary_operator}=")
-    def reader(n, name) = @k.readers.include?(name) || bad(n, "#{@k.name}##{name} is not an attr_reader")
-    def writer(n, name) = @k.writers.include?(name) || bad(n, "#{@k.name}##{name}= is not an attr_writer")
+    def use(kind, name, node = nil) = @uses |= [[kind, name.to_s, @inlined.last&.to_s, node]]
+    def reader(n, name) = (use(:reader, name) if @k.readers.include?(name)) || bad(n, "#{@k.name}##{name} is not an attr_reader")
+    def writer(n, name) = (use(:writer, "#{name}=") if @k.writers.include?(name)) || bad(n, "#{@k.name}##{name}= is not an attr_writer")
 
     def outside(n, name)
       bad(n, "#{name} lives outside the block: the result would depend on the order") unless @own.last.include?(name)
@@ -144,6 +146,7 @@ module Flock
       if n.name.end_with?("=") && args.size == 1 && @k.writers.include?(n.name.to_s.chomp("=").to_sym)
         f = n.name.to_s.chomp("=").to_sym
         e = expr(args[0])
+        writer(n, f)
         return put(field(f, write: true), e)
       end
       return [[:set, :_value, expr(n)]].tap { @set |= [:_value] } if @k.readers.include?(n.name) && args.empty?
@@ -160,7 +163,8 @@ module Flock
       bad(n, "#{n.name}: only plain arguments") if args.size != names.size || (ps && (ps.optionals.any? || ps.rest || ps.keywords.any? || ps.block))
       vals = args.map { |a| expr(a) }
       @serial = (@serial || 0) + 1
-      @scope << "#{n.name}#{@serial}_".gsub(/[?!]/, "_")
+      use(:method, n.name, m)
+      @scope << "#{n.name}#{@serial}_".gsub(/\W/, "_")
       @inlined << n.name
       @own << m.locals
       out = names.zip(vals).flat_map { |name, e| put(mine(name), e) }
@@ -177,11 +181,12 @@ module Flock
       when Prism::CallNode
         args = n.arguments&.arguments || []
         if me?(n.receiver) && args.empty? && n.block.nil?
-          return [:var, field(n.name)] if @k.readers.include?(n.name)
+          return (reader(n, n.name); [:var, field(n.name)]) if @k.readers.include?(n.name)
           # 式 1 つだけのメソッドは、値としても使える
           m = @k.methods[n.name]
           if m && m.parameters.nil? && m.body.is_a?(Prism::StatementsNode) && m.body.body.size == 1 && !@inlined.include?(n.name)
-            @scope << "#{n.name}_"
+            use(:method, n.name, m)
+            @scope << "#{n.name}_".gsub(/\W/, "_")
             @inlined << n.name
             @own << m.locals
             e = expr(m.body.body[0])
@@ -238,7 +243,20 @@ module Flock
     end
   end
 
-  Made = Struct.new(:name, :klass, :fields, :written, :outer, :core, :c, :msl)
+  # node を囲む、局所変数の入れ物 (外から): プログラム、def、ブロック
+  def scopes(root, node)
+    out = []
+    dig = lambda do |n, path|
+      return out = path if n.equal?(node)
+      path += [n] if n.respond_to?(:locals)
+      n.compact_child_nodes.each { |c| dig.(c, path) }
+    end
+    dig.(root, [])
+    out
+  end
+
+  # fn は 1 個分の関数、args はそれを列から呼ぶ引数。each、scopes、uses は、バイトコードと照合する時の材料 (../flock_vm.rb)
+  Made = Struct.new(:name, :klass, :fields, :written, :outer, :core, :c, :msl, :fn, :args, :each, :scopes, :uses)
 
   # source の、at 番目の each を、クラス klass の物の群れとして
   def compile(source, klass, at: 0)
@@ -250,7 +268,7 @@ module Flock
     e = Emit.new(low.func, low.fields, low.outer)
     fn = e.function
     Made.new(low.func.name, klass, low.fields, low.fields & low.written, low.outer, Rb2Msl::PRELUDE + "\n" + fn,
-             Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.loop_c(low), "#include <metal_stdlib>\nusing namespace metal;\n\n" + Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.kernel(low))
+             Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.loop_c(low), "#include <metal_stdlib>\nusing namespace metal;\n\n" + Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.kernel(low), fn, e.args, each, scopes(root, each), low.uses)
   end
 end
 

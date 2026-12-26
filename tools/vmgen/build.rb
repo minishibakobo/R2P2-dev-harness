@@ -3,6 +3,7 @@
 require "fileutils"
 require "open3"
 require_relative "c"
+require_relative "flock_vm"
 module VmGen
   OUT = ENV.fetch("VMGEN_OUT", File.join(FpgaV2::CoreSim::ROOT, "build/vmgen")) # VMGEN_OUT: 作業場所を分けて並べて進める時
   PROFILE = File.join(__dir__, "profile.tsv")
@@ -31,11 +32,14 @@ module VmGen
     end
   end
 
+  # 群れにできる each を探すプログラム。VM は走らせる app に合わせて作るので、app の mruby ソースコードを VMGEN_HERD (glob) で渡す
+  def herd_sources = Dir[ENV["VMGEN_HERD"].to_s].sort.map { |f| File.read(f) } + STY.keys.map { |k| prog(k, 1, 1) }
+
   # [普通の物, 参照の列と比べる物]
   def build
     FileUtils.mkdir_p OUT
     gen = File.join(OUT, "vm_gen.c")
-    put(gen, C.new(profile(FpgaV2::CoreSim.ucode)).source)
+    put(gen, C.new(profile(FpgaV2::CoreSim.ucode), herd: FlockVm.new(herd_sources)).source)
     [["vm"], ["vm_trace", "-DVM_TRACE"]].map { |name, *more| Thread.new { cc(name, gen, *more) } }.map(&:value)
   end
 

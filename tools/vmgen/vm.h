@@ -19,12 +19,15 @@ typedef struct {
   uint32_t out, dir, up, down, drive, level, ticks, irqs, rng;
   int run;                       // 前の tick から走った Ruby の命令の数
   int halted, error;
+  uint32_t gen;                  // メソッドの cache を捨てた回数
+  uint64_t herd_runs, herd_objects, herd_gave_up; // 群れ (flock_vm.rb) として走った each の数、物の数、降りた数
   uint32_t pc;
   uint64_t insns;
   char text[256];                // VM_CAPTURE の時の出力 (あふれた分は捨てる)
   uint32_t text_n;
   uint32_t window, last_ci, last_ctx, last_at; // 使い終わったレジスタの掃除 (VM_TRACE の時)
   uint32_t trap_base;            // C にした罠の関数が見る、罠を起こした枠のレジスタ
+  uint32_t ci;                   // C にした関数が見る、呼んだ側の枠 (引き直した道 call_proc から呼ぶ時だけ。0 は不明)
   int skipped;                   // C の関数で済ませた (参照は、その間バイトコードを走らせている)
   uint32_t ctxs[64][5], nctx;       // 走った context (VM_TRACE の時)
   FILE *trace;                   // 参照の列 (pc ci)。命令ごとに比べる (VM_TRACE の時)

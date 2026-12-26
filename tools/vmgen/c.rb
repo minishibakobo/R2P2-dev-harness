@@ -26,8 +26,9 @@ module VmGen
     DEVICE = %w[__fpga_ld32 __fpga_st32].freeze
 
     # profile: {命令の番号 => {行 => 通った数}}
-    def initialize(profile = {}, flow: Flow.new, ratio: 200, native: Nruby.new)
+    def initialize(profile = {}, flow: Flow.new, ratio: 200, native: Nruby.new, herd: nil)
       @native = native
+      native.herd = herd
       @native_ireps = native.ireps(FpgaV2::Build.booted(heap_size: FpgaV2::CoreSim::HEAP))
       @flow = flow
       @m = flow.m
@@ -106,6 +107,7 @@ module VmGen
         #undef mc
         int vm_run(vm_t *vm) {
           state_t state = {0};
+          #{'herd_start();' if @native.herd}
           memcpy(state.ops, OP, sizeof OP);
           state.owner = vm;
           state.row = #{cold([0, nil, nil])};
@@ -120,6 +122,7 @@ module VmGen
         #define OP_END
         int vm_run(vm_t *vm) {
           state_t state = {0};
+          #{'herd_start();' if @native.herd}
           state_t *const S = &state;
           uint64_t *const M = vm->mem;
           mc_t *const mc = vm->mc;
@@ -409,7 +412,7 @@ module VmGen
       end
       ok, k, at, n, to = if @flow.native_at[i] == :call_fast then ["1", "mc[mc_row].native", "r_base + ((uint64_t)opa << 4)", "opc", ""]
                          else # 普通の呼び出し (置き場所の指定も、続きも、特別な見え方も無い) だけ
-                           ["#{v(:r_dst)} == 0 && #{v(:r_resumed)} == 0 && #{v(:r_fcall)} <= 1 && #{v(:r_n)} < 15", "native_of(M, #{u32(v(:r_link))})", v(:r_w), u32(v(:r_n)), " fpc = #{u32(v(:r_ret_pc))};"]
+                           ["#{v(:r_dst)} == 0 && #{v(:r_resumed)} == 0 && #{v(:r_fcall)} <= 1 && #{v(:r_n)} < 15 && (vm->ci = (uint32_t)r_ci)", "native_of(M, #{u32(v(:r_link))})", v(:r_w), u32(v(:r_n)), " fpc = #{u32(v(:r_ret_pc))};"]
                          end
       " if (#{ok}) { const uint32_t k = #{k}; val_t out; const uint32_t v = (uint32_t)(#{at});" \
         " if (k && NATIVE[k](vm, M, v, #{n}, &out)) { PUTV(v, out.t, out.p); SKIPPED(v);#{to}#{remember if @flow.native_at[i] == :call_fast}" \
@@ -423,7 +426,7 @@ module VmGen
       when :mc_look then " mc_cls = #{u32('a')} >> 3; mc_sym = (uint16_t)#{v(:r_sym)}; mc_row = mc_hash(#{u32('a')}, mc_sym);"
       when :mc_fill then " mc[mc_row] = (mc_t){1, mc_cls, mc_sym, #{u32('a')}, #{u32('b')} >> 3, native_of(M, #{u32('a')})};"
       when :mc_clear then " MC_CLEAR();"
-      when :mc_clear_id then " for (int k = 0; k < 1024; k++) if (mc[k].v && mc[k].sym == (uint16_t)a) mc[k].v = 0; memset(vm->site, 0, sizeof vm->site);"
+      when :mc_clear_id then " for (int k = 0; k < 1024; k++) if (mc[k].v && mc[k].sym == (uint16_t)a) mc[k].v = 0; vm->gen++; memset(vm->site, 0, sizeof vm->site);"
       when :int then " int_err = int_op(#{f[:imm] & 3}, xp, yp, &int_q);"
       when :setfw then " #{@where == :fast ? 'SETFW' : 'fw = '}(#{u32('a')} < #{u32(v(:r_heap))});"
       when :halt then " vm->halted = 1; return 1;"

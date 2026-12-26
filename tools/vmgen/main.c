@@ -31,6 +31,7 @@ int main(int argc, char **argv) {
   fflush(stdout);
   const double s = (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) * 1e-9;
   fprintf(stderr, "%s %d %llu insns %.4f s\n", vm.error ? "error" : vm.halted == 1 ? "halted" : vm.halted == 2 ? "same" : vm.halted == 3 ? "between" : r == 9 ? "differs" : "limit", r, (unsigned long long)vm.insns, s);
+  if (vm.herd_runs | vm.herd_gave_up) fprintf(stderr, "herd %llu runs %llu objects %llu gave up\n", (unsigned long long)vm.herd_runs, (unsigned long long)vm.herd_objects, (unsigned long long)vm.herd_gave_up);
 #ifdef VM_COUNT
   extern uint64_t vm_count[128][4096];
   for (int i = 0; i < 128; i++) for (int k = 0; k < 4096; k++) if (vm_count[i][k]) fprintf(stderr, "row %d %d %llu\n", i, k, (unsigned long long)vm_count[i][k]);
