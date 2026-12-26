@@ -86,7 +86,7 @@ rake esp32:upload[app.rb,/home/app.rb]        # .mrb にして転送だけ。/ho
 rake esp32:reboot                             # RTS パルスで reset して shell を待つ
 ```
 
-板が無い Linux (Claude Code Web) では、ESP32-S3 の PicoRuby を QEMU で走らせる。Apple Container は使わない:
+板が無い時は、ESP32-S3のPicoRubyをQEMUで走らせる。Linux x86_64ではそのまま、MacではApple Containerの中で動く。Macでは先に`container system start`を済ませる:
 
 ```sh
 rake esp32:qemu:setup                         # QEMU と、PicoRuby 4.1.0 の firmware を用意する (build 済みがあれば数秒、無ければ build して約 4 分、3.2 GB)
@@ -235,7 +235,7 @@ rake container:down             # コンテナを消す (image と tmp/container
 | `rake rp2040:verify` | 未実装。判定する相手役が無いので落ちる |
 | `rake esp32:build` / `flash` / `upload` / `run` / `reboot` | 実装済み。M5Stack Chain DualKey 実機で通した (`R2P2-ESP32` の sibling checkout が要る)。`.rb` → `.mrb` → 転送 → 実行 (現在の既定) も `rake esp32:run` で DualKey 実機に通した |
 | `rake esp32:qemu_check` | 実装済み。QEMU で panic の有無をログから判定する。PASS 側 (通常の構成) と FAIL 側 (`PICORB_TASK_STACK_SIZE=1024` で Core 1 が panic) を QEMU で通した |
-| `rake esp32:qemu:setup` / `esp32:qemu:check`、`tools/esp32/qemu_vm` | 実装済み。Linux x86_64 で、板なしに ESP32-S3 の PicoRuby を QEMU で走らせる |
+| `rake esp32:qemu:setup` / `esp32:qemu:check`、`tools/esp32/qemu_vm` | 実装済み。Linux x86_64とMac (Apple Container) で、板なしにESP32-S3のPicoRubyをQEMUで走らせる |
 | `rake test:rp2040` / `test:esp32` | 実装済み。`tools/` の plain-Ruby テスト。board 不要 |
 | `tools/pico2w/` | Pico 2 W 実機を触る helper。`picoruby-ble-verify` から。実機で通った |
 | `tools/esp32/` | ESP32 実機を触る helper。実機で通った |

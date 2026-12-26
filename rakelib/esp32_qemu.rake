@@ -1,15 +1,17 @@
-# ESP32-S3 の PicoRuby を、Linux (Claude Code Web) の QEMU で動かす (docs/spec.md §9)。
+# ESP32-S3 の PicoRuby を QEMU で動かす (docs/spec.md §9)。Mac では Linux x86_64 の container の中で同じ物を使う。
 # Mac の build / qemu_check は、これまでどおり Apple Container の esp32:* を使う。
 require "digest"
+require "etc"
 require "open3"
 require_relative "../tools/esp32/qemu_board"
 require_relative "../tools/esp32/qemu_build"
 
 namespace :esp32 do
   namespace :qemu do
-    desc "Get what tools/esp32/qemu_vm runs (Linux x86_64): the firmware in tools/esp32/firmware, or build it when qemu_pins.rb or qemu_build.rb changed"
+    desc "Get what tools/esp32/qemu_vm runs (Linux x86_64, or an Apple container on the Mac): the firmware in tools/esp32/firmware, or build it when qemu_pins.rb or qemu_build.rb changed"
     task :setup do
-      raise "esp32:qemu is for Linux x86_64; on the Mac use rake \"container:rake[esp32:build]\"" unless RUBY_PLATFORM == "x86_64-linux"
+      next qemu_setup_in_container if RUBY_PLATFORM.include?("darwin")
+      raise "esp32:qemu is for Linux x86_64 and the Mac" unless RUBY_PLATFORM == "x86_64-linux"
       next puts("#{QemuBoard::RUNTIME} is ready.") if QemuBoard.ready?
 
       qemu_apt
@@ -57,6 +59,14 @@ namespace :esp32 do
       raise "failed on QEMU: #{failed.join(', ')}" unless failed.empty?
     end
   end
+end
+
+def qemu_setup_in_container
+  cache = File.dirname(QemuBoard::RUNTIME)
+  FileUtils.mkdir_p cache
+  sh "container", "build", "--arch", "amd64", "-t", "r2p2-esp32-qemu", File.join(HARNESS_ROOT, "tools", "esp32", "container")
+  sh "container", "run", "--rm", "--arch", "amd64", "--rosetta", "-c", Etc.nprocessors.to_s, "-m", "8G", "-e", "HOME=#{Dir.home}",
+     "-v", "#{HARNESS_ROOT}:#{HARNESS_ROOT}", "-v", "#{cache}:#{cache}", "-w", HARNESS_ROOT, "r2p2-esp32-qemu", "rake", "esp32:qemu:setup"
 end
 
 def qemu_unpack(url, sha256, dir)
