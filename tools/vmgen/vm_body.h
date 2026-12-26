@@ -112,7 +112,7 @@ static void seen_context(vm_t *vm, uint64_t *M, uint32_t ctx) {
 #define SEEN() do { \
     unsigned a_, b_; \
     const int late_ = vm->skipped; \
-    int wait_ = late_ ? 100000 : 1; \
+    int wait_ = late_ ? 50000000 : 1; \
     seen_context(vm, M, (uint32_t)S->r_ctx); \
     vm->skipped = 0; \
     S->r_t3 = S->r_t4 = S->r_dst = S->m = S->yp = 0xDEADBEEFDEADBEEFull; S->yt = 9; \

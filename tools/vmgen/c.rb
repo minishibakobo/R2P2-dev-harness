@@ -296,7 +296,7 @@ module VmGen
       f = @flow.rows[i]
       return " vm->error = 2; return #{i};" if %i[back fill].include?(f[:unit]) # 枠の控えの道。nocard がいつも真なので来ない
 
-      o = +(i == @flow.native_at ? native_call(state) : "")
+      o = +(@flow.native_at.key?(i) ? native_call(state) : "")
       o << " const uint64_t a = #{src(f[:a], f)}, b = #{src(f[:b], f)}, r = #{alu(f)}; (void)a; (void)b; (void)r;"
       c = cond(f[:cond], f)
       o << " const int c = #{c};" if c && (%i[jmp call ret jmpd jmpq table].include?(f[:seq]) || f[:val] == :wrb)
@@ -323,10 +323,14 @@ module VmGen
     end
 
     # C にしたメソッドがあれば、枠を積まずに呼ぶ。降りたら (0) いつもの道。戻った後は、firmware から戻った時 (RETURN の手順) と同じ事をする
-    def native_call((_, r1, r2))
+    def native_call((i, r1, r2))
       jumped = go([@m.labels.fetch(:jumped), r1, r2])
-      " if (mc[mc_row].native) { val_t out; const uint32_t v = (uint32_t)(r_base + ((uint64_t)opa << 4));" \
-        " if (NATIVE[mc[mc_row].native](M, v, opc, &out)) { PUTV(v, out.t, out.p); SKIPPED();" \
+      ok, k, at, n, to = if @flow.native_at[i] == :call_fast then ["1", "mc[mc_row].native", "r_base + ((uint64_t)opa << 4)", "opc", ""]
+                         else # 普通の呼び出し (置き場所の指定も、続きも、特別な見え方も無い) だけ
+                           ["#{v(:r_dst)} == 0 && #{v(:r_resumed)} == 0 && #{v(:r_fcall)} <= 1 && #{v(:r_n)} < 15", "native_of(M, #{u32(v(:r_link))})", v(:r_w), u32(v(:r_n)), " fpc = #{u32(v(:r_ret_pc))};"]
+                         end
+      " if (#{ok}) { const uint32_t k = #{k}; val_t out; const uint32_t v = (uint32_t)(#{at});" \
+        " if (k && NATIVE[k](vm, M, v, #{n}, &out)) { PUTV(v, out.t, out.p); SKIPPED();#{to}" \
         " if (!fw) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{jumped} } #{finish} } }"
     end
 

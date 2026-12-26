@@ -2,10 +2,11 @@
 #
 # - **できる所だけ**を変える。変えられない所 (例外、確保、user の Ruby の呼び出し、整数でない演算、桁あふれ) に来たら 0 を返して降り、
 #   VM がいつものバイトコードを初めから走らせる。だから降りる所より前に記憶へ書いてはいけない: 書いた後に降り得る関数は Unfit で断る
+# - 書いた後の「型が違う」「64 bit をあふれる」は、番地と数だけを扱う関数では起こらないはずの事なので、黙って進まずに VM を止める (LOST)
 # - 意味は firmware のまま。値は {tag, 64 bit} の組で、整数の + - * < などは tag が整数の時だけ
-# - 中で呼ぶ firmware の関数 (__fpga_*) も同じように C にする。回っている (自分を呼ぶ) 物は降りる
+# - 中で呼ぶ firmware の関数 (__fpga_*) も同じように C にする。自分を呼ぶ関数は、降りない物だけ
 require "prism"
-require_relative "../fpga/v2/layout"
+require_relative "../fpga/v2/image"
 
 module VmGen
   class Nruby
@@ -16,6 +17,18 @@ module VmGen
     # C にするメソッド。よく呼ばれる物から足す (答えは変わらないので、足し引きは速さだけの事)
     METHODS = %w[Array#[] Array#[]= Array#size Array#empty? Integer#>> Integer#<< Integer#& Integer#| Integer#^ Integer#== Integer#<=> Integer#~ Integer#%
                  String#size String#empty? Hash#size Hash#empty? NilClass#nil? Object#nil?].freeze
+    # firmware の中の関数 (確保、GC)
+    HELPERS = %w[__fpga_incremental_sweep_phase __fpga_obj_free __fpga_gc_mark __fpga_gc_mark_children __fpga_gc_mark_mt __fpga_gc_mark_tbl __fpga_add_gray_list
+                 __fpga_incremental_marking_phase __fpga_gc_mark_value __fpga_gc_mark_values __fpga_mark_context_stack __fpga_mark_context
+                 __fpga_ary_push __fpga_ary_expand_capa __fpga_ary_check_too_big __fpga_aref __fpga_check_frozen __fpga_est_malloc __fpga_est_free __fpga_est_realloc
+                 __fpga_picorb_heap_malloc __fpga_picorb_heap_free __fpga_basic_alloc_func __fpga_free __fpga_lvspace_irep __fpga_env_unshare].freeze
+    # めったに通らず、書いた後に降り得る関数。呼ぶ側のメソッドの入口 (GUARDS) で、そこを通らないと確かめてから始める。
+    # 見張りが漏らせば LOST で止まる (黙って違う事はしない)
+    RARE = %w[__fpga_fiber_free].freeze # 終わっていない Fiber を GC が片付ける時 (env を切り離すのに確保する)
+    GUARDS = {
+      "__fpga_obj_free" => "(LD32C(GETP(v + 16) + #{L::H_FLAGS}) & 255) == #{L::TT[:FIBER]}",
+      "__fpga_incremental_sweep_phase" => "dead_fiber(M, (int64_t)GETP(v + 16))"
+    }.freeze
     BIN = { :+ => "add", :- => "sub", :* => "mul" }.freeze
     CMP = %i[< > <= >=].freeze
     BITS = { __fpga_and: "&", __fpga_or: "|", __fpga_xor: "^" }.freeze
@@ -26,11 +39,12 @@ module VmGen
       @defs = {}
       Dir[FIRMWARE].sort.each { |f| scan(Prism.parse_file(f).value, nil) }
       @done = {}
+      @unfit = {}
       @busy = []
-      @out = +""
+      @code = {}
       @skipped = {}
-      @names = METHODS.select do |m|
-        @defs.key?(m) && fn(m)
+      @names = (METHODS + HELPERS.map { |h| "Object##{h}" }).select do |m|
+        @defs.key?(m) && fn(m.sub(/\AObject#(?=__fpga_)/, ""))
       rescue Unfit => e
         @skipped[m] = e.message
         false
@@ -52,18 +66,47 @@ module VmGen
     # C の関数の全部と、番号で呼ぶ表。番号 0 は無し
     def source
       table = @names.map do |m|
-        req, opt = arity(m)
-        [cname(m), req, req + opt]
+        m = m.sub(/\AObject#(?=__fpga_)/, "")
+        req, opt = arity(@defs.fetch(m))
+        [cname(m), req, req + opt, GUARDS[m]]
       end
       <<~C
         typedef struct { uint64_t p; uint32_t t; } val_t;
         #define V(tag, x) ((val_t){(uint64_t)(x), (tag)})
-        #define INT(v) ({ const val_t v_ = (v); if (UNLIKELY(v_.t != 3)) return 0; (int64_t)v_.p; })
-        #define ARITH(op, a, b) ({ int64_t r_; if (UNLIKELY(__builtin_##op##_overflow((int64_t)(a), (int64_t)(b), &r_))) return 0; r_; })
+        #define INT(v, no) ({ const val_t v_ = (v); if (UNLIKELY(v_.t != 3)) no; (int64_t)v_.p; })
+        #define ARITH(op, a, b, no) ({ int64_t r_; if (UNLIKELY(__builtin_##op##_overflow((int64_t)(a), (int64_t)(b), &r_))) no; r_; })
+        // 書いた後に起こらないはずの事が起きた。やり直せないので止める
+        #define LOST() do { fprintf(stderr, "%s: gave up after a store\\n", __func__); abort(); } while (0)
+        // 参照が積んでいるはずの firmware の枠の数 (VM_TRACE の時だけ)。GC が走っている context の枠の数を調べた量に足すので、検査では合わせる
+        #ifdef VM_TRACE
+        static int depth_;
+        static void leave_(int *x) { (void)x; depth_--; }
+        #define FRAME() __attribute__((cleanup(leave_))) int frame_ = depth_++; (void)frame_
+        #define DEPTH(M, c) ((c).p == LD32C(#{L::IMG.fetch(:c) * 4}) ? depth_ : 0)
+        #else
+        #define FRAME()
+        #define DEPTH(M, c) 0
+        #endif
+        static __attribute__((noinline)) void fill(uint64_t *M, uint32_t at, int byte, int64_t n) { for (int64_t i = 0; i < n; i++) ST8C(at + i, byte); }
+        static __attribute__((noinline)) void copy(uint64_t *M, uint32_t to, uint32_t from, int64_t n) {
+          if (to <= from) for (int64_t i = 0; i < n; i++) ST8C(to + i, LD8C(from + i)); else for (int64_t i = n; i-- > 0;) ST8C(to + i, LD8C(from + i));
+        }
         static inline uint64_t shift(uint64_t x, int64_t n) { return n >= 0 ? (n > 63 ? 0 : x << n) : (n < -63 ? 0 : x >> -n); }
-        #{@out}
-        typedef int (*native_t)(uint64_t *M, uint32_t v, uint32_t n, val_t *out);
-        #{table.each_with_index.map { |(c, lo, hi), i| wrapper(c, lo, hi, i + 1) }.join}static const native_t NATIVE[] = {0, #{(1..table.size).map { |i| "native_#{i}" }.join(', ')}};
+        #{@done.keys.map { |k| @code[k][0] }.join}#{@done.keys.map { |k| @code[k][1] }.join}
+        // これから掃除する page に、死んだ Fiber があるか (__fpga_incremental_sweep_phase と同じ順に page をたどる)
+        static int dead_fiber(uint64_t *M, int64_t limit) {
+          const uint32_t prev = (uint32_t)LD32C(#{L::IMG.fetch(:gc_sweeps) * 4});
+          const uint32_t other = ((uint32_t)LD32C(#{L::IMG.fetch(:gc_current_white_part) * 4}) << 8) ^ 768;
+          uint32_t page = prev ? (uint32_t)LD32C(prev + #{L::HP_NEXT}) : (uint32_t)LD32C(#{L::IMG.fetch(:gc_heaps) * 4});
+          for (int64_t tried = 0; page && tried < limit; tried += #{L::MRB_HEAP_PAGE_SIZE}, page = (uint32_t)LD32C(page + #{L::HP_NEXT}))
+            for (uint32_t i = 0, p = page + #{L::HP_OBJECTS}; i < #{L::MRB_HEAP_PAGE_SIZE}; i++, p += #{L::SLOT}) {
+              const uint32_t f = (uint32_t)LD32C(p + #{L::H_FLAGS});
+              if ((f & 255) == #{L::TT[:FIBER]} && (f & other)) return 1;
+            }
+          return 0;
+        }
+        typedef int (*native_t)(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out);
+        #{table.each_with_index.map { |(c, lo, hi, guard), i| wrapper(c, lo, hi, guard, i + 1) }.join}static const native_t NATIVE[] = {0, #{(1..table.size).map { |i| "native_#{i}" }.join(', ')}};
       C
     end
 
@@ -84,64 +127,104 @@ module VmGen
 
     def cname(m) = "n_#{m.gsub(/[^A-Za-z0-9_]/) { |c| format('_%02x', c.ord) }}"
 
-    def arity(m)
-      ps = @defs.fetch(m).parameters
+    def arity(node)
+      ps = node.parameters
       return [0, 0] unless ps
       raise Unfit, "parameters" if ps.rest || ps.posts.any? || ps.keywords.any? || ps.keyword_rest || ps.block
       [ps.requireds.size, ps.optionals.size]
     end
 
     # 引数は R[a+1] から。n は渡された数
-    def wrapper(c, lo, hi, i)
+    def wrapper(c, lo, hi, guard, i)
       args = (0...hi).map { |k| k < lo ? "ARG(#{k + 1})" : "n > #{k} ? ARG(#{k + 1}) : V(15, 0)" }
-      "static int native_#{i}(uint64_t *M, uint32_t v, uint32_t n, val_t *out) {\n" \
-        "  if (n < #{lo} || n > #{hi}) return 0;\n#define ARG(k) V(GETT(v + 16 * (k)), GETP(v + 16 * (k)))\n  return #{c}(M, ARG(0)#{args.map { |a| ", #{a}" }.join}, out);\n#undef ARG\n}\n"
+      "static int native_#{i}(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out) {\n" \
+        "  if (n < #{lo} || n > #{hi}) return 0;\n#{"  if (#{guard}) return 0;\n" if guard}#define ARG(k) V(GETT(v + 16 * (k)), GETP(v + 16 * (k)))\n  return #{c}(vm, M, ARG(0)#{args.map { |a| ", #{a}" }.join}, out);\n#undef ARG\n}\n"
     end
 
-    # 関数 1 つ。中で呼ぶ物を先に出す
-    def fn(m)
-      return @done.fetch(m) if @done.key?(m)
-      raise Unfit, "#{m} calls itself" if @busy.include?(m)
-      @busy << m
-      saved = [@body, @vars, @tmp, @dirty, @stores, @depth]
+    # 関数 1 つ。中で呼ぶ物を先に出す。答えは {stores: 記憶に書くか, gives: 降り得るか, req:, opt:}
+    # known: 呼ぶ所で値の決まっている引数 (true、false、nil)。通らない道は出さない
+    def fn(m, known = {})
       node = @defs.fetch(m)
-      req, opt = arity(m)
+      base = m
+      m = [m, *known.map { |k, v| "#{k}_#{v.inspect}" }].join("__")
+      return @done.fetch(m) if @done.key?(m)
+      raise Unfit, @unfit[m] if @unfit.key?(m)
+      # 自分を呼んでいる途中: 書く、降りない、と仮に決め、できた後で確かめる
+      return { stores: true, gives: false, req: arity(node)[0], opt: arity(node)[1], c: cname(m) }.tap { (@again ||= {})[m] = true } if @busy.include?(m)
+
+      @busy << m
+      before = @done.keys
+      saved = [@body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left]
+      @left = false
+      req, opt = arity(node)
+      @known = known
       @body = []
       @vars = {}
+      @after = []
       @tmp = 0
-      @dirty = @stores = false
+      @dirty = @stores = @gives = false
       params = (node.parameters&.requireds || []).map(&:name) + (node.parameters&.optionals || []).map(&:name)
       params.each { |p| @vars[p] = true }
       (node.parameters&.optionals || []).each { |o| put("if (l_#{o.name}.t == 15) {"); put("l_#{o.name} = #{val(o.value)}; }") }
       last = node.body ? val(node.body) : "V(0, 0)"
       put("*out = #{last}; return 1;")
+      raise Unfit, "calls itself and may give up" if @again&.key?(m) && @gives
       locals = (@vars.keys - params).map { |v| " val_t l_#{v} = V(0, 0);" }.join
-      @out << "static #{'inline ' unless m.include?('#')}int #{cname(m)}(uint64_t *M, val_t self#{params.map { |p| ", val_t l_#{p}" }.join}, val_t *out) {#{locals}\n  #{@body.join("\n  ")}\n}\n"
-      @done[m] = { stores: @stores, req: req, opt: opt }
+      head = "static int #{cname(m)}(vm_t *vm, uint64_t *M, val_t self#{params.map { |p| ", val_t l_#{p}" }.join}, val_t *out)"
+      frame = FpgaV2::Image::PRIMS.include?(base) ? "" : " FRAME();" # マイクロ命令の手順になった関数は、参照でも枠を積まない
+      @body.map! { |l| l.sub(/INT\(V\(3, ARITH\(add, (\w+), INT64_C\(1\), LOST\(\)\)\), LOST\(\)\)/) { "INT(V(3, ARITH(add, #{$1} + DEPTH(M, l_c), INT64_C(1), LOST())), LOST())" } } if m == "__fpga_gc_mark_children" # children += (ci - cibase) / 64 + 1 の所だけ
+      @code[m] = ["#{head};\n", "#{head} {#{frame}#{locals}\n  #{@body.join("\n  ")}\n}\n"]
+      @done[m] = { stores: @stores, gives: @gives, req: req, opt: opt, c: cname(m) }
+    rescue Unfit => e
+      @unfit[m] = e.message
+      # できると仮に決めて先に作った物は、作り直す (次に要る時)
+      (@done.keys - before).each { |k| @done.delete(k) } if before && (@again&.delete(m))
+      raise
     ensure
-      @busy.delete(m)
-      @body, @vars, @tmp, @dirty, @stores, @depth = saved if saved
+      if saved
+        @busy.delete(m)
+        @body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left = saved
+      end
     end
+
+    # ここで続けられない時の C: まだ書いていなければ降りる
+    def no = @dirty ? "LOST()" : "return 0"
 
     def put(s) = @body << s
     def tmp = "t#{@tmp += 1}"
 
-    # ここで降りる。もう書いていたら、やり直せないので断る
-    def bail(why)
+    # ここから先は C にできない (例外、user の Ruby の呼び出しなど、本当に通り得る道)。もう書いていたら、やり直せないので断る
+    def give_up(why)
       raise Unfit, "may give up after a store (#{why})" if @dirty
-      nil
+      @gives = true
+      put("return 0; /* #{why} */")
+      "V(0, 0)"
     end
-
-    def give_up(why) = (bail(why); put("return 0; /* #{why} */"); "V(0, 0)")
 
     def int(node)
       return "INT64_C(#{node.value})" if node.is_a?(Prism::IntegerNode)
-      bail("not an Integer")
-      "INT(#{val(node)})"
+      e = val(node)
+      "INT(#{e}, #{no})"
     end
 
     # primitive の引数は、tag を見ずに 64 bit をそのまま使う
     def raw(node) = "(#{val(node)}).p"
+
+    # 作る時に決まる真偽 (決まらなければ nil)
+    def fixed(node)
+      case node
+      when Prism::TrueNode then true
+      when Prism::FalseNode then false
+      when Prism::LocalVariableReadNode then @known[node.name]
+      when Prism::ParenthesesNode then node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1 ? fixed(node.body.body[0]) : nil
+      when Prism::AndNode then [fixed(node.left), fixed(node.right)].then { |a, b| a == false || b == false ? false : a && b }
+      when Prism::OrNode then [fixed(node.left), fixed(node.right)].then { |a, b| a || b ? true : (a == false && b == false ? false : nil) }
+      when Prism::CallNode
+        return unless node.name == :== && node.receiver
+        a, b = fixed(node.receiver), fixed(node.arguments.arguments[0])
+        a.nil? || b.nil? ? nil : a == b
+      end
+    end
 
     # 真か (C の int)
     def truth(node)
@@ -170,24 +253,30 @@ module VmGen
     def same(node)
       a = hold("val_t", val(node.receiver))
       b = hold("val_t", val(node.arguments.arguments[0]))
-      bail("== of objects")
-      put("if (#{a}.t == 5 || #{a}.t == 7 || #{b}.t == 5) return 0;")
+      put("if (#{a}.t == 5 || #{a}.t == 7 || #{b}.t == 5) #{no};")
       "(#{'!' if node.name == :!=}(#{a}.t == #{b}.t && #{a}.p == #{b}.p))"
     end
 
     def hold(type, e) = tmp.tap { |t| put("const #{type} #{t} = #{e};") }
 
-    # 分かれ道の中。書いたかどうかは、どちらかの道で書いていれば書いた事にする
+    # 分かれ道の中。書いたかどうかは、どれかの道で書いていれば書いた事にする。必ず戻る道 (@left) の書きは、後に関わらない
     def branch
       before = @dirty
+      left = @left
+      @left = false
       r = yield
-      after = @dirty
+      @after << [@dirty && !@left, @left]
       @dirty = before
-      (@after ||= []) << after
+      @left = left
       r
     end
 
-    def merge(count) = @dirty |= @after.pop(count).any?
+    # 道は count 本。1 本なら、通らない道がもう 1 つある
+    def merge(count)
+      ways = @after.pop(count)
+      @dirty |= ways.any?(&:first)
+      @left = true if count > 1 && ways.all?(&:last)
+    end
 
     def val(node)
       case node
@@ -198,18 +287,31 @@ module VmGen
       when Prism::IntegerNode then node.value.bit_length < 64 ? "V(3, INT64_C(#{node.value}))" : give_up("a big literal")
       when Prism::LocalVariableReadNode then "l_#{node.name}"
       when Prism::LocalVariableWriteNode then assign(node.name, val(node.value))
-      when Prism::LocalVariableOperatorWriteNode then assign(node.name, "V(3, #{arith(node.binary_operator, "INT(l_#{node.name})", node.value)})")
+      when Prism::LocalVariableOperatorWriteNode then assign(node.name, "V(3, #{arith(node.binary_operator, "INT(l_#{node.name}, #{no})", node.value)})")
       when Prism::ParenthesesNode then val(node.body)
       when Prism::StatementsNode
-        *head, last = node.body
-        head.each { |n| v = val(n); put("(void)(#{v});") }
-        val(last)
+        v = "V(0, 0)"
+        node.body.each_with_index do |n, i|
+          put("(void)(#{v});") if i.positive?
+          v = val(n)
+          break if @left # 後ろは通らない
+        end
+        v
       when Prism::ReturnNode
         put("*out = #{val(node.arguments&.arguments&.first)}; return 1;")
+        @left = true
         "V(0, 0)"
       when Prism::IfNode, Prism::UnlessNode then choose(node)
       when Prism::ElseNode then val(node.statements)
-      when Prism::WhileNode then loop_of(node)
+      when Prism::WhileNode, Prism::UntilNode then loop_of(node)
+      when Prism::NextNode
+        return give_up("next with a value") if node.arguments
+        put("continue;")
+        "V(0, 0)"
+      when Prism::BreakNode
+        return give_up("break with a value") if node.arguments
+        put("break;")
+        "V(0, 0)"
       when Prism::AndNode, Prism::OrNode
         t = tmp
         put("val_t #{t} = #{val(node.left)};")
@@ -223,39 +325,59 @@ module VmGen
     end
 
     def assign(name, e)
+      raise Unfit, "#{name} is assigned" if @known.key?(name)
       @vars[name] = true
       put("l_#{name} = #{e};")
       "l_#{name}"
     end
 
     def choose(node)
+      unless (go = fixed(node.predicate)).nil?
+        go = !go if node.is_a?(Prism::UnlessNode)
+        return val(go ? node.statements : (node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause))
+      end
       t = tmp
       c = truth(node.predicate)
       put("val_t #{t} = V(0, 0);")
       put("if (#{'!' if node.is_a?(Prism::UnlessNode)}(#{c})) {")
       branch { put("#{t} = #{val(node.statements)};") }
       put("} else {")
-      branch { put("#{t} = #{val(node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause)}; }") }
+      other = node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause
+      branch { put("#{t} = #{val(other)}; }") }
       merge(2)
       t
     end
 
     def loop_of(node)
       raise Unfit, "begin ... end while" if node.begin_modifier?
-      before = @stores
-      put("for (;;) {")
-      put("if (!(#{truth(node.predicate)})) break;")
-      put("(void)(#{val(node.statements)}); }")
-      raise Unfit, "a loop with a store" if @stores != before # 2 周目で降りると、書いた後になる
+      # 中で書くなら、2 周目は書いた後: 初めから書いた後として作り直す
+      at = @body.size
+      kept = [@tmp, @dirty, @stores]
+      @stores = false
+      rounds(node)
+      if @stores && !kept[1]
+        @body.slice!(at..)
+        @tmp = kept[0]
+        @dirty = true
+        rounds(node)
+      end
+      @stores ||= kept[2]
       "V(0, 0)"
+    end
+
+    def rounds(node)
+      put("for (;;) {")
+      put("if (#{'!' if node.is_a?(Prism::WhileNode)}(#{truth(node.predicate)})) break;")
+      left = @left
+      put("(void)(#{val(node.statements)}); }")
+      @left = left
     end
 
     def arith(op, a, node)
       return give_up("operator #{op}") && "0" unless BIN.key?(op)
       a = hold("int64_t", a)
       b = int(node)
-      bail("overflow")
-      "ARITH(#{BIN[op]}, #{a}, #{b})"
+      "ARITH(#{BIN[op]}, #{a}, #{b}, #{no})"
     end
 
     def call(node)
@@ -276,7 +398,7 @@ module VmGen
 
     def prim(name, args)
       a = args.map { |x| hold("uint64_t", raw(x)) } if %i[__fpga_ld8 __fpga_ld32 __fpga_ldv __fpga_addr __fpga_int __fpga_obj __fpga_mkval __fpga_hi __fpga_lo __fpga_image __fpga_shl __fpga_shr
-                                                          __fpga_st8 __fpga_st32 __fpga_clz].include?(name) || BITS.key?(name)
+                                                          __fpga_st8 __fpga_st32 __fpga_clz __fpga_fill __fpga_copy __fpga_rem].include?(name) || BITS.key?(name)
       case name
       when :__fpga_tag then "V(3, (#{val(args[0])}).t)"
       when :__fpga_addr, :__fpga_int then "V(3, #{a[0]})"
@@ -290,8 +412,12 @@ module VmGen
       when :__fpga_image then "V(3, LD32C(#{a[0]} * 4))"
       when :__fpga_shl then "V(3, shift(#{a[0]}, (int64_t)#{a[1]}))"
       when :__fpga_shr then "V(3, shift(#{a[0]}, -(int64_t)#{a[1]}))"
+      when :__fpga_rem then "V(3, ({ const int64_t x_ = (int64_t)#{a[0]}, y_ = (int64_t)#{a[1]}; if (y_ == 0) #{no}; y_ == -1 ? 0 : x_ % y_; }))"
       when :__fpga_clz then "V(3, (uint32_t)#{a[0]} ? __builtin_clz((uint32_t)#{a[0]}) : 32)"
       when *BITS.keys then "V(3, #{a[0]} #{BITS[name]} #{a[1]})"
+      when :__fpga_fill then store("fill(M, (uint32_t)#{a[0]}, (int)#{a[1]}, (int64_t)#{a[2]})")
+      when :__fpga_copy then store("copy(M, (uint32_t)#{a[0]}, (uint32_t)#{a[1]}, (int64_t)#{a[2]})")
+      when :__fpga_mcache_clear then store("memset(vm->mc, 0, sizeof vm->mc)")
       when :__fpga_st8 then store("ST8C(#{a[0]}, #{a[1]})")
       when :__fpga_st32 then store("ST32C(NOT_DEVICE(#{a[0]}), #{a[1]})")
       when :__fpga_stv
@@ -310,16 +436,24 @@ module VmGen
 
     def helper(name, args)
       return give_up(name) unless @defs.key?(name)
+      ps = (@defs[name].parameters&.requireds || []).map(&:name)
+      known = ps.zip(args).filter_map { |k, x| [k, false] if x.is_a?(Prism::FalseNode) }.to_h # 今は false だけ (true の道は、作る側で重い)
       f = begin
-        fn(name)
+        fn(name, known)
       rescue Unfit => e
         return give_up("#{name}: #{e.message}")
       end
       return give_up("#{name} with #{args.size} arguments") unless args.size.between?(f[:req], f[:req] + f[:opt])
       vs = args.map { |x| hold("val_t", val(x)) } + ["V(15, 0)"] * (f[:req] + f[:opt] - args.size)
-      bail(name)
+      gives = f[:gives]
+      if gives && RARE.include?(name)
+        @dirty = true # 降りたら LOST
+        gives = false
+      end
+      raise Unfit, "may give up after a store (#{name})" if gives && @dirty
+      @gives ||= gives
       t = tmp
-      put("val_t #{t}; if (!#{cname(name)}(M, self#{vs.map { |v| ", #{v}" }.join}, &#{t})) return 0;")
+      put("val_t #{t}; if (!#{f[:c]}(vm, M, self#{vs.map { |v| ", #{v}" }.join}, &#{t})) #{no};")
       @dirty = @stores = true if f[:stores]
       t
     end
@@ -327,5 +461,6 @@ module VmGen
 end
 if $PROGRAM_NAME == __FILE__
   n = VmGen::Nruby.new
-  puts "native: #{n.names.join(' ')}", "skipped: #{n.skipped}", n.source
+  puts "native: #{n.names.join(' ')}", *n.skipped.map { |k, v| "skipped #{k}: #{v}" }
+  puts n.source if ARGV[0] == "source"
 end

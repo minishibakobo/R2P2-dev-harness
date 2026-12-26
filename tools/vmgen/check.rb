@@ -18,7 +18,7 @@ module VmGen
     return gone if w[ctx + l::CTX_CI].zero?
     ci = w[ctx + l::CTX_CI]
     frames = (w[ctx + l::CTX_CIBASE]..ci).step(l::CI_SIZE).to_a
-    stacks = frames.map { |f| w[f + l::CI_STACK] } << w[ctx + l::CTX_STEND]
+    stacks = frames.map { |f| w[f + l::CI_STACK] } << [w[ctx + l::CTX_STEND], seen[1]].max # 終わりに縮めた分も
     temps = frames.each_with_index.filter_map do |f, i|
       proc = w[f + l::CI_PROC]
       next if proc.zero?
@@ -29,17 +29,14 @@ module VmGen
     [*gone, *temps, (ci + l::CI_SIZE)...[w[ctx + l::CTX_CIEND], seen[3]].max]
   end
 
-  def check(src, dir, skip:, count:, again: 12)
+  def check(src, dir, skip:, count:)
     FileUtils.mkdir_p dir
-    pcs = S.record(src, dir, skip: skip, count: count)
+    pcs = S.record(src, dir, skip: skip, count: count, settle: true)
     out = File.join(dir, "vm_end.hex")
     o, = Open3.capture2e(File.join(OUT, "vm_trace"), "#{dir}/start.hex", "#{dir}/dev.txt", "#{dir}/trace.txt", out)
-    # 区切りが、C で済ませたメソッドの途中に当たった: 少し先で切り直す
-    return check(src, dir, skip: skip, count: count + 61, again: again - 1) if again.positive? && o.b.match?(/^between /n)
-
-    # 終わりまで走った時は、参照の列も残っていないこと
-    m = o.b.match(/^(same|halted) \d+ (\d+) insns/n)
-    return o.b.scrub[-600..] || o.b.scrub unless m && (m[1] == "same" || File.foreach("#{dir}/trace.txt").count == m[2].to_i)
+    # between: C で済ませたメソッドの後で列が終わった (参照もそのメソッドを終えた所で切ってある)。終わりまで走った時は、参照の列も残っていないこと
+    m = o.b.match(/^(same|between|halted) \d+ (\d+) insns/n)
+    return o.b.scrub[-600..] || o.b.scrub unless m && (m[1] != "halted" || File.foreach("#{dir}/trace.txt").count == m[2].to_i)
 
     want = File.binread(File.join(dir, "end.bin"))
     holes = o.b.scan(/^ctx (\d+) (\d+) (\d+) (\d+) (\d+)/n).flat_map { |c| dead(want, *c.map(&:to_i)) }

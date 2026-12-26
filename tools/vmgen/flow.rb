@@ -23,8 +23,9 @@ module VmGen
     LIVE_AT_ENTRY = %i[pc0 pcn opnum opa opb opc fpc].freeze # 命令の配りが書く
 
     attr_reader :m, :rows
-    # C にした firmware のメソッド (nruby.rb) を試す所: メソッドが見つかって、枠を積む前
-    def native_at = @native_at ||= m.labels.fetch(:call_fast)
+    # C にした firmware のメソッド (nruby.rb) を試す所: メソッドが見つかって、枠を積む前。cache に当たった速い道と、外れて引き直した道
+    NATIVE_USES = { call_fast: %i[mc_row opa opc r_base fw r_ctx r_ai], call_proc: %i[r_w r_n r_fcall r_dst r_resumed r_ret_pc r_link fw r_ctx r_ai] }.freeze
+    def native_at = @native_at ||= NATIVE_USES.keys.to_h { |l| [m.labels.fetch(l), l] }
     def initialize(ucode = FpgaV2::CoreSim.ucode, prims = FpgaV2::Image::PRIMS)
       @m = ucode
       @prims = ucode.prims(prims)
@@ -42,7 +43,7 @@ module VmGen
     def after((i, r1, r2))
       f = @rows[i]
       fall = [i + 1, r1, r2]
-      return [:next, [[m.labels.fetch(:jumped), r1, r2], *step(i, r1, r2)[1]]] if i == native_at
+      return [:next, [[m.labels.fetch(:jumped), r1, r2], *step(i, r1, r2)[1]]] if native_at.key?(i)
 
       step(i, r1, r2)
     end
@@ -71,7 +72,7 @@ module VmGen
         use = [f[:a], f[:b]].flat_map { |s| SRC[s] || (U::REGS.include?(s) ? [:"r_#{s}"] : [s]) }
         kill = []
         use += COND.fetch(f[:cond], []) if f[:seq] != :next || f[:val] == :wrb || f[:cond] == :more
-        use += %i[mc_row opa opc r_base fw r_ctx r_ai] if i == native_at
+        use += NATIVE_USES.fetch(native_at[i]) if native_at.key?(i)
         use << :r_ci if %i[ldc ldc8 ldc32 stc stc32].include?(f[:mem])
         kill << :m if f[:mem].to_s.start_with?("ld") && !(f[:seq] == :jmp && tag_cond?(f))
         if f[:val] != :none
