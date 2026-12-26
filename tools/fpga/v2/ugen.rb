@@ -11,7 +11,14 @@ require_relative "layout"
 
 module FpgaV2
   module Ugen
-    class Error < StandardError; end
+    # line は、間違いのある所の行 (分かる時)
+    class Error < StandardError
+      attr_reader :line
+      def initialize(message, line = nil)
+        super(message)
+        @line = line
+      end
+    end
     ROOT = File.expand_path("../../..", __dir__)
     PLACE = /\A#: %a\{place:microcode\} \((.*)\) -> (\S+)\z/
     TYPES = { int: "Integer", bool: "bool", nil: "void", opt: "Integer?" }.freeze
@@ -39,11 +46,37 @@ module FpgaV2
     # 名前 → 注釈に書いた [引数, 返す物]
     def placed = (scan; @placed)
 
-    def scan
+    # source に file => Prism の結果 を渡すと、その file だけは disk でなくそれを読む
+    def scan(source = {})
       return if @defs
       @defs = {}
       @placed = {}
-      Dir[File.join(ROOT, "fpga/firmware/*.rb")].sort.each { |f| scan_file(f, Prism.parse_file(f)) }
+      Dir[File.join(ROOT, "fpga/firmware/*.rb")].sort.each { |f| scan_file(f, source[f] || Prism.parse_file(f)) }
+    rescue Error
+      reset # 途中までの一覧を残さない
+      raise
+    end
+
+    def reset = @defs = @placed = @inline = nil
+
+    # file (中身は parsed、まだ保存していない物でよい) の、注釈の付いた関数の間違い: [[行, 説明]]。RuboCop が使う
+    def problems(file, parsed)
+      reset
+      begin
+        scan(file => parsed)
+      rescue Error => e
+        return [[e.line || 1, e.message]]
+      end
+      names.map { |n| [n, *find(n)] }.select { |_, _, at| at.start_with?("#{File.basename(file)}:") }.filter_map do |n, node, at|
+        f = Func.new(name: n, node: node)
+        check(f, at)
+        f.emit(Ucode.new)
+        nil
+      rescue Error => e
+        [e.line || node.location.start_line, e.message]
+      end
+    ensure
+      reset
     end
 
     # 注釈は def のすぐ上に続くコメントの中 (`# C:` の上)。書式が違う、def に付いていない、同じ名前の別の def が先にある物は、黙って捨てない
@@ -59,14 +92,14 @@ module FpgaV2
           at = line - 1
           at -= 1 while lines.include?(at) && !marks.key?(at)
           if (m = marks.delete(at))
-            sig = PLACE.match(m) || raise(Error, "#{file}:#{at}: not `#: %a{place:microcode} (Integer a, ...) -> Integer`: #{m}")
-            raise Error, "#{file}:#{line}: #{n.name} is defined twice" unless first
+            sig = PLACE.match(m) || raise(Error.new("#{file}:#{at}: not `#: %a{place:microcode} (Integer a, ...) -> Integer`: #{m}", at))
+            raise Error.new("#{file}:#{line}: #{n.name} is defined twice", line) unless first
             @placed[n.name] = [sig[1], sig[2]]
           end
         end
         todo.concat(n.compact_child_nodes)
       end
-      raise Error, "#{file}:#{marks.keys[0]}: no def below: #{marks.values[0]}" unless marks.empty?
+      raise Error.new("#{file}:#{marks.keys[0]}: no def below: #{marks.values[0]}", marks.keys[0]) unless marks.empty?
     end
 
     def find(name) = defs[name.to_sym] || raise(Error, "no def #{name} in fpga/firmware")
@@ -150,7 +183,7 @@ module FpgaV2
       end
 
       def ref_name = "gen_#{@name.delete_prefix('__fpga_')}"
-      def bad(node, what) = raise(Error, "#{@name} (line #{node.location.start_line}): #{what} cannot become microcode: #{node.slice.lines.first.strip}")
+      def bad(node, what) = raise(Error.new("#{@name} (line #{node.location.start_line}): #{what} cannot become microcode: #{node.slice.lines.first.strip}", node.location.start_line))
 
       # --- 返す物の種類 (:int / :bool / :nil)。最後の文と return から
       def returns(node, tail = true)

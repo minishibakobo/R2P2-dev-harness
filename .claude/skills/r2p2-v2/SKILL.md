@@ -132,9 +132,10 @@ $D profile game_each                    # どの手順が cycle を使ってい�
 ### B1b. firmware の関数をマイクロ命令へ移す (生成器)
 
 1. 関数の `# C:` の行の上に `#: %a{place:microcode} (Integer a) -> Integer` を書く (型は本体と合わせて検査される)。変えられない関数は、理由の付いた `Error` で止まる。関数の側を生成器に合わせて曲げない
-2. `bundle exec rake fpga:v2:ugen` で参照の側 (`tools/fpga/v2/ref_gen.rb`) を作り直す。firmware のその関数を変えた時も
-3. `core_debug.rb run` が `same`、`core_test.rb` が通る。語の残り (3,072 まで) と、primitive の数 (64 まで) を見る
-4. 減った cycle と使った語を、研究の計画の台帳に書く。減らなければ注釈を外す
+2. `bundle exec rake fpga:v2:lint` (RuboCop、数秒) で、変えられない書き方と型の間違いを行ごとに見る
+3. `bundle exec rake fpga:v2:ugen` で参照の側 (`tools/fpga/v2/ref_gen.rb`) を作り直す。firmware のその関数を変えた時も
+4. `core_debug.rb run` が `same`、`core_test.rb` が通る。語の残り (3,072 まで) と、primitive の数 (64 まで) を見る
+5. 減った cycle と使った語を、研究の計画の台帳に書く。減らなければ注釈を外す
 
 ### B2. 踏んだ罠
 
