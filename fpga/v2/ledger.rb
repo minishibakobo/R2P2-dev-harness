@@ -24,6 +24,6 @@ entry "frame-bank", "2026-12-26", "枠の控え: 枠のレジスタを 16 段の
       why: "戻る 25 → 5 cycle と見た (記憶の待ちを入れると 12%)。当たる割合は測って 99%。LUT と段数は勘"
 
 entry "frame-bank", "2026-12-26", "枠の控え (1 版目)", state: :adopted,
-      words: 14, lut: 571, ff: 74,
+      words: 14, lut: 640, ff: 74,
       work: { game_each: 4_705_540, game_while: 1_040_987, ops_mix: 3_693_454, deltablue: 13_399_359, bounce: 9_885_651 },
       why: "戻る 25 → 13 cycle。罠などの遅い道で積んだ枠では使えず、見積もりに届かない。LUT は見張りと鍵の比べが見積もりの外だった"

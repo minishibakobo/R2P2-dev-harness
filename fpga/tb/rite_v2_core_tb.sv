@@ -114,6 +114,12 @@ module rite_v2_core_tb;
     if (rst_n && dut.card_we && (dut.card_base[dut.ci[9:6]] != dut.rf.mem[rite_v2_ucode_pkg::R_BASE[4:0]][23:0] || dut.card_proc[dut.ci[9:6]] != dut.rf.mem[rite_v2_ucode_pkg::R_PROC[4:0]][23:0]
         || dut.card_irep[dut.ci[9:6]] != dut.rf.mem[rite_v2_ucode_pkg::R_IREP[4:0]][23:0] || dut.card_syms[dut.ci[9:6]] != dut.rf.mem[rite_v2_ucode_pkg::R_SYMS[4:0]][23:0]))
       $fatal(1, "the frame card of ci %h is not the registers (u %0d)", dut.ci, dut.upc);
+  // 控えから戻る時、行き先の枠の控えが記憶の枠 (正) と同じ
+  logic [31:0] up;
+  assign up = dut.ci - 32'd64;
+  always_ff @(posedge clk)
+    if (rst_n && dut.commit && dut.u.unit == rite_v2_ucode_pkg::U_BACK && mem[up[22:3] + 20'd2] != {8'd0, dut.card_base[up[9:6]], 8'd0, dut.card.pc})
+      $fatal(1, "the frame card of ci %h (%h, pc %h) is not the memory (%h)", up, dut.card_base[up[9:6]], dut.card.pc, mem[up[22:3] + 20'd2]);
 
   string  mem_file, trace_file, out_file, dev_file, cost_file; // +COST: 命令ごとの cycle を 1 行ずつ、+COST.u にマイクロ命令の行ごとの cycle
   int     cost_fd = 0;

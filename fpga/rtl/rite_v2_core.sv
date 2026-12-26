@@ -482,6 +482,8 @@ module rite_v2_core
       st_q <= st_mem && u.unit != U_PLAIN; // 積み終わりの書きは、普通の形を作る物
       if (st_kill) card_v[st_row] <= 1'b0;
       if (card_we) card_v[result[9:6]] <= 1'b1;
+      // 枠のレジスタの行を書き直したら、その行へ戻る控えは使えない (16 段より深い枠が同じ行に入った時も)
+      if (commit && (u.dst == R_BASE[4:0] || u.dst == R_PROC[4:0])) card_v[ci[9:6] + 4'd1] <= 1'b0;
       if (card_moved) card_v <= '0;
       card_hit   <= card_v[ci[9:6]] && card_rd.tg == ci[22:10];
       card_fresh <= !(card_we || st_mem || st_q || (commit && (u.dst == R_CI[4:0] || u.dst == R_CTX[4:0])));
