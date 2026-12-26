@@ -36,6 +36,21 @@ u mem: :ld32, a: :xp, imm: L::H_FLAGS
 u a: :mem, jmp: %i[noiv op_missing]
 u dst: :t6, a: :mem, ret: true
 
+# 定数の cache。外れたら罠 (firmware が探して入れる)
+label :GETCONST
+u mem: :ld32, a: :syms, b: :b4
+u op: :shr, dst: :t0, a: :irep, imm: 3
+u dst: :t1, a: :mem
+u dst: :t0, a: :t0, b: :t1
+u op: :bfx, dst: :t0, a: :t0, imm: (L::CONST_CACHE_SIZE - 1).bit_length << 6
+u op: :shl, dst: :t0, a: :t0, imm: 5                     # CONST_CACHE_ROW
+u dst: :t0, a: :t0, **img(:const_cache)
+u mem: :ld64, a: :t0
+u op: :sub, a: :memh, b: :irep, jmp: %i[nz op_missing]
+u op: :sub, a: :meml, b: :t1, jmp: %i[nz op_missing]
+u a: :t0, imm: 8, val: %i[rdy alu]
+u val: %i[wry a], done: true
+
 label :GETIV
 u mem: :ld32, a: :syms, b: :b4, val: %i[rdx self]
 u dst: :t1, a: :mem, jmp: %i[xnobj op_missing]

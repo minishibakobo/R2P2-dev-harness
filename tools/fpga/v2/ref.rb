@@ -67,7 +67,7 @@ module FpgaV2
       NOP MOVE LOADL LOADI8 LOADINEG LOADI__1 LOADI_0 LOADI_1 LOADI_2 LOADI_3 LOADI_4 LOADI_5 LOADI_6 LOADI_7 LOADI16 LOADI32
       LOADSYM LOADNIL LOADSELF LOADTRUE LOADFALSE JMP JMPIF JMPNOT JMPNIL SEND SEND0 SSEND SSEND0 SENDB SSENDB ENTER
       RETURN RETURN_BLK RETNIL RETSELF RETTRUE RETFALSE STOP ADD ADDI SUB SUBI MUL DIV EQ LT LE GT GE ADDILV SUBILV
-      GETIDX GETIDX0 SETIDX GETIV SETIV ARRAY ARRAY2 ARYCAT ARYPUSH GETUPVAR SETUPVAR BLKPUSH CALL BLKCALL
+      GETIDX GETIDX0 SETIDX GETIV SETIV ARRAY ARRAY2 ARYCAT ARYPUSH GETUPVAR SETUPVAR BLKPUSH CALL BLKCALL GETCONST
     ].freeze
 
     # フレーム = 記憶の中の mrb_callinfo (layout.rb の CI_*、計画 S2b)。Ci はその番地を読み書きする窓で、回路の ci のレジスタに当たる。
@@ -668,6 +668,7 @@ module FpgaV2
       # ARRAY: R[a] = [R[a] .. R[a+b-1]]、ARRAY2: R[a] = [R[b] .. R[b+c-1]] (配列は回路が作る、vm.c の OP_ARRAY)
       when Op::ARRAY then b <= A_EMBED ? small_array(i, a, a, b) : trap_op(i)
       when Op::ARRAY2 then c <= A_EMBED ? small_array(i, a, b, c) : trap_op(i)
+      when Op::GETCONST then getconst(i, a, irep_sym(@f.irep, b))
       when Op::GETIV then getiv(i, a, r32(r32(@f.irep + I_SYMS) + b * WORD))
       when Op::SETIV then setiv(i, a, r32(r32(@f.irep + I_SYMS) + b * WORD))
       # ARYCAT (vm.c): R[a] が nil なら splat(R[a+1])、そうでなければ R[a] にその場で足す。ARYPUSH: R[a] にその場で R[a+1..a+b] を足す。
@@ -1536,6 +1537,16 @@ module FpgaV2
 
       row = iv_row(rval(0), sym)
       row.zero? ? set_nil(a) : copyv(wreg_at(a), row + IV_VAL)
+    end
+
+    # GETCONST: 定数の cache (像の見出しの const_cache) に当たれば回路が、外れたら罠 (firmware が探して入れる)
+    # C: src/vm.c OP_GETCONST
+    #: (Decoded, Integer, Integer) -> void
+    def getconst(i, a, sym)
+      e = At::CONST_CACHE + (((@f.irep >> 3) + sym) & (CONST_CACHE_SIZE - 1)) * CONST_CACHE_ROW
+      return trap_op(i) unless r32(e) == @f.irep && r32(e + 4) == sym
+
+      copyv(wreg_at(a), e + 8)
     end
 
     # C: src/vm.c OP_SETIV

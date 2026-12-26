@@ -9,6 +9,9 @@ label :start
 u mem: :ld32, **img(:heap_start)
 u dst: :heap, a: :mem
 u call: :prim_table
+u mem: :ld32, **img(:bop_redefined)                      # 書き直して、回路の控え (bops) に入れる
+u dst: :t0, a: :mem
+u mem: :st32, **img_store(:bop_redefined, :t0)
 u mem: :ld32, **img(:c)
 u dst: :ctx, a: :mem
 u call: :load_ctx

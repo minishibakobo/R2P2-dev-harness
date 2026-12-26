@@ -509,10 +509,17 @@ module FpgaV2
       [:rx_slots, 1], [:rx_next, 1],
       # picoruby-psg の static: 列 (rb.buf) が在るか (select_pwm から deinit まで)、A4 の周波数 (double の上と下の語)、音程の表 (period × 256)。像だけの欄 (D18)
       # C: picoruby-psg/src/mruby/psg.c psg_period_q8
-      [:psg_open, 1], [:psg_a4, 1], [:psg_a4_lo, 1], [:psg_period_q8, 128]
+      [:psg_open, 1], [:psg_a4, 1], [:psg_a4_lo, 1], [:psg_period_q8, 128],
+      # mrb_state.const_cache (定数の cache)。{irep, シンボル} と値の 16 バイト、8 バイトの余りで 1 行 32 バイト。irep 0 は空き。8 バイト境界 (layout の番号が偶数)
+      # C: include/mruby.h mrb_const_cache_entry
+      [:const_cache, 16 * 8]
     ].freeze
     # C: include/mruby.h mrb_state
     IMG = IMG_FIELDS.each_with_object({}) { |(name, n), h| h[name] = h.sum { |k, _| IMG_FIELDS.assoc(k)[1] } }.freeze
+    # 板の MRB_CONST_CACHE_SIZE (MRB_CONSTRAINED_BASELINE_PROFILE の 16)
+    # C: include/mrbconf.h MRB_CONST_CACHE_SIZE
+    CONST_CACHE_SIZE = 16
+    CONST_CACHE_ROW = 32
     IMG_WORDS = IMG_FIELDS.sum { |_, n| n } + 1
     # C: none (D18)
     IMG_MAGIC = "FPV2"

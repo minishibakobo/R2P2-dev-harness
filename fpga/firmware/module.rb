@@ -459,6 +459,7 @@ class Module
     v = __fpga_ldv(row + 8) # L:IV_VAL
     __fpga_tbl_delete(__fpga_ld32(__fpga_addr(self) + 60), id) # L:C_IV mrb_iv_remove
     __fpga_const_flags_set(__fpga_addr(self), id, __fpga_or(1, 2), false) # L:CONST_PRIVATE L:CONST_DEPRECATED 置き直した定数は印が無い
+    __fpga_const_cache_clear
     return nil if __fpga_autoload_check(v) > 0 # 待っている autoload は何も残さずに消える
     v
   end

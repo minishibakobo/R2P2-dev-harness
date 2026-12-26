@@ -112,6 +112,7 @@ class Object
     cls = __fpga_obj(__fpga_class_new(sup, id, 0))
     __fpga_tbl_set(__fpga_iv_tbl(outer), id, cls)
     __fpga_field_write_barrier_value(outer, cls) # mrb_obj_iv_set
+    __fpga_const_cache_clear
     __fpga_sendv(__fpga_obj(sup), :inherited, [cls], nil, true) # mrb_class_inherited
     __fpga_addr(cls)
   end
