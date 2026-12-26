@@ -5,15 +5,17 @@ FPGA は v2 に一本化する (user と決めた)。`rite_core` は凍結し、
 
 目標は、`fpga/rite/rhythm.rb` が v2 で動く Chromatic。残りの機能はその後に足す。
 
-## 今の状態 (2026-12-25 の終わり)
+**次にするのは 1 (Gowin で測る)。** 速さの調整はここで止め、板を先にする (user と決めた、2026-12-26)。続きの条件は[トレードオフの地図](../../research/fpga-tradeoffs.md)の 5.
+
+## 今の状態 (2026-12-26)
 
 | 物 | 状態 |
 |---|---|
 | 意味 (参照 `ref.rb` と firmware) | host の PicoRuby `09dbb9d` と accept 1,967 / 1,967、gem_accept 793 / 793。`LCD` と `PSG` もある |
 | コア `rite_v2_core` | 手順は全部ある。mruby の test (accept の file) を、**回路だけで起動の直後から終わりまで**走らせて、出力が参照と同じ (`rake fpga:v2:core_accept`、数は下) |
-| 束ねた回路 `rite_v2_sys` | コア + cache + PSRAM の口 + 時計。`fpga/rite/` の app 7 本の 2 秒分のピン・画面・音が host と同じ並び。`rhythm.rb` で忙しいのは時間の 7% (`rake fpga:v2:sys`、シミュレーション) |
-| 大きさ (yosys) | `rite_v2_sys` で LUT 9,543 / 予算 10,500、BSRAM 32。装置 (画面、音源、GPIO) を足して BSRAM の予算 35 |
-| 速さ | 5.5 cycle / 命令 (記憶の待ち無し、accept の全部)、cache と画面との取り合いを入れて約 8.4 (`rhythm.rb`)。33.55 MHz に入るかは未確認 |
+| 束ねた回路 `rite_v2_sys` | コア + cache + PSRAM の口 + 時計。`fpga/rite/` の app 7 本の 2 秒分のピン・画面・音が host と同じ並び。`rhythm.rb` で忙しいのは時間の約 4% (`rake fpga:v2:sys`、シミュレーション) |
+| 大きさ (yosys) | `rite_v2_sys` で LUT 10,443 / 予算 10,500、BSRAM 32、段数 26。装置 (画面、音源、GPIO) を足して BSRAM の予算 35 |
+| 速さ | 決まった仕事 5 本で、12-26 の始めより平均 28% 減 ([元帳](../../research/fpga-ledger.md))。33.55 MHz に入るかは未確認 |
 | 板へ運ぶ像 | `rake "fpga:v2:image[app]"` が 2.5 MB の列を作り、`rite_v2_load` が 1 bit ずつ受けて PSRAM へ書く。板の JTAG とはまだつないでいない |
 | 板 | v2 は 1 度も載せていない |
 
@@ -60,24 +62,31 @@ user の指示 (2026-12-25): 実機が要ることは、後でまとめてする
 
 始める前: main を取り込み、`rake refresh` (`picoruby.lock` は `09dbb9d`)。
 
-1. **大きさと速さを Gowin で測る。** `fpga/rtl/rite_v2_synth_top.sv` が、測るためだけの top (ピンは clk、xclk、rst_n、si、so)。
-   file は `build/fpga/v2core/rite_v2_ucode_pkg.sv` (先に `rake fpga:v2:ucode`)、`rite_mmio_pkg.sv`、`rite_v2_{int,window,fetch,core,sys}.sv`、`rite_{icache,dcache,mem_port,mem}.sv`。
-   マイクロ命令の `ucode.hex` は合成の時に読むので、`UCODE` の path を合わせる。
+1. **大きさと速さを Gowin で測る。** `rake fpga:v2:gowin`。`chromatic:build:*` と同じ `gw_sh` とライセンスの環境変数を使う。
+   `build/fpga/v2gowin` に project を作り、合成して、大きさと Fmax を出す。測るためだけの物で、板には書かない (top は `rite_v2_synth_top.sv`)。
+   `gw_sh` が別の機械にあれば、dir ごと写して `gw_sh build.tcl`。Gowin ではまだ 1 度も回していない (verilator の構文検査だけ通った)。
    見る数: LUT、BSRAM (マイクロ命令の記憶は 2 口で 12 個に入るか)、clk 33.554432 MHz と xclk 67.1 MHz に入るか、一番遅い道。
-   入らなければ、その道の report を cloud に渡して直す
+   結果は、入っても入らなくても、出た数と `impl/pnr/*_tr_content.html` の遅い道の上から 10 本を、この doc か PR に書く。直すのは cloud
+
+   | 結果 | 次 |
+   |---|---|
+   | 大きさも速さも入る | 2 へ |
+   | 速さだけ入らない | 遅い道を cloud で直し、もう 1 度測る |
+   | LUT か BSRAM が大きく違う | 予算を、yosys でなく Gowin の数で決め直す (人が決める) |
 2. **PSRAM の口を足す。** 上流の `RAMPORTCOUNT` を 6 にする patch (`tools/chromatic/`)。口の約束は `rite_mem_port.sv` の頭。
    シミュレーションの model は上流の source を読んで合わせた物なので、実際の待ちと、画面と分け合った時の動きをここで見る
 3. **像を運ぶ道。** `rite_v2_load.sv` の `sclk` / `sbit` / `svalid` に、JTAG の user のレジスタ (Gowin の `GW_JTAG`) をつなぐ。
    flash も ESP32 も書かない。`ready` が立ってから送り (始めに 7 MB を 0 で埋める)、`done` か `bad` を読む。2.5 MB は 10 MHz で約 2 秒。
    Mac から送る道具は、今 SRAM に書くのに使っている物で user のレジスタへ流せるかを先に調べる
 4. **EMU の置き換え。** `chromatic_rite_emu.sv` の `rite_core` を `rite_v2_sys` + `rite_v2_load` に。`rite_mmio`、`chromatic_rite_psg`、`chromatic_rite_video` は同じ `io_*` の bus でそのままつながる。
+   `rite_v2_sys` の parameter を忘れずに渡す: `UCODE` (`ucode.hex` の path) と、`BOP_ADDR` (既定は 0 で、板では間違い。値は `gowin.rb` が作る top に出る)
    ESP32 は今の振る舞いのまま
 5. **SRAM に書いて遊ぶ。** `rhythm.rb` を user が目と耳で確かめる。ここまで来て初めて「板で動いた」と書く
 6. ほかに残っている物: macOS の Spinel、`synth_test` の `test_adder_depth_is_the_depth_unit`、Pico 2 W で 1 行にした `machine-usb-boot.patch` の確かめ
 
 ## cloud で続けられること
 
-- コアを速くする: 急がない (`rhythm.rb` は時間の 7%)。待ちの内訳と、Gowin の数を先に見る理由は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md) の「束ねた回路」
+- コアを速くする: 急がない (`rhythm.rb` は時間の約 4%)。待ちの内訳と、Gowin の数を先に見る理由は [コアの組み方](../specs/2026-12-24-fpga-v2-core-microarch.md) の「束ねた回路」
 - 絵を描く回路 (順番 7): [設計案](../specs/2026-12-25-fpga-v2-graphics.md)。user がどの形にするかを決めてから
 - 環境「R2P2-dev-harness」の setup script に Spinel の行がまだ無い (user に頼んである)。`vendor/spinel` が無いと参照が 25〜35 倍遅い
 - 研究として出すなら: [先行研究](../../research/fpga-prior-art.md) に、新しいと言えない物、新しくできそうな所、要る比較をまとめた
