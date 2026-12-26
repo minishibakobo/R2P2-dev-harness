@@ -27,3 +27,8 @@ entry "frame-bank", "2026-12-26", "枠の控え (1 版目)", state: :adopted,
       words: 14, lut: 640, ff: 74,
       work: { game_each: 4_705_540, game_while: 1_040_987, ops_mix: 3_693_454, deltablue: 13_399_359, bounce: 9_885_651 },
       why: "戻る 25 → 13 cycle。罠などの遅い道で積んだ枠では使えず、見積もりに届かない。LUT は見張りと鍵の比べが見積もりの外だった"
+
+entry "frame-bank-slow", "2026-12-26", "枠の控えを、遅い道で積んだ枠 (block、罠) でも使う", state: :adopted,
+      words: 14, lut: -126, ff: 1,
+      work: { game_each: 4_594_230, game_while: 1_032_806, ops_mix: 3_627_165, deltablue: 13_259_047, bounce: 9_641_084 },
+      why: "戻る 13 → 10 cycle。戻り先を、呼ぶ時に写すのでなく記憶へ書く時に控えたので、どの道で積んでも同じ形になり、LUT も減った。引数の数の書き直しで控えを捨てていたのも止めた"

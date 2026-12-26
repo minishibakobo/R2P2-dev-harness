@@ -46,7 +46,7 @@ module FpgaV2
     # nocard は、枠の控えから戻れない (今の枠が普通の形でないか、呼んだ側の控えが無い)。look は、Ruby のフレームで、task の切り替えの印を見直す必要がある (下の unit calm)。noiv は a の下の 8 bit (型) が、枠に iv の表を持つ型でない
     TAG_CONDS = %i[always xfalsy xtruthy xnil xnnil xobj xnobj].freeze
     ON_RESULT = %i[z nz neg nneg ltu geu lts ges].freeze # noiv は a を直に見る
-    UNITS = %i[none setpc mc_look mc_fill mc_clear mc_clear_id int setfw halt err putc setx pt_look pt_fill flush wsize calm count take card plain back fill].freeze # card、plain、back、fill: 枠の控え (rite_v2_core.sv)。呼んだ側の行を有効に、積んだ枠は普通の形、前の行へ戻る (ci は dst で)、dst へ控えから移す。 count と more: 回数を入れ、more は最後の 1 回まで真 (見るたびに 1 減る)。take: 次の命令を取り出すだけ (opa、opb、opc、pc0、pcn に出る)
+    UNITS = %i[none setpc mc_look mc_fill mc_clear mc_clear_id int setfw halt err putc setx pt_look pt_fill flush wsize calm count take card plain back fill pop].freeze # card、plain、back、fill、pop: 枠の控え (rite_v2_core.sv)。呼んだ側の行を有効に、積んだ枠は (結果が 0 なら) 普通の形、前の行へ戻る (ci は dst で)、dst へ控えから移す、控えを使わずに戻る。 count と more: 回数を入れ、more は最後の 1 回まで真 (見るたびに 1 減る)。take: 次の命令を取り出すだけ (opa、opb、opc、pc0、pcn に出る)
 
     L = Layout
     Insn = Struct.new(:fields, :where, keyword_init: true)
@@ -204,7 +204,7 @@ module FpgaV2
       end
       { TT_IV_LO: Layout::TT[:OBJECT], TT_IV_HI: Layout::TT[:EXCEPTION], CTX_STATUS: Layout::CTX_STATUS, SWITCHING: Layout::IMG.fetch(:task_switching) * Layout::WORD }.each { |n, v| o << "  localparam logic [31:0] #{n} = 32'd#{v};\n" }
       4.times { |i| o << "  localparam int PT_MIX#{i} = #{mix[i] || -1};\n" }
-      o << "  localparam logic [5:0] CI_PC_AT = 6'd#{Layout::CI_PC};\n"
+      { CI_PC_AT: Layout::CI_PC, CI_ARGC_AT: Layout::CI_ARGC, CI_N_AT: Layout::CI_N }.each { |n, v| o << "  localparam logic [5:0] #{n} = 6'd#{v};\n" }
       # 手順が a と b に使う読み元 (使わない物の配線を作らない)
       %i[a b].each { |n| o << "  localparam logic [63:0] USED_#{n.upcase} = 64'h#{format('%016x', @code.map { |i| i.fields[n] }.uniq.sum { |s| 1 << s })};\n" }
       o << table_function("const_at", 6, 64, @consts.map { |c| format("64'h%016x", c) })

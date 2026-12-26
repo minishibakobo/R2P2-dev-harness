@@ -169,6 +169,8 @@ u a: :t0, jmp: %i[nz call_deep]
 u dst: :t0, a: :t1
 label :call_push
 u call: :push
+u op: :or, dst: :t1, a: :t5, b: :dst                    # 活性化の印も置き場所の指定も、渡したブロックも無ければ、普通の形
+u op: :or, a: :t1, b: :t0, unit: :plain
 # 余りの検査 (frame_check): helper のほかは、窓の上に STACK_RESERVE と CI_RESERVE が要る
 u jmp: %i[nfw call_check]
 u op: :bfx, a: :link, imm: 1 << 6 | 2, jmp: %i[nz frame_go]
@@ -253,7 +255,7 @@ u op: :or, dst: :t5, a: :t5, **k(L::CI_AI_PROTECT), ret: true
 # mrb_callinfo を 1 つ積む (write_ci)。来る時: t7 Proc、t6 irep、t0 blk、t4 見出しの {0, cci, vis, cont}、t5 CI_AI の語、found は target_class
 label :push
 u mem: :stc32, imm: L::CI_PC, b: :ret_pc
-u dst: :ci, a: :ci, imm: L::CI_SIZE
+u dst: :ci, a: :ci, imm: L::CI_SIZE, unit: :card
 u op: :bfx, dst: :t2, a: :n, imm: ARGC
 u dst: :t3, a: :t2
 u op: :sub, a: :n, **k(15), jmp: %i[ltu push_n]
@@ -604,9 +606,9 @@ u a: :meml, mem: :ldc, imm: L::CI_N, jmp: %i[nz ret_any], op: :mov
 u op: :and, dst: :t6, a: :memh, imm: 0xFF
 u mem: :ldc, imm: L::CI_CDST
 u op: :or, dst: :t6, a: :t6, b: :memh, mem: :ldc, imm: L::CI_AI
-u op: :or, a: :t6, b: :memh, jmp: %i[nz ret_any]
+u op: :or, a: :t6, b: :memh, jmp: %i[nz ret_odd]
 u op: :sub, a: :ci, b: :cibase, jmp: %i[z ret_any]
-u dst: :ci, a: :ci, imm: -L::CI_SIZE
+u dst: :ci, a: :ci, imm: -L::CI_SIZE, unit: :pop
 u mem: :st32, a: :ctx, imm: L::CTX_CI, b: :ci
 u mem: :ldc, imm: L::CI_STACK
 u dst: :base, a: :memh, val: %i[wrx self]                # 値は終わったフレームの R[0] (呼んだ側の R[a]) へ
@@ -623,6 +625,20 @@ u jmp: %i[fw ret_done]
 u mem: :st32, **img_store(:gc_arena_idx, :ai)
 u jmp: %i[look jumped]                                     # C の関数から Ruby へ: RETURN_IF_TASK_STOPPED
 u done: true
+
+# 罠の戻り (CONT_ADVANCE。値は捨てる): env も catch も無いのは見た。罠はブロックも置き場所の指定も活性化の印も持たないので、呼んだ側の控えがあれば、それで戻る
+label :ret_odd
+u mem: :ldc8, imm: L::CI_CONT
+u a: :mem, imm: -L::CONT_ADVANCE, jmp: %i[nz ret_any]
+u mem: :ldc32, imm: L::CI_CFCALL, unit: :plain
+u dst: :t1, a: :mem, jmp: %i[nocard ret_any]
+u dst: :ci, a: :ci, imm: -L::CI_SIZE, unit: :back
+u mem: :st32, a: :ctx, imm: L::CTX_CI, b: :ci, dst: :base, unit: :fill
+u dst: :proc, unit: :fill
+u dst: :irep, unit: :fill
+u dst: :syms, unit: :fill, jmp: %i[fw ret_done]
+u a: :t1, jmp: %i[z ret_done]
+u mem: :st32, **img_store(:gc_arena_idx, :ai), done: true # R2
 
 label :ret_any
 u mem: :ld32, a: :irep, imm: L::I_CLEN
@@ -642,7 +658,7 @@ u dst: :w, a: :base
 u dst: :t7, jmp: %i[nfw ret_from_ruby]                    # t7: 終わったフレームが firmware か
 u dst: :t7, imm: 1
 label :ret_from_ruby
-u dst: :ci, a: :ci, imm: -L::CI_SIZE
+u dst: :ci, a: :ci, imm: -L::CI_SIZE, unit: :pop
 u mem: :st32, a: :ctx, imm: L::CTX_CI, b: :ci
 u call: :load_frame
 u op: :and, dst: :t4, a: :t6, imm: 0xFF                   # cont
