@@ -85,6 +85,54 @@ v2 は 1 命令が 9.6 cycle、RISC-V は 2.4 cycle。差は命令の数では�
 - **先に上限を測る**: 参照か sim で `__fpga_tbl_find` の輪を「読み 1 回 = 1 cycle」と数え直し、負荷全体で縮む分を見る。小さければ作らない
 - **先行**: OCaml の [Hardcaml](https://arxiv.org/abs/2312.15035) (ZINC が使う)、Ruby なら [HDLRuby](https://www.rubydoc.info/gems/HDLRuby/file/README.html) と [RubyRTL](https://github.com/JC-LL/ruby_rtl)。どれも回路を Ruby や OCaml の文法で**書く**道具で、普通の関数から回路を**作る**のは高位合成 (HLS) にあたる
 
+### 回路を書く Ruby の道具に頼るか (2026-12-26)
+
+**決め方の案**: 回路を出す後段が要ると分かったら、SystemVerilog を直に出す。HDLRuby は比べる相手にし、土台にはしない。元のソース (普通の mruby ソースコード) と、同じ意味かの検査は自分で持つ。
+
+| | [HDLRuby](https://github.com/civol/HDLRuby) 3.9.10 | [RubyRTL](https://github.com/JC-LL/ruby_rtl) 0.0.1 | 自分の生成器 |
+|---|---|---|---|
+| 元 | 専用の文法 (`swhile`、`sif`、`<=` は代入) | 専用の文法 | app と同じ mruby ソースコード |
+| 出す物 | Verilog、VHDL、シミュレーター。`sequencer` は Ruby、C、Python にもなる | VHDL | マイクロ命令、参照の Ruby コード |
+| 手入れ | 続いている (2019 年から 128 版、最新は 2026-12-22)、MIT。API は変わり得ると README にある | 2020-01-08 の 1 版だけ | 自分 |
+| 強み | 状態機械の自動生成、BRAM・固定小数点・arbiter の部品、Verilog の取り込み、入門の文書 | 小さくて読みやすい | 意味が mruby のまま。置き場を変えても書き直さない |
+
+`__fpga_tbl_find` を 3 通りで試した (1 回調べる cycle は、記憶がすぐ返る時。LUT は yosys の `synth_gowin` の LUT1〜4 の和で、広い MUX を含まない):
+
+| | 11 通りの答え | 1 回調べる cycle | LUT |
+|---|---|---|---|
+| 手書きの SystemVerilog | 正しい | 1 | 794 |
+| HDLRuby の `sequencer` | 正しい | 6 | 1,649 |
+
+- 書いたのは HDLRuby を初めて使う側なので、慣れた人ならもっと詰められる
+- 踏んだ罠 2 つ。`swhile(n <= mask)` は比較でなく代入になり、エラーが出ない。`sbreak` は、最小の例では効いたが `tbl_find` では輪を抜けなかった (原因は分かっていない。旗で抜ける形にした)
+- **新しさへの影響**: 「同じ Ruby の記述をソフトと回路の両方で動かす」は HDLRuby の `sequencer` がもうしている (mruby でも動くと README にある)。それ自体を新しいと言わない。違いは、専用の文法でなく普通の mruby ソースコードであること、バイトコードの CPU の中の置き場を選ぶこと、値段を測って比べること
+
+### 正しさを何で言うか (2026-12-26)
+
+今あるのは**テスト**で、定理ではない。走らせた入力の範囲でしか言えない。3 段にする:
+
+| 段 | 何が言えるか | 今 |
+|---|---|---|
+| 形の検査 (RuboCop) | 変えられない書き方が無い | 試作。生成器そのものに聞く cop で、2 file が 1.0 秒。壊した行を指せた。`rubocop --lsp` で編集中に出せるはず (試していない) |
+| 突き合わせ (テスト) | 走らせた範囲で、命令ごとの {pc, ci} と終わりの記憶が同じ | ある |
+| 変換の証明 (1 回の変換ごとに、全部の入力で同じ) | 全部の入力で、元の式と手順が同じ | 試作。`__fpga_est_calc_index` を yosys の SAT で 0.7 秒。`and` の定数を 1 つ壊すと反例 (x = 832) が出た |
+
+証明の限り: 記憶を触る関数と輪はまだ。引数は 32 bit とした。マイクロ命令の意味は人が論理式に写した物で、回路そのものではない。
+
+### 置き場の一覧を Ruby の DSL に (案、試作あり、2026-12-26)
+
+`generated.txt` を、走らせると検査と集計をする Ruby コードにする。
+
+```ruby
+microcode words: 3072, primitives: 64 do
+  put :__fpga_tbl_find, :__fpga_mt_get, why: "表引き"
+  put(/\A__fpga_est_(alloc_size|block_size)\z/, why: "確保と解放")
+end
+```
+
+- 試作は今の 14 個を 0.7 秒で調べ、語数 (284) と primitive の数 (60/64) を出した。無い名前と変えられない関数は、行の番号つきで断る
+- メタプログラミングを使うのはこの一覧だけ。firmware は、読んだとおりに変換できるように普通の `def` のままにする
+
 ## 指標
 
 | 種類 | 指標 | 決まり |
