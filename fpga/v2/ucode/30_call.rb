@@ -30,12 +30,13 @@ u op: :mov, dst: :t7, a: :mc_proc, mem: :ld64, imm: L::P_BODY, jmp: %i[mcmiss ca
 u op: :mov, dst: :found, a: :mc_found, mem: :stc32, imm: L::CI_PC, b: :pcn
 label :call_fast
 u op: :and, a: :meml, **k(L::PROC_ALIAS | 3), jmp: %i[nz call_attr_fast]
-u op: :sub, a: :ci, b: :cifast, jmp: %i[geu call_full]
+u op: :sub, a: :ci, b: :cifast, jmp: %i[geu call_fast_deep]
 u op: :mov, dst: :t6, a: :memh, mem: :ld16, imm: L::I_NREGS, jmp: %i[fw call_fast_fw]
 label :call_fast_go
 u op: :shl, dst: :t1, a: :mem, imm: 4                    # 新しい窓の上に余りがあるか
 u dst: :t1, a: :t1, b: :w
-u op: :sub, a: :stlim, b: :t1, jmp: %i[ltu call_full]
+u op: :sub, a: :stlim, b: :t1, jmp: %i[ltu call_fast_low]
+label :call_fast_push
 u dst: :ci, a: :ci, imm: L::CI_SIZE
 u op: :mov, dst: :irep, a: :t6, mem: :ld64, imm: L::I_ISEQ, unit: :setfw
 u mem: :stc, dst: :base, a: :w, b: :memh, imm: L::CI_STACK
@@ -53,6 +54,15 @@ u done: true
 label :call_fast_fw                                      # firmware から呼べるのは helper (名前が __fpga_) だけ。ほかは印が要る
 u op: :and, a: :mc_val, imm: 4, jmp: %i[z call_full]
 u jmp: :call_fast_go
+# 余りが少ない時。余り (STACK_RESERVE、CI_RESERVE) は firmware のために空けてあるので、firmware から helper への呼び出しは見ない (call_check と同じ)
+label :call_fast_deep
+u jmp: %i[nfw call_full]
+u op: :and, a: :mc_val, imm: 4, jmp: %i[z call_full]
+u op: :mov, dst: :t6, a: :memh, mem: :ld16, imm: L::I_NREGS, jmp: :call_fast_go
+label :call_fast_low
+u jmp: %i[nfw call_full]
+u op: :and, a: :mc_val, imm: 4, jmp: %i[z call_full]
+u jmp: :call_fast_push
 label :call_fast_svars
 u dst: :t1, a: :mem
 u mem: :stc, imm: L::CI_CDST

@@ -4,7 +4,9 @@
 # 参照と host の時刻は命令の数で進むが、この回路の時刻は本当の時計 (4 ms ごとの tick) で、起動や絵の書き出しに実時間がかかる。
 # 比べるのは、時刻を除いた行の並び (ボタンの行と app の行を別に) と、時刻の差が SLACK_MS に収まること。
 # 遅れのせいでボタンが host と違う周回に入ると、app の行は正しくても変わる。その時は、ボタンが回路で入ったのと同じ
-# app の行の間に host でも入るように stim の時刻を動かし、host を走らせ直して全部の行を比べる (Result#moved が動かした数)
+# app の行の間に host でも入るように stim の時刻を動かし、host を走らせ直して全部の行を比べる (Result#moved が動かした数)。
+# 何も書かない周回をまたぐずれは行の間では分からないので、まだ違えば、その前のボタンを tick ずつ SLACK_MS まで動かして、
+# host が同じ行を出す押し方を探す。見つからなければ違いのまま
 require_relative "core_sim"
 require_relative "pins"
 
@@ -58,7 +60,9 @@ module FpgaV2
       bad, lag = compare(got, want, button, until_ms)
       moved = 0
       if bad && !stim.empty?
-        want, moved = align(rb, dir, stim, got, want, button, until_ms)
+        want, moved, rows = align(rb, dir, stim, got, want, button, until_ms)
+        bad, lag = compare(got, want, button, until_ms)
+        want, moved = search(rb, dir, rows, moved, got, want, button, until_ms) if bad
         bad, lag = compare(got, want, button, until_ms)
       end
       File.write(File.join(dir, "host.txt"), "#{want.join("\n")}\n")
@@ -88,6 +92,37 @@ module FpgaV2
         path = File.join(dir, "aligned.stim")
         File.write(path, rows.map { |r| "#{r.join(' ')}\n" }.join)
         want = FpgaRite.host(rb, until_ms: until_ms, stim: path)
+      end
+      [want, moved, rows]
+    end
+
+    # 時刻を除いた app の行が、始めから幾つ同じか
+    def same_lines(got, want, button)
+      a, b = [got, want].map { |lines| lines.reject(&button).map { |l| l.sub(LINE) { |x| x.split.first } } }
+      a.zip(b).index { |x, y| x != y } || a.size
+    end
+
+    # 最初に違う行の前の、一番近いボタンの変化を動かして、同じ行が伸びる時刻を探す。[host の行, 動かした数]
+    def search(rb, dir, rows, moved, got, want, button, until_ms)
+      path = File.join(dir, "aligned.stim")
+      loop do
+        n = same_lines(got, want, button)
+        apps = got.reject(&button)
+        break if n >= apps.size
+        at = got.each_index.reject { |i| button[got[i]] }[n]
+        j = got.first(at).count(&button) - 1
+        break if j.negative? || rows[j].nil?
+        found = (1..SLACK_MS / 4).flat_map { |k| [k * 4, -k * 4] }.find do |d|
+          try = rows.map(&:dup)
+          try[j][0] += d
+          next if try[j][0].negative? || !try.map(&:first).each_cons(2).all? { |x, y| x <= y }
+          File.write(path, try.map { |r| "#{r.join(' ')}\n" }.join)
+          now = FpgaRite.host(rb, until_ms: until_ms, stim: path)
+          next unless same_lines(got, now, button) > n
+          rows, want = try, now
+        end
+        break unless found
+        moved += 1
       end
       [want, moved]
     end
