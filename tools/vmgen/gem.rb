@@ -50,7 +50,10 @@ module VmGen
     FileUtils.mkdir_p File.join(dir, "include")
     File.write(File.join(dir, "include/vmgen_data.h"), o)
     %w[vm.h vm_body.h].each { |f| FileUtils.cp File.join(__dir__, f), File.join(dir, "include") }
-    FileUtils.cp File.join(OUT, "vm_gen.c"), File.join(dir, "src/vm_gen.c")
+    # 速い道の並べ方 2 つ (c.rb の頭)。どちらが速いかは CPU で変わるので、両方入れて比べる。VM_TAIL にできない所では、同じ物が 2 つになる
+    FileUtils.cp File.join(OUT, "vm_gen.c"), File.join(dir, "include/vm_gen.c")
+    File.write(File.join(dir, "src/vm_tail.c"), "#define vm_run vmgen_run_tail\n#include \"../include/vm_gen.c\"\n")
+    File.write(File.join(dir, "src/vm_goto.c"), "#define VM_GOTO\n#define vm_run vmgen_run_goto\n#include \"../include/vm_gen.c\"\n")
     dir
   end
 end

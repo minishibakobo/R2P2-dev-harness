@@ -4,8 +4,9 @@
 # 回路にあって要らない物は作らない: stack の窓と cache (記憶をじかに読む)、待ち、枠の控え (nocard はいつも真で、意味の同じ長い道へ行く)
 # 記憶は 64 bit の語を機械の並びで持つ。番地はビッグエンディアンなので、小さい読み書きは番地の下を裏返す (^7、^6、^4)
 #
-# 出す関数は 2 つ:
-#   vm_run: 命令ごとに、よく通る行 (profile) だけを切り出して並べた速い道。一時の値は命令の塊の中の変数なので、機械のレジスタに収まる
+# 出す物は 2 つ:
+#   速い道: 命令ごとに、よく通る行 (profile) だけを切り出した塊。一時の値は塊の中の変数なので、機械のレジスタに収まる。並べ方は C の側で選ぶ (中身は同じ):
+#     1 つの関数に並べて番地で飛ぶ (x86-64、gcc)、命令ごとに関数にして「最後の呼び出し」で次へ飛ぶ (VM_TAIL。引数がそのままレジスタになる。ARM64 の clang)
 #   slow:   手順の全部。速い道から外れた時に、その時に生きている値だけ (flow.rb) を受けて、その命令の終わりまで走る
 require_relative "../fpga/mmio"
 require_relative "flow"
@@ -51,7 +52,7 @@ module VmGen
         #define TICK #{FpgaV2::Board::INSNS_PER_TICK}
         #define MMIO_BASE #{FpgaMmio::BASE}u
         #{FpgaMmio::TABLE.map { |n, a| "#define MMIO_#{n} #{a}u" }.join("\n")}
-        typedef struct { #{VARS.map { |v, t| "#{t} #{v};" }.join(' ')} uint32_t ret1, ret2; } state_t;
+        typedef struct state { int (*ops[128])(struct state *, uint64_t *, uint32_t, uint64_t, uint64_t, int, int, uint64_t); /* 命令の番号 → 関数 (VM_TAIL)。先頭に置くと、飛び先が 1 回の読みで取れる */ #{VARS.map { |v, t| "#{t} #{v};" }.join(' ')} uint32_t ret1, ret2, row; vm_t *owner; } state_t;
         #include "vm_body.h"
         static inline uint32_t pt_turn(uint32_t s, int by) { const uint32_t t = (s >> 14 & 3) << 4 | (s & 15); return ((t << by) | (t >> (10 - by))) & 1023; }
         static inline uint32_t pt_row(uint32_t s) { return ((s >> 4) & 1023)#{@mix.reject(&:negative?).map { |i| " ^ pt_turn(s, #{i})" }.join}; }
@@ -63,34 +64,91 @@ module VmGen
         }
         #{slow}
         static const uint16_t EXT_ROW[128] = {#{@entry.map { |e| cold([e, nil, nil]) }.join(', ')}};
+        #define SAVE() do { #{HOT.map { |v| "S->#{v} = #{v};" }.join(' ')} } while (0)
+        #define FETCH() (w = CODE(fpc))
+        // 次の mruby の命令。Ruby のフレームでは、命令を TICK 個走らせるごとに時刻の割り込み。left は次の tick までの数、step は 1 命令で減る数 (firmware では 0)
+        #ifdef VM_TAIL
+        #define ARGS state_t *const S, uint64_t *const M, uint32_t fpc, uint64_t r_base, uint64_t r_ci, int left, int step, uint64_t w
+        #define PASS S, M, fpc, r_base, r_ci, left, step, w
+        #define vm (S->owner)
+        #define mc (S->owner->mc)
+        #define r_syms S->r_syms
+        #define fw (!step)
+        #define SETFW(c) (step = !(c))
+        #define NEXT() do { left -= step; if (UNLIKELY(left < 0)) __attribute__((musttail)) return ticked(PASS); SEEN(); FETCH(); __attribute__((musttail)) return S->ops[w >> 56 & 127](PASS); } while (0)
+        #define TO_SLOW(n) do { S->row = (n); __attribute__((musttail)) return to_slow(PASS); } while (0)
+        #define OP_BEGIN(name) static int OP_##name(ARGS)
+        #define OP_END
+        typedef int (*op_t)(ARGS);
+        static int ticked(ARGS);
+        static int to_slow(ARGS);
+        #{O::NAMES.map { |n| "static int OP_#{n}(ARGS);" }.join(' ')}
+        static int OP_BAD(ARGS) { vm->error = 3; return 3; }
+        static const op_t OP[128] = {#{O::NAMES.map { |n| "OP_#{n}" }.join(', ')}, #{(['OP_BAD'] * (128 - O::NAMES.size)).join(', ')}};
+        #undef r_syms
+        #undef fw
+        #undef SAVE
+        #define SAVE() do { S->fpc = fpc; S->r_base = r_base; S->r_ci = r_ci; S->fw = !step; } while (0)
+        static int to_slow(ARGS) {
+          SAVE();
+          const int r = slow(vm, S, S->row);
+          if (UNLIKELY(r)) return r;
+          fpc = S->fpc; r_base = S->r_base; r_ci = S->r_ci; step = !S->fw;
+          NEXT();
+        }
+        static int ticked(ARGS) { left = TICK; #{ticked} }
+        #define r_syms S->r_syms
+        #define fw (!step)
+        #{fast}
+        #undef r_syms
+        #undef fw
+        #undef vm
+        #undef mc
         int vm_run(vm_t *vm) {
-          static state_t state;
+          state_t state = {0};
+          memcpy(state.ops, OP, sizeof OP);
+          state.owner = vm;
+          state.row = #{cold([0, nil, nil])};
+          state.fw = 1;
+          return to_slow(&state, vm->mem, 0, 0, 0, TICK - 1 - vm->run, 0, 0);
+        }
+        #else
+        #define SETFW(c) (fw = (c), step = !fw)
+        #define NEXT() do { left -= step; if (UNLIKELY(left < 0)) goto TICKED; SEEN(); FETCH(); goto *OP[w >> 56 & 127]; } while (0)
+        #define TO_SLOW(n) do { row = (n); goto SLOW; } while (0)
+        #define OP_BEGIN(name) OP_##name:
+        #define OP_END
+        int vm_run(vm_t *vm) {
+          state_t state = {0};
           state_t *const S = &state;
           uint64_t *const M = vm->mem;
           mc_t *const mc = vm->mc;
           uint64_t w;
-          int run = vm->run;
+          int left = TICK - 1 - vm->run, step = 0;
           uint32_t row = #{cold([0, nil, nil])};
           #{HOT.map { |v| "#{VARS[v]} #{v} = 0;" }.join(' ')}
           fw = 1;
           static const void *const OP[128] = {#{O::NAMES.map { |n| "&&OP_#{n}" }.join(', ')}, #{(['&&OP_BAD'] * (128 - O::NAMES.size)).join(', ')}};
-          // 次の mruby の命令。Ruby のフレームでは、命令を TICK 個走らせるごとに時刻の割り込み
-          #define NEXT() do { run += !fw; if (UNLIKELY(run >= TICK)) goto TICKED; SEEN(); w = CODE(fpc); goto *OP[w >> 56 & 127]; } while (0)
         SLOW:
-          #{HOT.map { |v| "S->#{v} = #{v};" }.join(' ')}
+          SAVE();
           { const int r = slow(vm, S, row); if (UNLIKELY(r)) return r; }
           #{HOT.map { |v| "#{v} = S->#{v};" }.join(' ')}
+          step = !fw;
           NEXT();
-        TICKED: run = -1; vm->ticks++; vm->irqs |= 1;
-          { const decoded_t d = decode_any(CODE(fpc)); S->opnum = d.op; S->opa = d.a; S->opb = d.b; S->opc = d.c; S->pc0 = fpc; S->pcn = fpc + d.len; }
-          row = #{cold([@m.labels.fetch(:irq), nil, nil])}; goto SLOW;
+        TICKED: left = TICK; #{ticked}
         OP_BAD: vm->error = 3; return 3;
         #{fast}
         }
+        #endif
       C
     end
 
     private
+
+    # 時刻の割り込み: 今の命令を取り出しただけの状態で、手順へ
+    def ticked
+      "vm->ticks++; vm->irqs |= 1; { const decoded_t d = decode_any(CODE(fpc)); S->opnum = d.op; S->opa = d.a; S->opb = d.b; S->opc = d.c; S->pc0 = fpc; S->pcn = fpc + d.len; } TO_SLOW(#{cold([@m.labels.fetch(:irq), nil, nil])});"
+    end
 
     # --- 遅い道: 全部の行
     def slow
@@ -138,7 +196,7 @@ module VmGen
     # --- 速い道: 命令ごと
     def op(name, num)
       @where = :fast
-      return "OP_#{name}: { const decoded_t d = decode_any(w); S->opnum = d.op; S->opa = d.a; S->opb = d.b; S->opc = d.c; S->pc0 = fpc; fpc = S->pcn = fpc + d.len; row = EXT_ROW[d.op]; } goto SLOW;\n" if O::EXT.key?(name)
+      return "OP_BEGIN(#{name}) { const decoded_t d = decode_any(w); S->opnum = d.op; S->opa = d.a; S->opb = d.b; S->opc = d.c; S->pc0 = fpc; fpc = S->pcn = fpc + d.len; TO_SLOW(EXT_ROW[d.op]); } OP_END\n" if O::EXT.key?(name)
 
       len, a, b, c = SHAPES.fetch(O::FORMATS.fetch(name))
       start = [@entry[num], nil, nil]
@@ -147,7 +205,7 @@ module VmGen
       @todo = [start]
       @seen = { start => true }
       @outs = {}
-      body = +""
+      body = +(%w[SEND SEND0 SSEND SSEND0].include?(name) ? site(name) : "")
       if @rows_hot.key?(start[0])
         until @todo.empty?
           s = @todo.pop
@@ -157,10 +215,10 @@ module VmGen
         body << "S->opnum = #{num}; #{out(start)};\n" # 番号は、数える時 (VM_COUNT) に要る
       end
       outs = @outs.map do |s, l|
-        "#{l}: #{(s == :prim ? carried(s) | SCRATCH : carried(s)).map { |v| "S->#{v} = #{v};" }.join(' ')} row = #{cold(s)}; goto SLOW;\n"
+        "#{l}: #{(s == :prim ? carried(s) | SCRATCH : carried(s)).map { |v| "S->#{v} = #{v};" }.join(' ')} TO_SLOW(#{cold(s)});\n"
       end.join
       locals = (VARS.keys - @kept).select { |v| /\b#{v}\b/.match?(body + outs) } | %i[opnum opa opb opc pc0 pcn]
-      "OP_#{name}: { #{locals.map { |v| "#{VARS[v]} #{v};" }.join(' ')} opnum = #{num}; opa = #{a}; opb = #{b}; opc = #{c}; pc0 = fpc; fpc = pcn = pc0 + #{len};\n#{body}#{outs}}\n"
+      "OP_BEGIN(#{name}) { #{locals.map { |v| "#{VARS[v]} #{v};" }.join(' ')} opnum = #{num}; opa = #{a}; opb = #{b}; opc = #{c}; pc0 = fpc; fpc = pcn = pc0 + #{len};\n#{body}#{outs}} OP_END\n"
     end
 
     def label(s) = "F_#{@op}_#{s.map { |x| x || 0 }.join('_')}"
@@ -179,8 +237,25 @@ module VmGen
     # 値の名前: 速い道では、境目をまたいで、レジスタに置かない物は S の中
     def v(name) = @where == :fast && @kept.include?(name) && !HOT.include?(name) ? "S->#{name}" : name.to_s
 
+    # 可視性の印が無い物だけ (SEND と SSEND で見方が違う)
+    def remember = " if (!(mc[mc_row].val & 3)) *SITE(pc0) = (site_t){mc_cls << 3, mc_sym, k, 0};"
+
+    # 呼び出しの場所の覚えに当たれば、名前の表もメソッドの表も引かずに、C の関数へ。降りたら、いつもの道を初めから
+    def site(name)
+      me = name.start_with?("SS") ? "r_base" : "v"
+      " { const uint64_t v = r_base + ((uint64_t)opa << 4); const uint32_t t = GETT(#{me}); const uint64_t p = GETP(#{me}); const site_t *const at = SITE(pc0);" \
+        " const uint32_t cls = (uint32_t)(t == #{L::TAG_OBJ} ? LD32C(p) : LD32C(LD32C(#{L::IMG.fetch(:core_classes) * L::WORD}) + t * 4));" \
+        " if (at->native && at->cls == cls && at->sym == (uint32_t)LD32C(r_syms + ((uint64_t)opb << 2)) && opc < 15) { val_t out; ST32C(r_ci + #{L::CI_PC}, pcn);" \
+        "#{" PUTV(v, t, p);" if me == 'r_base'} PUTV(v + 16 + ((uint64_t)opc << 4), 0, 0);" \
+        " if (NATIVE[at->native](vm, M, (uint32_t)v, opc, &out)) { PUTV(v, out.t, out.p); SKIPPED(v);" \
+        " if (!fw) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{go([@m.labels.fetch(:jumped), nil, nil])} } #{finish} } } }\n"
+    end
+
     # --- 1 行
     def u32(e) = "(uint32_t)(#{e})"
+    # いつも番地 (か、番地に足す小さい数) が入っている物。足しても 32 bit に収まるので、切らずに済む (ARM では「番地 + ずれ」の読み書き 1 つになる)
+    PLACES = %i[ci base ctx irep syms proc stbase cibase z k img imm a16 b16 b4].freeze
+    def place(f, e) = [f[:a], f[:b]].all? { |s| PLACES.include?(s) } ? e : u32(e)
     def imm(f) = f[:imm] >= 2048 ? f[:imm] - 4096 : f[:imm]
 
     def src(s, f)
@@ -247,8 +322,7 @@ module VmGen
       when :badint then "xt != 3 || yt != 3 || !#{PLAIN}"
       when :xbadint then "xt != 3 || !#{PLAIN}"
       when :badadd, :xbadadd
-        over = f[:op] == :sub ? "((a ^ b) & (a ^ r)) >> 63" : "(~(a ^ b) & (a ^ r)) >> 63"
-        "xt != 3 || #{'yt != 3 || ' if c == :badadd}!#{PLAIN} || #{over}"
+        "xt != 3 || #{'yt != 3 || ' if c == :badadd}!#{PLAIN} || ({ int64_t o_; __builtin_#{f[:op]}_overflow((int64_t)a, (int64_t)b, &o_); })"
       when :int_err then "int_err != 0"
       when :cbig then "opc >= 15"
       when :prim then "pt_hit"
@@ -278,7 +352,7 @@ module VmGen
           when :self then "r_base"
           when :alu then "a + #{%i[wrt wrb wrg].include?(f[:val]) ? off(f) : 'b'}"
           end
-      u32(e)
+      f[:vsel] == :alu ? u32(e) : e
     end
 
     def off(f) = [f[:a], f[:b]].any? { |s| %i[k img].include?(s) } ? "0" : "(uint64_t)(int64_t)#{imm(f)}"
@@ -305,13 +379,14 @@ module VmGen
       kill = %i[jmpd jmpq].include?(f[:seq]) && c ? "if (!c) " : ""
       if f[:mem] != :none
         ci = %i[ldc ldc8 ldc32 stc stc32].include?(f[:mem])
-        at = u32(ci ? "r_ci + #{off(f)}" : STORES[f[:mem]] ? "a + #{off(f)}" : "a + b")
+        store = STORES[f[:mem]]
+        at = if ci then "r_ci + #{off(f)}" else place(store ? f.merge(b: :z) : f, store ? "a + #{off(f)}" : "a + b") end
         o << if (st = STORES[f[:mem]]) then " #{port(st, i)}(#{at}, #{f[:mem] == :stc ? 'a << 32 | (uint32_t)b' : 'b'});"
              else " #{'if (!c) ' if f[:seq] == :jmp && @flow.tag_cond?(f)}#{v(:m)} = #{port(LOADS[f[:mem]], i)}(#{at});"
              end
       end
       case f[:val]
-      when :rdx, :rdy then x = f[:val][2]; o << " { const uint32_t v = #{vaddr(f)}; #{x}t = GETT(v); #{x}p = GETP(v); }"
+      when :rdx, :rdy then x = f[:val][2]; o << " { const uint64_t v = #{vaddr(f)}; #{x}t = GETT(v); #{x}p = GETP(v); }"
       when :wrx, :wry then x = f[:val][2]; o << " #{kill}PUTV(#{vaddr(f)}, #{x}t, #{x}p);"
       when :wrt then o << " #{kill}PUTV(#{vaddr(f)}, #{f[:vtag]}u, #{f[:vtag] < 3 ? '0' : f[:vsel] == :alu ? 'b' : 'r'});"
       when :wrg then o << " #{kill}PUTV(#{vaddr(f)}, xp & 15, b);"
@@ -337,7 +412,7 @@ module VmGen
                            ["#{v(:r_dst)} == 0 && #{v(:r_resumed)} == 0 && #{v(:r_fcall)} <= 1 && #{v(:r_n)} < 15", "native_of(M, #{u32(v(:r_link))})", v(:r_w), u32(v(:r_n)), " fpc = #{u32(v(:r_ret_pc))};"]
                          end
       " if (#{ok}) { const uint32_t k = #{k}; val_t out; const uint32_t v = (uint32_t)(#{at});" \
-        " if (k && NATIVE[k](vm, M, v, #{n}, &out)) { PUTV(v, out.t, out.p); SKIPPED(v);#{to}" \
+        " if (k && NATIVE[k](vm, M, v, #{n}, &out)) { PUTV(v, out.t, out.p); SKIPPED(v);#{to}#{remember if @flow.native_at[i] == :call_fast}" \
         " if (!fw) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{jumped} } #{finish} } }"
     end
 
@@ -347,10 +422,10 @@ module VmGen
       when :setpc then " #{kill}fpc = #{u32('a + b')} & 0xFFFFFF;"
       when :mc_look then " mc_cls = #{u32('a')} >> 3; mc_sym = (uint16_t)#{v(:r_sym)}; mc_row = mc_hash(#{u32('a')}, mc_sym);"
       when :mc_fill then " mc[mc_row] = (mc_t){1, mc_cls, mc_sym, #{u32('a')}, #{u32('b')} >> 3, native_of(M, #{u32('a')})};"
-      when :mc_clear then " memset(mc, 0, sizeof vm->mc);"
-      when :mc_clear_id then " for (int k = 0; k < 1024; k++) if (mc[k].v && mc[k].sym == (uint16_t)a) mc[k].v = 0;"
+      when :mc_clear then " MC_CLEAR();"
+      when :mc_clear_id then " for (int k = 0; k < 1024; k++) if (mc[k].v && mc[k].sym == (uint16_t)a) mc[k].v = 0; memset(vm->site, 0, sizeof vm->site);"
       when :int then " int_err = int_op(#{f[:imm] & 3}, xp, yp, &int_q);"
-      when :setfw then " fw = #{u32('a')} < #{u32(v(:r_heap))};"
+      when :setfw then " #{@where == :fast ? 'SETFW' : 'fw = '}(#{u32('a')} < #{u32(v(:r_heap))});"
       when :halt then " vm->halted = 1; return 1;"
       when :err then " vm->error = 1; vm->pc = pc0; return 1000 + (int)opnum;"
       when :putc then " VM_PUTC((char)(r & 255));"

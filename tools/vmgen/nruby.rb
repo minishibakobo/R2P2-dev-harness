@@ -557,7 +557,7 @@ module VmGen
         "V(3, #{p})"
       when :__fpga_fill then store("fill(M, (uint32_t)#{a[0]}, (int)#{a[1]}, (int64_t)#{a[2]})")
       when :__fpga_copy then store("copy(M, (uint32_t)#{a[0]}, (uint32_t)#{a[1]}, (int64_t)#{a[2]})")
-      when :__fpga_mcache_clear then store("memset(vm->mc, 0, sizeof vm->mc)")
+      when :__fpga_mcache_clear then store("MC_CLEAR()")
       when :__fpga_st8 then store("ST8C(#{a[0]}, #{a[1]})")
       when :__fpga_st32 then store("ST32C(NOT_DEVICE(#{a[0]}), #{a[1]})")
       when :__fpga_stv

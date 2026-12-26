@@ -2,6 +2,10 @@
 typedef uint32_t __attribute__((may_alias)) u32a;
 typedef uint16_t __attribute__((may_alias)) u16a;
 typedef uint8_t __attribute__((may_alias)) u8a;
+// 速い道の並べ方 (c.rb の頭)。「最後の呼び出し」を約束できて、引数を 8 個レジスタで渡せる所
+#if defined(__clang__) && defined(__aarch64__) && !defined(VM_GOTO)
+#define VM_TAIL
+#endif
 // 画面への 1 文字。app に組み込む時 (VM_CAPTURE) は vm の中に貯める
 #ifdef VM_CAPTURE
 #define VM_PUTC(c) do { if (vm->text_n < sizeof vm->text - 1) vm->text[vm->text_n++] = (c); } while (0)
@@ -9,7 +13,12 @@ typedef uint8_t __attribute__((may_alias)) u8a;
 #define VM_PUTC(c) putchar(c)
 #endif
 #define UNLIKELY(x) __builtin_expect(!!(x), 0)
-#define AT(p) ((uint32_t)(p) & 0x7FFFFFF)
+// 番地。回路は下の 27 bit だけを使う。ここでは切らない (手順の番地はいつも記憶か装置の中)。VM_TRACE では外に出ていないことを見る
+#ifdef VM_TRACE
+#define AT(p) ({ const uint64_t at_ = (uint64_t)(p); if (UNLIKELY(at_ >> 27)) { fprintf(stderr, "line %d: address %llx\n", __LINE__, (unsigned long long)at_); exit(3); } at_; })
+#else
+#define AT(p) (p)
+#endif
 
 static __attribute__((noinline, cold)) uint32_t dev_read(vm_t *vm, uint32_t a) {
   switch (a) {
@@ -43,16 +52,16 @@ static __attribute__((noinline, cold)) void dev_write(vm_t *vm, uint32_t a, uint
 #ifdef MEM_BYTES
 typedef uint64_t __attribute__((may_alias, aligned(1))) u64u;
 #define LD8C(p) ((uint64_t)((u8a *)M)[AT(p)])
-#define LD16C(p) ((uint64_t)__builtin_bswap16(((u16a *)M)[AT(p) >> 1]))
-#define LD32C(p) ((uint64_t)__builtin_bswap32(((u32a *)M)[AT(p) >> 2]))
-#define LD64C(p) (__builtin_bswap64(M[AT(p) >> 3]))
+#define LD16C(p) ((uint64_t)__builtin_bswap16(*(u16a *)((u8a *)M + AT(p))))
+#define LD32C(p) ((uint64_t)__builtin_bswap32(*(u32a *)((u8a *)M + AT(p))))
+#define LD64C(p) (__builtin_bswap64(*(uint64_t *)((u8a *)M + AT(p))))
 #define ST8C(p, v) (((u8a *)M)[AT(p)] = (uint8_t)(v))
-#define ST32C(p, v) (((u32a *)M)[AT(p) >> 2] = __builtin_bswap32((uint32_t)(v)))
-#define ST64C(p, v) (M[AT(p) >> 3] = __builtin_bswap64(v))
+#define ST32C(p, v) (*(u32a *)((u8a *)M + AT(p)) = __builtin_bswap32((uint32_t)(v)))
+#define ST64C(p, v) (*(uint64_t *)((u8a *)M + AT(p)) = __builtin_bswap64(v))
 #define CODE(at) (__builtin_bswap64(*(const u64u *)((const u8a *)M + (at))))
 #define GETT(v) (((u8a *)M)[(v) + 3] & 15u)
 #define GETP(v) (__builtin_bswap64(*(uint64_t *)((u8a *)M + (v) + 8)))
-#define PUTV(p, t, q) do { const uint32_t v_ = (p); *(uint64_t *)((u8a *)M + v_) = (uint64_t)(t) << 24; *(uint64_t *)((u8a *)M + v_ + 8) = __builtin_bswap64(q); } while (0)
+#define PUTV(p, t, q) do { const uint64_t v_ = (p); *(uint64_t *)((u8a *)M + v_) = (uint64_t)(t) << 24; *(uint64_t *)((u8a *)M + v_ + 8) = __builtin_bswap64(q); } while (0)
 #else
 #define LD8C(p) ((uint64_t)((u8a *)M)[AT(p) ^ 7])
 #define LD16C(p) ((uint64_t)((u16a *)M)[(AT(p) >> 1) ^ 3])
@@ -84,6 +93,8 @@ typedef uint64_t __attribute__((may_alias, aligned(1))) u64u;
 #define LD32 LD32C
 #define ST32 ST32C
 #endif
+#define MC_CLEAR() do { memset(vm->mc, 0, sizeof vm->mc); memset(vm->site, 0, sizeof vm->site); } while (0)
+#define SITE(pc) (&vm->site[((pc) ^ (pc) >> 10) & 1023])
 static inline uint32_t mc_hash(uint32_t cls, uint32_t s) { return ((cls >> 6) ^ s ^ (s >> 10) ^ (cls >> 16 & 255)) & 1023; }
 
 static inline uint32_t int_op(int op, uint64_t x, uint64_t y, uint64_t *q) {
