@@ -56,3 +56,15 @@ app の命令だけの数。ランタイムもバイトコードで走らせる�
 - **記憶**: GC と heap をどこに置くか。Apple の機械は CPU と GPU が同じ記憶を見る (unified memory) ので、写さずに渡せる
 - **バイトコードをさらにコンパイルする**: iPhone の普通の app は CPU の機械語を実行時に作れない。GPU の shader は実行時に source から作れる (App Store の審査で通るかは未確認)
 - **コンパイル自体を GPU で**: 構文解析や最適化を並べられるか
+
+## Perl を mruby コアで走らせた (2026-12-26、シミュレーション、記憶の待ち無し)
+
+mruby_pl の fixture を、Perl → Ruby → mrbc → `.mrb` にして、起動の後から回路だけで終わりまで走らせた。
+`hello`、`fizzbuzz`、`closure_counter`、`fib`、`strings` の 5 本とも、出力が本物の `perl` と host の PicoRuby と同じ。
+33.55 MHz なら `hello` は 0.25 秒 (ほとんどは Perl 用の部品 56 KB を読み込む分)、`fib(20)` は 2.7 秒。
+
+**変換器そのもの (字句解析、構文解析、Ruby のソースを出す所。`.mrb` で 265 KB) も回路で走った。** 出る Ruby は PC で変換した物と同じ。読み込みに 0.74 秒、変換は `hello` 0.8 秒、`fib` 1.7 秒、`fizzbuzz` 2.5 秒。
+
+- 板の上で Perl を動かすには、あと 1 段要る: 出てくるのは Ruby のソースで、それをバイトコードにする prism と mruby-compiler は C なので、このコアでは走らない。
+  変換器の木から直に `.mrb` を出す部品を mruby ソースコードで書けば、Ruby より先に Perl が板の上でコンパイルできる形になる。`.mrb` を読み込む部分は firmware にもうある
+- 走らせて見つけた不具合: `Kernel.print` / `Kernel.puts` / `Kernel.p` が、mruby コアの側では private (host では呼べる)。試す時は `$stdout.print` に言い換えた。まだ直していない
