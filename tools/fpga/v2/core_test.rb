@@ -130,6 +130,69 @@ class FpgaV2CoreTest < Minitest::Test
     assert_equal [0, FpgaV2::Layout::IMG.fetch(:gc_free_heaps) * FpgaV2::Layout::WORD], f.values_at(:a, :imm)
   end
 
+  # 片付け (ushare.rb): 同じ終わりは 1 つに、来ない行は捨て、1 行でできる組は 1 行に。条件の飛びの隣と、後で読む値は残す
+  def tidy(roots, &code)
+    m = FpgaV2::Ucode.new
+    m.instance_eval(&code)
+    FpgaV2::Ushare.new(m).run(roots)
+    m
+  end
+
+  def test_tidying_merges_equal_ends_and_drops_dead_rows
+    m = tidy(%i[a b]) do
+      label :a
+      u dst: :w, a: :base
+      u dst: :n, a: :opa
+      u done: true
+      label :b
+      u dst: :w, a: :ci
+      u dst: :n, a: :opa
+      u done: true
+      label :never
+      u dst: :sym, a: :opa, done: true
+    end
+    assert_equal 4, m.code.size # a の 3 行と、b の 1 行目 (そこから飛ぶ)
+    assert_equal m.labels[:a] + 1, m.code[m.labels[:b]].fields[:target]
+    refute m.labels.key?(:never)
+  end
+
+  def test_tidying_keeps_the_row_after_a_condition
+    m = tidy(%i[a b]) do
+      label :a
+      u a: :w, jmp: %i[nz b]
+      u done: true
+      label :b
+      u a: :n, jmp: %i[nz a]
+      u done: true
+    end
+    assert_equal 4, m.code.size # 落ちて来る先は隣に要るので、同じ done でも 2 つ
+  end
+
+  def test_tidying_folds_an_address_only_when_nobody_reads_it_later
+    twice = ->(again) do
+      tidy(%i[a]) do
+        label :a
+        u dst: :t0, a: :w, imm: 36
+        u mem: :ld32, a: :t0, imm: 4
+        u dst: :n, a: :mem
+        u dst: :sym, a: again ? :t0 : :opa, done: true
+      end
+    end
+    m = twice.(false)
+    assert_equal [3, 40], [m.code.size, m.code[0].fields[:imm]]
+    assert_equal 4, twice.(true).code.size
+  end
+
+  def test_tidying_folds_a_test_into_the_row_that_makes_the_value
+    m = tidy(%i[a]) do
+      label :a
+      u dst: :t0, a: :mem
+      u a: :t0, jmp: %i[z a]
+      u dst: :n, a: :t0, done: true
+    end
+    assert_equal [2, FpgaV2::Ucode::CONDS.index(:z)], [m.code.size, m.code[0].fields[:cond]]
+  end
+
   # マイクロ命令: 飛び先が全部あり、記憶に収まり、名前の無い命令は罠へ行く
   def test_microcode_assembles
     m = FpgaV2::CoreSim.ucode

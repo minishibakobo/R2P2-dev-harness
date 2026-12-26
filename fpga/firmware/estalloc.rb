@@ -5,26 +5,22 @@
 # ENTER_CRITICAL / EXIT_CRITICAL は、enter_critical / exit_critical が NULL の時と同じで何もしない (板は est_set_critical_section を呼ばない)
 class Object
   # 上の 0 の数 (C は 2 分探索。回路の primitive __fpga_clz は 32bit の数え)
-  #: %a{place:microcode} (Integer x) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c nlz16
   def __fpga_est_nlz16(x)
     __fpga_clz(x) - 16
   end
 
-  #: %a{place:microcode} (Integer x) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c nlz8
   def __fpga_est_nlz8(x)
     __fpga_clz(x) - 24
   end
 
   # u16 の欄 (free_fli_bitmap)
-  #: %a{place:microcode} (Integer a) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c MEMORY_POOL
   def __fpga_est_ld16(a)
     __fpga_shr(__fpga_ld32(a), 16) # 語の境界にある欄の上の半分
   end
 
-  #: %a{place:microcode} (Integer a, Integer v) -> void
   # C: picoruby-machine/lib/estalloc/estalloc.c MEMORY_POOL
   def __fpga_est_st16(a, v)
     __fpga_st8(a, __fpga_shr(v, 8))
@@ -39,19 +35,16 @@ class Object
   end
 
   # free_blocks[index] (pool の見出しの中の並び)
-  #: %a{place:microcode} (Integer pool, Integer index) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c MEMORY_POOL
   def __fpga_est_fb(pool, index)
     __fpga_ld32(pool + 52 + index * 4) # L:MP_FREE_BLOCKS
   end
 
-  #: %a{place:microcode} (Integer pool, Integer index, Integer v) -> void
   # C: picoruby-machine/lib/estalloc/estalloc.c MEMORY_POOL
   def __fpga_est_set_fb(pool, index, v)
     __fpga_st32(pool + 52 + index * 4, v) # L:MP_FREE_BLOCKS
   end
 
-  #: %a{place:microcode} (Integer alloc_size) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c calc_index
   def __fpga_est_calc_index(alloc_size)
     return 80 - 1 if __fpga_shr(alloc_size, 9 + 3 + 5) > 0 # L:SIZE_FREE_BLOCKS L:ESTALLOC_FLI_BIT_WIDTH L:ESTALLOC_SLI_BIT_WIDTH L:ESTALLOC_IGNORE_LSBS
@@ -103,7 +96,6 @@ class Object
   end
 
   # 分けた後ろのブロック (分けない時は 0)
-  #: %a{place:microcode} (Integer target, Integer size) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c split_block
   def __fpga_est_split_block(target, size)
     bsize = __fpga_est_block_size(target)
@@ -140,7 +132,6 @@ class Object
   end
 
   # 要る大きさ (見出し込み、ALIGNMENT に切り上げ、最小のブロック以上)
-  #: %a{place:microcode} (Integer size) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c est_malloc
   def __fpga_est_alloc_size(size)
     a = __fpga_and(size + 8, 4294967295) # L:USED_BLOCK_SIZE (ESTALLOC_MEMSIZE_T)
@@ -148,6 +139,7 @@ class Object
     a < 32 ? 32 : a # L:ESTALLOC_MIN_MEMORY_BLOCK_SIZE
   end
 
+  #: %a{place:microcode} (Integer pool, Integer size) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c est_malloc
   def __fpga_est_malloc(pool, size)
     alloc_size = __fpga_est_alloc_size(size)

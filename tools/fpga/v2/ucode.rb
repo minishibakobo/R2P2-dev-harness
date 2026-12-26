@@ -59,10 +59,11 @@ module FpgaV2
       @code = []
     end
 
-    def self.build(files = Dir[File.expand_path("../../../fpga/v2/ucode/*.rb", __dir__)].sort)
+    def self.build(files = Dir[File.expand_path("../../../fpga/v2/ucode/*.rb", __dir__)].sort, share: true)
       new.tap do |m|
         files.each { |f| m.instance_eval(File.read(f, encoding: "UTF-8"), f) }
         Ugen.emit(m)
+        Ushare.new(m).run(m.entries) if share
       end
     end
 
@@ -170,6 +171,9 @@ module FpgaV2
 
     def hex = words.map { |w| format("%018x\n", w) }.join
 
+    # 外から入る所: 命令、primitive、罠、割り込み
+    def entries = (Ops::NAMES + Image::PRIMS).map(&:to_sym).select { |n| @labels.key?(n) } + %i[op_missing op_missing_restore prim_missing irq]
+
     # 命令の番号 → 入口。無い命令は罠 __fpga_op_<名前>
     def dispatch = Ops::NAMES.map { |n| @labels[n.to_sym] || @labels.fetch(RESTORE_OPS.key?(n) ? :op_missing_restore : :op_missing) }
     # primitive の番号 → 入口
@@ -232,3 +236,5 @@ module FpgaV2
     end
   end
 end
+
+require_relative "ushare" # 上の表を使う
