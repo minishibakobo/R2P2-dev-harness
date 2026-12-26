@@ -2,9 +2,9 @@
 name: r2p2-v2
 description: >-
   R2P2-dev-harness の FPGA v2 (mruby の C を写した firmware、参照 ref.rb、マイクロプログラム式のコア) を続ける手順。
-  上流の PicoRuby / mruby の更新を拾って検査を回し直し、写しを直してレポートを残すとき、回路の無い手順を埋めるとき、
-  コアの速さ・LUT・段数を直すとき、突き合わせの食い違いを追うときに使う。「PicoRuby を更新」「picoruby update」
-  「上流に追随」「picoruby.lock」「v2 の続き」「無い手順を埋める」「コアを速く」「LUT を減らす」「突き合わせ」と言われたときに使う。
+  上流の PicoRuby / mruby の更新を拾って検査を回し直し、写しを直してレポートを残すとき、
+  コアの不具合・速さ・LUT・段数・マイクロ命令の語を直すとき、突き合わせの食い違いを追うときに使う。「PicoRuby を更新」「picoruby update」
+  「上流に追随」「picoruby.lock」「v2 の続き」「語を空ける」「コアを速く」「LUT を減らす」「突き合わせ」と言われたときに使う。
 ---
 
 # r2p2-v2: 上流に追随しながら v2 を進める
@@ -12,10 +12,12 @@ description: >-
 仕事は 2 つで、どちらから始めてもよい。
 
 - **A. 追随**: 上流の PicoRuby の版を上げ、変わった C を写し直す
-- **B. 回路**: v2 のコアの、無い手順、速さ、大きさ
+- **B. 回路**: v2 のコアの不具合、速さ、大きさ
 
 分担: `rake picoruby:*` と検査は決まった答えを出すだけで、推論を使わない (CI でも手でも同じ)。このスキルの仕事は、その出力を読んで決めて直すこと。
 **数と合否はコマンドの出力から取る。** 読んだ印象で「通るはず」と書かない。
+
+今の順番は板が先 ([引き継ぎ](../../../docs/superpowers/handoffs/2026-12-25-v2-first-game.md))。速さの調整は、Gowin の数が出てから。
 
 守ること (CLAUDE.md に加えて):
 
@@ -78,7 +80,7 @@ rake picoruby:diff                      # 上流の先頭と。rake "picoruby:di
 `posix-board-*.patch` は Mac の側との約束なので、中身の意味を変えない。直したら `rake picoruby:diff` で全部「当たる」になるのを見る。
 
 ```sh
-nohup bundle exec rake picoruby:update > tmp/work/update.log 2>&1 &   # 約 15〜30 分。lock、refresh、build、検査を全部
+tools/common/run_log.sh update bundle exec rake picoruby:update   # runner に渡す (skill r2p2-run)。lock、refresh、build、検査を全部
 ```
 
 写し直す物が多いと分かっている時は、棚卸し (`inventory`) が済んだ所で止めてよい (lock、vendor、host の build ができている)。写し直してから A5 の全部を回す。
@@ -107,7 +109,7 @@ bundle exec rake "picoruby:check[tests+accept+gem_accept]"
 
 ## B. 回路を進める
 
-形と今の数、**まだ無い手順の一覧と設計**は [コアの組み方](../../../docs/superpowers/specs/2026-12-24-fpga-v2-core-microarch.md)。ここは回し方だけ。
+形、決めたこと、確かめた範囲は [コアの組み方](../../../docs/superpowers/specs/2026-12-24-fpga-v2-core-microarch.md)。資源の残りと、使った分の得は[総勘定元帳](../../../docs/research/fpga-ledger.md)。ここは回し方だけ。
 
 ### B1. 1 周
 
@@ -124,10 +126,10 @@ $D trace 2 | cut -c1-200                # その最後の 2 命令を、マイ�
 $D profile game_each                    # どの手順が cycle を使っているか
 ```
 
-4. `bundle exec ruby tools/fpga/v2/core_test.rb` (負荷 × 待ち、programs、部品)。新しく通るようになった program は `MISSING` から外す
-5. 大きさ: `bundle exec rake "fpga:synth[rite_v2_core]"` (約 5 分)。予算を超えたら、足す前に減らす
-6. 参照や firmware も変えたら `rake picoruby:check` を全部
-7. 数を「コアの組み方」と計画 doc に書き、PR
+4. 足りない場合が見つかったら、`fpga/v2/programs/` に短い program を足す。host、参照、回路の 3 つで同じ出力になること
+5. 大きさ: `bundle exec rake "fpga:synth[rite_v2_sys]"`。資源の上限は上げない。超えたら、足す前に減らす
+6. 検査一式 (skill `r2p2-run`)
+7. 得と払を `fpga/v2/ledger.rb` に 1 本書いて `rake fpga:v2:ledger`、仮説と経緯を[研究の計画](../../../docs/research/fpga-research-plan.md)の台帳に。捨てた案も理由と一緒に残す。その後に PR
 
 ### B1b. firmware の関数をマイクロ命令へ移す (生成器)
 
@@ -145,12 +147,11 @@ $D profile game_each                    # どの手順が cycle を使ってい�
 - 今の stack の値は窓にある。生の番地 (`ld32`) で読むと古い。tb が止める
 - 命令の operand の無い欄は 0 のまま罠に渡る。デコードで別の物を出すと、罠の引数が参照と変わる
 - 書きの番地は `a + imm`、`b` は書く物。`img_store` を使う
+- マイクロ命令は、組み立ての後に片付く (`ushare.rb`): 同じ終わりは 1 つになり、1 行でできる 2 行組は 1 行になる。だから行の番号は書いた順と違い、`core_debug.rb` の label ごとの cycle は、共有した行の分だけずれる
+- 記憶の枠 (`mrb_callinfo`) へ書く手順を足したら、枠の控え (コアの組み方の「枠の控え」) が捨てられるかを確かめる
 - LUT は `unique case` の書き方や、選べる物の数で大きく動く。部品ごとに `synth_gowin` で数えてから決める
 
-### B3. 順番
+### B3. firmware の関数をマイクロ命令へ移す
 
-1. 無い手順を埋める → programs 24 本と accept を回路で最後まで
-2. `rite_mem` (cache と PSRAM の口) につなぐ
-3. 段 D (起動の像)、段 E (今の rite_core と置き換え)。板と Gowin は Mac (skill `r2p2-chromatic`)
-
-どこまで終わったかは計画 doc `docs/superpowers/plans/2026-12-19-fpga-v2-mruby41-coverage.md` の一番後ろの番号。
+関数の上に注釈 `#: %a{place:microcode} (...) -> ...` を付け、`rake fpga:v2:ugen` で参照の側を作り直す。変えられない形は RuboCop (`rake fpga:v2:lint`) が、その行で言う。
+速くなったかは 1 つの操作でなく仕事全体で測る (`new` だけで測って捨てかけた物が、仕事全体では 6% 効いた)。
