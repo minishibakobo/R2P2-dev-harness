@@ -3147,6 +3147,7 @@ class Object
           c = __fpga_obj(__fpga_class_new(__fpga_addr(sup), err_sym, __fpga_addr(enc))) # mrb_define_class_under_id
           __fpga_tbl_set(__fpga_iv_tbl(__fpga_addr(enc)), err_sym, c)
           __fpga_field_write_barrier_value(__fpga_addr(enc), c)
+          __fpga_const_cache_clear
           __fpga_sendv(sup, :inherited, [c], nil, true) # mrb_class_inherited
         end
       end

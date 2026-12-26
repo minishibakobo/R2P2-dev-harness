@@ -1058,6 +1058,7 @@ class Object
     w = __fpga_ld32(irep + 48) - 65536 # L:I_REFCNT
     __fpga_st32(irep + 48, w) # L:I_REFCNT
     return if w >= 65536
+    __fpga_const_cache_clear # mrb_const_cache_forget_irep (その irep の行だけでなく全部)
     __fpga_free(__fpga_ld32(irep + 52)) # L:I_LV mrb_irep_free
     __fpga_free(irep)
   end
@@ -1083,6 +1084,7 @@ class Object
       __fpga_gc_free_mt(obj)
       __fpga_gc_free_iv(obj)
       __fpga_mcache_clear # mrb_mc_clear_by_class (D90)
+      __fpga_const_cache_clear # C には無い。表と一緒に消えた定数の値を、行が指したままにしない
     elsif tt == 15 # L:TT_ICLASS
       __fpga_gc_free_mt(obj) if __fpga_and(f, 1073741824) > 0 # L:CLASS_IS_ORIGIN
       __fpga_mcache_clear # mrb_mc_clear_by_class (D90)

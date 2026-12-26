@@ -21,6 +21,15 @@ module FpgaV2
     def ucode = @ucode ||= Ucode.build
 
     # マイクロ命令の記憶の中身と package を置く (変わった時だけ)
+    # シミュレーターを作るのは 1 度に 1 つ。並べた thread や別の process が同時に作ると、作りかけの directory を消し合う
+    def build_lock
+      FileUtils.mkdir_p BUILD
+      File.open(File.join(BUILD, "build.lock"), "w") do |l|
+        l.flock(File::LOCK_EX)
+        yield
+      end
+    end
+
     def write_ucode
       pkg = File.join(BUILD, "rite_v2_ucode_pkg.sv")
       hex = File.join(BUILD, "ucode.hex")
@@ -31,7 +40,9 @@ module FpgaV2
       [pkg, hex]
     end
 
-    def sim_bin
+    def sim_bin = build_lock { build_sim }
+
+    def build_sim
       pkg, hex = write_ucode
       out = File.join(BUILD, "verilator/rite_v2_core_tb")
       srcs = [pkg, FpgaMmio::PKG, *RTL.map { |f| File.join(ROOT, f) }, File.join(ROOT, TB)]

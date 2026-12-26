@@ -23,7 +23,9 @@ module FpgaV2
 
     module_function
 
-    def sim_bin
+    def sim_bin = CoreSim.build_lock { build_sim }
+
+    def build_sim
       pkg, hex = CoreSim.write_ucode
       out = File.join(BUILD, "sys/#{TOP}")
       srcs = [pkg, FpgaMmio::PKG, *(RTL + TB).map { |f| File.join(ROOT, f) }]

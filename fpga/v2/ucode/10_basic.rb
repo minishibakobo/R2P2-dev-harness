@@ -9,6 +9,9 @@ label :start
 u mem: :ld32, **img(:heap_start)
 u dst: :heap, a: :mem
 u call: :prim_table
+u mem: :ld32, **img(:bop_redefined)                      # 書き直して、回路の控え (bopz) に入れる
+u dst: :t0, a: :mem
+u mem: :st32, **img_store(:bop_redefined, :t0)
 u mem: :ld32, **img(:c)
 u dst: :ctx, a: :mem
 u call: :load_ctx
@@ -167,6 +170,7 @@ end
   u val: %i[rdx a]
   u val: %i[rdy a1]
   u jmp: [:badint, :"#{name}_slow"]
+  label :"#{name}_go"
   u imm: op, unit: :int
   u jmp: [:int_err, :"#{name}_over"]
   u a: :int_q, val: %i[wrt a int], done: true
@@ -176,14 +180,48 @@ end
 SYM_OF = { ADD: "+", SUB: "-", MUL: "*", DIV: "/", EQ: "==", LT: "<", LE: "<=", GT: ">", GE: ">=", GETIDX: "[]", SETIDX: "[]=" }.freeze
 def sym_no(name) = Image::HW_SYMS.index(name) || raise(Ucode::Error, "no symbol #{name}")
 
+# 整数の演算の近道は、どれか 1 つでも再定義されると回路が止める (bopz は語が 0 かだけを見る)。止まった後、この演算の bit (MRB_BOP_*) が
+# 立っていなければ、手順で同じ計算をする。演算ごとの bit を回路に持つと約 500 LUT かかるので、再定義がある時だけの数 cycle と引き換えた
+BOP = { ADD: 0, SUB: 1, MUL: 2, DIV: 3, LT: 5, LE: 6, GT: 7, GE: 8 }.freeze
+# 整数でないか、この演算が再定義されていれば to へ
+def int_again(name, to, y: true)
+  u a: :xt, imm: -L::TAG_INT, jmp: [:nz, to]
+  u a: :yt, imm: -L::TAG_INT, jmp: [:nz, to] if y
+  u mem: :ld32, **img(:bop_redefined)
+  u op: :and, a: :mem, imm: 1 << BOP.fetch(name), jmp: [:nz, to]
+end
+# 足し引きをやり直して R[a] へ。符号の合わない桁あふれは t2 & t3 の一番上の bit
+def addsub_again(op, y)
+  u op: op, dst: :t1, a: :xp, b: y
+  u op: :xor, dst: :t2, a: :xp, b: :t1
+  op == :add ? u(op: :xor, dst: :t3, a: :t1, b: y) : u(op: :xor, dst: :t3, a: :xp, b: y)
+  u op: :and, a: :t2, b: :t3, jmp: %i[neg overflow]
+  u a: :t1, val: %i[wrt a int], done: true
+end
+{ ADD: :add, SUB: :sub }.each do |name, op|
+  label :"#{name}_again"
+  int_again name, :send_op1
+  addsub_again op, :yp
+end
+{ ADDI: [:ADD, :add, :opb, :imm_send], SUBI: [:SUB, :sub, :opb, :imm_send], ADDILV: [:ADD, :add, :opc, :ilv_send], SUBILV: [:SUB, :sub, :opc, :ilv_send] }.each do |name, (bop, op, y, to)|
+  label :"#{name}_again"
+  int_again bop, to, y: false
+  addsub_again op, y
+end
+%i[MUL DIV LT GT LE GE].each do |name|
+  label :"#{name}_again"
+  int_again name, :send_op1
+  u jmp: :"#{name}_go"
+end
+
 %i[ADD SUB].each do |name|                               # 整数同士なのに来たのは桁あふれ
   label :"#{name}_slow"
-  u dst: :t0, imm: sym_no(SYM_OF[name]), jmp: %i[badint send_op1]
+  u dst: :t0, imm: sym_no(SYM_OF[name]), jmp: [:badint, :"#{name}_again"]
   u jmp: :overflow
 end
 %i[MUL DIV].each do |name|
   label :"#{name}_slow"
-  u dst: :t0, imm: sym_no(SYM_OF[name]), jmp: :send_op1
+  u dst: :t0, imm: sym_no(SYM_OF[name]), jmp: :"#{name}_again"
 end
 label :MUL_over
 u dst: :t0, imm: sym_no("*"), jmp: :overflow
@@ -197,14 +235,14 @@ u dst: :n, imm: 1
 u dst: :t0, imm: trap_no(:__fpga_op_zerodiv), jmp: :trap_advance
 { ADDI: "+", SUBI: "-" }.each do |name, sym|
   label :"#{name}_slow"
-  u dst: :t0, imm: sym_no(sym), jmp: %i[xbadint imm_send]
+  u dst: :t0, imm: sym_no(sym), jmp: [:xbadint, :"#{name}_again"]
   u jmp: :overflow
 end
 label :imm_send                                          # R[a+1] に即値を置いて送る
 u a: :opb, val: %i[wrt a1 int], jmp: :send_op1
 { ADDILV: "+", SUBILV: "-" }.each do |name, sym|
   label :"#{name}_slow"
-  u dst: :t0, imm: sym_no(sym), jmp: %i[xbadint ilv_send]
+  u dst: :t0, imm: sym_no(sym), jmp: [:xbadint, :"#{name}_again"]
   u jmp: :overflow
 end
 label :ilv_send                                          # 作業の枠 R[b] から送り、結果を R[a] へ
@@ -246,9 +284,10 @@ u dst: :t0, imm: trap_no(:__fpga_op_overflow), jmp: :trap_advance
   u val: %i[rdx a]
   u val: %i[rdy a1]
   u jmp: [:badint, :"#{name}_slow"]
+  label :"#{name}_go"
   u op: :sub, a: x, b: y, val: %i[wrb a], done: cond # 条件は値の口が true / false に書き、いつも次の命令へ
   label :"#{name}_slow"
-  u dst: :t0, imm: sym_no(SYM_OF[name]), jmp: :send_op1
+  u dst: :t0, imm: sym_no(SYM_OF[name]), jmp: :"#{name}_again"
 end
 label :EQ
 u val: %i[rdx a]

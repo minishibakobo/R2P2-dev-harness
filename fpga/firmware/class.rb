@@ -267,6 +267,7 @@ class Object
     if row > 0
       v = __fpga_ldv(row + 8) # L:IV_VAL
       __fpga_tbl_delete(t, sym) if __fpga_tag(v) == 7 && __fpga_addr(v) == m # L:TAG_OBJ iv_del
+      __fpga_const_cache_clear
     end
     __fpga_gc_arena_restore(ai)
   end
@@ -301,6 +302,7 @@ class Object
     __fpga_tbl_set(t, __fpga_addr(:__autoload_path__), __fpga_obj_freeze(__fpga_str_dup(path)))
     __fpga_tbl_set(t, __fpga_addr(:__autoload_loading__), false)
     __fpga_obj_iv_set(c, sym, __fpga_obj(m))
+    __fpga_const_cache_clear
     __fpga_sendv(__fpga_obj(c), :const_added, [__fpga_mkval(4, sym)], nil, true) # L:TAG_SYM mrb_funcall_argv
   end
 
@@ -369,7 +371,7 @@ class Object
     __fpga_tag(v) == 3 ? v : 0 # L:TAG_INT mrb_integer_p
   end
 
-  # c の定数 sym の印 flag を on なら付け、そうでなければ消す。定数の cache は無い (D113)
+  # c の定数 sym の印 flag を on なら付け、そうでなければ消す
   # C: src/variable.c mrb_const_flags_set
   def __fpga_const_flags_set(c, sym, flag, on)
     fl = __fpga_const_flags(c, sym)
@@ -387,6 +389,7 @@ class Object
       __fpga_hash_set(h, __fpga_mkval(4, sym), fl) # L:TAG_SYM
     end
     __fpga_st32(c + 4, __fpga_or(__fpga_ld32(c + 4), 2097152)) # L:H_FLAGS L:CLASS_CONST_FLAGS
+    __fpga_const_cache_clear
   end
 
   # 写したクラスは印の Hash も写しを持つ
@@ -455,7 +458,14 @@ class Object
     __fpga_name_error_recv(sym, __fpga_obj(c), "uninitialized constant %n", [__fpga_mkval(4, sym)]) # L:TAG_SYM
   end
 
+  # 定数の cache を空に: 行の irep を 0 に (値も消す)
+  # C: src/variable.c mrb_const_cache_clear
+  def __fpga_const_cache_clear
+    __fpga_fill(1284 * 4, 0, 16 * 32) # L:IMG_const_cache L:WORD L:CONST_CACHE_SIZE L:CONST_CACHE_ROW
+  end
+
   # OP_GETCONST: R[a] = 定数 Syms[b]。今のクラス → 字句の外側 (upper の Proc の target_class、一番外は除く) → 祖先 → module なら Object
+  # 定数の cache に当たれば回路が答えるので、ここへ来るのは外れた時だけ。探して cache に入れる
   # C: src/vm.c OP_GETCONST
   def __fpga_op_GETCONST(a, b, c)
     sym = __fpga_irep_sym(__fpga_irep, b)
@@ -465,7 +475,14 @@ class Object
       c = __fpga_const_sclass_base(c) if __fpga_tt(c) == 11 # L:TT_SCLASS
       return __fpga_setreg(a, __fpga_const_hook(c, sym)) # const_get の const_missing
     end
-    __fpga_setreg(a, __fpga_ldv(row + 8)) # L:IV_VAL
+    v = __fpga_ldv(row + 8) # L:IV_VAL
+    __fpga_setreg(a, v)
+    # const_missing が返した物は入れない (上で戻る)。deprecated の印のある定数も C は入れないが、警告を出さないので (D113) 見分けない
+    irep = __fpga_irep
+    e = 1284 * 4 + __fpga_and(__fpga_shr(irep, 3) + sym, 15) * 32 # L:IMG_const_cache L:WORD L:CONST_CACHE_ROW
+    __fpga_st32(e, irep)
+    __fpga_st32(e + 4, sym)
+    __fpga_stv(e + 8, v)
   end
 
   # ci の字句の scope で定数を引く (cref、upper の鎖の字句の scope、cref の祖先)。定数の表の行か 0 (hook は呼ばない)。
@@ -614,6 +631,7 @@ class Object
   def __fpga_const_set(mod, sym, v)
     __fpga_name_class(v, sym, mod) # mrb_type(v) が CLASS か MODULE
     __fpga_obj_iv_set(mod, sym, v)
+    __fpga_const_cache_clear
     __fpga_sendv(__fpga_obj(mod), :const_added, [__fpga_mkval(4, sym)], nil, true) # L:TAG_SYM mrb_funcall_argv
   end
 
@@ -743,6 +761,7 @@ class Object
     cls = __fpga_obj(__fpga_class_new(s, id, outer))
     __fpga_tbl_set(__fpga_iv_tbl(outer), id, cls)
     __fpga_field_write_barrier_value(outer, cls) # mrb_obj_iv_set
+    __fpga_const_cache_clear
     __fpga_sendv(__fpga_obj(s), :inherited, [cls], nil, true) # class.c の mrb_class_inherited (mrb_funcall_argv、可視性を見ない)
     __fpga_setreg(a, cls)
   end
@@ -767,6 +786,7 @@ class Object
     m = __fpga_obj(__fpga_module_new(id, outer))
     __fpga_tbl_set(__fpga_iv_tbl(outer), id, m)
     __fpga_field_write_barrier_value(outer, m) # mrb_obj_iv_set
+    __fpga_const_cache_clear
     __fpga_setreg(a, m)
   end
 
@@ -1552,6 +1572,7 @@ class Object
   def __fpga_include_module(c, m)
     __fpga_check_frozen(c)
     __fpga_raise(ArgumentError, "cyclic include detected") if __fpga_include_module_at(c, __fpga_class_origin(c), m, 1) < 0
+    __fpga_const_cache_clear
   end
 
   # C: src/class.c mrb_prepend_module
@@ -1570,6 +1591,7 @@ class Object
       __fpga_st32(c + 4, __fpga_or(__fpga_ld32(c + 4), 2147483648)) # L:H_FLAGS L:CLASS_IS_PREPENDED
     end
     __fpga_raise(ArgumentError, "cyclic prepend detected") if __fpga_include_module_at(c, c, m, 0) < 0
+    __fpga_const_cache_clear
   end
 end
 
