@@ -148,7 +148,13 @@ module FpgaV2
         chain.uniq.each { |f| table[f][2] += c }
         last = ci
       end
-      [table, cost.sum]
+      [table, cost.sum, r.ops]
+    end
+
+    # spend の後に、マイクロ命令の行ごとの cycle
+    def line_cycles(name, skip, count)
+      at = File.join(dir(name, "functions", skip, count), "cost.txt.u")
+      File.readlines(at).reject { |x| x.start_with?("/", "@") }.flat_map(&:split).map(&:hex)
     end
 
     # 手順ごとの cycle の割合 (負荷ごとの割合の平均)。1 語を 1 cycle より長く使うのは、記憶の返事などを待つ分
@@ -158,8 +164,7 @@ module FpgaV2
       parts = loads.map do |l|
         Thread.new do
           spend(l, skip.to_i, count.to_i)
-          at = File.join(dir(l, "functions", skip.to_i, count.to_i), "cost.txt.u")
-          used = File.readlines(at).reject { |x| x.start_with?("/", "@") }.flat_map(&:split).map(&:hex)
+          used = line_cycles(l, skip.to_i, count.to_i)
           labels.each_with_index.to_h { |(n, a), i| [n, (used[a...(labels[i + 1]&.last || used.size)] || []).sum.fdiv(used.sum) * 100] }
         end
       end.map(&:value)

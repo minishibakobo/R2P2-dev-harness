@@ -120,16 +120,24 @@ module FpgaV2
     end
 
     # 起動の直後から、プログラム (.mrb の並び) を回路だけで終わりまで (多くて max 命令)。[出力, 終わり方 (halted、limit、error ...), 命令, cycle]
-    Free = Struct.new(:console, :how, :insns, :cycles, keyword_init: true)
-    def free_run(programs, dir, max:, helpers: false)
+    # books: cycle の内訳 {kinds: {[命令, フレームを積んだか] => [数, cycle]}, owners: {関数の名前か :app => [呼ばれた数, cycle]}, lines: {行 => cycle}}
+    Free = Struct.new(:console, :how, :insns, :cycles, :books, keyword_init: true)
+    def free_run(programs, dir, max:, helpers: false, books: false)
       FileUtils.mkdir_p dir
       Build.with_booted(programs, max_steps: 0, heap_size: HEAP, helpers: helpers) { |r| write_state(r, dir) }
-      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+DEV=#{dir}/dev.txt", "+FREE=#{max}")
+      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+DEV=#{dir}/dev.txt", "+FREE=#{max}", *(books ? ["+BOOKS=1"] : []))
       text, last = o.b.split("\nFREE ", 2)
       how, insns, cycles = last.to_s.split
-      Free.new(console: text, how: how ? last.lines.first.chomp : "no answer: #{o[-300..] || o}", insns: insns.to_i, cycles: cycles.to_i)
+      Free.new(console: text, how: how ? last.lines.first.chomp : "no answer: #{o[-300..] || o}", insns: insns.to_i, cycles: cycles.to_i, books: books ? read_books(last) : nil)
     ensure
       FileUtils.rm_f File.join(dir, "start.hex")
+    end
+
+    def read_books(text)
+      rows = ->(what) { text.scan(/^#{what} (\d+) (\d+)(?: (\d+))?$/).map { |r| r.compact.map(&:to_i) } }
+      ref = Build.booted(heap_size: HEAP)
+      { kinds: rows.("kind").to_h { |k, n, c| [[Ops::NAMES[k & 127].to_s, k > 127], [n, c]] },
+        owners: rows.("owner").to_h { |id, n, c| [id.zero? ? :app : ref.sym_name(id), [n, c]] }, lines: rows.("line").to_h }
     end
 
     # src を skip 命令走らせた所から count 命令。dir に始めの記憶と装置、列、終わりの記憶を置く。ci->pc を比べない番地を返す
