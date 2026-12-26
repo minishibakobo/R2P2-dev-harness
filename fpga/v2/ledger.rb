@@ -32,3 +32,8 @@ entry "frame-bank-slow", "2026-12-26", "枠の控えを、遅い道で積んだ�
       words: 14, lut: -126, ff: 1,
       work: { game_each: 4_594_230, game_while: 1_032_806, ops_mix: 3_627_165, deltablue: 13_259_047, bounce: 9_641_084 },
       why: "戻る 13 → 10 cycle。戻り先を、呼ぶ時に写すのでなく記憶へ書く時に控えたので、どの道で積んでも同じ形になり、LUT も減った。引数の数の書き直しで控えを捨てていたのも止めた"
+
+entry "est-malloc-tidy", "2026-12-26", "マイクロ命令の片付け (ushare.rb) で語を空け、est_malloc を入れる", state: :adopted,
+      words: 98, lut: 277,
+      work: { game_each: 4_257_411, game_while: 940_393, ops_mix: 3_522_590, deltablue: 11_889_550, bounce: 9_066_623 },
+      why: "片付けは 125 語空けた (cycle は増えない)。est_malloc は 281 語、要らなくなった部品 10 個を firmware に戻して 58 語返った"

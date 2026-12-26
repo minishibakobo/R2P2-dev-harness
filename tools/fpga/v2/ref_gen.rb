@@ -9,7 +9,6 @@ module FpgaV2
       z = n > 2 ? rval(a + 3) : 0
       v = n > 3 ? rval(a + 4) : 0
       case k
-      when Prim::BT_CFUNC_P then set_bool(a, gen_bt_cfunc_p(x))
       when Prim::U16 then set_int(a, gen_u16(x))
       when Prim::IREP_SYM then set_int(a, gen_irep_sym(x, y))
       when Prim::TT then set_int(a, gen_tt(x))
@@ -17,19 +16,11 @@ module FpgaV2
       when Prim::TBL_FIND then set_int(a, gen_tbl_find(x, y))
       when Prim::MT_GET then set_int(a, gen_mt_get(x, y))
       when Prim::CLASS_ORIGIN then set_int(a, gen_class_origin(x))
-      when Prim::EST_NLZ16 then set_int(a, gen_est_nlz16(x))
-      when Prim::EST_NLZ8 then set_int(a, gen_est_nlz8(x))
-      when Prim::EST_LD16 then set_int(a, gen_est_ld16(x))
-      when Prim::EST_ST16 then (gen_est_st16(x, y); set_nil(a))
       when Prim::EST_BLOCK_SIZE then set_int(a, gen_est_block_size(x))
-      when Prim::EST_FB then set_int(a, gen_est_fb(x, y))
-      when Prim::EST_SET_FB then (gen_est_set_fb(x, y, z); set_nil(a))
-      when Prim::EST_CALC_INDEX then set_int(a, gen_est_calc_index(x))
       when Prim::EST_ADD_FREE_BLOCK then (gen_est_add_free_block(x, y); set_nil(a))
       when Prim::EST_REMOVE_FREE_BLOCK then (gen_est_remove_free_block(x, y); set_nil(a))
-      when Prim::EST_SPLIT_BLOCK then set_int(a, gen_est_split_block(x, y))
       when Prim::EST_MERGE_BLOCK then (gen_est_merge_block(x, y); set_nil(a))
-      when Prim::EST_ALLOC_SIZE then set_int(a, gen_est_alloc_size(x))
+      when Prim::EST_MALLOC then set_int(a, gen_est_malloc(x, y))
       when Prim::GC_PROTECT then (gen_gc_protect(x); set_nil(a))
       when Prim::GC_ARENA_SAVE then set_int(a, gen_gc_arena_save())
       when Prim::GC_COLOR then set_int(a, gen_gc_color(x))
@@ -55,12 +46,6 @@ module FpgaV2
       else return false
       end
       true
-    end
-
-    # __fpga_bt_cfunc_p
-    #: (Integer) -> bool
-    def gen_bt_cfunc_p(pr)
-      pr < gen_image(1085) || gen_and(gen_ld32(pr + 12), 3) > 0 # L:IMG_heap_start L:P_FLAGS PROC_IREP でない
     end
 
     # __fpga_u16
@@ -137,57 +122,10 @@ module FpgaV2
       c
     end
 
-    # __fpga_est_nlz16
-    #: (Integer) -> Integer
-    def gen_est_nlz16(x)
-      gen_clz(x) - 16
-    end
-
-    # __fpga_est_nlz8
-    #: (Integer) -> Integer
-    def gen_est_nlz8(x)
-      gen_clz(x) - 24
-    end
-
-    # __fpga_est_ld16
-    #: (Integer) -> Integer
-    def gen_est_ld16(a)
-      gen_shr(gen_ld32(a), 16) # 語の境界にある欄の上の半分
-    end
-
-    # __fpga_est_st16
-    #: (Integer, Integer) -> void
-    def gen_est_st16(a, v)
-      w8(a, gen_shr(v, 8))
-      w8(a + 1, v)
-    end
-
     # __fpga_est_block_size
     #: (Integer) -> Integer
     def gen_est_block_size(p)
       gen_and(gen_ld32(p), -8) # ~ALIGNMENT_MASK
-    end
-
-    # __fpga_est_fb
-    #: (Integer, Integer) -> Integer
-    def gen_est_fb(pool, index)
-      gen_ld32(pool + 52 + index * 4) # L:MP_FREE_BLOCKS
-    end
-
-    # __fpga_est_set_fb
-    #: (Integer, Integer, Integer) -> void
-    def gen_est_set_fb(pool, index, v)
-      gen_st32(pool + 52 + index * 4, v) # L:MP_FREE_BLOCKS
-    end
-
-    # __fpga_est_calc_index
-    #: (Integer) -> Integer
-    def gen_est_calc_index(alloc_size)
-      return 80 - 1 if gen_shr(alloc_size, 9 + 3 + 5) > 0 # L:SIZE_FREE_BLOCKS L:ESTALLOC_FLI_BIT_WIDTH L:ESTALLOC_SLI_BIT_WIDTH L:ESTALLOC_IGNORE_LSBS
-      fli = 32 - gen_clz(gen_shr(alloc_size, 3 + 5)) # 16 - nlz16(...) L:ESTALLOC_SLI_BIT_WIDTH L:ESTALLOC_IGNORE_LSBS
-      shift = fli == 0 ? 5 : 5 - 1 + fli # L:ESTALLOC_IGNORE_LSBS
-      sli = gen_and(gen_shr(alloc_size, shift), 7) # (1 << ESTALLOC_SLI_BIT_WIDTH) - 1
-      fli * 8 + sli # fli << ESTALLOC_SLI_BIT_WIDTH
     end
 
     # __fpga_est_add_free_block
@@ -231,29 +169,95 @@ module FpgaV2
       gen_st32(nxt + 8, prev) if nxt > 0 # L:FB_PREV_FREE
     end
 
-    # __fpga_est_split_block
-    #: (Integer, Integer) -> Integer
-    def gen_est_split_block(target, size)
-      bsize = gen_est_block_size(target)
-      return 0 if bsize - size <= 32 # L:ESTALLOC_MIN_MEMORY_BLOCK_SIZE
-      split = target + size
-      gen_st32(split, bsize - size)
-      gen_st32(target, gen_or(size, gen_and(gen_ld32(target), 7))) # L:ALIGNMENT_MASK
-      split
-    end
-
     # __fpga_est_merge_block
     #: (Integer, Integer) -> void
     def gen_est_merge_block(target, nxt)
       gen_st32(target, gen_and(gen_ld32(target) + gen_est_block_size(nxt), 4294967295)) # size は ESTALLOC_MEMSIZE_T (uint32)
     end
 
-    # __fpga_est_alloc_size
-    #: (Integer) -> Integer
-    def gen_est_alloc_size(size)
-      a = gen_and(size + 8, 4294967295) # L:USED_BLOCK_SIZE (ESTALLOC_MEMSIZE_T)
-      a = gen_and(a + gen_and(0 - a, 7), 4294967295) # L:ALIGNMENT_MASK
-      a < 32 ? 32 : a # L:ESTALLOC_MIN_MEMORY_BLOCK_SIZE
+    # __fpga_est_malloc
+    #: (Integer, Integer) -> Integer
+    def gen_est_malloc(pool, size)
+      alloc_size = gen_est_alloc_size(size)
+      pool_end = pool + gen_ld32(pool + 32) # L:MP_SIZE BPOOL_END
+      return 0 if pool_end - alloc_size < pool + 376 # L:POOL_HEADER_SIZE request size is too large
+      index = gen_est_calc_index(alloc_size)
+      fli = 0
+      sli = 0
+      target = gen_est_fb(pool, index)
+      step = 0 # 0 まだ、1 FOUND_TARGET_BLOCK、2 FOUND_FLI_SLI、3 SPLIT_BLOCK
+      if target > 0 && gen_est_block_size(target) >= alloc_size
+        fli = gen_shr(index, 3) # L:ESTALLOC_SLI_BIT_WIDTH
+        sli = gen_and(index, 7)
+        step = 1
+      end
+      if step == 0
+        index += 1
+        target = gen_est_fb(pool, index)
+        fli = gen_shr(index, 3) # L:ESTALLOC_SLI_BIT_WIDTH
+        sli = gen_and(index, 7)
+        step = 1 if target > 0
+      end
+      if step == 0
+        masked = gen_and(r8(pool + 38 + fli), gen_shr(128, sli) - 1) # L:MP_SLI_BITMAP L:MSB_BIT1_SLI
+        if masked > 0
+          sli = gen_est_nlz8(masked)
+          step = 2
+        end
+      end
+      if step == 0
+        masked = gen_and(gen_est_ld16(pool + 36), gen_shr(32768, fli) - 1) # L:MP_FLI_BITMAP L:MSB_BIT1_FLI
+        if masked > 0
+          fli = gen_est_nlz16(masked)
+          sli = gen_est_nlz8(r8(pool + 38 + fli)) # L:MP_SLI_BITMAP
+          step = 2
+        end
+      end
+      if step == 0
+        index -= 1
+        target = gen_est_fb(pool, index)
+        while target > 0
+          if gen_est_block_size(target) >= alloc_size
+            gen_est_remove_free_block(pool, target)
+            step = 3
+            break
+          end
+          target = gen_ld32(target + 4) # L:FB_NEXT_FREE
+        end
+        return 0 if step == 0
+      end
+      if step == 2 # FOUND_FLI_SLI
+        index = fli * 8 + sli # (fli << ESTALLOC_SLI_BIT_WIDTH) + sli
+        target = gen_est_fb(pool, index)
+        return 0 if target == 0
+        step = 1
+      end
+      if step == 1 # FOUND_TARGET_BLOCK
+        return 0 if target + alloc_size > pool_end # Check pool boundary
+        nxt = gen_ld32(target + 4) # L:FB_NEXT_FREE
+        gen_est_set_fb(pool, index, nxt)
+        if nxt == 0
+          bits = gen_and(r8(pool + 38 + fli), gen_xor(gen_shr(128, sli), 255)) # L:MP_SLI_BITMAP L:MSB_BIT1_SLI
+          w8(pool + 38 + fli, bits) # L:MP_SLI_BITMAP
+          if bits == 0
+            gen_est_st16(pool + 36, gen_and(gen_est_ld16(pool + 36), gen_xor(gen_shr(32768, fli), 65535))) # L:MP_FLI_BITMAP L:MSB_BIT1_FLI
+          end
+        else
+          gen_st32(nxt + 8, 0) # L:FB_PREV_FREE
+        end
+      end
+      # SPLIT_BLOCK
+      release = gen_est_split_block(target, alloc_size)
+      if release > 0
+        gen_st32(release, gen_or(gen_ld32(release), 2)) # SET_PREV_USED
+        gen_est_add_free_block(pool, release)
+      else
+        nxt = target + gen_est_block_size(target) # PHYS_NEXT
+        gen_st32(nxt, gen_or(gen_ld32(nxt), 2)) # SET_PREV_USED
+      end
+      gen_st32(target, gen_or(gen_ld32(target), 1)) # SET_USED_BLOCK
+      gen_fill(target + 8, 170, alloc_size - 8) if gen_image(1111) > 0 # L:USED_BLOCK_SIZE L:IMG_gc_stress ESTALLOC_DEBUG の 0xaa (D87)
+      target + 8 # L:USED_BLOCK_SIZE
     end
 
     # __fpga_gc_protect
@@ -409,6 +413,72 @@ module FpgaV2
       gen_ld32(svars + gen_shr(ci - gen_ld32(c + 16), 6) * 4) # L:CTX_CIBASE L:CI_SIZE (64 は 6 bit)
     end
 
+    # __fpga_est_st16
+    #: (Integer, Integer) -> void
+    def gen_est_st16(a, v)
+      w8(a, gen_shr(v, 8))
+      w8(a + 1, v)
+    end
+
+    # __fpga_est_set_fb
+    #: (Integer, Integer, Integer) -> void
+    def gen_est_set_fb(pool, index, v)
+      gen_st32(pool + 52 + index * 4, v) # L:MP_FREE_BLOCKS
+    end
+
+    # __fpga_est_calc_index
+    #: (Integer) -> Integer
+    def gen_est_calc_index(alloc_size)
+      return 80 - 1 if gen_shr(alloc_size, 9 + 3 + 5) > 0 # L:SIZE_FREE_BLOCKS L:ESTALLOC_FLI_BIT_WIDTH L:ESTALLOC_SLI_BIT_WIDTH L:ESTALLOC_IGNORE_LSBS
+      fli = 32 - gen_clz(gen_shr(alloc_size, 3 + 5)) # 16 - nlz16(...) L:ESTALLOC_SLI_BIT_WIDTH L:ESTALLOC_IGNORE_LSBS
+      shift = fli == 0 ? 5 : 5 - 1 + fli # L:ESTALLOC_IGNORE_LSBS
+      sli = gen_and(gen_shr(alloc_size, shift), 7) # (1 << ESTALLOC_SLI_BIT_WIDTH) - 1
+      fli * 8 + sli # fli << ESTALLOC_SLI_BIT_WIDTH
+    end
+
+    # __fpga_est_fb
+    #: (Integer, Integer) -> Integer
+    def gen_est_fb(pool, index)
+      gen_ld32(pool + 52 + index * 4) # L:MP_FREE_BLOCKS
+    end
+
+    # __fpga_est_ld16
+    #: (Integer) -> Integer
+    def gen_est_ld16(a)
+      gen_shr(gen_ld32(a), 16) # 語の境界にある欄の上の半分
+    end
+
+    # __fpga_est_alloc_size
+    #: (Integer) -> Integer
+    def gen_est_alloc_size(size)
+      a = gen_and(size + 8, 4294967295) # L:USED_BLOCK_SIZE (ESTALLOC_MEMSIZE_T)
+      a = gen_and(a + gen_and(0 - a, 7), 4294967295) # L:ALIGNMENT_MASK
+      a < 32 ? 32 : a # L:ESTALLOC_MIN_MEMORY_BLOCK_SIZE
+    end
+
+    # __fpga_est_split_block
+    #: (Integer, Integer) -> Integer
+    def gen_est_split_block(target, size)
+      bsize = gen_est_block_size(target)
+      return 0 if bsize - size <= 32 # L:ESTALLOC_MIN_MEMORY_BLOCK_SIZE
+      split = target + size
+      gen_st32(split, bsize - size)
+      gen_st32(target, gen_or(size, gen_and(gen_ld32(target), 7))) # L:ALIGNMENT_MASK
+      split
+    end
+
+    # __fpga_est_nlz8
+    #: (Integer) -> Integer
+    def gen_est_nlz8(x)
+      gen_clz(x) - 24
+    end
+
+    # __fpga_est_nlz16
+    #: (Integer) -> Integer
+    def gen_est_nlz16(x)
+      gen_clz(x) - 16
+    end
+
     # __fpga_field_write_barrier
     #: (Integer, Integer) -> void
     def gen_field_write_barrier(obj, value)
@@ -434,6 +504,12 @@ module FpgaV2
     def gen_proc_target_class(p)
       e = gen_proc_env(p)
       e > 0 ? gen_ld32(e + 0) : gen_ld32(p + 20) # L:H_CLASS L:P_TCLASS
+    end
+
+    # __fpga_bt_cfunc_p
+    #: (Integer) -> bool
+    def gen_bt_cfunc_p(pr)
+      pr < gen_image(1085) || gen_and(gen_ld32(pr + 12), 3) > 0 # L:IMG_heap_start L:P_FLAGS PROC_IREP でない
     end
 
     # __fpga_is_white

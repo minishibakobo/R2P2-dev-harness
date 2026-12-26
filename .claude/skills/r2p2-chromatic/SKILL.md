@@ -1,14 +1,15 @@
 ---
 name: r2p2-chromatic
 description: >-
-  R2P2-dev-harnessで、ModRetro Chromatic (Gowin GW5A-25) にrite_coreを載せる作業の回し方。Chromaticを検出する、
+  R2P2-dev-harnessで、ModRetro Chromatic (Gowin GW5A-25) に自作のコア (rite_core、v2) を載せる作業の回し方。Chromaticを検出する、
   公式のchromatic_fpgaをGowinで合成する、SRAMに書く、ESP32のflashを吸い出す、公式に戻す、Gowinのライセンスや
   containerを用意するとき、Gowinの配布物やライセンスの申請をClaude in Chromeで進めるとき、「Chromatic」「ModRetro」「GW5A」「GWU2X」「Gowin」「gw_sh」「MR Updater」と言われたときに使う。
 ---
 
 # r2p2-chromatic: ModRetro Chromatic に載せる
 
-計画は `docs/superpowers/plans/2026-12-16-chromatic-rite.md`、事実は docs/spec.md §10 の「ModRetro Chromatic」。ここは回し方だけ。
+v2 を載せる順番は [引き継ぎ](../../../docs/superpowers/handoffs/2026-12-25-v2-first-game.md) (最初は `rake fpga:v2:gowin` でコアだけの大きさと Fmax を測る。板には書かない)。
+rite_core の計画と資源の予算は `docs/superpowers/plans/2026-12-16-chromatic-rite.md`、事実は docs/spec.md §10 の「ModRetro Chromatic」。ここは回し方だけ。
 
 - 実機で動いたとは、SRAM に載せて `rake chromatic:fwversion` の版を読み、ゲームや LED を目視するまで書かない。合成の exit 0 は中間の証拠
 - **書くのは SRAM だけ。** 外部 flash (`-f` / `--write-flash`) と ESP32 の書き換えは、人の承認を得てから一度ずつ手で打つ。rake にはそのタスクが無い

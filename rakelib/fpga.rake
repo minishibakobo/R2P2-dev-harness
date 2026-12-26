@@ -980,6 +980,19 @@ namespace :fpga do
       puts FpgaV2::CoreSim.write_ucode.map { |f| fpga_rel(f) }, "#{FpgaV2::CoreSim.ucode.code.size} of #{FpgaV2::Ucode::DEPTH} microinstructions"
     end
 
+    desc "Measure the v2 core with its caches in Gowin (size and Fmax, not for the board): writes build/fpga/v2gowin and runs gw_sh there. " \
+         "Without gw_sh it only writes the project; copy the directory and run `gw_sh build.tcl` in it"
+    task :gowin do
+      require_relative "../tools/fpga/v2/gowin"
+      dir = FpgaV2::GowinProject.write
+      puts "project: #{fpga_rel(dir)}"
+      gw = ChromaticGowin.gw_sh or next puts("gw_sh is not here (GOWIN_SH=<path>, or tools/chromatic/container on PATH). The project is ready")
+      lic = ENV["GOWIN_LICENSE"].to_s
+      FileUtils.cd(dir) { sh(lic.empty? ? {} : { "GOWIN_LICENSE" => File.expand_path(lic, HARNESS_ROOT) }, gw, "build.tcl") }
+      puts ChromaticGowin.format_report(ChromaticGowin.report(dir))
+      puts "timing paths: #{Dir[File.join(ChromaticGowin.pnr_dir(dir), '*_tr_content.html')].map { |f| fpga_rel(f) }.join(' ')}"
+    end
+
     desc "Write the board image of an app: the memory after the boot with the app in place, as the word stream that fpga/rtl/rite_v2_load.sv reads (rake fpga:v2:image[fpga/rite/rhythm.rb] -> build/fpga/v2core/<app>.img)"
     task :image, [:app] => "fpga:picoruby" do |_, args|
       require_relative "../tools/fpga/v2/board_image"
