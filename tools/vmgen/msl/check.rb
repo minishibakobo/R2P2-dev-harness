@@ -102,6 +102,11 @@ if $PROGRAM_NAME == __FILE__
   ok &= run_case("mix.rb", Mix, :lcg, Array.new(500) { [rng.rand(-5..5), rng.rand(0..3)] } + Array.new(500) { [rng.rand(-2**63..2**63 - 1), rng.rand(0..10)] })
   edges = [-(2**63), -(2**63) + 1, -65, -64, -63, -2, -1, 0, 1, 2, 62, 63, 64, 65, 2**62, 2**63 - 1]
   ok &= run_case("mix.rb", Mix, :edge, edges.product(edges) + Array.new(2000) { [rng.rand(-2**63..2**63 - 1), rng.rand(-70..70)] })
+  r = build("#{HERE}/cases/particle.rb")
+  r[:funcs].each { |f| puts Rb2Msl.report(f) }
+  load "#{HERE}/cases/particle.rb"
+  lanes = Array.new(4000) { [rng.rand(0..1023), rng.rand(-63..64)] } + [[2**63 - 1, 1], [0, -(2**63)]]
+  %i[next_v next_x].each { |f| ok &= run_case("particle.rb", Particle, f, lanes) }
   puts ok ? "ALL OK" : "FAILED"
   exit(ok ? 0 : 1)
 end
