@@ -4,6 +4,7 @@
 # 関数の引数の h は struct RHash の番地、hash は値 (C の mrb_value)。
 class Object
   # --- flags の欄 (hash.c の DEFINE_FLAG_ACCESSOR / DEFINE_SWITCHER。見出しの語の H_FLAGS_SHIFT から上が flags:20)
+  #: %a{place:microcode} (Integer h) -> Integer
   # C: src/hash.c DEFINE_FLAG_ACCESSOR
   def __fpga_h_flags(h)
     __fpga_shr(__fpga_ld32(h + 4), 12) # L:H_FLAGS L:H_FLAGS_SHIFT
@@ -15,6 +16,7 @@ class Object
     __fpga_st32(h + 4, __fpga_or(__fpga_and(__fpga_ld32(h + 4), 4095), __fpga_shl(f, 12))) # L:H_FLAGS L:H_FLAGS_SHIFT
   end
 
+  #: %a{place:microcode} (Integer h) -> Integer
   # C: src/hash.c DEFINE_FLAG_ACCESSOR
   def __fpga_ar_ea_capa(h)
     __fpga_and(__fpga_h_flags(h), 31) # L:MRB_HASH_AR_EA_CAPA_MASK
@@ -47,6 +49,7 @@ class Object
     __fpga_h_set_flags(h, __fpga_or(__fpga_xor(__fpga_or(__fpga_h_flags(h), 31), 31), v)) # L:MRB_HASH_IB_BIT_MASK
   end
 
+  #: %a{place:microcode} (Integer h) -> bool
   # C: src/hash.c h_identity_p
   def __fpga_h_identity_p(h)
     __fpga_and(__fpga_h_flags(h), 8192) > 0 # L:MRB_HASH_COMPARE_BY_IDENTITY
@@ -57,6 +60,7 @@ class Object
     __fpga_h_set_flags(h, __fpga_or(__fpga_h_flags(h), 8192)) # L:MRB_HASH_COMPARE_BY_IDENTITY
   end
 
+  #: %a{place:microcode} (Integer h) -> bool
   # C: src/hash.c DEFINE_SWITCHER
   def __fpga_h_ht_p(h)
     __fpga_and(__fpga_h_flags(h), 4096) > 0 # L:MRB_HASH_HT
@@ -70,6 +74,7 @@ class Object
   end
 
   # h の size (ar_size と ht_size は同じ欄)
+  #: %a{place:microcode} (Integer h) -> Integer
   # C: src/hash.c DEFINE_GETTER
   def __fpga_h_size(h)
     __fpga_ld32(h + 8) # L:HS_SIZE
@@ -228,6 +233,7 @@ class Object
     __fpga_stv(e + 0, __fpga_undef) # L:HE_KEY
   end
 
+  #: %a{place:microcode} (Integer e, Integer en) -> Integer
   # C: src/hash.c entry_skip_deleted_bounded
   def __fpga_entry_skip_deleted_bounded(e, en)
     e += 32 while e < en && __fpga_entry_deleted_p(e) # L:HASH_ENTRY

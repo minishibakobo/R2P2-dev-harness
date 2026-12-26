@@ -2004,6 +2004,8 @@ module FpgaV2
       raise Error, "a shift by #{n}" if n.negative?
       shift_left(x, -n)
     end
+    #: (Integer, Integer, Integer) -> void
+    def gen_fill(to, byte, len) = len.positive? ? @m.clear(to, byte, len) : nil
     #: (Integer) -> Integer
     def gen_clz(x) = 32 - (x & 0xFFFF_FFFF).bit_length
     #: (Integer) -> Integer

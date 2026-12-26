@@ -22,6 +22,7 @@ class Object
     end
   end
 
+  #: %a{place:microcode} (Integer ci) -> bool
   # C: src/vm.c svar_scopeless_frame_p
   def __fpga_svar_scopeless_frame_p(ci)
     p = __fpga_ld32(ci + 8) # L:CI_PROC
@@ -146,6 +147,7 @@ class Object
     0
   end
 
+  #: %a{place:microcode} (Integer c, Integer ci) -> Integer
   # C: include/mruby/internal.h mrb_ci_svar
   def __fpga_ci_svar(c, ci)
     svars = __fpga_ld32(c + 24) # L:CTX_SVARS

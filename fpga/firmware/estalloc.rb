@@ -5,22 +5,26 @@
 # ENTER_CRITICAL / EXIT_CRITICAL は、enter_critical / exit_critical が NULL の時と同じで何もしない (板は est_set_critical_section を呼ばない)
 class Object
   # 上の 0 の数 (C は 2 分探索。回路の primitive __fpga_clz は 32bit の数え)
+  #: %a{place:microcode} (Integer x) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c nlz16
   def __fpga_est_nlz16(x)
     __fpga_clz(x) - 16
   end
 
+  #: %a{place:microcode} (Integer x) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c nlz8
   def __fpga_est_nlz8(x)
     __fpga_clz(x) - 24
   end
 
   # u16 の欄 (free_fli_bitmap)
+  #: %a{place:microcode} (Integer a) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c MEMORY_POOL
   def __fpga_est_ld16(a)
     __fpga_shr(__fpga_ld32(a), 16) # 語の境界にある欄の上の半分
   end
 
+  #: %a{place:microcode} (Integer a, Integer v) -> void
   # C: picoruby-machine/lib/estalloc/estalloc.c MEMORY_POOL
   def __fpga_est_st16(a, v)
     __fpga_st8(a, __fpga_shr(v, 8))

@@ -239,6 +239,7 @@ class Object
     obj
   end
 
+  #: %a{place:microcode} (Integer o) -> bool
   # C: include/mruby/object.h mrb_frozen_p
   def __fpga_frozen_p(o)
     __fpga_and(__fpga_ld32(o + 4), 2048) > 0 # L:H_FLAGS L:H_FROZEN

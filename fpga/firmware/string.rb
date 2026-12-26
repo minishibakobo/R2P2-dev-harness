@@ -889,6 +889,7 @@ class Object
   end
 
   # BINARY の文字列 (バイトで読む) か
+  #: %a{place:microcode} (untyped s) -> bool
   # C: include/mruby/string.h RSTR_BINARY_P
   def __fpga_str_binary_p(s)
     __fpga_and(__fpga_ld32(__fpga_addr(s) + 4), 8388608) > 0 # L:H_FLAGS L:STR_BINARY
@@ -2108,6 +2109,7 @@ class Object
   end
 
   # 配列の長さと要素を、メソッドを送らずに読む (C の RARRAY_LEN / RARRAY_PTR。firmware の残りの引数に使う)
+  #: %a{place:microcode} (untyped a) -> Integer
   # C: include/mruby/array.h RARRAY_LEN
   def __fpga_alen(a)
     __fpga_ld32(__fpga_addr(a) + 8) # L:A_LEN

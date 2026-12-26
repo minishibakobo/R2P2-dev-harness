@@ -19,6 +19,7 @@ module FpgaV2
         @line = line
       end
     end
+    class Full < Error; end # レジスタが足りない
     ROOT = File.expand_path("../../..", __dir__)
     PLACE = /\A#: %a\{place:microcode\} \((.*)\) -> (\S+)\z/
     TYPES = { int: "Integer", bool: "bool", nil: "void", opt: "Integer?" }.freeze
@@ -30,7 +31,7 @@ module FpgaV2
     SAME = %i[__fpga_addr __fpga_int].freeze # 整数の引数では、そのまま
     CMP = { :== => %i[z nz], :< => %i[lts ges], :>= => %i[ges lts] }.freeze # op sub の [真の条件, 偽の条件]。> と <= は左右を入れ替える
     # 参照の Ruby で使う名前
-    REF = { __fpga_ld32: "gen_ld32", __fpga_ld8: "r8", __fpga_st32: "gen_st32", __fpga_st8: "w8", __fpga_image: "gen_image" }.freeze
+    REF = { __fpga_ld32: "gen_ld32", __fpga_ld8: "r8", __fpga_st32: "gen_st32", __fpga_st8: "w8", __fpga_image: "gen_image", __fpga_fill: "gen_fill" }.freeze
 
     # 生成器が自分で変えるか、変えられないと決まっている primitive (def があっても埋め込まない)
     Prims = (LOADS.keys + STORES.keys + BIN.keys + SAME + %i[__fpga_image __fpga_shl __fpga_shr __fpga_clz __fpga_hi __fpga_lo]).freeze
@@ -107,7 +108,7 @@ module FpgaV2
     # 注釈の型が、def の引数と、本体から決まる返す物に合うか
     def check(func, at)
       got = placed.fetch(func.name.to_sym)
-      want = [func.params.map { |p| "Integer #{p}" }.join(", "), TYPES.fetch(func.kind)]
+      want = [func.params.map { |p| "#{func.value?(p) ? 'untyped' : 'Integer'} #{p}" }.join(", "), TYPES.fetch(func.kind)]
       raise Error, "#{at}: #{func.name} is (#{want[0]}) -> #{want[1]}, the annotation says (#{got[0]}) -> #{got[1]}" unless got == want
     end
 
@@ -153,7 +154,7 @@ module FpgaV2
       o << "      x = n > 0 ? rval(a + 1) : 0\n      y = n > 1 ? rval(a + 2) : 0\n      z = n > 2 ? rval(a + 3) : 0\n      v = n > 3 ? rval(a + 4) : 0\n      case k\n"
       names.each do |name|
         f = Func.new(name: name, node: find(name)[0])
-        call = "#{f.ref_name}(#{%w[x y z v].first(f.params.size).join(', ')})"
+        call = "#{f.ref_name}(#{%w[x y z v].zip(f.params).first(f.params.size).each_with_index.flat_map { |(r, p), i| f.tagged?(p) ? [r, "rtag(a + #{i + 1})"] : [r] }.join(', ')})"
         o << "      when Prim::#{name.delete_prefix('__fpga_').upcase} then " + { int: "set_int(a, #{call})", bool: "set_bool(a, #{call})", nil: "(#{call}; set_nil(a))", opt: "(o = #{call}).nil? ? set_nil(a) : set_int(a, o)" }.fetch(f.kind) + "\n"
       end
       o << "      else return false\n      end\n      true\n    end\n"
@@ -165,7 +166,7 @@ module FpgaV2
 
     # 1 つの関数
     class Func
-      attr_reader :params, :kind, :name
+      attr_reader :params, :kind, :name, :bools
 
       def body = @node.body
 
@@ -176,7 +177,7 @@ module FpgaV2
         bad(node, "optional, rest, keyword or block parameters") if pr && (pr.optionals.any? || pr.rest || pr.posts.any? || pr.keywords.any? || pr.keyword_rest || pr.block)
         @params = pr ? pr.requireds.map(&:name) : []
         bad(node, "more than 4 parameters") if @params.size > 4
-        @body = node.body&.body || []
+        classify
         kinds = returns(@node.body).uniq
         bad(node, "returns of several kinds: #{kinds.join(', ')}") if kinds.size > 1 && kinds.sort != %i[int nil]
         @kind = kinds.size > 1 ? :opt : kinds.first || :nil
@@ -184,6 +185,37 @@ module FpgaV2
 
       def ref_name = "gen_#{@name.delete_prefix('__fpga_')}"
       def bad(node, what) = raise(Error.new("#{@name} (line #{node.location.start_line}): #{what} cannot become microcode: #{node.slice.lines.first.strip}", node.location.start_line))
+
+      # Ruby の値 (型の印つき) として使う引数か: 読むのが __fpga_tag、__fpga_addr、値を取る関数の引数だけの物。注釈では untyped
+      def value?(param) = @values.include?(param)
+      # そのうち、型の印も要る物
+      def tagged?(param) = @tagged.include?(param)
+
+      def classify
+        all = nodes(@node.body)
+        calls = all.grep(Prism::CallNode).select { |c| c.receiver.nil? }
+        as_value, @tagged = Hash.new(0), []
+        calls.each do |c|
+          f = %i[__fpga_tag __fpga_addr].include?(c.name) || c.name == @name.to_sym ? nil : Ugen.inline(c.name)
+          (c.arguments&.arguments || []).each_with_index do |a, i|
+            next unless a.is_a?(Prism::LocalVariableReadNode) && @params.include?(a.name)
+            as_value[a.name] += 1 if %i[__fpga_tag __fpga_addr].include?(c.name) || (f && f.params[i] && f.value?(f.params[i]))
+            @tagged |= [a.name] if c.name == :__fpga_tag || (f && f.params[i] && f.tagged?(f.params[i]))
+          end
+        end
+        reads = all.grep(Prism::LocalVariableReadNode).group_by(&:name)
+        written = assigned_in(@node.body)
+        @values = @params.select { |p| as_value[p].positive? && as_value[p] == reads.fetch(p, []).size && !written.include?(p) }
+        (@tagged - @values).each { |p| bad(@node, "#{p}, used both as a value and as a number,") }
+        # 真偽の変数: 書く物が全部、真偽
+        writes = all.grep(Prism::LocalVariableWriteNode).group_by(&:name)
+        @bools = []
+        loop do # 真偽の変数を写した変数も
+          more = writes.select { |n, ws| !@bools.include?(n) && !@params.include?(n) && ws.all? { |w| value_kind(w.value) == :bool } }.keys
+          break if more.empty?
+          @bools |= more
+        end
+      end
 
       # --- 返す物の種類 (:int / :bool / :nil)。最後の文と return から
       def returns(node, tail = true)
@@ -205,7 +237,10 @@ module FpgaV2
         case n
         when nil, Prism::NilNode then :nil
         when Prism::TrueNode, Prism::FalseNode, Prism::AndNode, Prism::OrNode then :bool
+        when Prism::LocalVariableReadNode then @bools.include?(n.name) ? :bool : :int
+        when Prism::ParenthesesNode then value_kind(n.body&.body&.last)
         when Prism::CallNode
+          return :nil if n.name == :__fpga_fill
           return :bool if %i[== != < <= > >= !].include?(n.name)
           STORES.key?(n.name) ? :nil : (Ugen.inline(n.name)&.kind || :int).then { |k| k == :opt ? bad(n, "a value that may be nil") : k }
         else :int
@@ -214,16 +249,39 @@ module FpgaV2
 
       # --- 参照の Ruby
       def ref_def
-        src = @node.slice.gsub(/\b__fpga_\w+/) do |m|
-          next ref_name if m == @name.to_s
-          REF[m.to_sym] || (Ugen.inline(m.to_sym) && "gen_#{m.delete_prefix('__fpga_')}") || (BIN.key?(m.to_sym) || SAME.include?(m.to_sym) || %w[__fpga_shl __fpga_shr __fpga_clz __fpga_hi __fpga_lo].include?(m) ? "gen_#{m.delete_prefix('__fpga_')}" : raise(Error, "#{@name}: no Ruby for #{m}"))
+        base = @node.location.start_offset
+        edits = [[@node.name_loc, ref_name]]
+        nodes(@node.body).grep(Prism::CallNode).each do |c|
+          next unless c.name.start_with?("__fpga_")
+          args = c.arguments&.arguments || []
+          next edits << [c.location, "#{args[0].name}_tag"] if c.name == :__fpga_tag
+          f = c.name == @name.to_sym ? self : Ugen.inline(c.name)
+          plain = BIN.key?(c.name) || SAME.include?(c.name) || %i[__fpga_shl __fpga_shr __fpga_clz __fpga_hi __fpga_lo].include?(c.name)
+          edits << [c.message_loc, REF[c.name] || (f || plain ? "gen_#{c.name.to_s.delete_prefix('__fpga_')}" : raise(Error, "#{@name}: no Ruby for #{c.name}"))]
+          f&.params&.each_with_index { |p, i| edits << [args[i].location, "#{args[i].name}, #{args[i].name}_tag"] if f.tagged?(p) }
         end
-        "    # #{@name}\n    #: (#{(['Integer'] * @params.size).join(', ')}) -> #{{ int: 'Integer', bool: 'bool', nil: 'void', opt: 'Integer?' }.fetch(@kind)}\n" +
+        @node.parameters&.requireds&.each { |p| edits << [p.location, "#{p.name}, #{p.name}_tag"] if tagged?(p.name) }
+        src = @node.slice.b
+        edits.sort_by { |l, _| -l.start_offset }.each { |l, t| src[(l.start_offset - base)...(l.end_offset - base)] = t.b }
+        src.force_encoding("UTF-8")
+        "    # #{@name}\n    #: (#{(['Integer'] * (@params.size + @tagged.size)).join(', ')}) -> #{{ int: 'Integer', bool: 'bool', nil: 'void', opt: 'Integer?' }.fetch(@kind)}\n" +
           src.lines.map.with_index { |l, i| i.zero? ? "    #{l}" : l.sub(/\A {2}/, "    ") }.join + "\n"
       end
 
-      # --- マイクロ命令
+      # --- マイクロ命令。レジスタが足りなければ、輪の前に出す計算 (hoist) をやめてもう 1 度
       def emit(ucode)
+        @hoisting = true
+        begin
+          generate(ucode)
+        rescue Full
+          raise unless @hoisting
+          @hoisting = false
+          retry
+        end
+        @out.each { |o| o[:label] ? ucode.label(o[:label]) : ucode.u(**o) }
+      end
+
+      def generate(ucode)
         @ucode = ucode
         @ucode_k = ->(v) { ucode.k(v) }
         @out = []
@@ -231,12 +289,15 @@ module FpgaV2
         @regs = {}
         @nlabel = 0
         @hoist = {}
+        @tag_y = nil
         @kept = []    # 埋め込みの外側で使っているレジスタ
         @back = nil   # 埋め込みの中なら、return の行き先
         @loops = []   # 輪の [次の周の label, 出口の label]
         @inside = [@name]
         assigned = assigned_in(@node.body)
         place(@name.to_sym)
+        put(dst: @tag_y = take, a: :yt) if @params.size > 2 && tagged?(@params[1]) # 3 つ目を読むと y が替わる
+        @kept = [@tag_y].compact
         put(dst: @regs[@params[1]] = take, a: :yp) if @params.size > 2 || assigned.include?(@params[1])
         put(dst: @regs[@params[0]] = take, a: :xp) if assigned.include?(@params[0])
         @regs[@params[0]] ||= :xp if @params[0]
@@ -246,9 +307,16 @@ module FpgaV2
           put(dst: @regs[p] = take, a: :yp)
         end
         @in_mem = mem_locals(@node.body)
+        @tag_of = {}
+        @params.each_with_index do |p, i|
+          next unless tagged?(p)
+          bad(@node, "the tag of the third value") if i > 1
+          @tag_of[p] = i.zero? ? :xt : @params.size > 2 ? @tag_y : :yt
+        end
+        @live = @loop_live = []
+        @fixed = [] # 分かれた枝の合流の後や、次の周で読む変数。置き場を変えられない
         tail(@node.body)
         tidy
-        @out.each { |o| o[:label] ? ucode.label(o[:label]) : ucode.u(**o) }
       end
 
       def reads_memory? = reads?(@node.body)
@@ -269,7 +337,7 @@ module FpgaV2
       def put(**o) = @out << o
       def place(l) = @out << { label: l }
       def new_label = :"#{@name}.#{@nlabel += 1}"
-      def take = @free.shift || raise(Error, "#{@name}: too many live values")
+      def take = @free.shift || raise(Full.new("#{@name}: too many live values"))
       def give(r) = POOL.include?(r) && !@regs.value?(r) && !@hoist.value?(r) && !@kept.include?(r) && !@free.include?(r) && @free.unshift(r)
 
       # すぐ後ろの label へ飛ぶだけの行き先を消し、何もしない物と、誰も来ない物を捨てる
@@ -298,7 +366,7 @@ module FpgaV2
       # 前のマイクロ命令に行き先が無ければ、そこに付ける
       def goto(label)
         last = @out.last
-        if last[:label] || (last.keys & %i[jmp done]).any? then put(jmp: label)
+        if last[:label] || (last.keys & %i[jmp done call]).any? then put(jmp: label)
         else last[:jmp] = label
         end
       end
@@ -325,28 +393,72 @@ module FpgaV2
         case node
         when nil then ret(nil)
         when Prism::StatementsNode
-          node.body[..-2].each { |s| stmt(s) }
+          run(node.body[..-2], live_in(node.body.last, []))
           tail(node.body.last)
         when Prism::ParenthesesNode then tail(node.body)
         when Prism::IfNode, Prism::UnlessNode
           yes, no = arms(node)
           l = new_label
           branch(node.predicate, l, false)
-          tail(yes)
+          arm(yes, []) { tail(yes) }
           place(l)
-          tail(no)
+          arm(no, []) { tail(no) }
         when Prism::WhileNode, Prism::LocalVariableWriteNode
           stmt(node)
           node.is_a?(Prism::WhileNode) ? ret(nil) : bad(node, "an assignment as the result")
         when Prism::ReturnNode then ret(node.arguments&.arguments&.first)
         else
-          if node.is_a?(Prism::CallNode) && (STORES.key?(node.name) || Ugen.inline(node.name)&.kind == :nil)
+          if node.is_a?(Prism::CallNode) && (STORES.key?(node.name) || node.name == :__fpga_fill || Ugen.inline(node.name)&.kind == :nil)
             stmt(node)
             ret(nil)
           else ret(node)
           end
         end
       end
+
+      # 文の並び。文ごとに、この先で読まない局所変数のレジスタを返す。after は並びの後で読む名前
+      def run(list, after)
+        outer = @live
+        list.each_with_index do |s, i|
+          @live = live_in(list[(i + 1)..], after)
+          stmt(s)
+          release(@live | @fixed)
+        end
+        @live = outer
+      end
+
+      def release(live) = (@regs.keys - live).each { |n| give(@regs.delete(n)) }
+
+      # 枝。中で返したり取ったりしたレジスタは、枝を出たら元の割り当てに戻す (もう片方の枝は、分かれた所の割り当てから始まる)
+      def arm(body, after)
+        regs, free, fixed = @regs.dup, @free.dup, @fixed
+        @fixed |= after
+        release(live_in(body, after) | @fixed)
+        yield
+        @regs, @free, @fixed = regs, free, fixed
+      end
+
+      # node (並びや枝) に入る所で、値が要る局所変数。after は出た後に要る物。書いてから読む物は要らない
+      def live_in(node, after)
+        case node
+        when nil then after
+        when Array then node.reverse.reduce(after) { |live, s| live_in(s, live) }
+        when Prism::StatementsNode then live_in(node.body, after)
+        when Prism::LocalVariableReadNode then after | [node.name]
+        when Prism::LocalVariableWriteNode then live_in(node.value, after - [node.name])
+        when Prism::LocalVariableOperatorWriteNode then live_in(node.value, after | [node.name])
+        when Prism::IfNode, Prism::UnlessNode
+          yes, no = arms(node)
+          live_in(node.predicate, live_in(yes, after) | live_in(no, after))
+        when Prism::AndNode, Prism::OrNode then live_in(node.left, after | live_in(node.right, after))
+        when Prism::WhileNode then after | reads(node)
+        when Prism::ReturnNode then reads(node)
+        when Prism::BreakNode, Prism::NextNode then @loop_live
+        else live_in(node.compact_child_nodes, after)
+        end
+      end
+
+      def reads(node) = nodes(node).select { |n| n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::LocalVariableOperatorWriteNode) }.map(&:name).uniq
 
       # if と unless の [真の枝, 偽の枝] (unless は、条件が偽の時の枝が先なので入れ替える)
       def arms(node)
@@ -358,7 +470,7 @@ module FpgaV2
       def stmt(node)
         case node
         when nil, Prism::NilNode then nil
-        when Prism::StatementsNode then node.body.each { |s| stmt(s) }
+        when Prism::StatementsNode then run(node.body, @live)
         when Prism::ParenthesesNode then stmt(node.body)
         when Prism::ReturnNode then ret(node.arguments&.arguments&.first)
         when Prism::LocalVariableWriteNode
@@ -366,8 +478,9 @@ module FpgaV2
             value(node.value) == :mem or bad(node, "a load that is not one")
             @regs[node.name] = :mem
           else
-            bad(node, "a boolean variable") if value_kind(node.value) == :bool
-            assign(node.name, node.value)
+            kind = value_kind(node.value)
+            bad(node, "a variable that is a boolean at times") if (kind == :bool) != @bools.include?(node.name)
+            kind == :bool ? assign_bool(node.name, node.value) : assign(node.name, node.value)
           end
         when Prism::LocalVariableOperatorWriteNode
           bad(node, "the operator #{node.binary_operator}") unless %i[+ -].include?(node.binary_operator)
@@ -381,7 +494,9 @@ module FpgaV2
           goto(@loops.last[node.is_a?(Prism::BreakNode) ? 1 : 0])
         when Prism::CallNode
           if STORES.key?(node.name) then store(node)
+          elsif node.name == :__fpga_fill then fill(node)
           elsif (f = Ugen.inline(node.name)) then fin = new_label
+            @whole = node
             enter(f, node, [:void, fin])
             place(fin)
           else bad(node, "a call for its effect")
@@ -392,28 +507,44 @@ module FpgaV2
 
       def assign(name, v)
         reg = @regs[name] ||= take
+        @whole = v
         r = value(v, reg)
         put(dst: reg, **source(r)) unless r == reg
         give(r)
       end
 
+      # 真偽の変数は 1 か 0
+      def assign_bool(name, v)
+        reg = @regs[name] ||= take
+        return put(dst: reg, imm: v.is_a?(Prism::TrueNode) ? 1 : 0) if v.is_a?(Prism::TrueNode) || v.is_a?(Prism::FalseNode)
+        no, fin = new_label, new_label
+        branch(v, no, false)
+        put(dst: reg, imm: 1)
+        goto(fin)
+        place(no)
+        put(dst: reg, imm: 0)
+        place(fin)
+      end
+
       def if_stmt(node)
         yes, no = arms(node)
+        # 枝の中で初めて書いて、後で読む物は、分かれる前に置き場を決める (どちらの枝で書いても同じ所に)
+        ((assigned_in(yes) + assigned_in(no)).uniq & @live).each { |n| @regs[n] ||= take }
         return branch_over(node.predicate, no, true) if yes.nil?
         return branch_over(node.predicate, yes, false) if no.nil?
         other, fin = new_label, new_label
         branch(node.predicate, other, false)
-        stmt(yes)
+        arm(yes, @live) { stmt(yes) }
         goto(fin) unless ended?
         place(other)
-        stmt(no)
+        arm(no, @live) { stmt(no) }
         place(fin)
       end
 
       def branch_over(cond, body, skip_if)
         l = new_label
         branch(cond, l, skip_if)
-        stmt(body)
+        arm(body, @live) { stmt(body) }
         place(l)
       end
 
@@ -423,7 +554,7 @@ module FpgaV2
       def loop_stmt(node)
         changed = assigned_in(node)
         mine = invariant(node.statements, changed) + invariant(node.predicate, changed)
-        mine = mine.uniq(&:slice).reject { |n| @hoist.key?(n.slice) }.first([@free.size - 3, 0].max)
+        mine = mine.uniq(&:slice).reject { |n| @hoist.key?(n.slice) }.first(@hoisting ? [@free.size - 3, 0].max : 0)
         top, fin, again = new_label, new_label, new_label
         branch(node.predicate, fin, false)
         mine.each do |n|
@@ -432,7 +563,11 @@ module FpgaV2
         end
         place(top)
         @loops.push([again, fin])
+        outer = [@live, @loop_live, @fixed]
+        @live = @loop_live = @live | reads(node) # 次の周で読む物も
+        @fixed |= @live
         stmt(node.statements)
+        @live, @loop_live, @fixed = outer
         @loops.pop
         place(again)
         branch(node.predicate, top, true)
@@ -507,6 +642,8 @@ module FpgaV2
           end
           branch(node.left, label, want)
           return branch(node.right, label, want)
+        when Prism::LocalVariableReadNode
+          return put(a: @regs.fetch(node.name), jmp: [want ? :nz : :z, label]) if @bools.include?(node.name)
         when Prism::CallNode
           return branch(node.receiver, label, !want) if node.name == :!
           if (f = Ugen.inline(node.name)) && f.kind == :bool
@@ -516,6 +653,11 @@ module FpgaV2
           end
           a, b, op = node.receiver, node.arguments&.arguments&.first, node.name
           want, op = !want, :== if op == :!=
+          if op == :== && a && (b.is_a?(Prism::TrueNode) || b.is_a?(Prism::FalseNode))
+            bad(node, "a comparison of a number with a boolean") unless value_kind(a) == :bool
+            return branch(a, label, b.is_a?(Prism::TrueNode) == want)
+          end
+          bad(node, "a comparison of booleans") if a && [a, b].any? { |n| value_kind(n) == :bool }
           a, b, op = b, a, { :> => :<, :<= => :>= }[op] if %i[> <=].include?(op)
           if CMP.key?(op)
             l, r = pair(a, b)
@@ -529,14 +671,15 @@ module FpgaV2
 
       def compare(l, r, cond, label)
         l, r = r, l if l.is_a?(Integer) && %i[z nz].include?(cond)
-        if l.is_a?(Integer) then l = take.tap { |t| put(dst: t, **source(l)) }
-        end
+        l = :z if l == 0
+        mine = l = take.tap { |t| put(dst: t, **source(l)) } if l.is_a?(Integer)
         if r == 0 && %i[z nz].include?(cond) then put(a: l, jmp: [cond, label])
         elsif r == 0 then put(a: l, jmp: [cond == :lts ? :neg : :nneg, label])
         elsif r.is_a?(Integer) && r.between?(-2047, 2047) then put(op: :sub, a: l, imm: r, jmp: [cond, label])
         elsif r.is_a?(Integer) then put(op: :sub, a: l, **@ucode_k.(r), jmp: [cond, label])
         else put(op: :sub, a: l, b: r, jmp: [cond, label])
         end
+        give(mine)
       end
 
       # --- 値。答えは、レジスタか読み元の名前か Integer。into は、できれば置いてほしいレジスタ
@@ -572,9 +715,15 @@ module FpgaV2
       def const(node)
         case node
         when Prism::IntegerNode then node.value
+        when Prism::LocalVariableReadNode then @regs&.[](node.name).then { |r| r if r.is_a?(Integer) } # 埋め込みで、定数を渡された引数
         when Prism::ParenthesesNode then node.body&.body&.size == 1 ? const(node.body.body[0]) : nil
         when Prism::CallNode
           return node.name == :-@ && (v = const(node.receiver)) ? -v : nil if node.arguments.nil?
+          if BIN.key?(node.name) || %i[__fpga_shl __fpga_shr].include?(node.name)
+            a, b = node.arguments.arguments.map { |x| const(x) }
+            return unless a && b && a >= 0 && b >= 0
+            return { __fpga_and: a & b, __fpga_or: a | b, __fpga_xor: a ^ b, __fpga_shl: b < 32 ? a << b : nil, __fpga_shr: a >> b }[node.name]
+          end
           return unless %i[+ - *].include?(node.name) && node.receiver
           a, b = const(node.receiver), const(node.arguments.arguments[0])
           a && b && a.public_send(node.name, b)
@@ -584,9 +733,9 @@ module FpgaV2
       def source(r) = r.is_a?(Integer) ? big(r) : { a: r }
       def big(v) = v.between?(-2048, 2047) ? { imm: v } : @ucode_k.(v)
 
-      # 2 つの値。1 つ目が読みの結果のままで 2 つ目も読むなら、先に退ける
-      def pair(a, b)
-        l = value(a)
+      # 2 つの値。1 つ目が読みの結果のままで 2 つ目も読むなら、先に退ける。2 つ目が定数なら、1 つ目の途中の計算も into でしてよい
+      def pair(a, b, into = nil)
+        l = value(a, const(b) && into)
         l = take.tap { |t| put(dst: t, a: :mem) } if l == :mem && reads?(b) && !(a.is_a?(Prism::LocalVariableReadNode))
         [l, value(b)]
       end
@@ -594,14 +743,15 @@ module FpgaV2
       def call(node, into)
         args = node.arguments&.arguments || []
         return value(args[0], into) if SAME.include?(node.name)
+        return @tag_of[args[0].name] || bad(node, "the tag of a value that is not an argument") if node.name == :__fpga_tag && args[0].is_a?(Prism::LocalVariableReadNode)
         return load(node, args) if load?(node)
         if %i[+ -].include?(node.name) && node.receiver
-          l, r = pair(node.receiver, args[0])
+          l, r = pair(node.receiver, args[0], into)
           return binary(node.name, l, r, into).tap { |d| [l, r].each { |x| give(x) unless x == d } }
         elsif node.name == :* then return times(node, args[0], into)
         elsif BIN.key?(node.name)
           f = field(node, args, into) and return f
-          l, r = pair(*args)
+          l, r = pair(*args, into)
           l, r = r, l if l.is_a?(Integer)
           d = target(into, l, r)
           put(op: BIN[node.name], dst: d, a: l, **operand(r))
@@ -616,7 +766,7 @@ module FpgaV2
             put(op: node.name == :__fpga_shl ? :shl : :sar, dst: d, a: l, b: r)
             return d.tap { [l, r].each { |x| give(x) unless x == d } }
           end
-          l = value(args[0])
+          l = value(args[0], into)
           d = target(into, l)
           put(op: (node.name == :__fpga_shl) == (n >= 0) ? :shl : :sar, dst: d, a: l, imm: n.abs)
           return d.tap { give(l) unless l == d }
@@ -644,21 +794,29 @@ module FpgaV2
         bad(node, "a call with #{args.size} arguments") unless args.size == f.params.size
         bad(node, "a recursive call") if @inside.include?(f.name) || @inside.size > 6
         written = assigned_in(f.body)
+        tags = f.params.zip(args).select { |p, _| f.tagged?(p) }.to_h { |p, a| [p, (a.is_a?(Prism::LocalVariableReadNode) && @tag_of[a.name]) || bad(node, "the tag of a value that is not an argument")] }
         vals = args.each_with_index.map do |a, i|
           v = value(a)
           own = POOL.include?(v) && !@regs.value?(v) && !@hoist.value?(v) && !@kept.include?(v)
           move = v == :mem || (written.include?(f.params[i]) && !own)
           move ? take.tap { |t| put(dst: t, **source(v)) } : v
         end
-        saved = [@regs, @hoist, @in_mem, @kept, @back, @loops]
+        # 文の全部がこの呼び出しなら、文の後で読まない変数は、引数を計算した今、もう要らない
+        gone = @whole.equal?(node) ? @regs.reject { |n, _| @live.include?(n) || @fixed.include?(n) }.map(&:last) - (back[0] == :value ? [back[1]] : []) : []
+        @regs = @regs.reject { |_, r| gone.include?(r) }
+        @whole = nil
+        saved = [@regs, @hoist, @in_mem, @kept, @back, @loops, @live, @loop_live, @fixed, @tag_of, @bools]
         @kept = @kept + @regs.values + @hoist.values + (back[0] == :value ? [back[1]] : [])
         @regs, @hoist, @loops, @back = f.params.zip(vals).to_h, {}, [], back
         @in_mem = mem_locals(f.body)
+        @live = @loop_live = @fixed = []
+        @tag_of, @bools = tags, f.bools
+        gone.each { |r| give(r) } # 引数に渡した物は、中の @regs にあるので返らない
         @inside.push(f.name)
         tail(f.body)
         @inside.pop
         mine = @regs.values.uniq
-        @regs, @hoist, @in_mem, @kept, @back, @loops = saved
+        @regs, @hoist, @in_mem, @kept, @back, @loops, @live, @loop_live, @fixed, @tag_of, @bools = saved
         mine.each { |r| give(r) }
       end
 
@@ -681,9 +839,10 @@ module FpgaV2
       def binary(op, l, r, into)
         op, r = :+, -r if op == :- && r.is_a?(Integer)
         l, r = r, l if op == :+ && l.is_a?(Integer)
-        l = take.tap { |t| put(dst: t, **source(l)) } if l.is_a?(Integer)
+        mine = l = take.tap { |t| put(dst: t, **source(l)) } if l.is_a?(Integer)
         d = target(into, l, r)
         put(op: op == :+ ? :add : :sub, dst: d, a: l, **operand(r))
+        give(mine) unless mine == d
         d
       end
 
@@ -729,6 +888,26 @@ module FpgaV2
         :mem
       end
 
+      # 手書きの fill (40_prim.rb の :fill。t0 先頭、t1 バイト、t2 長さ、t3 と t4 も壊す) を副手順として呼ぶ。壊れる所にいる値は、先に退ける
+      def fill(node)
+        args = node.arguments.arguments.map { |a| value(a).then { |v| v == :mem ? take.tap { |t| put(dst: t, a: :mem) } : v } }
+        used = %i[t0 t1 t2 t3 t4]
+        moved = {}
+        safe = lambda do |r|
+          next r unless used.include?(r)
+          moved[r] ||= (@free.find { |x| !used.include?(x) } || bad(node, "too many values across a fill")).tap { |t| @free.delete(t); put(dst: t, a: r) }
+        end
+        (@kept + @regs.values + @hoist.values).uniq.each(&safe)
+        args.map(&safe).each_with_index { |v, i| put(dst: used[i], **source(v)) }
+        put(call: :fill)
+        live = @kept + @regs.values + @hoist.values
+        moved.each do |from, to|
+          put(dst: from, a: to) if live.include?(from)
+          @free.unshift(to)
+        end
+        args.each { |v| give(v) }
+      end
+
       # 書き: 番地は a + 定数、書く物は b
       def store(node)
         at, data = node.arguments.arguments
@@ -736,12 +915,14 @@ module FpgaV2
         d = take.tap { |t| put(dst: t, **source(d)) } if d == :mem || (d.is_a?(Integer) && d != 0)
         l, r = address(at)
         l, r = r, l if l.is_a?(Integer)
+        l, r = l + r, 0 if l.is_a?(Integer) # 決まった番地
+        l, r = :z, l if l.is_a?(Integer) && l.between?(0, 2047)
+        l = take.tap { |t| put(dst: t, **source(l)) } if l.is_a?(Integer)
         unless r.is_a?(Integer) && r.between?(-2048, 2047)
           t = target(nil, l, r)
           put(dst: t, a: l, **operand(r))
           l, r = t, 0
         end
-        l = take.tap { |t| put(dst: t, **source(l)) } if l.is_a?(Integer)
         put(mem: STORES[node.name], a: l, imm: r, b: d == 0 ? :z : d)
         [d, l].each { |x| give(x) }
       end

@@ -122,14 +122,21 @@ u jmp: :prim_nil
 # 記憶を 1 バイトで埋める (dst, byte, n)
 label :__fpga_fill
 u dst: :t0, a: :xp
-u op: :and, dst: :t1, a: :yp, imm: 0xFF
+u dst: :t1, a: :yp
+u a: :w, imm: 48, val: %i[rdy alu]
+u dst: :t2, a: :yp
+u call: :fill
+u jmp: :prim_nil
+
+# t0 から t2 バイトを t1 で (t3 と t4 も使う)。生成した手順 (ugen.rb の fill) も呼ぶ
+label :fill
+u a: :t2, ret: :neg
+u a: :t2, ret: :z
+u op: :and, dst: :t1, a: :t1, imm: 0xFF
 [8, 16, 32].each do |n|
   u op: :shl, dst: :t3, a: :t1, imm: n
   u op: :or, dst: :t1, a: :t1, b: :t3
 end
-u a: :w, imm: 48, val: %i[rdy alu]
-u dst: :t2, a: :yp, jmp: %i[z prim_nil]
-u a: :t2, jmp: %i[neg prim_nil]
 u op: :sub, dst: :t3, a: :t0, b: :stbase                 # 今の stack なら (GC が使っていない所を nil に)、窓の中の物も
 u op: :sub, dst: :t4, a: :stlim, b: :stbase
 u dst: :t4, a: :t4, **k((L::STACK_RESERVE + 16) * L::VALUE)
@@ -140,13 +147,13 @@ label :fill_one
 u mem: :st8, a: :t0, b: :t1
 u dst: :t0, a: :t0, imm: 1
 u dst: :t2, a: :t2, imm: -1, jmp: %i[nz fill_byte]
-u jmp: :prim_nil
+u ret: true
 label :fill_word
 u a: :t2, imm: -8, jmp: %i[neg fill_one]
 u mem: :st64, a: :t0, b: :t1
 u dst: :t0, a: :t0, imm: 8
 u dst: :t2, a: :t2, imm: -8, jmp: %i[nz fill_word]
-u jmp: :prim_nil
+u ret: true
 
 label :fill_flush
 u unit: :flush, jmp: :fill_byte

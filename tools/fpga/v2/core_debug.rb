@@ -4,6 +4,8 @@
 #   ruby tools/fpga/v2/core_debug.rb trace [n]                           last/ の終わりの n 命令を、マイクロ命令ごとに出す
 #   ruby tools/fpga/v2/core_debug.rb watch <番地>                        last/ の間の、その 8 バイトへの書き (窓の書き戻しも)
 #   ruby tools/fpga/v2/core_debug.rb profile <load> [skip] [count]       通った手順ごとの cycle
+#   ruby tools/fpga/v2/core_debug.rb functions <skip> <count> <load>...  firmware の関数ごとの cycle と、マイクロ命令にした時の語 (何を移すか、の元の数)
+#   ruby tools/fpga/v2/core_debug.rb lines <skip> <count> <load>...  マイクロ命令の手順 (label から次の label まで) ごとの cycle
 # 参照の途中の記憶は時刻を含むので、走らせるたびに少し違う。食い違いが出た時の状態 (start.hex、trace.txt、end.bin) は消さずに使う
 require_relative "core_sim"
 require_relative "cost"
@@ -104,11 +106,94 @@ module FpgaV2
       sum = total.values.sum(&:last)
       total.sort_by { |_, (_, c)| -c }.first(30).each { |k, (n, c)| puts format("%5.1f%% %6d x %6.1f %s", 100.0 * c / sum, n, c.fdiv(n), k) }
     end
+
+    # 命令ごとに、走っていた関数 (firmware なら名前、app なら -) と ci の番地を、参照から path に書く module (参照は子の process で走る)
+    def recorder(path)
+      Module.new do
+        define_method(:fetch) do
+          fresh = @entering
+          i = super()
+          (@who ||= File.open(path, "w").tap { |f| f.sync = true }).write("#{@f.fw ? sym_name(r32(@f.addr + Layout::CI_MID)) : '-'} #{@f.addr}\n") if fresh
+          i
+        end
+      end
+    end
+
+    # firmware の関数ごとに {名前 => [呼ばれた数, 自分だけの cycle, 中で呼んだ物と呼ぶ命令も含む cycle]} と、全部の cycle
+    def spend(name, skip, count)
+      d = dir(name, "functions", skip, count)
+      FileUtils.mkdir_p d
+      r = CoreSim.check(source(name), d, skip: skip, count: count, with: recorder("#{d}/who.txt"))
+      raise "#{name}: #{r.text}" unless r.insns
+      seen = File.foreach(File.join(d, "who.txt")).map { |l| l.split.then { |who, ci| [who == "-" ? nil : who, ci.to_i] } }
+      cost = File.foreach(File.join(d, "cost.txt")).map(&:to_i)
+      raise "#{name}: only #{cost.size} of #{count} insns" if cost.size < count * 0.9 # 早く終わった (例外など) 物を数えない
+      table = Hash.new { |h, k| h[k] = [0, 0, 0] }
+      frames = {} # ci の番地 → 名前
+      last = nil
+      cost.each_with_index do |c, i|
+        who, ci = seen[i]
+        if last && ci == last + Layout::CI_SIZE && who # 呼ばれた: 呼ぶ命令の分もこの関数に入れる
+          table[who][0] += 1
+          table[who][2] += cost[i - 1]
+        end
+        frames[ci] = who
+        table[who || :app][1] += c
+        chain = []
+        at = ci
+        while (f = frames[at])
+          chain << f
+          at -= Layout::CI_SIZE
+        end
+        chain.uniq.each { |f| table[f][2] += c }
+        last = ci
+      end
+      [table, cost.sum]
+    end
+
+    # 手順ごとの cycle の割合 (負荷ごとの割合の平均)。1 語を 1 cycle より長く使うのは、記憶の返事などを待つ分
+    def lines(skip, count, *loads)
+      CoreSim.sim_bin
+      labels = CoreSim.ucode.labels.sort_by(&:last)
+      parts = loads.map do |l|
+        Thread.new do
+          spend(l, skip.to_i, count.to_i)
+          at = File.join(dir(l, "functions", skip.to_i, count.to_i), "cost.txt.u")
+          used = File.readlines(at).reject { |x| x.start_with?("/", "@") }.flat_map(&:split).map(&:hex)
+          labels.each_with_index.to_h { |(n, a), i| [n, (used[a...(labels[i + 1]&.last || used.size)] || []).sum.fdiv(used.sum) * 100] }
+        end
+      end.map(&:value)
+      sum = labels.to_h { |n, _| [n, [parts.sum { |p| p[n] } / parts.size, parts.map { |p| p[n] }.max]] }
+      puts "  mean%   most%  routine"
+      sum.sort_by { |_, (m, _)| -m }.first((ENV["TOP"] || 50).to_i).each { |n, (m, most)| puts format("  %5.2f  %6.2f  %s", m, most, n) }
+    end
+
+    # マイクロ命令にした時の語の数。変えられなければ理由
+    def words(name)
+      u = Ucode.new
+      Ugen::Func.new(name: name, node: Ugen.find(name)[0]).emit(u)
+      u.code.size
+    rescue Ugen::Error, Ucode::Error => e
+      e.message.sub(/^\S+ \(line \d+\): /, "")[0, 60]
+    end
+
+    def functions(skip, count, *loads)
+      CoreSim.sim_bin
+      parts = loads.map { |l| Thread.new { spend(l, skip.to_i, count.to_i) } }.map(&:value)
+      loads.zip(parts).each { |l, (t, all)| puts format("%-22s %9d cycles, app %4.1f%%", File.basename(l), all, 100.0 * t[:app][1] / all) }
+      sum = Hash.new { |h, k| h[k] = [0, 0.0, 0.0, 0.0] } # 負荷ごとの割合の平均 (負荷を同じ重さで)
+      parts.each do |t, all|
+        t.each { |f, (n, me, whole)| s = sum[f]; s[0] += n; s[1] += 100.0 * me / all / parts.size; s[2] += 100.0 * whole / all / parts.size; s[3] = [s[3], 100.0 * whole / all].max }
+      end
+      sum.delete(:app)
+      puts "   self%  whole%  most%    calls  function"
+      sum.sort_by { |_, s| -s[2] }.first((ENV["TOP"] || 60).to_i).each { |f, (n, me, whole, most)| puts format("  %6.2f  %6.2f  %5.1f %8d  %-34s %s", me, whole, most, n, f, words(f)) }
+    end
   end
 end
 
 if $PROGRAM_NAME == __FILE__
   command, *args = ARGV
-  abort File.readlines(__FILE__).take_while { |l| l.start_with?("#") }.join unless %w[run bisect trace watch profile].include?(command)
+  abort File.readlines(__FILE__).take_while { |l| l.start_with?("#") }.join unless %w[run bisect trace watch profile functions lines].include?(command)
   FpgaV2::CoreDebug.public_send(command, *args)
 end
