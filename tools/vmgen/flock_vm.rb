@@ -250,7 +250,7 @@ module VmGen
         uint32_t c = w->capa ? w->capa : 256;
         while (c < n) c *= 2;
         free(w->cols); free(w->rows); free(w->trap);
-        w->cols = aligned_alloc(64, (size_t)c * 8 * 2 * HERD_FIELDS); w->rows = malloc((size_t)c * 4 * HERD_FIELDS); w->trap = malloc(c);
+        w->cols = malloc((size_t)c * 8 * 2 * HERD_FIELDS); w->rows = malloc((size_t)c * 4 * HERD_FIELDS); w->trap = malloc(c);
         if (!w->marks) w->marks = calloc((1u << 27) / @SLOT@ / 64, 8);
         w->capa = w->cols && w->rows && w->trap && w->marks ? c : 0;
         return w->capa != 0;

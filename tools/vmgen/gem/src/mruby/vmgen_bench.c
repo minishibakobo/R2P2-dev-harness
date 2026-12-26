@@ -81,7 +81,7 @@ static mrb_value vmgen_names(mrb_state *mrb, mrb_value self) {
 
 static mrb_value vmgen_bench(mrb_state *mrb, mrb_value self) {
   char line[128];
-  snprintf(line, sizeof line, "%-11s %9s %9s %9s %6s\n", "ns/step", "tail", "goto", "upstream", "ratio");
+  snprintf(line, sizeof line, "%-12s %9s %9s %9s %6s\n", "ns/step", "tail", "goto", "upstream", "ratio");
   mrb_value out = mrb_str_new_cstr(mrb, line);
   for (int i = 0; i < VMGEN_STYLES; i++) {
     double ns[3];
@@ -96,9 +96,9 @@ static mrb_value vmgen_bench(mrb_state *mrb, mrb_value self) {
           if (k == 1 && w == 0) want = answer;
           if (k == 1 && w > 0 && answer != want) mrb_raisef(mrb, E_RUNTIME_ERROR, "%s: the answers differ", vmgen_cases[i * 2].name);
         }
-      ns[w] = (double)(best[1] - best[0]) / (16.0 * (vmgen_cases[i * 2 + 1].steps - vmgen_cases[i * 2].steps));
+      ns[w] = (double)(best[1] - best[0]) / ((double)vmgen_cases[i * 2].objects * (vmgen_cases[i * 2 + 1].steps - vmgen_cases[i * 2].steps));
     }
-    snprintf(line, sizeof line, "%-11s %9.1f %9.1f %9.1f %6.2f\n", vmgen_cases[i * 2].name, ns[0], ns[1], ns[2], (ns[0] < ns[1] ? ns[0] : ns[1]) / ns[2]);
+    snprintf(line, sizeof line, "%-12s %9.1f %9.1f %9.1f %6.2f\n", vmgen_cases[i * 2].name, ns[0], ns[1], ns[2], (ns[0] < ns[1] ? ns[0] : ns[1]) / ns[2]);
     mrb_str_cat_cstr(mrb, out, line);
   }
   return out;
