@@ -4,7 +4,7 @@
 # 出す物は 1 個分の関数 (欄の今の値と、外の変数の値 → 欄の次の値と、やり直しの印)。本体は C99、C++17、Metal に共通 (rb2msl.rb の Ranges と Emit)。
 #
 # 群れとして扱ってよいのは、1 個の仕事がほかの 1 個に関わらない時だけ。本体から言えなければ Error (行つき)。黙って別の意味にしない:
-#   触ってよい物: その物の欄、局所変数、外の変数を読む事。だめな物: 外の変数へ書く (carry: true なら、並べずに順に回す約束で許す)、ほかの物を触る、出力、確保、順番に頼る事
+#   触ってよい物: その物の欄、局所変数、外の変数を読む事。だめな物: 外の変数へ書く (carry: true なら、並べずに順に回す約束で許す。外の配列の要素を読み書きするのも同じ)、ほかの物を触る、出力、確保、順番に頼る事
 # 走らせる時に確かめる物 (Herd#each): 全部が同じクラス、同じ物が 2 度入っていない
 #
 # 1 個ずつの時と同じに見えるための決まり:
@@ -53,7 +53,7 @@ module Flock
 
   # ブロックの本体 → 小さい木 (rb2msl.rb の Lower と同じ形)。欄は変数 f_<名前>、外の変数は o_<名前>
   class Lower < Rb2Msl::Lower
-    attr_reader :fields, :outer, :written, :carried, :uses # carried: 書く外の変数。 uses: 使ったメソッド [種類, 名前, 呼んだメソッド (nil はブロック), def]。呼ぶ順
+    attr_reader :fields, :outer, :written, :carried, :arrays, :uses # carried: 書く外の変数。arrays: 要素を読み書きする外の配列 {名前 => 書くか}。uses: 使ったメソッド [種類, 名前, 呼んだメソッド (nil はブロック), def]。呼ぶ順
 
     def initialize(each, klass, scopes, carry: false) # rubocop:disable Lint/MissingSuper -- 親は注釈つきの def から始める
       @k = klass
@@ -63,6 +63,7 @@ module Flock
       @outer = []
       @written = []
       @carried = []
+      @arrays = {}
       @around = carry ? scopes.flat_map(&:locals) : []
       ps = each.block.parameters.parameters
       bad(each, "the block needs exactly one argument") unless ps && ps.requireds.size == 1 && ps.optionals.empty? && ps.rest.nil?
@@ -73,7 +74,8 @@ module Flock
       @own = [locals_of(each.block)]
       @set = []
       body = each.block.body ? stmts(each.block.body) : []
-      params = @fields.map { |f| :"f_#{f}" } + @outer.map { |o| :"o_#{o}" }
+      params = @fields.map { |f| :"f_#{f}" } + (@outer - @arrays.keys).map { |o| :"o_#{o}" }
+      bad(each, "an array is also used as a number") if @arrays.keys.any? { |a| @carried.include?(a) || @set.include?(:"o_#{a}") }
       @func = Rb2Msl::Func.new("each_#{klass.name}", params, body, each.location.start_line, {}, {}, @nid)
     end
 
@@ -115,7 +117,16 @@ module Flock
         writer(n, n.read_name)
         e = bin(op(n), [:var, field(n.read_name)], expr(n.value))
         put(field(n.read_name, write: true), e)
-      when Prism::CallNode then call(n)
+      when Prism::IndexOperatorWriteNode # a[i] += 1。添字は 1 度だけ計算する
+        a = array(n, n.receiver, true)
+        bad(n, "exactly one index") unless n.arguments&.arguments&.size == 1 && n.block.nil?
+        i = :"_i#{@nid += 1}"
+        put(i, expr(n.arguments.arguments[0])) + [[:aset, a, [:var, i], bin(op(n), [:aget, a, [:var, i]], expr(n.value))]]
+      when Prism::CallNode
+        return call(n) unless n.name == :[]= && array?(n.receiver)
+        args = n.arguments.arguments
+        bad(n, "exactly one index") unless args.size == 2
+        [[:aset, array(n, n.receiver, true), expr(args[0]), expr(args[1])]]
       when Prism::ParenthesesNode, Prism::StatementsNode then (n.is_a?(Prism::StatementsNode) ? n.body : [n.body]).flat_map { |s| stmt(s) }
       when Prism::IfNode, Prism::UnlessNode, Prism::WhileNode, Prism::UntilNode then super
       # 値だけの行 (メソッドの最後の式など)。副作用は無いが、あふれや型の違いは元の Ruby と同じに起こす
@@ -136,6 +147,15 @@ module Flock
       @outer |= [name]
       @carried |= [name]
       :"o_#{name}"
+    end
+
+    # 外の配列か。順に回す時だけ
+    def array?(n) = n.is_a?(Prism::LocalVariableReadNode) && !inside? && n.name != @it && !@own.last.include?(n.name) && @around.include?(n.name)
+    def array(n, recv, write)
+      bad(n, "only an array outside the block can be indexed") unless array?(recv)
+      @outer |= [recv.name]
+      @arrays[recv.name] ||= write
+      recv.name
     end
 
     def var(n, name)
@@ -187,6 +207,7 @@ module Flock
         [:var, field(n.name.to_s.delete_prefix("@").to_sym)]
       when Prism::CallNode
         args = n.arguments&.arguments || []
+        return [:aget, array(n, n.receiver, false), expr(args[0])] if n.name == :[] && args.size == 1 && array?(n.receiver)
         if me?(n.receiver) && args.empty? && n.block.nil?
           return (reader(n, n.name); [:var, field(n.name)]) if @k.readers.include?(n.name)
           # 式 1 つだけのメソッドは、値としても使える
@@ -208,13 +229,47 @@ module Flock
     end
   end
 
+  # 配列の要素は、どんな整数でもあり得る
+  class Ranges < Rb2Msl::Ranges
+    def run(list, env)
+      list.each_with_index do |s, i|
+        next unless s[0] == :aset
+        env = super(list[0...i], env)
+        return env if env.nil?
+        s[2..].each { |e| ev(e, env) }
+        return run(list[i + 1..], env)
+      end
+      super
+    end
+
+    def ev(e, env) = e[0] == :aget ? (ev(e[2], env); Rb2Msl::FULL) : super
+  end
+
   # 1 個分の関数。欄の次の値の組と印を返す
   class Emit < Rb2Msl::Emit
-    def initialize(func, fields, outer, carried)
+    def initialize(func, fields, outer, carried, arrays)
       super(func)
       @fields = fields
       @outer = outer
       @carried = carried
+      @arrays = arrays.keys
+    end
+
+    # 配列 (C だけ)。読めない、書けない添字は trap。書く物は、後で元に戻せるように控える (../flock_vm.rb の herd_get、herd_set)
+    def ex(e)
+      return super unless e[0] == :aget
+      pre, i = ex(e[2])
+      t = temp
+      [pre + ["#{t} = herd_get(M, &arys[#{@arrays.index(e[1])}], #{i}, &trap);"], t]
+    end
+
+    def block(list, ind)
+      list.flat_map do |s|
+        next super([s], ind) unless s[0] == :aset
+        pi, i = ex(s[2])
+        pv, v = ex(s[3])
+        pi + pv + ["herd_set(M, &arys[#{@arrays.index(s[1])}], #{i}, #{v}, undo, &trap);"]
+      end
     end
 
     def function
@@ -222,7 +277,7 @@ module Flock
       body = block(@f.body, 1)
       locals = (@f.ranges.keys - @f.params).map { |n| "v_#{n}" } + @temps
       o = +"struct #{s} { #{(@fields + @carried.map { |c| "o_#{c}" }).map { |f| "i64 #{f};" }.join(' ')} i64 trap; };\n"
-      o << "static inline struct #{s} #{@f.name}(#{@f.params.map { |p| "i64 v_#{p}" }.join(', ')}) {\n  struct #{s} r;\n  i64 trap = 0L;\n"
+      o << "static inline struct #{s} #{@f.name}(#{(@f.params.map { |p| "i64 v_#{p}" } + (@arrays.empty? ? [] : ['uint64_t *const M', 'const herd_ary_t *const arys', 'herd_undo_t *const undo'])).join(', ')}) {\n  struct #{s} r;\n  i64 trap = 0L;\n"
       locals.each_slice(8) { |g| o << "  i64 #{g.map { |n| "#{n} = 0L" }.join(', ')};\n" }
       body.each { |l| o << "  #{l}\n" }
       @fields.each { |f| o << "  r.#{f} = v_f_#{f};\n" }
@@ -230,7 +285,7 @@ module Flock
       o << "  r.trap = trap;\n  return r;\n}\n"
     end
 
-    def args = (@fields.map { |f| "#{f}[i]" } + @outer.each_index.map { |k| "outer[#{k}]" }).join(", ")
+    def args = (@fields.map { |f| "#{f}[i]" } + @outer.each_index.reject { |k| @arrays.include?(@outer[k]) }.map { |k| "outer[#{k}]" } + (@arrays.empty? ? [] : %w[M arys undo])).join(", ")
     def written(lower) = @fields & lower.written
 
     # Metal: 欄ごとの列。書かない欄は読むだけ
@@ -265,7 +320,7 @@ module Flock
   end
 
   # fn は 1 個分の関数、args はそれを列から呼ぶ引数。each、scopes、uses は、バイトコードと照合する時の材料 (../flock_vm.rb)
-  Made = Struct.new(:name, :klass, :fields, :written, :outer, :core, :c, :msl, :fn, :args, :each, :scopes, :uses, :carried)
+  Made = Struct.new(:name, :klass, :fields, :written, :outer, :core, :c, :msl, :fn, :args, :each, :scopes, :uses, :carried, :arrays)
 
   # source の、at 番目の each を、クラス klass の物の群れとして
   def compile(source, klass, at: 0, carry: false)
@@ -274,11 +329,11 @@ module Flock
     each = eaches(root).fetch(at) { raise Error, "no each" }
     around = scopes(root, each)
     low = Lower.new(each, k, around, carry: carry)
-    Rb2Msl::Ranges.new(low.func)
-    e = Emit.new(low.func, low.fields, low.outer, low.carried)
+    Ranges.new(low.func)
+    e = Emit.new(low.func, low.fields, low.outer, low.carried, low.arrays)
     fn = e.function
     Made.new(low.func.name, klass, low.fields, low.fields & low.written, low.outer, Rb2Msl::PRELUDE + "\n" + fn,
-             Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.loop_c(low), "#include <metal_stdlib>\nusing namespace metal;\n\n" + Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.kernel(low), fn, e.args, each, around, low.uses, low.carried)
+             Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.loop_c(low), "#include <metal_stdlib>\nusing namespace metal;\n\n" + Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.kernel(low), fn, e.args, each, around, low.uses, low.carried, low.arrays)
   end
 end
 

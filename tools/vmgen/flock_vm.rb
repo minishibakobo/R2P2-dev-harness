@@ -17,7 +17,7 @@ module VmGen
     L = FpgaV2::Layout
     Error = Flock::Error
     # 起動の直後のままであってほしいメソッド: [クラスの出所, 名前]。数字は値の tag
-    PRISTINE = [[:array_class, %w[length size []]], [:integer_class, %w[+ - * / % & | ^ << >> -@ == != < > <= >=]], [1, %w[!]], [2, %w[!]]].freeze
+    PRISTINE = [[:array_class, %w[length size [] []=]], [:integer_class, %w[+ - * / % & | ^ << >> -@ == != < > <= >=]], [1, %w[!]], [2, %w[!]]].freeze
 
     Code = Struct.new(:iseq, :syms, :nregs)
     # from: 名前のシンボルの番号を、どのコードの何番目のシンボルから知るか。kind: 0 本体のあるメソッド、1 attr_reader、2 attr_writer
@@ -75,13 +75,19 @@ module VmGen
 
     # 外の変数 → [レジスタ, 段]。GETUPVAR の operand
     def outer(made, code)
-      out = made.outer.map do |name|
-        up = made.scopes.reverse.index { |s| s.locals.include?(name) } or raise Error, "#{name}: not found"
-        [made.scopes.reverse[up].locals.index(name) + 1, up]
+      around = made.scopes.reverse
+      # 引数の後ろに、書かれていないブロックの場所が 1 つあるかは、入れ物しだい。どちらかは、バイトコードの番号と合う方で決める
+      place = lambda do |name, hidden|
+        up = around.index { |s| s.locals.include?(name) } or raise Error, "#{name}: not found"
+        at = around[up].locals.index(name)
+        ps = around[up].is_a?(Prism::ProgramNode) ? nil : around[up].parameters
+        ps = ps.parameters if ps.is_a?(Prism::BlockParametersNode)
+        [at + 1 + (at >= (ps&.compact_child_nodes&.size || 0) ? hidden[up] : 0), up]
       end
-      used = Rite.decode(code.iseq).filter_map { |i| i.operands[1, 2] if %w[GETUPVAR SETUPVAR].include?(i.name) }.uniq
-      raise Error, "outer variables do not match the bytecode: #{out} #{used}" unless used.sort == out.sort
-      out
+      used = Rite.decode(code.iseq).filter_map { |i| i.operands[1, 2] if %w[GETUPVAR SETUPVAR].include?(i.name) }.uniq.sort
+      fits = [0, 1].repeated_permutation(around.size).map { |hidden| made.outer.map { |name| place.(name, hidden) } }.uniq.select { |out| out.sort == used }
+      raise Error, "outer variables do not match the bytecode: #{made.outer} #{used}" unless fits.size == 1
+      fits[0]
     end
 
     def resolve(made)
@@ -121,6 +127,14 @@ module VmGen
           [cls, s, ref.method_in(own, s)]
         end
       end
+      # LCD.put: 引数が整数なら、firmware の中でも物に触らない (装置へ書くだけ)。[受け手、名前、起動の直後のメソッド] と、その間に走るバイトコードの範囲
+      lcd = ref.r32(ref.iv_row(ref.r32(L::IMG.fetch(:object_class) * L::WORD), ref.sym_id("LCD")) + L::IV_VAL + 12)
+      put = ref.sym_id("put")
+      meta = ref.class_of(L::TAG_OBJ, lcd)
+      val = ref.method_in(ref.method_owner(meta, put), put)
+      int = ref.method_in(ref.r32(L::IMG.fetch(:object_class) * L::WORD), ref.sym_id("__fpga_as_int"))
+      @lcd = [lcd, put, val]
+      @quiet = [val, int].map { |m| ir = ref.r32((m & ~7) + L::P_BODY); at = ref.r32(ir + L::I_ISEQ); [at, at + ref.r32(ir + L::I_ILEN)] }
       { ref.r32((v & ~7) + L::P_BODY) => number }
     end
 
@@ -130,15 +144,34 @@ module VmGen
       wide = [8, *@ones.map { |o| o.fields.size }].max
       <<~C
         // --- 群れ (tools/vmgen/flock_vm.rb)
+        // 外の配列。番地と長さ。undo は、書いた所の元の値 (途中でやめる時に戻す)
+        typedef struct { uint32_t ptr, len; } herd_ary_t;
+        typedef struct { uint32_t n, capa; struct { uint32_t at, t; uint64_t p; } *old; } herd_undo_t;
+        static inline int64_t herd_get(const uint64_t *M, const herd_ary_t *a, int64_t i, int64_t *trap) {
+          if (i < 0) i += a->len;
+          if (UNLIKELY((uint64_t)i >= a->len || GETT(a->ptr + 16 * (uint32_t)i) != 3)) { *trap = 1; return 0; } // 長さの外は nil
+          return (int64_t)GETP(a->ptr + 16 * (uint32_t)i);
+        }
+        static inline void herd_set(uint64_t *M, const herd_ary_t *a, int64_t i, int64_t v, herd_undo_t *undo, int64_t *trap) {
+          if (i < 0) i += a->len;
+          if (UNLIKELY(*trap || (uint64_t)i >= a->len || undo->n == undo->capa)) { *trap = 1; return; } // 長さの外は、配列が伸びる
+          const uint32_t at = a->ptr + 16 * (uint32_t)i;
+          undo->old[undo->n].at = at; undo->old[undo->n].t = GETT(at); undo->old[undo->n++].p = GETP(at);
+          PUTV(at, 3, v);
+        }
         typedef struct { uint32_t ilen, slen, nregs; const uint8_t *iseq; const char *const *syms; } herd_code_t;
         typedef struct { const char *name; uint32_t code, at, kind, body; const char *ivar; } herd_method_t; // code の at 番目のシンボルが名前。body は code の番号
         typedef struct { uint32_t code, at; } herd_field_t;   // code が 0xFFFF なら、at 番目のメソッド (attr_*) の @x
-        typedef struct { uint32_t ncodes, nmethods, nfields, nwritten, nouter, ncarried; const herd_code_t *codes; const herd_method_t *methods; const herd_field_t *fields; const uint8_t *written; const uint8_t (*outer)[2]; const uint8_t *carried;
-                         void (*run)(int64_t *const *in, int64_t *const *out, unsigned char *trap, int64_t *outer, unsigned n); } herd_t; // carried: 書く外の変数。run が outer に入れて返す
+        typedef struct { uint32_t ncodes, nmethods, nfields, nwritten, nouter, ncarried, narrays; const herd_code_t *codes; const herd_method_t *methods; const herd_field_t *fields; const uint8_t *written; const uint8_t (*outer)[2]; const uint8_t *carried; const uint8_t (*arrays)[2];
+                         void (*run)(int64_t *const *in, int64_t *const *out, unsigned char *trap, int64_t *outer, unsigned n, uint64_t *M, const herd_ary_t *arys, herd_undo_t *undo); } herd_t; // carried: 書く外の変数。run が outer に入れて返す。arrays: {外の変数の番号、書くか}
         #{@ones.each_with_index.map { |o, i| one(o, i) }.join}static const herd_t HERDS[] = {#{@ones.each_index.map { |i| row(@ones[i], i) }.join(",\n")}#{'{0}' if @ones.empty?}};
         #define NHERDS #{@ones.size}
         #define HERD_FIELDS #{wide}
         static const uint32_t PRISTINE[][3] = {#{@pristine.map { |r| "{#{r.join(',')}}" }.join(', ')}};
+        #define LCD_PUT_CLASS #{@lcd[0]}u
+        #define LCD_PUT_SYM #{@lcd[1]}u
+        #define LCD_PUT #{@lcd[2]}u
+        #define HERD_QUIET(pc) (#{@quiet.map { |a, b| "((pc) >= #{a}u && (pc) < #{b}u)" }.join(' || ')})
         #define ARRAY_EACH_SYM #{@each[0]}u
         #define ARRAY_EACH #{@each[1]}u
         #{BODY}
@@ -150,15 +183,15 @@ module VmGen
       f = o.made.fields
       w = o.made.written
       body = o.made.fn.gsub(o.made.name, n)
-      out = +"#{Rb2Msl::PRELUDE if i.zero?}\n#{body}"
-      out << "static void #{n}_run(int64_t *const *in, int64_t *const *out, unsigned char *restrict trap, int64_t *outer, unsigned n) {\n"
+      out = +"#{Rb2Msl::PRELUDE.sub('typedef long i64;', 'typedef int64_t i64;').sub('typedef unsigned long u64;', 'typedef uint64_t u64;') if i.zero?}\n#{body}"
+      out << "static void #{n}_run(int64_t *const *in, int64_t *const *out, unsigned char *restrict trap, int64_t *outer, unsigned n, uint64_t *M, const herd_ary_t *arys, herd_undo_t *undo) {\n"
       f.each_with_index { |x, k| out << "  const int64_t *restrict #{x} = in[#{k}];\n" }
       w.each_with_index { |x, k| out << "  int64_t *restrict new_#{x} = out[#{k}];\n" }
       # 書く外の変数は、機械のレジスタに置いて順に渡す
       c = o.made.carried.map { |x| o.made.outer.index(x) }
       args = o.made.args.gsub(/\bouter\[(\d+)\]/) { c.include?($1.to_i) ? "c#{$1}" : $& }
       c.each { |k| out << "  int64_t c#{k} = outer[#{k}];\n" }
-      out << "  for (unsigned i = 0; i < n; i++) {\n    const struct S_#{n} r = #{n}(#{args});\n#{w.map { |x| "    new_#{x}[i] = r.#{x};\n" }.join}    trap[i] = (unsigned char)r.trap;\n#{'    if (r.trap) return;' unless c.empty?}#{c.map { |k| " c#{k} = r.o_#{o.made.outer[k]};" }.join}\n  }\n#{c.map { |k| "  outer[#{k}] = c#{k};\n" }.join}}\n"
+      out << "  for (unsigned i = 0; i < n; i++) {\n    const struct S_#{n} r = #{n}(#{args});\n#{w.map { |x| "    new_#{x}[i] = r.#{x};\n" }.join}    trap[i] = (unsigned char)r.trap;\n#{'    if (r.trap) return;' unless c.empty? && o.made.arrays.empty?}#{c.map { |k| " c#{k} = r.o_#{o.made.outer[k]};" }.join}\n  }\n#{c.map { |k| "  outer[#{k}] = c#{k};\n" }.join}}\n"
       o.codes.each_with_index do |c, k|
         out << "static const uint8_t herd#{i}_i#{k}[] = #{bytes(c.iseq)};\nstatic const char *const herd#{i}_s#{k}[] = {#{c.syms.map(&:dump).join(', ')}#{'0' if c.syms.empty?}};\n"
       end
@@ -168,23 +201,43 @@ module VmGen
       out << "static const uint8_t herd#{i}_written[] = {#{w.map { |x| f.index(x) }.join(', ')}#{'0' if w.empty?}};\n"
       out << "static const uint8_t herd#{i}_outer[][2] = {#{o.outer.map { |r, u| "{#{r}, #{u}}" }.join(', ')}#{'{0}' if o.outer.empty?}};\n"
       out << "static const uint8_t herd#{i}_carried[] = {#{c.empty? ? 0 : c.join(', ')}};\n"
+      out << "static const uint8_t herd#{i}_arrays[][2] = {#{o.made.arrays.map { |a, x| "{#{o.made.outer.index(a)}, #{x ? 1 : 0}}" }.join(', ')}#{'{0}' if o.made.arrays.empty?}};\n"
     end
 
     def row(o, i)
-      "{#{o.codes.size}, #{o.methods.size}, #{o.fields.size}, #{o.made.written.size}, #{o.outer.size}, #{o.made.carried.size}, herd#{i}_codes, herd#{i}_methods, herd#{i}_fields, herd#{i}_written, herd#{i}_outer, herd#{i}_carried, #{o.made.name}_#{i}_run}"
+      "{#{o.codes.size}, #{o.methods.size}, #{o.fields.size}, #{o.made.written.size}, #{o.outer.size}, #{o.made.carried.size}, #{o.made.arrays.size}, herd#{i}_codes, herd#{i}_methods, herd#{i}_fields, herd#{i}_written, herd#{i}_outer, herd#{i}_carried, herd#{i}_arrays, #{o.made.name}_#{i}_run}"
     end
 
     CALM = %w[NOP MOVE LOADL LOADI8 LOADINEG LOADI__1 LOADI_0 LOADI_1 LOADI_2 LOADI_3 LOADI_4 LOADI_5 LOADI_6 LOADI_7 LOADI16 LOADI32 LOADSYM LOADNIL LOADSELF LOADTRUE LOADFALSE
-              GETUPVAR SETUPVAR JMP JMPIF JMPNOT JMPNIL ADD ADDI SUB SUBI ADDILV SUBILV MUL EQ LT LE GT GE BLOCK].freeze
+              GETUPVAR SETUPVAR GETCONST JMP JMPIF JMPNOT JMPNIL ADD ADDI SUB SUBI ADDILV SUBILV MUL EQ LT LE GT GE BLOCK].freeze
 
     BODY = <<~C.gsub(/@(\w+)@/) { L.const_get($1).to_s }.gsub(/%(\w+)%/) { (L::IMG.fetch($1.to_sym) * L::WORD).to_s }.gsub(/&(\w+)&/) { L::TT.fetch($1.to_sym).to_s }
       #define HERD_CACHE 64
       typedef struct { uint32_t gen, irep, cls, herd, syms[16], fields[HERD_FIELDS]; } herd_seen_t; // herd は番号 + 1。0 は「群れではない」
       // ary、ptr、len、cls: 列に載っている群れ (vm->live の時)。載せた欄は nf 個で、sym が欄の名前、cur が今の値の列、alt が次の答えの書き先、dirty は物へまだ書き戻していない欄。違う each でも、同じ配列なら使い回す
-      typedef struct { herd_seen_t seen[HERD_CACHE]; uint32_t ary, ptr, len, cls, nf, sym[HERD_FIELDS]; int dirty[HERD_FIELDS], unique, frozen; int64_t *cur[HERD_FIELDS], *alt[HERD_FIELDS]; int64_t *cols; uint32_t *rows; unsigned char *trap; uint64_t *marks; uint32_t capa; } herd_work_t;
+      typedef struct { herd_seen_t seen[HERD_CACHE]; uint32_t ary, ptr, len, cls, nf, sym[HERD_FIELDS]; int dirty[HERD_FIELDS], unique, frozen; int64_t *cur[HERD_FIELDS], *alt[HERD_FIELDS]; int64_t *cols; uint32_t *rows; unsigned char *trap; uint64_t *marks; herd_undo_t undo; uint32_t capa; } herd_work_t;
       static _Thread_local herd_work_t herd_work; // 途中の物だけ。覚えは VM の走り始めに捨てる (別の VM の、同じ番地の別の物に当たらないように)
       static void herd_start(void) { memset(herd_work.seen, 0, sizeof herd_work.seen); }
 
+      // tools/fpga/v2/ref.rb の table_get、method_in、method_owner と同じ
+      static int herd_table(const uint64_t *M, uint32_t t, uint32_t sym, uint32_t *v) {
+        if (!t) return 0;
+        const uint32_t capa = (uint32_t)LD32C(t + @MT_CAPA@), rows = (uint32_t)LD32C(t + @MT_ROWS@);
+        for (uint32_t i = sym & (capa - 1), k = 0; k < capa; k++, i = (i + 1) & (capa - 1)) {
+          const uint32_t s = (uint32_t)LD32C(rows + i * @MT_ENTRY@);
+          if (s == @MT_EMPTY@u) return 0;
+          if (s == sym) { *v = (uint32_t)LD32C(rows + i * @MT_ENTRY@ + 4); return 1; }
+        }
+        return 0;
+      }
+      static uint32_t herd_method(const uint64_t *M, uint32_t cls, uint32_t sym) {
+        for (; cls; cls = (uint32_t)LD32C(cls + @C_SUPER@)) {
+          uint32_t v;
+          if (!herd_table(M, (uint32_t)LD32C(cls + @C_MT@), sym, &v) && !herd_table(M, (uint32_t)LD32C(cls + @C_ROM@), sym, &v)) continue;
+          if (v != @MT_REMOVED@) return v;
+        }
+        return 0;
+      }
       static int herd_name(const uint64_t *M, uint32_t sym, const char *name) {
         const uint32_t at = (uint32_t)LD32C(%symtbl%) + sym * 8, p = (uint32_t)LD32C(at), n = (uint32_t)LD32C(at + 4);
         for (uint32_t i = 0; i < n; i++) if (!name[i] || LD8C(p + i) != (uint8_t)name[i]) return 0;
@@ -204,25 +257,6 @@ module VmGen
         if (!herd_same_bytes(M, irep, c) || LD32C(irep + @I_CLEN@) || LD32C(irep + @I_PLEN@) || LD32C(irep + @I_RLEN@) || LD32C(irep + @I_SLEN@) != c->slen) return 0;
         for (uint32_t i = 0; i < c->slen; i++) if (!herd_name(M, (uint32_t)LD32C(LD32C(irep + @I_SYMS@) + 4 * i), c->syms[i])) return 0;
         return 1;
-      }
-      // tools/fpga/v2/ref.rb の table_get、method_in、method_owner と同じ
-      static int herd_table(const uint64_t *M, uint32_t t, uint32_t sym, uint32_t *v) {
-        if (!t) return 0;
-        const uint32_t capa = (uint32_t)LD32C(t + @MT_CAPA@), rows = (uint32_t)LD32C(t + @MT_ROWS@);
-        for (uint32_t i = sym & (capa - 1), k = 0; k < capa; k++, i = (i + 1) & (capa - 1)) {
-          const uint32_t s = (uint32_t)LD32C(rows + i * @MT_ENTRY@);
-          if (s == @MT_EMPTY@u) return 0;
-          if (s == sym) { *v = (uint32_t)LD32C(rows + i * @MT_ENTRY@ + 4); return 1; }
-        }
-        return 0;
-      }
-      static uint32_t herd_method(const uint64_t *M, uint32_t cls, uint32_t sym) {
-        for (; cls; cls = (uint32_t)LD32C(cls + @C_SUPER@)) {
-          uint32_t v;
-          if (!herd_table(M, (uint32_t)LD32C(cls + @C_MT@), sym, &v) && !herd_table(M, (uint32_t)LD32C(cls + @C_ROM@), sym, &v)) continue;
-          if (v != @MT_REMOVED@) return v;
-        }
-        return 0;
       }
       static uint32_t herd_sym(const uint64_t *M, uint32_t irep, uint32_t i) { return (uint32_t)LD32C(LD32C(irep + @I_SYMS@) + 4 * i); }
 
@@ -280,10 +314,20 @@ module VmGen
       }
       // 答えが列にある間に、書き戻さずに走らせてよい命令か。物の欄を読まない、配列を変えない、GC も C の関数も呼ばない物だけ。
       // 足りずに罠へ落ちても、罠の firmware が記憶を読む前に、必ず SSEND を通る (そこで書き戻す)
-      static int herd_calm(const uint64_t *M, uint64_t w, uint64_t syms) {
+      static int herd_calm(const uint64_t *M, uint64_t w, uint64_t syms, uint64_t base, uint32_t pc) {
+        if (HERD_QUIET(pc)) return 1; // LCD.put の中。下の SEND を通って来た時だけ、ここに居る
+        const uint32_t v = (uint32_t)(base + (w >> 48 & 255) * 16);
         switch (w >> 56 & 127) {
         #{CALM.map { |n| "case #{FpgaV2::Ops::NUM.fetch(n)}:" }.join(' ')} return 1;
         case #{FpgaV2::Ops::NUM.fetch('SENDB')}: return LD32C(syms + (w >> 40 & 255) * 4) == ARRAY_EACH_SYM; // 中身は herd_each が見る
+        // 普通の配列の要素を、整数の番号で。物の欄には触らない。書くのは、列に載っている配列でない時だけ
+        case #{FpgaV2::Ops::NUM.fetch('GETIDX')}: case #{FpgaV2::Ops::NUM.fetch('SETIDX')}: {
+          if (GETT(v) != 7 || GETT(v + 16) != 3) return 0;
+          const uint32_t a = (uint32_t)GETP(v);
+          return (LD32C(a + @H_FLAGS@) & 255) == &ARRAY& && LD32C(a + @H_CLASS@) == LD32C(%array_class%) && ((w >> 56 & 127) == #{FpgaV2::Ops::NUM.fetch('GETIDX')} || a != herd_work.ary);
+        }
+        case #{FpgaV2::Ops::NUM.fetch('SEND')}: return (w >> 32 & 255) == 3 && LD32C(syms + (w >> 40 & 255) * 4) == LCD_PUT_SYM && GETT(v) == 7 && GETP(v) == LCD_PUT_CLASS &&
+                         GETT(v + 16) == 3 && GETT(v + 32) == 3 && GETT(v + 48) == 3 && herd_method(M, (uint32_t)LD32C(LCD_PUT_CLASS + @H_CLASS@), LCD_PUT_SYM) == LCD_PUT;
         default: return 0;
         }
       }
@@ -295,7 +339,7 @@ module VmGen
         herd_work_t *const w = &herd_work;
         const uint32_t ci = vm->ci;
         vm->ci = 0;
-        if (!ci || n || GETT(v) != 7 || GETT(v + 16) != 7) return 0;
+        if (!ci || n || vm->herd_off || GETT(v) != 7 || GETT(v + 16) != 7) return 0;
         const uint32_t ary = (uint32_t)GETP(v), blk = (uint32_t)GETP(v + 16);
         if ((LD32C(ary + @H_FLAGS@) & 255) != &ARRAY& || LD32C(ary + @H_CLASS@) != LD32C(%array_class%) || (LD32C(blk + @H_FLAGS@) & 255) != &PROC& || (LD32C(blk + @P_FLAGS@) & 3)) return 0;
         const uint32_t len = (uint32_t)LD32C(ary + @A_LEN@), ptr = (uint32_t)LD32C(ary + @A_PTR@);
@@ -313,6 +357,8 @@ module VmGen
         // 外の変数 (ref.rb の uvenv と getupvar)
         int64_t outer[16];
         uint32_t outer_at[16], outer_env[16];
+        int is_array[16];
+        herd_ary_t arys[16];
         if (d->nouter > 16) return 0;
         for (uint32_t i = 0; i < d->nouter; i++) {
           uint32_t pr = blk;
@@ -321,9 +367,26 @@ module VmGen
           const uint32_t e = (uint32_t)LD32C(pr + @P_ENV@);
           if (!e || d->outer[i][0] >= ((LD32C(e + @H_FLAGS@) >> @H_FLAGS_SHIFT@) & 255)) return 0;
           const uint32_t at = (uint32_t)LD32C(e + @E_STACK@) + 16 * d->outer[i][0];
-          if (GETT(at) != 3) return 0;
+          is_array[i] = GETT(at) == 7;
+          if (GETT(at) != 3 && !is_array[i]) return 0;
           outer[i] = (int64_t)GETP(at); outer_at[i] = at; outer_env[i] = e;
         }
+
+        // 外の配列 (ref.rb の getidx と setidx)。書く配列は、凍っていない事と、今回している配列でない事も
+        for (uint32_t k = 0; k < d->narrays; k++) {
+          const uint32_t o = d->arrays[k][0], a = (uint32_t)outer[o];
+          if (!is_array[o] || (LD32C(a + @H_FLAGS@) & 255) != &ARRAY& || LD32C(a + @H_CLASS@) != LD32C(%array_class%)) return 0;
+          if (d->arrays[k][1] && (a == ary || (LD32C(a + @H_FLAGS@) & @H_FROZEN@))) { vm->herd_gave_up++; return 0; }
+          arys[k] = (herd_ary_t){(uint32_t)LD32C(a + @A_PTR@), (uint32_t)LD32C(a + @A_LEN@)};
+          is_array[o] = 0;
+        }
+        for (uint32_t i = 0; i < d->nouter; i++) if (is_array[i]) return 0;
+        if (d->narrays && w->undo.capa < 4 * len + 64) {
+          free(w->undo.old);
+          w->undo.capa = 4 * len + 64;
+          if (!(w->undo.old = malloc(w->undo.capa * sizeof *w->undo.old))) { w->undo.capa = 0; return 0; }
+        }
+        w->undo.n = 0;
 
         // この each の欄が、もう列に載っているか。無い欄だけを集める
         const uint32_t nf = d->nfields;
@@ -399,9 +462,10 @@ module VmGen
         int64_t *in[HERD_FIELDS], *to[HERD_FIELDS];
         for (uint32_t f = 0; f < nf; f++) in[f] = w->cur[slot[f]];
         for (uint32_t k = 0; k < d->nwritten; k++) to[k] = w->alt[slot[d->written[k]]];
-        d->run(in, to, w->trap, outer, len);
+        d->run(in, to, w->trap, outer, len, M, arys, &w->undo);
         unsigned char any = 0;
         for (i = 0; i < len; i++) any |= w->trap[i];
+        if (any) while (w->undo.n) { w->undo.n--; PUTV(w->undo.old[w->undo.n].at, w->undo.old[w->undo.n].t, w->undo.old[w->undo.n].p); }
         if (any) { herd_flush(vm, M); vm->herd_gave_up++; return 0; } // 列にある、前の each までの答えを返してから
         // 書く外の変数 (ref.rb の setupvar。env への write barrier も)
         for (uint32_t k = 0; k < d->ncarried; k++) {

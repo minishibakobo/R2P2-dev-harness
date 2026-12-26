@@ -36,13 +36,17 @@ module FlockVmCheck
     ["動かして、読む", "attr_accessor :x, :v\n def step; n = @x + @v; if n < 0 || n > 1023; @v = -@v; n = @x + @v; end; @x = n; end", "|p| p.step ||| |p| g = (g * 31 + p.x) & 65535"],
     ["読んでから、別の欄を動かす", "attr_accessor :x, :v", "|p| g = (g + p.v) & 1023 ||| |p| p.x = p.x + 1 ||| |p| p.v = p.v - p.x"],
     ["途中の each だけが降りる", "attr_accessor :x, :v", "|p| p.x += 1 ||| |p| g += p.x / (p.v & 7) ||| |p| p.v += 1"],
-    ["足し込みがあふれる", "attr_accessor :x, :v", "|p| p.v += 1 ||| |p| g = g * 3 + p.x * p.x"]
+    ["足し込みがあふれる", "attr_accessor :x, :v", "|p| p.v += 1 ||| |p| g = g * 3 + p.x * p.x"],
+    ["外の配列に描く", "attr_accessor :x, :v", "|p| board[(p.x >> 4) & 63] = p.v ||| |p| p.x += p.v ||| |p| board[(p.x >> 5) & 63] += 1"],
+    ["外の配列を読む", "attr_accessor :x, :v", "|p| p.v += board[p.x & 31] ||| |p| g = (g + board[p.v]) & 65535"],
+    ["描いて、途中で降りる", "attr_accessor :x, :v", "|p| board[p.x & 15] += 1; board[(p.v & 7) + 29] += p.x"],
+    ["回している配列へ書く、途中で降りる", "attr_accessor :x, :v", "|p| if p.x > 900; ps[p.v & 3] = g; end; g += 1"]
   ].freeze
   # 混ぜる違うクラスは、同じ名前で違う事をする
   OTHER = " def x=(v)\n  @x = v.to_s\n end\n def step\n  @x = 1\n end\n def go\n  @x = 2\n end\n"
 
   # 続けて呼ぶ each の間に 1 度だけする事。余計な呼び出しがあると、そこで列が書き戻されて検査にならないので、1 つのプログラムに 1 つ、じかに書く
-  MIX = ["got = one.x\nputs got\n", "ps[0] = one\n", "ps = other\n", "puts ps[0].show\n", "ps.push(one)\n", "GC.start\n", "g += 1\n", "one.x = 5\n"].freeze
+  MIX = ["got = one.x\nputs got\n", "ps[0] = one\n", "ps = other\n", "puts ps[0].show\n", "ps.push(one)\n", "GC.start\n", "g += 1\n", "one.x = 5\n", "board.freeze\n", "LCD.put(1, 2, g & 63)\n", "g = board[1] + board[-1]\n", "board[2] = 9\nboard[3] = nil\n", "other[0] = one\nps = other\n"].freeze
 
   module_function
 
@@ -66,9 +70,9 @@ module FlockVmCheck
     head, mid, tail = PLACES.fetch(place)
     klass = ->(n) { "class #{n}\n def initialize(x, v)\n  @x = x\n  @v = v\n end\n def show\n  [@x, @v].inspect\n end\n def drop_v\n  remove_instance_variable(:@v)\n end\n #{body}\nend\n" }
     # 続けて呼ぶ (答えは列に置いたまま)。途中の 1 回で、読む、配列を変える、GC、外の変数を変える
-    each = "one = ps[-1]\nother = ps.reverse\nother.pop\nagain = 0\nwhile again < 4\n#{block.split(' ||| ').map { |b| "ps.each { #{b} }\n" }.join}if again == 1\n#{mix}end\nagain += 1\nend\nputs g\n"
+    each = "board = Array.new(40, 7)\nboard[35] = nil\none = ps[-1]\nother = ps.reverse\nother.pop\nagain = 0\nbegin\nwhile again < 4\n#{block.split(' ||| ').map { |b| "ps.each { #{b} }\n" }.join}if again == 1\n#{mix}end\nagain += 1\nend\nrescue => e\nputs e.class\nend\nputs g\nputs board.inspect\n"
     # 群れは枠を積まないので、stack を広げる (確保する) 時期が参照とずれる。意味には関わらないので、先に深く呼んで、広げ終えておく
-    round = "deep(30)\nbegin\n#{place == '一番外' ? each : "work(ps, g)\n"}rescue => e\n puts e.class\nend\nputs ps.map { |p| p.show }.join(' ')\n"
+    round = "deep(30)\nbegin\n#{place == '一番外' ? each : "work(ps, g)\n"}rescue => e\n puts e.class\nend\nputs ps.map { |p| p.is_a?(Integer) ? p : p.show }.join(' ')\n"
     # each は 1 か所: 一番外の時も、輪の中の同じブロックを何度も通る
     data = Array.new(ROUNDS) { |i| "when #{i}\n#{flock(i > 1)}" }.join
     "def deep(n)\n  n > 0 ? deep(n - 1) : 0\nend\n" + klass["K"] + klass["Other"].sub(/end\n\z/, "#{OTHER}end\n") + (place == "一番外" ? "" : head + mid.sub("BODY", "  #{each}") + tail) +
@@ -94,11 +98,11 @@ module FlockVmCheck
       fork do
         bad = mine.count do |i|
           # 参照の != は firmware の中で使い捨ての配列を作る (本家の C は作らない)。群れは作らないので、確保した番地がずれる: 出力だけを比べる
-          said = cases[i][5].include?("!=") ? "same (output only) to the end" : VmGen.check(File.read(files[i]), "#{dir}/#{i}", skip: 0, count: 9_000_000)
+          said = cases[i][5].include?("!=") ? "same (output only) to the end" : VmGen.check(File.read(files[i]), "#{dir}/#{i}", skip: 0, count: 20_000_000)
           out = VmGen.outputs(files[i], "#{dir}/#{i}")
           _, err, = Open3.capture3(File.join(VmGen::OUT, "vm"), "#{dir}/#{i}/start.hex", "#{dir}/#{i}/dev.txt")
           herd = err[/^herd .*/] || "herd 0 runs"
-          ok = said.start_with?("same") && said.end_with?("to the end") && out == "same" && herd.match?(cases[i][0].include?("例外") ? /gave up/ : /^herd [1-9]/) # 例外の書き方は、ほとんど降りる
+          ok = said.start_with?("same") && said.end_with?("to the end") && out == "same" && herd.match?(cases[i][0].match?(/例外|途中で降りる/) ? /gave up/ : /^herd [1-9]/) # ほとんど (全部) 降りる書き方もある
           puts "#{ok ? 'ok' : 'NG'} #{i} #{cases[i][0]} / #{cases[i][1]} / #{cases[i][2]}: #{said.lines.last&.strip}, output #{out}, #{herd}"
           !ok
         end

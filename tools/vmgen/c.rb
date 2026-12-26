@@ -62,9 +62,9 @@ module VmGen
         static inline uint32_t pt_turn(uint32_t s, int by) { const uint32_t t = (s >> 14 & 3) << 4 | (s & 15); return ((t << by) | (t >> (10 - by))) & 1023; }
         static inline uint32_t pt_row(uint32_t s) { return ((s >> 4) & 1023)#{@mix.reject(&:negative?).map { |i| " ^ pt_turn(s, #{i})" }.join}; }
         #{decode_any}
-        #{@native.source}#{"static void herd_flush(vm_t *vm, uint64_t *M) { (void)vm; (void)M; }\nstatic int herd_calm(const uint64_t *M, uint64_t w, uint64_t syms) { return 0; }\n#define HERD_LEFT (-(1 << 30))\n#define HERD_ARM()\n" unless @native.herd}
+        #{@native.source}#{"static void herd_flush(vm_t *vm, uint64_t *M) { (void)vm; (void)M; }\nstatic int herd_calm(const uint64_t *M, uint64_t w, uint64_t syms, uint64_t base, uint32_t pc) { return 0; }\n#define HERD_LEFT (-(1 << 30))\n#define HERD_ARM()\n" unless @native.herd}
         // 答えが列にある間 (flock_vm.rb): 待てる命令ならそのまま、待てなければ書き戻してから。どちらも、いつもの配りへ
-        #define HERD_STEP(go) do { if (left <= HERD_LEFT) { FETCH(); S->left -= step; const int calm_ = S->left >= 0 && vm->live && herd_calm(M, w, r_syms); if (calm_) left = HERD_LEFT; else { herd_flush(vm, M); left = S->left; } if (left >= 0 || calm_) { SEEN(); go; } } } while (0)
+        #define HERD_STEP(go) do { if (left <= HERD_LEFT) { FETCH(); S->left -= step; const int calm_ = S->left >= 0 && vm->live && herd_calm(M, w, r_syms, r_base, fpc); if (calm_) left = HERD_LEFT; else { herd_flush(vm, M); left = S->left; } if (left >= 0 || calm_) { SEEN(); go; } } } while (0)
         // メソッドの表の値 → C の関数の番号 (Proc の中のバイトコードの番地で引く)
         static uint32_t native_of(const uint64_t *M, uint32_t val) {
           switch ((uint32_t)LD32C((val & ~7u) + #{L::P_BODY})) { #{@native_ireps.map { |at, n| "case #{at}: return #{n};" }.join(' ')} default: return 0; }
@@ -123,16 +123,28 @@ module VmGen
         }
         #else
         #define SETFW(c) (step = !(c))
-        #define NEXT() do { left -= step; if (UNLIKELY(left < 0)) goto TICKED; SEEN(); FETCH(); goto *OP[w >> 56 & 127]; } while (0)
+        #ifdef VM_SLICE
+        #define PAUSE() do { if (UNLIKELY(vm->pause)) goto PAUSED; } while (0)
+        #else
+        #define PAUSE()
+        #endif
+        #define NEXT() do { PAUSE(); left -= step; if (UNLIKELY(left < 0)) goto TICKED; SEEN(); FETCH(); goto *OP[w >> 56 & 127]; } while (0)
         #define TO_SLOW(n) do { row = (n); goto SLOW; } while (0)
         #define OP_BEGIN(name) OP_##name:
         #define OP_END
         #undef SAVE
         #define SAVE() do { #{REGS.map { |v| "S->#{v} = #{v};" }.join(' ')} S->fw = !step; } while (0)
         int vm_run(vm_t *vm) {
+        #ifdef VM_SLICE
+          const int again = vm->state != NULL;
+          if (!again) vm->state = calloc(1, sizeof(state_t));
+          state_t *const S = vm->state;
+        #else
+          const int again = 0;
           state_t state = {0};
-          #{'herd_start();' if @native.herd}
           state_t *const S = &state;
+        #endif
+          if (!again) { #{'herd_start();' if @native.herd} }
           uint64_t *const M = vm->mem;
           mc_t *const mc = vm->mc;
           uint64_t w;
@@ -140,6 +152,9 @@ module VmGen
           uint32_t row = #{cold([0, nil, nil])};
           #{REGS.map { |v| "#{VARS[v]} #{v} = 0;" }.join(' ')}
           static const void *const OP[128] = {#{O::NAMES.map { |n| "&&OP_#{n}" }.join(', ')}, #{(['&&OP_BAD'] * (128 - O::NAMES.size)).join(', ')}};
+        #ifdef VM_SLICE
+          if (again) { #{REGS.map { |v| "#{v} = S->#{v};" }.join(' ')} step = !S->fw; left = vm->run; NEXT(); }
+        #endif
         SLOW:
           SAVE();
           { const int r = slow(vm, S, row); if (UNLIKELY(r)) return r; }
@@ -149,6 +164,9 @@ module VmGen
           NEXT();
         TICKED: HERD_STEP(goto *OP[w >> 56 & 127]); left = TICK; #{ticked}
         OP_BAD: vm->error = 3; return 3;
+        #ifdef VM_SLICE
+        PAUSED: vm->pause = 0; SAVE(); vm->run = left; return 5;
+        #endif
         #define fw (!step)
         #{fast}
         }

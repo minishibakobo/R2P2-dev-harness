@@ -41,7 +41,12 @@ static __attribute__((noinline, cold)) void dev_write(vm_t *vm, uint32_t a, uint
   case MMIO_GPIO_PULL_DOWN: vm->down = v; return;
   case MMIO_WFI: vm->ticks++; vm->irqs |= 1; return;
   case MMIO_IRQ: vm->irqs &= ~v; return;
-  case MMIO_LCD_PUT: case MMIO_PSG_SELECT: case MMIO_PSG_REG: case MMIO_PSG_MUTE: return;
+#ifdef VM_SLICE
+  case MMIO_LCD_PUT: vm->pause = 1; return;
+#else
+  case MMIO_LCD_PUT: return;
+#endif
+  case MMIO_PSG_SELECT: case MMIO_PSG_REG: case MMIO_PSG_MUTE: return;
   }
   fprintf(stderr, "write of %08x\n", a); exit(3);
 }

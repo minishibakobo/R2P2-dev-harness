@@ -25,9 +25,12 @@ def prog(st,seed,steps)=(a,b,c,d=STY[st]; a+HEAD.sub("SEED",seed.to_s)+b+"s = 0\
 READS = {
   "動かすだけ" => ["", ""],
   "毎コマ 1 個を読む" => ["t = (t + ps[3].x) & 65535\n", "t = (t + px[3]) & 65535\n"],
-  "毎コマ全部を読む" => ["ps.each { |p| t = (t * 31 + p.x) & 65535 }\n", "i = 0\n  while i < 16\n    t = (t * 31 + px[i]) & 65535\n    i += 1\n  end\n"]
+  "毎コマ全部を読む" => ["ps.each { |p| t = (t * 31 + p.x) & 65535 }\n", "i = 0\n  while i < 16\n    t = (t * 31 + px[i]) & 65535\n    i += 1\n  end\n"],
+  # 1,024 マスの画面に 1 個ずつ点を打ち、1 マス見て、消す
+  "毎コマ全部を描いて消す" => ["ps.each { |p| screen[p.x] = 1 }\n  t = (t * 3 + screen[512]) & 65535\n  ps.each { |p| screen[p.x] = 0 }\n",
+                    "i = 0\n  while i < 16\n    screen[px[i]] = 1\n    i += 1\n  end\n  t = (t * 3 + screen[512]) & 65535\n  i = 0\n  while i < 16\n    screen[px[i]] = 0\n    i += 1\n  end\n"]
 }.freeze
 
 def frame(style, steps, n, read)
-  prog(style, 1, steps).sub("s = 0\n", "t = 0\ns = 0\n").sub("  s += 1\nend\n") { "  #{read}#{$&}" }.gsub("i < 16", "i < #{n}")
+  prog(style, 1, steps).sub("s = 0\n", "t = 0\nscreen = Array.new(1024, 0)\ns = 0\n").sub("  s += 1\nend\n") { "  #{read}#{$&}" }.sub("t = 0\nps.each", "ps.each").sub("t = 0\npx.each", "px.each").gsub("i < 16", "i < #{n}")
 end
