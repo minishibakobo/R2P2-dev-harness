@@ -1,7 +1,7 @@
 # 群れ (msl/flock.rb) を、生成した VM の中の Array#each につなぐ (Ruby コード)。mruby ソースコードもバイトコードも変えない。
 #
 # `ps.each { |p| ... }` が呼ばれた瞬間に、ブロックのバイトコードが登録した物と同じなら、物の欄を列に集め、一度に計算し、書き戻す。
-# 物の置き方は今のまま。違うクラス、整数でない値、あふれ、同じ物の重複、凍結が 1 つでもあれば、**何も書かずに**降りて、いつもの 1 個ずつを初めから
+# 答えは列に置いたままにし、次の命令が物を見るかもしれない時に初めて書き戻す (herd_flush)。each だけが続く間は、集めも書き戻しもしない。違うクラス、整数でない値、あふれ、同じ物の重複、凍結が 1 つでもあれば、**何も書かずに**降りて、いつもの 1 個ずつを初めから
 #
 # 同じ意味だと言えるための照合 (全部を走る時に見る。名前でなくバイトコードと、引いた結果で見る):
 #   - ブロックと、埋め込んだメソッドの、バイトコードとシンボルの並び。登録する側は、その 1 個だけを同じ局所変数の並びの下で compile して作る
@@ -169,10 +169,14 @@ module VmGen
       "{#{o.codes.size}, #{o.methods.size}, #{o.fields.size}, #{o.made.written.size}, #{o.outer.size}, herd#{i}_codes, herd#{i}_methods, herd#{i}_fields, herd#{i}_written, herd#{i}_outer, #{o.made.name}_#{i}_run}"
     end
 
+    CALM = %w[NOP MOVE LOADL LOADI8 LOADINEG LOADI__1 LOADI_0 LOADI_1 LOADI_2 LOADI_3 LOADI_4 LOADI_5 LOADI_6 LOADI_7 LOADI16 LOADI32 LOADSYM LOADNIL LOADSELF LOADTRUE LOADFALSE
+              GETUPVAR SETUPVAR JMP JMPIF JMPNOT JMPNIL ADD ADDI SUB SUBI ADDILV SUBILV MUL EQ LT LE GT GE BLOCK].freeze
+
     BODY = <<~C.gsub(/@(\w+)@/) { L.const_get($1).to_s }.gsub(/%(\w+)%/) { (L::IMG.fetch($1.to_sym) * L::WORD).to_s }.gsub(/&(\w+)&/) { L::TT.fetch($1.to_sym).to_s }
       #define HERD_CACHE 64
       typedef struct { uint32_t gen, irep, cls, herd, syms[16], fields[HERD_FIELDS]; } herd_seen_t; // herd は番号 + 1。0 は「群れではない」
-      typedef struct { herd_seen_t seen[HERD_CACHE]; int64_t *cols; uint32_t *rows; unsigned char *trap; uint64_t *marks; uint32_t capa; } herd_work_t;
+      // ary、ptr、len、cls、herd: 列に載っている群れ (vm->live の時)。cur は欄の今の値の列、alt は次の答えの書き先
+      typedef struct { herd_seen_t seen[HERD_CACHE]; uint32_t ary, ptr, len, cls, herd; int64_t *cur[HERD_FIELDS], *alt[HERD_FIELDS]; int64_t *cols; uint32_t *rows; unsigned char *trap; uint64_t *marks; uint32_t capa; } herd_work_t;
       static _Thread_local herd_work_t herd_work; // 途中の物だけ。覚えは VM の走り始めに捨てる (別の VM の、同じ番地の別の物に当たらないように)
       static void herd_start(void) { memset(herd_work.seen, 0, sizeof herd_work.seen); }
 
@@ -256,6 +260,31 @@ module VmGen
         return w->capa != 0;
       }
 
+      // 列にある答えを、物へ書き戻す。整数なので、GC の write barrier は要らない
+      static __attribute__((noinline)) void herd_flush(vm_t *vm, uint64_t *M) {
+        if (!vm->live) return;
+        const herd_work_t *const w = &herd_work;
+        const herd_t *const d = &HERDS[w->herd - 1];
+        for (uint32_t k = 0; k < d->nwritten; k++) {
+          const uint32_t f = d->written[k], *const at = w->rows + (size_t)w->capa * f;
+          const int64_t *const from = w->cur[f];
+          for (uint32_t i = 0; i < w->len; i++) ST64C(at[i] + 8, from[i]);
+        }
+        vm->live = 0;
+        vm->herd_flushes++;
+      }
+      // 答えが列にある間に、書き戻さずに走らせてよい命令か。物の欄を読まない、配列を変えない、GC も C の関数も呼ばない物だけ。
+      // 足りずに罠へ落ちても、罠の firmware が記憶を読む前に、必ず SSEND を通る (そこで書き戻す)
+      static int herd_calm(const uint64_t *M, uint64_t w, uint64_t syms) {
+        switch (w >> 56 & 127) {
+        #{CALM.map { |n| "case #{FpgaV2::Ops::NUM.fetch(n)}:" }.join(' ')} return 1;
+        case #{FpgaV2::Ops::NUM.fetch('SENDB')}: return LD32C(syms + (w >> 40 & 255) * 4) == ARRAY_EACH_SYM; // 中身は herd_each が見る
+        default: return 0;
+        }
+      }
+      // 今の命令が書き戻しを待てるかを、命令ごとに見る仕掛け。時刻の割り込みの数 (left) を負にしておき、本当の数は S->left に。だから普段の費用は無い
+      #define HERD_LEFT (-(1 << 30))
+      #define HERD_ARM() do { if (UNLIKELY(vm->live) && left > HERD_LEFT) { S->left = left; left = HERD_LEFT; } } while (0)
       // Array#each。ブロックは引数の後ろ (v + 16)
       static int herd_each(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out) {
         herd_work_t *const w = &herd_work;
@@ -269,6 +298,8 @@ module VmGen
         const uint32_t irep = (uint32_t)LD32C(blk + @P_BODY@), cls = (uint32_t)LD32C(GETP(ptr) + @H_CLASS@);
         herd_seen_t *const s = &w->seen[(irep >> 3 ^ cls >> 6) % HERD_CACHE];
         if (s->gen != vm->gen + 1 || s->irep != irep || s->cls != cls) { s->gen = vm->gen + 1; s->irep = irep; s->cls = cls; herd_find(M, irep, cls, s); }
+        const int same = vm->live && w->herd == s->herd && w->ary == ary && w->ptr == ptr && w->len == len && w->cls == cls;
+        if (!same) herd_flush(vm, M);
         if (!s->herd) return 0;
         const herd_t *const d = &HERDS[s->herd - 1];
         if (!herd_same_bytes(M, irep, &d->codes[0]) || LD32C(irep + @I_SLEN@) != d->codes[0].slen) return 0;
@@ -287,13 +318,13 @@ module VmGen
           if (GETT(at) != 3) return 0;
           outer[i] = (int64_t)GETP(at);
         }
-        if (!herd_room(len)) return 0;
+        if (!same && !herd_room(len)) return 0;
 
         // 集める。欄の行の位置は、前の物と同じ所から見る (同じクラスなら、たいてい同じ)
         const uint32_t nf = d->nfields, capa = w->capa;
         uint32_t hint[HERD_FIELDS] = {0}, last = 0, i;
         int rising = 1;
-        for (i = 0; i < len; i++) {
+        for (i = same ? len : 0; i < len; i++) {
           if (GETT(ptr + 16 * i) != 7) break;
           const uint32_t o = (uint32_t)GETP(ptr + 16 * i);
           const uint64_t head = LD64C(o + @H_CLASS@); // クラスと flags
@@ -333,17 +364,16 @@ module VmGen
         }
 
         int64_t *in[HERD_FIELDS], *to[HERD_FIELDS];
-        for (uint32_t f = 0; f < nf; f++) in[f] = w->cols + (size_t)capa * f;
-        for (uint32_t f = 0; f < d->nwritten; f++) to[f] = w->cols + (size_t)capa * (HERD_FIELDS + f);
+        if (!same) for (uint32_t f = 0; f < nf; f++) { w->cur[f] = w->cols + (size_t)capa * f; w->alt[f] = w->cols + (size_t)capa * (HERD_FIELDS + f); }
+        for (uint32_t f = 0; f < nf; f++) in[f] = w->cur[f];
+        for (uint32_t k = 0; k < d->nwritten; k++) to[k] = w->alt[d->written[k]];
         d->run(in, to, w->trap, outer, len);
         unsigned char any = 0;
         for (i = 0; i < len; i++) any |= w->trap[i];
-        if (any) { vm->herd_gave_up++; return 0; }
-        // 書き戻す。整数なので、GC の write barrier は要らない
-        for (uint32_t f = 0; f < d->nwritten; f++) {
-          const uint32_t *const at = w->rows + (size_t)capa * d->written[f];
-          for (i = 0; i < len; i++) ST64C(at[i] + 8, to[f][i]);
-        }
+        if (any) { herd_flush(vm, M); vm->herd_gave_up++; return 0; } // 列にある、前の each までの答えを返してから
+        for (uint32_t k = 0; k < d->nwritten; k++) { const uint32_t f = d->written[k]; int64_t *const t = w->cur[f]; w->cur[f] = w->alt[f]; w->alt[f] = t; }
+        w->ary = ary; w->ptr = ptr; w->len = len; w->cls = cls; w->herd = s->herd;
+        vm->live = 1;
         // each から戻る時に、渡したブロックを「作った枠の外」にする印 (ref.rb の cipop)
         const uint32_t pf = (uint32_t)LD32C(blk + @P_FLAGS@), below = (uint32_t)LD32C(ci + @CI_U@);
         if (!(pf & @PROC_STRICT@) && (pf & @PROC_ENVSET@) && below && (LD32C(below + @H_FLAGS@) & 255) == &ENV& && LD32C(blk + @P_ENV@) == below) ST32C(blk + @P_FLAGS@, pf | @PROC_ORPHAN@);

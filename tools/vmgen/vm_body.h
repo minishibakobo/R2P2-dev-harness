@@ -151,7 +151,7 @@ static void seen_context(vm_t *vm, uint64_t *M, uint32_t ctx) {
     vm->skipped = 0; \
     S->r_t3 = S->r_t4 = S->r_dst = S->m = S->yp = 0xDEADBEEFDEADBEEFull; S->yt = 9; \
     do { \
-      if (fscanf(vm->trace, "%x %x", &a_, &b_) != 2) { vm->halted = late_ ? 3 : 2; return 0; } \
+      if (fscanf(vm->trace, "%x %x", &a_, &b_) != 2) { herd_flush(vm, M); vm->halted = late_ ? 3 : 2; return 0; } \
       vm->insns++; \
     } while (--wait_ && (a_ != fpc || b_ != (uint32_t)r_ci)); \
     if (a_ != fpc || b_ != (uint32_t)r_ci) { fprintf(stderr, "DIFF at insn %llu: pc %x ci %x, reference pc %x ci %x\n", (unsigned long long)vm->insns, fpc, (uint32_t)r_ci, a_, b_); return 9; } \

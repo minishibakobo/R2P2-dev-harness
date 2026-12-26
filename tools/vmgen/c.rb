@@ -57,12 +57,14 @@ module VmGen
         #define TICK #{FpgaV2::Board::INSNS_PER_TICK}
         #define MMIO_BASE #{FpgaMmio::BASE}u
         #{FpgaMmio::TABLE.map { |n, a| "#define MMIO_#{n} #{a}u" }.join("\n")}
-        typedef struct state { int (*ops[128])(struct state *, uint64_t *, uint32_t, uint64_t, uint64_t, int, int, uint64_t); /* 命令の番号 → 関数 (VM_TAIL)。先頭に置くと、飛び先が 1 回の読みで取れる */ #{VARS.map { |v, t| "#{t} #{v};" }.join(' ')} uint32_t ret1, ret2, row; vm_t *owner; } state_t;
+        typedef struct state { int (*ops[128])(struct state *, uint64_t *, uint32_t, uint64_t, uint64_t, int, int, uint64_t); /* 命令の番号 → 関数 (VM_TAIL)。先頭に置くと、飛び先が 1 回の読みで取れる */ #{VARS.map { |v, t| "#{t} #{v};" }.join(' ')} uint32_t ret1, ret2, row; int left; vm_t *owner; } state_t;
         #include "vm_body.h"
         static inline uint32_t pt_turn(uint32_t s, int by) { const uint32_t t = (s >> 14 & 3) << 4 | (s & 15); return ((t << by) | (t >> (10 - by))) & 1023; }
         static inline uint32_t pt_row(uint32_t s) { return ((s >> 4) & 1023)#{@mix.reject(&:negative?).map { |i| " ^ pt_turn(s, #{i})" }.join}; }
         #{decode_any}
-        #{@native.source}
+        #{@native.source}#{"static void herd_flush(vm_t *vm, uint64_t *M) { (void)vm; (void)M; }\nstatic int herd_calm(const uint64_t *M, uint64_t w, uint64_t syms) { return 0; }\n#define HERD_LEFT (-(1 << 30))\n#define HERD_ARM()\n" unless @native.herd}
+        // 答えが列にある間 (flock_vm.rb): 待てる命令ならそのまま、待てなければ書き戻してから。どちらも、いつもの配りへ
+        #define HERD_STEP(go) do { if (left <= HERD_LEFT) { FETCH(); S->left -= step; const int calm_ = S->left >= 0 && vm->live && herd_calm(M, w, r_syms); if (calm_) left = HERD_LEFT; else { herd_flush(vm, M); left = S->left; } if (left >= 0 || calm_) { SEEN(); go; } } } while (0)
         // メソッドの表の値 → C の関数の番号 (Proc の中のバイトコードの番地で引く)
         static uint32_t native_of(const uint64_t *M, uint32_t val) {
           switch ((uint32_t)LD32C((val & ~7u) + #{L::P_BODY})) { #{@native_ireps.map { |at, n| "case #{at}: return #{n};" }.join(' ')} default: return 0; }
@@ -99,11 +101,12 @@ module VmGen
           const int r = slow(vm, S, S->row);
           if (UNLIKELY(r)) return r;
           fpc = S->fpc; r_base = S->r_base; r_ci = S->r_ci; step = !S->fw;
+          HERD_ARM();
           NEXT();
         }
-        static int ticked(ARGS) { left = TICK; #{ticked} }
         #define r_syms S->r_syms
         #define fw (!step)
+        static int ticked(ARGS) { HERD_STEP(__attribute__((musttail)) return S->ops[w >> 56 & 127](PASS)); left = TICK; #{ticked} }
         #{fast}
         #undef r_syms
         #undef fw
@@ -142,8 +145,9 @@ module VmGen
           { const int r = slow(vm, S, row); if (UNLIKELY(r)) return r; }
           #{REGS.map { |v| "#{v} = S->#{v};" }.join(' ')}
           step = !S->fw;
+          HERD_ARM();
           NEXT();
-        TICKED: left = TICK; #{ticked}
+        TICKED: HERD_STEP(goto *OP[w >> 56 & 127]); left = TICK; #{ticked}
         OP_BAD: vm->error = 3; return 3;
         #define fw (!step)
         #{fast}
@@ -545,7 +549,7 @@ module VmGen
                            ["#{v(:r_dst)} == 0 && #{v(:r_resumed)} == 0 && #{v(:r_fcall)} <= 1 && #{v(:r_n)} < 15 && (vm->ci = (uint32_t)r_ci)", "native_of(M, #{u32(v(:r_link))})", v(:r_w), u32(v(:r_n)), " fpc = #{u32(v(:r_ret_pc))};"]
                          end
       " if (#{ok}) { const uint32_t k = #{k}; val_t out; const uint32_t v = (uint32_t)(#{at});" \
-        " if (k && NATIVE[k](vm, M, v, #{n}, &out)) { PUTV(v, out.t, out.p); SKIPPED(v);#{to}#{remember(:NATIVE, n: "k") if @flow.native_at[i] == :call_fast && @where == :fast}" \
+        " if (k && NATIVE[k](vm, M, v, #{n}, &out)) { PUTV(v, out.t, out.p); SKIPPED(v);#{to}#{' HERD_ARM();' if @where == :fast && @flow.native_at[i] == :call_proc}#{remember(:NATIVE, n: "k") if @flow.native_at[i] == :call_fast && @where == :fast}" \
         " if (!fw) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{jumped} } #{finish} } }"
     end
 

@@ -29,7 +29,8 @@ typedef struct {
   int run;                       // 前の tick から走った Ruby の命令の数
   int halted, error;
   uint32_t gen;                  // メソッドの cache を捨てた回数
-  uint64_t herd_runs, herd_objects, herd_gave_up; // 群れ (flock_vm.rb) として走った each の数、物の数、降りた数
+  int live;                      // 群れの答えが列にあって、物へまだ書き戻していない
+  uint64_t herd_runs, herd_objects, herd_gave_up, herd_flushes; // 群れ (flock_vm.rb) として走った each の数、物の数、降りた数、書き戻した数
   uint32_t pc;
   uint64_t insns;
   char text[256];                // VM_CAPTURE の時の出力 (あふれた分は捨てる)
