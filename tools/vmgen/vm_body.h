@@ -2,6 +2,12 @@
 typedef uint32_t __attribute__((may_alias)) u32a;
 typedef uint16_t __attribute__((may_alias)) u16a;
 typedef uint8_t __attribute__((may_alias)) u8a;
+// 画面への 1 文字。app に組み込む時 (VM_CAPTURE) は vm の中に貯める
+#ifdef VM_CAPTURE
+#define VM_PUTC(c) do { if (vm->text_n < sizeof vm->text - 1) vm->text[vm->text_n++] = (c); } while (0)
+#else
+#define VM_PUTC(c) putchar(c)
+#endif
 #define UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define AT(p) ((uint32_t)(p) & 0x7FFFFFF)
 
@@ -74,6 +80,7 @@ typedef uint64_t __attribute__((may_alias, aligned(1))) u64u;
 #define LD32(p) LD32C(NOT_DEVICE(p))
 #define ST32(p, v) ST32C(NOT_DEVICE(p), v)
 #else
+#define NOT_DEVICE(p) (p)
 #define LD32 LD32C
 #define ST32 ST32C
 #endif
@@ -93,17 +100,34 @@ static inline uint32_t int_op(int op, uint64_t x, uint64_t y, uint64_t *q) {
 // w (pc から 8 バイト) の i バイト目から
 #define B(i) ((uint32_t)(w >> (56 - 8 * (i))) & 255)
 #define H(i) ((uint32_t)(w >> (48 - 8 * (i))) & 65535)
-// 作り分け: VM_TRACE は参照の列と命令ごとに比べる (境目で一時の値にごみを入れる)、VM_COUNT は命令と行ごとに通った数を数える、VM_STEP は行を 1 つずつ出す
+// 作り分け: VM_TRACE は参照の列と命令ごとに比べる (境目で一時の値にごみを入れる。C で済ませた後は、参照がそこへ戻るまで列を読み飛ばす。insns は読んだ行)、VM_COUNT は命令と行ごとに通った数を数える、VM_STEP は行を 1 つずつ出す
 #if defined(VM_TRACE)
+// 走った context と、その時の stack の範囲 (広げて引っ越したら、もう 1 つ)
+static void seen_context(vm_t *vm, uint64_t *M, uint32_t ctx) {
+  for (uint32_t i = 0; i < vm->nctx; i++) if (vm->ctxs[i][0] == ctx && vm->ctxs[i][1] == (uint32_t)LD32C(ctx + CTX_STBASE) && vm->ctxs[i][3] == (uint32_t)LD32C(ctx + CTX_CIBASE)) return;
+  if (vm->nctx == 64) return;
+  uint32_t *x = vm->ctxs[vm->nctx++];
+  x[0] = ctx; x[1] = (uint32_t)LD32C(ctx + CTX_STBASE); x[2] = (uint32_t)LD32C(ctx + CTX_STEND); x[3] = (uint32_t)LD32C(ctx + CTX_CIBASE); x[4] = (uint32_t)LD32C(ctx + CTX_CIEND);
+}
 #define SEEN() do { \
     unsigned a_, b_; \
+    const int late_ = vm->skipped; \
+    int wait_ = late_ ? 100000 : 1; \
+    seen_context(vm, M, (uint32_t)S->r_ctx); \
+    vm->skipped = 0; \
     S->r_t3 = S->r_t4 = S->r_dst = S->m = S->yp = 0xDEADBEEFDEADBEEFull; S->yt = 9; \
-    if (fscanf(vm->trace, "%x %x", &a_, &b_) != 2) { vm->halted = 2; return 0; } \
+    do { \
+      if (fscanf(vm->trace, "%x %x", &a_, &b_) != 2) { vm->halted = late_ ? 3 : 2; return 0; } \
+      vm->insns++; \
+    } while (--wait_ && (a_ != fpc || b_ != (uint32_t)r_ci)); \
     if (a_ != fpc || b_ != (uint32_t)r_ci) { fprintf(stderr, "DIFF at insn %llu: pc %x ci %x, reference pc %x ci %x\n", (unsigned long long)vm->insns, fpc, (uint32_t)r_ci, a_, b_); return 9; } \
-    vm->insns++; } while (0)
+    } while (0)
+#define SKIPPED() (vm->skipped = 1)
 #elif defined(VM_COUNT)
+#define SKIPPED()
 #define SEEN() (vm->insns++)
 #else
+#define SKIPPED()
 #define SEEN()
 #endif
 #ifdef VM_COUNT

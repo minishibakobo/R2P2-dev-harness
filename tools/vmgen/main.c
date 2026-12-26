@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
   clock_gettime(CLOCK_MONOTONIC, &b);
   fflush(stdout);
   const double s = (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) * 1e-9;
-  fprintf(stderr, "%s %d %llu insns %.4f s\n", vm.error ? "error" : vm.halted == 1 ? "halted" : vm.halted == 2 ? "same" : r == 9 ? "differs" : "limit", r, (unsigned long long)vm.insns, s);
+  fprintf(stderr, "%s %d %llu insns %.4f s\n", vm.error ? "error" : vm.halted == 1 ? "halted" : vm.halted == 2 ? "same" : vm.halted == 3 ? "between" : r == 9 ? "differs" : "limit", r, (unsigned long long)vm.insns, s);
 #ifdef VM_COUNT
   extern uint64_t vm_count[128][4096];
   for (int i = 0; i < 128; i++) for (int k = 0; k < 4096; k++) if (vm_count[i][k]) fprintf(stderr, "row %d %d %llu\n", i, k, (unsigned long long)vm_count[i][k]);
@@ -39,5 +39,8 @@ int main(int argc, char **argv) {
     for (uint32_t i = 0; i < WORDS; i++) fprintf(f, "%016llx\n", (unsigned long long)WORD(vm.mem[i]));
     fclose(f);
   }
+#ifdef VM_TRACE
+  for (uint32_t i = 0; i < vm.nctx; i++) fprintf(stderr, "ctx %u %u %u %u %u\n", vm.ctxs[i][0], vm.ctxs[i][1], vm.ctxs[i][2], vm.ctxs[i][3], vm.ctxs[i][4]);
+#endif
   return vm.error || r == 9;
 }

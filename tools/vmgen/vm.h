@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-typedef struct { uint8_t v; uint32_t cls; uint16_t sym; uint32_t val, found; } mc_t;
+typedef struct { uint8_t v; uint32_t cls; uint16_t sym; uint32_t val, found, native; } mc_t; // native は C にしたメソッドの番号 (0 は無し)
 typedef struct { uint8_t v, tg, num; } pt_t;
 typedef struct { uint32_t op, a, b, c, len; } decoded_t;
 typedef struct {
@@ -17,6 +17,10 @@ typedef struct {
   int halted, error;
   uint32_t pc;
   uint64_t insns;
+  char text[256];                // VM_CAPTURE の時の出力 (あふれた分は捨てる)
+  uint32_t text_n;
+  int skipped;                   // C の関数で済ませた (参照は、その間バイトコードを走らせている)
+  uint32_t ctxs[64][5], nctx;       // 走った context (VM_TRACE の時)
   FILE *trace;                   // 参照の列 (pc ci)。命令ごとに比べる (VM_TRACE の時)
 } vm_t;
 int vm_run(vm_t *vm);

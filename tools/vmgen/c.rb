@@ -9,6 +9,7 @@
 #   slow:   手順の全部。速い道から外れた時に、その時に生きている値だけ (flow.rb) を受けて、その命令の終わりまで走る
 require_relative "../fpga/mmio"
 require_relative "flow"
+require_relative "nruby"
 
 module VmGen
   class C
@@ -24,7 +25,9 @@ module VmGen
     DEVICE = %w[__fpga_ld32 __fpga_st32].freeze
 
     # profile: {命令の番号 => {行 => 通った数}}
-    def initialize(profile = {}, flow: Flow.new, ratio: 200)
+    def initialize(profile = {}, flow: Flow.new, ratio: 200, native: Nruby.new)
+      @native = native
+      @native_ireps = native.ireps(FpgaV2::Build.booted(heap_size: FpgaV2::CoreSim::HEAP))
       @flow = flow
       @m = flow.m
       @kept = flow.kept - SCRATCH
@@ -43,6 +46,7 @@ module VmGen
         #include "vm.h"
         #define BOP_ADDR #{L::IMG.fetch(:bop_redefined) * L::WORD}u
         #define SWITCHING #{L::IMG.fetch(:task_switching) * L::WORD}u
+        #{%i[STBASE STEND CIBASE CIEND].map { |n| "#define CTX_#{n} #{L.const_get(:"CTX_#{n}")}" }.join("\n")}
         #define TICK #{FpgaV2::Board::INSNS_PER_TICK}
         #define MMIO_BASE #{FpgaMmio::BASE}u
         #{FpgaMmio::TABLE.map { |n, a| "#define MMIO_#{n} #{a}u" }.join("\n")}
@@ -51,6 +55,11 @@ module VmGen
         static inline uint32_t pt_turn(uint32_t s, int by) { const uint32_t t = (s >> 14 & 3) << 4 | (s & 15); return ((t << by) | (t >> (10 - by))) & 1023; }
         static inline uint32_t pt_row(uint32_t s) { return ((s >> 4) & 1023)#{@mix.reject(&:negative?).map { |i| " ^ pt_turn(s, #{i})" }.join}; }
         #{decode_any}
+        #{@native.source}
+        // メソッドの表の値 → C の関数の番号 (Proc の中のバイトコードの番地で引く)
+        static uint32_t native_of(const uint64_t *M, uint32_t val) {
+          switch ((uint32_t)LD32C((val & ~7u) + #{L::P_BODY})) { #{@native_ireps.map { |at, n| "case #{at}: return #{n};" }.join(' ')} default: return 0; }
+        }
         #{slow}
         static const uint16_t EXT_ROW[128] = {#{@entry.map { |e| cold([e, nil, nil]) }.join(', ')}};
         int vm_run(vm_t *vm) {
@@ -287,7 +296,8 @@ module VmGen
       f = @flow.rows[i]
       return " vm->error = 2; return #{i};" if %i[back fill].include?(f[:unit]) # 枠の控えの道。nocard がいつも真なので来ない
 
-      o = +" const uint64_t a = #{src(f[:a], f)}, b = #{src(f[:b], f)}, r = #{alu(f)}; (void)a; (void)b; (void)r;"
+      o = +(i == @flow.native_at ? native_call(state) : "")
+      o << " const uint64_t a = #{src(f[:a], f)}, b = #{src(f[:b], f)}, r = #{alu(f)}; (void)a; (void)b; (void)r;"
       c = cond(f[:cond], f)
       o << " const int c = #{c};" if c && (%i[jmp call ret jmpd jmpq table].include?(f[:seq]) || f[:val] == :wrb)
       # 書かない、読まない条件。x の tag を見て飛ぶ時は、飛ぶなら読まない
@@ -312,19 +322,27 @@ module VmGen
       o << next_row(state, f, c)
     end
 
+    # C にしたメソッドがあれば、枠を積まずに呼ぶ。降りたら (0) いつもの道。戻った後は、firmware から戻った時 (RETURN の手順) と同じ事をする
+    def native_call((_, r1, r2))
+      jumped = go([@m.labels.fetch(:jumped), r1, r2])
+      " if (mc[mc_row].native) { val_t out; const uint32_t v = (uint32_t)(r_base + ((uint64_t)opa << 4));" \
+        " if (NATIVE[mc[mc_row].native](M, v, opc, &out)) { PUTV(v, out.t, out.p); SKIPPED();" \
+        " if (!fw) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{jumped} } #{finish} } }"
+    end
+
     def unit(f, kill)
       case f[:unit]
       when :none, :calm, :flush, :wsize, :card, :plain, :pop then ""
       when :setpc then " #{kill}fpc = #{u32('a + b')} & 0xFFFFFF;"
       when :mc_look then " mc_cls = #{u32('a')} >> 3; mc_sym = (uint16_t)#{v(:r_sym)}; mc_row = mc_hash(#{u32('a')}, mc_sym);"
-      when :mc_fill then " mc[mc_row] = (mc_t){1, mc_cls, mc_sym, #{u32('a')}, #{u32('b')} >> 3};"
+      when :mc_fill then " mc[mc_row] = (mc_t){1, mc_cls, mc_sym, #{u32('a')}, #{u32('b')} >> 3, native_of(M, #{u32('a')})};"
       when :mc_clear then " memset(mc, 0, sizeof vm->mc);"
       when :mc_clear_id then " for (int k = 0; k < 1024; k++) if (mc[k].v && mc[k].sym == (uint16_t)a) mc[k].v = 0;"
       when :int then " int_err = int_op(#{f[:imm] & 3}, xp, yp, &int_q);"
       when :setfw then " fw = #{u32('a')} < #{u32(v(:r_heap))};"
       when :halt then " vm->halted = 1; return 1;"
       when :err then " vm->error = 1; vm->pc = pc0; return 1000 + (int)opnum;"
-      when :putc then " putchar((int)(r & 255));"
+      when :putc then " VM_PUTC((char)(r & 255));"
       when :setx then " xt = #{f[:vtag]}; xp = #{f[:vtag] < 3 ? '0' : 'r'};"
       when :pt_fill then " vm->pt[pt_row(#{u32('a')} & 0xFFFF)] = (pt_t){1, (uint8_t)((a >> 14 & 3) << 4 | (a & 15)), (uint8_t)(b & 127)};"
       when :pt_look then " { const pt_t p = vm->pt[pt_row(#{u32('a')} & 0xFFFF)]; pt_num = p.num; pt_hit = p.v && p.tg == ((a >> 14 & 3) << 4 | (a & 15)); }"

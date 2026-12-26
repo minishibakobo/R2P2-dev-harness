@@ -23,6 +23,8 @@ module VmGen
     LIVE_AT_ENTRY = %i[pc0 pcn opnum opa opb opc fpc].freeze # 命令の配りが書く
 
     attr_reader :m, :rows
+    # C にした firmware のメソッド (nruby.rb) を試す所: メソッドが見つかって、枠を積む前
+    def native_at = @native_at ||= m.labels.fetch(:call_fast)
     def initialize(ucode = FpgaV2::CoreSim.ucode, prims = FpgaV2::Image::PRIMS)
       @m = ucode
       @prims = ucode.prims(prims)
@@ -38,6 +40,14 @@ module VmGen
 
     # 次の状態。[:next か nil (次の mruby の命令へ), [状態...]]
     def after((i, r1, r2))
+      f = @rows[i]
+      fall = [i + 1, r1, r2]
+      return [:next, [[m.labels.fetch(:jumped), r1, r2], *step(i, r1, r2)[1]]] if i == native_at
+
+      step(i, r1, r2)
+    end
+
+    def step(i, r1, r2)
       f = @rows[i]
       fall = [i + 1, r1, r2]
       always = %i[always nocard].include?(f[:cond])
@@ -61,6 +71,7 @@ module VmGen
         use = [f[:a], f[:b]].flat_map { |s| SRC[s] || (U::REGS.include?(s) ? [:"r_#{s}"] : [s]) }
         kill = []
         use += COND.fetch(f[:cond], []) if f[:seq] != :next || f[:val] == :wrb || f[:cond] == :more
+        use += %i[mc_row opa opc r_base fw r_ctx r_ai] if i == native_at
         use << :r_ci if %i[ldc ldc8 ldc32 stc stc32].include?(f[:mem])
         kill << :m if f[:mem].to_s.start_with?("ld") && !(f[:seq] == :jmp && tag_cond?(f))
         if f[:val] != :none

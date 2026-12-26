@@ -3,9 +3,25 @@
 FPGA のために作った**マイクロ命令の手順 (DSL)** と **firmware** と **型の注釈**から、置き場 (CPU、GPU、ブラウザ、マイコン、FPGA) ごとに特性の違う VM を生成する。手で書かれた上流の C の VM は、写す元でなく**比べる相手**。
 言葉は[用語集](../../fpga-glossary.md)、測った数は[置き場の研究](../../research/vm-placement.md)、向き先ごとの詳しい調査と設計は [GPU](../../research/vm-targets/gpu.md)、[Watch とマイコン](../../research/vm-targets/small.md)、[ブラウザ](../../research/vm-targets/browser.md)、[WASI](../../research/vm-targets/wasi.md) (4 本は subagent の調査。先行例は検索の要約か記憶が多く、論文の本文は読めていない)。
 
+## ゴール (user と決めた、2026-12-26)
+
+**自然に書いた Ruby が、どの置き場でも損をしない。** 発表と論文の形は「同じバイトコードが、iPhone では本家より何倍速いか。なぜ速く、どこで負けるか」。勘所は [VM の勘所](../../research/vm-tuning.md)に 1 手ずつ残し、FPGA の調整にも使う。
+
+| 段 | 目標 |
+|---|---|
+| 1 | 5 つの書き方が全部、上流の C の VM の 3 倍以内 |
+| 2 | 全部が上流と同じか速い |
+| 3 | 型の注釈を付けた関数が AOT の 2 倍以内 |
+
+- **測るのは iPhone 16e と Mac を先に。** 全部の置き場を一度に最適化しない。Mac は発表のデモでも見せる
+- 相手はいつも一番速い設定 (`-O3`) で測り、負けた書き方も載せる
+- 許さない物: mruby と違う答え、置き場ごとに同じ意味を手で 2 回書く事、検査を減らす事
+- 出口はまず C (中間の言葉としての C。機械語は gcc と clang に任せる)。GPU へは C からでなく、その手前の木から分ける (並べてよい所、値の範囲、副作用の無さが C では消えるため)
+- 型の注釈は mruby の側が正。性質 (`pure`、`range`) を書き、C の属性は生成器が書き出す
+
 ## 成り立つと確かめた事
 
-**手順から C の VM を自動で作れて、意味が合い、速さは手書きの VM に並ぶ。** `tools/vmgen/` (生成器 約 500 行、機械の側の C 約 200 行)。手順も firmware も 1 行も変えていない。
+**手順から C の VM を自動で作れて、意味が合い、速さは手書きの VM に並ぶ。** `tools/vmgen/` (生成器 約 900 行、機械の側の C 約 230 行)。手順も firmware も 1 行も変えていない。下の表は初めの版で、今の数は [VM の勘所](../../research/vm-tuning.md)。
 
 - 正しさ: 参照と、命令ごとの {pc, ci} と、終わりの記憶 8 MB の全部が一致 (`ruby tools/vmgen/check.rb`: programs 27 本と、`tools/vmbench` の 5 つの書き方を途中から 100 万命令ずつ)。回路の突き合わせと同じ物差し
 - 速さ (x86-64、gcc -O2、粒 1 個を 1 歩。`ruby tools/vmgen/bench.rb`):
@@ -61,11 +77,11 @@ GPU の変換器は試作がある (`tools/vmgen/msl/`、`check.rb` と `refuse.
 
 ## 順番
 
-1. **firmware を native に出す** (nruby の土台)。負けの全部がここにある。`>>` と `&` の道、配列の確保、GC の印付けと掃除から
+1. **firmware を native に出す** (nruby の土台、`tools/vmgen/nruby.rb` が最初の 19 個)。負けの全部がここにある。`>>` と `&` の道、配列の確保、GC の印付けと掃除から
    - 通過: `map_new` が上流の 3 倍以内、`branchless` が 2 倍以内。やめる: 注釈を付けられる関数が、firmware の時間の半分に届かない時は、型を Spinel に推させる道に替える
-2. **Ruby の出口**を作り、Spinel、CRuby、C を同じ表に並べる
-3. **wasm と WASI**: C の出口をそのまま build (cloud でできる)
-4. **iPhone 16e と Mac**: Metal の compiler に通し、測る (Mac が要る)
+2. **iPhone 16e と Mac で測る** (gem `picoruby-vmgen_bench`。`ruby tools/vmgen/gem.rb`)。Metal もここで compiler に通す
+3. **Ruby の出口**を作り、Spinel、CRuby、C を同じ表に並べる
+4. **wasm と WASI**: C の出口をそのまま build (cloud でできる)
 5. マイコンの像と 32 bit の並べ方
 6. main に 1 本にまとめ、FPGA への還元 (1〜3) を入れる
 
