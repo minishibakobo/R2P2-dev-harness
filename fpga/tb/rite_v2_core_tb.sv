@@ -114,6 +114,19 @@ module rite_v2_core_tb;
   longint u_cycles [0:4095];
   int     dbg;
   longint free, freed, spent;
+  // +BOOKS (free の時): cycle を、命令の種類 (フレームを 1 つ積んだ命令は別に)、使った者 (firmware の関数の名前の番号、app は 0)、マイクロ命令の行で数える
+  bit     books;
+  longint by_kind [int], kind_count [int], by_owner [int], owner_calls [int], began;
+  logic [31:0] was_ci;
+  bit     was_fw;
+  task automatic post(input longint now, input logic [31:0] next_ci);
+    int kind, owner;
+    kind = int'({1'b0, last_op}) + (next_ci == was_ci + 32'd64 ? 128 : 0);
+    owner = was_fw ? int'(mem[was_ci[22:3]][31:0]) : 0;
+    by_kind[kind] += now - began; kind_count[kind]++;
+    by_owner[owner] += now - began;
+    if (next_ci == was_ci + 32'd64) begin owner = dut.fw ? int'(mem[next_ci[22:3]][31:0]) : 0; owner_calls[owner]++; end
+  endtask
   bit     freely;
   int     fd, n, cycles, idle, start_cycles;
   logic [31:0] want_pc, want_ci;
@@ -139,6 +152,7 @@ module rite_v2_core_tb;
     if (!$value$plusargs("DEBUG=%d", dbg)) dbg = 32'h7FFF_FFFF; // この番目の命令から、マイクロ命令を 1 つずつ出す
     if (!$value$plusargs("WATCH=%h", watch)) watch = '1;
     stall = $test$plusargs("STALL") != 0;
+    books = $test$plusargs("BOOKS") != 0;
     if ($value$plusargs("COST=%s", cost_file)) cost_fd = $fopen(cost_file, "w");
     $readmemh(mem_file, mem);
     if (!$value$plusargs("DEV=%s", dev_file)) $fatal(1, "+DEV");
@@ -155,9 +169,25 @@ module rite_v2_core_tb;
       @(negedge clk);
       spent++; idle++;
       if (con_valid) $write("%c", con_data);
-      if (trace_valid) begin freed++; idle = 0; end
+      if (books && freed > 0) u_cycles[dut.upc]++;
+      if (trace_valid || halted) begin
+        if (books) begin
+          if (freed > 0) post(spent, trace_ci);
+          began = spent; was_ci = trace_ci; was_fw = dut.fw; last_op = dut.f_op[6:0];
+        end
+        if (trace_valid) freed++;
+        idle = 0;
+      end
       if (error || idle > 50000000) begin $display("\nFREE %s %0d %0d op %0d u %0d pc %h", error ? "error" : "stuck", freed, spent, err_code, dut.upc, dut.pc0); $finish; end
-      if (halted || freed >= free) begin $display("\nFREE %s %0d %0d", halted ? "halted" : "limit", freed, spent); $finish; end
+      if (halted || freed >= free) begin
+        $display("\nFREE %s %0d %0d", halted ? "halted" : "limit", freed, spent);
+        if (books) begin
+          foreach (by_kind[k]) $display("kind %0d %0d %0d", k, kind_count[k], by_kind[k]);
+          foreach (by_owner[k]) $display("owner %0d %0d %0d", k, owner_calls[k], by_owner[k]);
+          for (int i = 0; i < 4096; i++) if (u_cycles[i] > 0) $display("line %0d %0d", i, u_cycles[i]);
+        end
+        $finish;
+      end
     end
     forever begin
       @(negedge clk);

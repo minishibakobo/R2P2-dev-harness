@@ -951,6 +951,24 @@ namespace :fpga do
       puts "#{FpgaV2::Ugen.names.size} function(s)"
     end
 
+    desc "Write docs/research/fpga-ledger.md (balance sheet, where the cycles go, journal and yields) from fpga/v2/ledger.rb and the last measurement"
+    task :ledger do
+      require_relative "../tools/fpga/v2/ledger"
+      l = FpgaV2::Ledger
+      File.write(l::DOC, l.load.document(JSON.parse(File.read(l::PL))))
+      puts l::DOC
+    end
+
+    desc "Measure for the ledger: where the cycles go (fpga/v2/ledger_pl.json) and the cycles of the fixed jobs, to be posted in fpga/v2/ledger.rb. AWFY=<dir> adds deltablue and bounce"
+    task ledger_measure: :picoruby do
+      require_relative "../tools/fpga/v2/ledger"
+      l = FpgaV2::Ledger
+      books = l.measure
+      File.write(l::PL, "#{JSON.pretty_generate(books)}\n")
+      puts "work: { #{books.map { |k, s| "#{k}: #{s[:cycles]}" }.join(', ')} }"
+      Rake::Task["fpga:v2:ledger"].invoke
+    end
+
     desc "RuboCop: can the firmware functions annotated %a{place:microcode} become microcode? (.rubocop.yml, tools/fpga/v2/microcode_cop.rb)"
     task :lint do
       ruby Gem.bin_path("rubocop", "rubocop"), "--cache", "false"

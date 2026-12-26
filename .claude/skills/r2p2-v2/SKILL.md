@@ -135,7 +135,7 @@ $D profile game_each                    # どの手順が cycle を使ってい�
 2. `bundle exec rake fpga:v2:lint` (RuboCop、数秒) で、変えられない書き方と型の間違いを行ごとに見る
 3. `bundle exec rake fpga:v2:ugen` で参照の側 (`tools/fpga/v2/ref_gen.rb`) を作り直す。firmware のその関数を変えた時も
 4. `core_debug.rb run` が `same`、`core_test.rb` が通る。語の残り (3,072 まで) と、primitive の数 (64 まで) を見る
-5. 減った cycle と使った語を、研究の計画の台帳に書く。減らなければ注釈を外す
+5. `AWFY=<dir> bundle exec rake fpga:v2:ledger_measure` で測り、`fpga/v2/ledger.rb` に仕訳を書いて `rake fpga:v2:ledger`。得は 1 操作でなく仕事全体で見る。作る前に `:planned` の見積もりも書き、同じ id の実績と並べる。減らなければ注釈を外す
 
 ### B2. 踏んだ罠
 
