@@ -129,6 +129,13 @@ $D profile game_each                    # どの手順が cycle を使ってい�
 6. 参照や firmware も変えたら `rake picoruby:check` を全部
 7. 数を「コアの組み方」と計画 doc に書き、PR
 
+### B1b. firmware の関数をマイクロ命令へ移す (生成器)
+
+1. `fpga/v2/ucode/generated.txt` に関数の名前を足す。変えられない関数は、理由の付いた `Error` で止まる。関数の側を生成器に合わせて曲げない
+2. `bundle exec rake fpga:v2:ugen` で参照の側 (`tools/fpga/v2/ref_gen.rb`) を作り直す。firmware のその関数を変えた時も
+3. `core_debug.rb run` が `same`、`core_test.rb` が通る。語の残り (3,072 まで) と、primitive の数 (64 まで) を見る
+4. 減った cycle と使った語を、研究の計画の台帳に書く。減らなければ一覧から外す
+
 ### B2. 踏んだ罠
 
 - 途中の記憶は時刻を含み、走らせるたびに違う。食い違いが出たら `last/` を取っておく。もう 1 度走らせて合っても、直ったのではない
