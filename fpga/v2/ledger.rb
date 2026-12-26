@@ -2,7 +2,8 @@
 #   words マイクロ命令の語、lut / ff / bsram / depth は rake "fpga:synth[rite_v2_sys]" の数。仕訳では増減を書く (depth も)
 #   work  決まった仕事を最後まで走らせた cycle (rake fpga:v2:ledger_measure)。仕訳の後の数を書く (増減は道具が出す)
 #   op    1 操作の cycle [前, 後] (仕事の全部では測っていない時)
-#   state :adopted 採った (残高に入る)、:rejected 捨てた (入らない)、:planned 見積もり (入らない)
+#   from  比べた相手の cycle (直前の残高の版でない時)、guess 見積もりの得 (0.1 = 10%)
+#   state :adopted 採った (残高に入る)、:rejected 捨てた、:deferred 払えないので保留、:planned 見積もり (どれも残高に入らない)
 opening "2026-12-26", "生成器を入れた所 (PR #94)",
         words: 2690, lut: 9534, ff: 1781, bsram: 32, depth: 26,
         work: { game_each: 5_937_773, game_while: 1_330_281, ops_mix: 4_884_287, deltablue: 16_809_345, bounce: 12_057_653 }
@@ -12,5 +13,12 @@ entry "small-helpers", "2026-12-26", "小さな関数 29 個をマイクロ命�
       work: { game_each: 5_048_833, game_while: 1_104_830, ops_mix: 3_970_989, deltablue: 14_233_418, bounce: 10_482_551 },
       op: { new: [15_728, 13_535] }
 
-entry "est-malloc", "2026-12-26", "確保の本体 est_malloc をマイクロ命令へ", state: :rejected,
-      words: 219, op: { new: [14_080, 13_493] }, why: "語あたりの得が、小さな関数の 3 分の 1 以下"
+entry "est-malloc", "2026-12-26", "確保の本体 est_malloc をマイクロ命令へ", state: :deferred,
+      words: 232,
+      from: { game_each: 5_242_992, game_while: 1_156_020, ops_mix: 4_135_434, deltablue: 14_516_692, bounce: 10_815_201 },
+      work: { game_each: 4_903_903, game_while: 1_062_333, ops_mix: 4_030_562, deltablue: 13_133_407, bounce: 10_232_938 },
+      why: "new だけで測って捨てたが、仕事全体では効く。語が足りないので、語を空けてから"
+
+entry "frame-bank", "2026-12-26", "枠の控え: 枠のレジスタを 16 段の分散 RAM に置き、戻る時に記憶を読まない", state: :planned,
+      words: 10, lut: 300, depth: 1, guess: 0.10,
+      why: "戻る 25 → 5 cycle と見た。当たる割合は測って 99%。LUT と段数は勘"

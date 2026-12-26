@@ -15,8 +15,8 @@ module FpgaV2
     # 上限: 語は回路の深さ、ほかは tools/fpga/synth.rb の予算と同じ (ledger_test が確かめる)
     LIMITS = { words: Ucode::DEPTH, lut: 10_500, ff: 2000, bsram: 32, depth: 28 }.freeze
     NAMES = { words: "マイクロ命令の語", lut: "LUT", ff: "FF", bsram: "BSRAM", depth: "段数" }.freeze
-    STATES = { adopted: "採った", rejected: "捨てた", planned: "見積もり" }.freeze
-    Entry = Struct.new(:id, :date, :title, :state, :cost, :work, :op, :why, keyword_init: true)
+    STATES = { adopted: "採った", rejected: "捨てた", deferred: "保留", planned: "見積もり" }.freeze
+    Entry = Struct.new(:id, :date, :title, :state, :cost, :work, :op, :from, :guess, :why, keyword_init: true)
 
     # PL の命令の種類。フレームを積んだ命令は、何でも「呼ぶ」。積まない SEND などは primitive か、フレームの要らないメソッド
     KINDS = {
@@ -37,11 +37,11 @@ module FpgaV2
       @start = { date: date, title: title, work: work, balance: balance }
     end
 
-    def entry(id, date, title, state:, work: {}, op: {}, why: nil, **cost)
+    def entry(id, date, title, state:, work: {}, op: {}, from: nil, guess: nil, why: nil, **cost)
       raise ArgumentError, "#{id}: unknown #{cost.keys - LIMITS.keys}" unless (cost.keys - LIMITS.keys).empty?
       raise ArgumentError, "#{id}: no such state" unless STATES.key?(state)
       raise ArgumentError, "#{id} is posted twice" if state != :planned && @entries.any? { |e| e.id == id && e.state != :planned } # 見積もりと実績は同じ id で並べる
-      @entries << Entry.new(id: id, date: date, title: title, state: state, cost: LIMITS.to_h { |k, _| [k, cost[k] || 0] }, work: work, op: op, why: why)
+      @entries << Entry.new(id: id, date: date, title: title, state: state, cost: LIMITS.to_h { |k, _| [k, cost[k] || 0] }, work: work, op: op, from: from, guess: guess, why: why)
     end
 
     def adopted = @entries.select { |e| e.state == :adopted }
@@ -51,9 +51,10 @@ module FpgaV2
     # 得: 仕事ごとの減った割合の平均 (仕事で測っていなければ操作の)。[割合, 何の]
     def gain(e)
       if e.work.any?
-        was = work(before: at(e))
+        was = e.from || work(before: at(e))
         both = e.work.keys & was.keys
         [both.sum { |k| 1 - e.work[k].fdiv(was[k]) } / both.size, "仕事 #{both.size} 本"]
+      elsif e.guess then [e.guess, "見積もり"]
       elsif e.op.any? then [e.op.values.sum { |a, b| 1 - b.fdiv(a) } / e.op.size, e.op.keys.join("、")]
       end
     end
