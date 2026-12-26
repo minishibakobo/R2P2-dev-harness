@@ -138,7 +138,7 @@ tb は毎回、控えが記憶の枠と同じか、控えから戻る枠が普�
 | 検査 | 中身 |
 |---|---|
 | `core_test` | 負荷 2 つ × 待ちの有無、`fpga/v2/programs` を全部起動の直後から 100,000 命令 (短い物は終わりまで)、時刻の割り込みで task が切り替わる program、GC の stress (出力だけを比べる。stress の像では、回路は確保を罠に回すため)。命令ごとの {pc, ci} と終わりの記憶の全部 |
-| `rake fpga:v2:core_accept` | mruby の test (accept の file 86 本)、板の gem の test (59 クラス)、`programs` を、回路だけで起動の直後から終わりまで走らせ、出力が参照と同じか。2026-12-26、172 本が全部同じ (11.6 億命令、4.61 cycle / 命令、記憶の待ち無し)。`RegexpBackrefTest` の 1 件 (D116) は除く |
+| `rake fpga:v2:core_accept` | mruby の test (accept の file 86 本)、板の gem の test (59 クラス)、`programs` を、回路だけで起動の直後から終わりまで走らせ、出力が参照と同じか。2026-12-26、172 本が全部同じ (11.0 億命令、4.71 cycle / 命令、記憶の待ち無し)。`RegexpBackrefTest` の 1 件 (D116) は除く |
 | `rake fpga:v2:sys` | 束ねた回路で `fpga/rite/` の app を走らせ、ピン・画面・音の行が host と同じか |
 
 ### 束ねた回路 (`rite_v2_sys.sv`)
