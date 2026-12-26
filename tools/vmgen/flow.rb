@@ -23,8 +23,9 @@ module VmGen
     LIVE_AT_ENTRY = %i[pc0 pcn opnum opa opb opc fpc].freeze # 命令の配りが書く
 
     attr_reader :m, :rows
-    # C にした firmware のメソッド (nruby.rb) を試す所: メソッドが見つかって、枠を積む前。cache に当たった速い道と、外れて引き直した道
-    NATIVE_USES = { call_fast: %i[mc_row opa opc r_base fw r_ctx r_ai], call_proc: %i[r_w r_n r_fcall r_dst r_resumed r_ret_pc r_link fw r_ctx r_ai] }.freeze
+    # C にした firmware のメソッド (nruby.rb) を試す所: メソッドが見つかって、枠を積む前。cache に当たった速い道と、外れて引き直した道と、罠
+    NATIVE_USES = { call_fast: %i[mc_row opa opc r_base fw r_ctx r_ai], call_proc: %i[r_w r_n r_fcall r_dst r_resumed r_ret_pc r_link fw r_ctx r_ai],
+                    trap_go: %i[r_w r_n r_t0 r_t4 r_fcall r_ret_pc r_base fw r_ctx r_ai] }.freeze
     def native_at = @native_at ||= NATIVE_USES.keys.to_h { |l| [m.labels.fetch(l), l] }
     def initialize(ucode = FpgaV2::CoreSim.ucode, prims = FpgaV2::Image::PRIMS)
       @m = ucode

@@ -4,6 +4,7 @@
 #   VM がいつものバイトコードを初めから走らせる。だから降りる所より前に記憶へ書いてはいけない: 書いた後に降り得る関数は Unfit で断る
 # - 書いた後の「型が違う」「64 bit をあふれる」は、番地と数だけを扱う関数では起こらないはずの事なので、黙って進まずに VM を止める (LOST)
 # - 意味は firmware のまま。値は {tag, 64 bit} の組で、整数の + - * < などは tag が整数の時だけ
+# - 確保する関数 (SURE) は、途中で GC も例外も起きないと入口で確かめてから始める (空き枠、GC の番、大きな空き記憶)。確かめられなければ初めからバイトコード
 # - 中で呼ぶ firmware の関数 (__fpga_*) も同じように C にする。自分を呼ぶ関数は、降りない物だけ
 require "prism"
 require_relative "../fpga/v2/image"
@@ -21,14 +22,41 @@ module VmGen
     HELPERS = %w[__fpga_incremental_sweep_phase __fpga_obj_free __fpga_gc_mark __fpga_gc_mark_children __fpga_gc_mark_mt __fpga_gc_mark_tbl __fpga_add_gray_list
                  __fpga_incremental_marking_phase __fpga_gc_mark_value __fpga_gc_mark_values __fpga_mark_context_stack __fpga_mark_context
                  __fpga_ary_push __fpga_ary_expand_capa __fpga_ary_check_too_big __fpga_aref __fpga_check_frozen __fpga_est_malloc __fpga_est_free __fpga_est_realloc
-                 __fpga_picorb_heap_malloc __fpga_picorb_heap_free __fpga_basic_alloc_func __fpga_free __fpga_lvspace_irep __fpga_env_unshare].freeze
+                 __fpga_picorb_heap_malloc __fpga_picorb_heap_free __fpga_basic_alloc_func __fpga_free __fpga_lvspace_irep
+                 __fpga_incremental_gc_phase __fpga_run_incremental __fpga_gc_drive __fpga_root_scan_phase __fpga_final_marking_phase __fpga_task_mark_all
+                 __fpga_mark_gc_roots __fpga_prepare_incremental_sweep __fpga_gc_credit __fpga_incremental_gc_run __fpga_write_barrier __fpga_field_write_barrier].freeze
+    # 罠で呼ばれる関数 (命令の遅い道)。__fpga_reg / __fpga_setreg は罠を起こした枠のレジスタ
+    TRAPS = %w[__fpga_op_ARYCAT].freeze
+    # 途中で GC も例外も起きないと、入口の条件で確かめてから始める物。A(k) は k 番目の引数の値、T(k) は tag (0 は受け手)。
+    # quiet(M, 枠の数, バイト): それだけ確保しても、GC が始まらず、足りなくもならない
+    ARRAY_OK = ->(k, more) { "T(#{k}) == 7 && (LD32C(A(#{k}) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(A(#{k}) + #{L::A_LEN}) + #{more} <= 400" }
+    SURE = {
+      "Array#push" => "#{ARRAY_OK[0, 'n']} && !(LD32C(A(0) + #{L::H_FLAGS}) & FROZEN) && quiet(M, 1, 16384)",
+      "Array#__fpga_push1" => "#{ARRAY_OK[0, 1]} && quiet(M, 0, 16384)",
+      "__fpga_ary_push" => "#{ARRAY_OK[1, 1]} && quiet(M, 0, 16384)",
+      "__fpga_ary_splat" => "#{ARRAY_OK[1, 0]} && quiet(M, 1, 16384)",
+      "__fpga_ary_expand_capa" => "A(2) <= 400 && quiet(M, 0, 16384)",
+      "__fpga_realloc_simple" => "A(2) <= 8192 && quiet(M, 0, 8192)",
+      "__fpga_realloc" => "A(2) <= 8192 && quiet(M, 0, 8192)",
+      "__fpga_malloc" => "A(1) <= 8192 && quiet(M, 0, 8192)",
+      "__fpga_malloc_simple" => "A(1) <= 8192 && quiet(M, 0, 8192)",
+      "__fpga_slot" => "quiet(M, 1, 0)",
+      "__fpga_env_new" => "quiet(M, 1, 8192)",
+      "__fpga_op_ARYCAT" => "(RT(0) == 0 || (RT(0) == 7 && (LD32C(RV(0) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(RV(0) + #{L::A_LEN}) <= 200)) && " \
+                            "RT(1) == 7 && (LD32C(RV(1) + #{L::H_FLAGS}) & 255) == #{L::TT[:ARRAY]} && LD32C(RV(1) + #{L::A_LEN}) <= 200 && quiet(M, 1, 16384)"
+    }.freeze
+    # SURE の中では起きない事。C にせず、来たら降りる (書いた後なら止まる)
+    NEVER = %w[__fpga_full_gc __fpga_incremental_gc __fpga_incremental_gc_finish __fpga_raise_nomemory __fpga_raise __fpga_raisef __fpga_exc_raise __fpga_obj_alloc_core].freeze
     # めったに通らず、書いた後に降り得る関数。呼ぶ側のメソッドの入口 (GUARDS) で、そこを通らないと確かめてから始める。
     # 見張りが漏らせば LOST で止まる (黙って違う事はしない)
     RARE = %w[__fpga_fiber_free].freeze # 終わっていない Fiber を GC が片付ける時 (env を切り離すのに確保する)
     GUARDS = {
       "__fpga_obj_free" => "(LD32C(GETP(v + 16) + #{L::H_FLAGS}) & 255) == #{L::TT[:FIBER]}",
-      "__fpga_incremental_sweep_phase" => "dead_fiber(M, (int64_t)GETP(v + 16))"
+      "__fpga_incremental_sweep_phase" => "dead_fiber(M, (int64_t)GETP(v + 16))",
+      "__fpga_incremental_gc_phase" => "LD32C(#{L::IMG.fetch(:gc_state) * 4}) == 2 && dead_fiber(M, (int64_t)GETP(v + 16))",
+      "__fpga_run_incremental" => "open_fiber(M)", "__fpga_gc_drive" => "open_fiber(M)", "__fpga_incremental_gc_run" => "open_fiber(M)"
     }.freeze
+    DIV = { :/ => 1, :% => 2 }.freeze # vm_body.h の int_op の番号 (floor)
     BIN = { :+ => "add", :- => "sub", :* => "mul" }.freeze
     CMP = %i[< > <= >=].freeze
     BITS = { __fpga_and: "&", __fpga_or: "|", __fpga_xor: "^" }.freeze
@@ -43,8 +71,12 @@ module VmGen
       @busy = []
       @code = {}
       @skipped = {}
-      @names = (METHODS + HELPERS.map { |h| "Object##{h}" }).select do |m|
-        @defs.key?(m) && fn(m.sub(/\AObject#(?=__fpga_)/, ""))
+      @alone = {} # メソッド → 入口の C の関数の名前
+      wanted = (METHODS + SURE.keys.map { |k| k.start_with?("__fpga_") ? "Object##{k}" : k } + HELPERS.map { |h| "Object##{h}" } + TRAPS.map { |t| "Object##{t}" }).uniq
+      @names = wanted.select do |m|
+        name = m.sub(/\AObject#(?=__fpga_)/, "")
+        next if !@defs.key?(name) || ENV["VMGEN_NO"].to_s.split(",").include?(name) # VMGEN_NO: 食い違いを追う時に外す
+        @alone[m] = fn(name, {}, sure: SURE.key?(name))[:c]
       rescue Unfit => e
         @skipped[m] = e.message
         false
@@ -66,9 +98,10 @@ module VmGen
     # C の関数の全部と、番号で呼ぶ表。番号 0 は無し
     def source
       table = @names.map do |m|
+        c = @alone.fetch(m)
         m = m.sub(/\AObject#(?=__fpga_)/, "")
         req, opt = arity(@defs.fetch(m))
-        [cname(m), req, req + opt, GUARDS[m]]
+        [c, req, req + opt, GUARDS[m] || (SURE[m] && "!(#{SURE[m]})"), rest(@defs.fetch(m))]
       end
       <<~C
         typedef struct { uint64_t p; uint32_t t; } val_t;
@@ -87,6 +120,62 @@ module VmGen
         #define FRAME()
         #define DEPTH(M, c) 0
         #endif
+        // 終わっていない Fiber が、どこかにあるか (印付けから掃除までを続けてする時は、どれが死ぬかまだ分からない)
+        static int open_fiber(uint64_t *M) {
+          for (uint32_t page = (uint32_t)LD32C(#{L::IMG.fetch(:gc_heaps) * 4}); page; page = (uint32_t)LD32C(page + #{L::HP_NEXT}))
+            for (uint32_t i = 0, p = page + #{L::HP_OBJECTS}; i < #{L::MRB_HEAP_PAGE_SIZE}; i++, p += #{L::SLOT})
+              if ((LD32C(p + #{L::H_FLAGS}) & 255) == #{L::TT[:FIBER]}) {
+                const uint32_t c = (uint32_t)LD32C(p + #{L::FB_CXT});
+                if (c && LD32C(c + #{L::CTX_STATUS}) != #{L::FIBER_TERMINATED}) return 1;
+              }
+          return 0;
+        }
+        #define FROZEN #{L::H_FROZEN}u
+        // def push(*vals) のように残りを受けるメソッドは、参照 (バイトコード) では引数の配列を作る。C にした版は、本家の C と同じく作らない。
+        // 確保の数が違うと GC の時期がずれるので、突き合わせの時 (VM_TRACE) だけ、使わない配列を同じように作る
+        #ifdef VM_TRACE
+        #define REST_ARRAY() do { \
+            if (n > #{L::A_EMBED}) return 0; \
+            const uint32_t p_ = obj_alloc(M, #{L::TT[:ARRAY]}, (uint32_t)LD32C(LD32C(#{L::IMG.fetch(:core_classes) * 4}) + #{L::CORE_ARRAY * 4})); \
+            if (!p_) return 0; \
+            if (n) { ST32C(p_ + #{L::A_LEN}, n); ST32C(p_ + #{L::A_CAPA}, #{L::A_EMBED}); ST32C(p_ + #{L::A_PTR}, p_ + #{L::A_EMBED_AT}); } \
+            for (uint32_t i_ = 0; i_ < n; i_++) PUTV(p_ + #{L::A_EMBED_AT} + 16 * i_, GETT(v + 16 + 16 * i_), GETP(v + 16 + 16 * i_)); \
+          } while (0)
+        // 作った後で降りると、2 度作ることになる
+        #define REST_DONE(ok) ({ const int ok_ = (ok); if (!ok_) { fprintf(stderr, "%s: gave up after the rest array, n %u len %u capa %u\\n", __func__, n, (unsigned)LD32C(GETP(v) + #{L::A_LEN}), (unsigned)LD32C(GETP(v) + #{L::A_CAPA})); abort(); } ok_; })
+        #else
+        #define REST_ARRAY()
+        #define REST_DONE(ok) (ok)
+        #endif
+        // 枠を slots 個、記憶を bytes まで確保しても、GC が始まらず、足りなくもならないか (答えが偽でも間違いではない)
+        static int quiet(const uint64_t *M, uint32_t slots, uint32_t bytes) {
+          if (LD32C(#{L::IMG.fetch(:gc_stress) * 4}) || LD32C(#{L::IMG.fetch(:gc_collecting) * 4})) return 0;
+          if (slots) {
+            const int64_t debt = (int64_t)(LD32C(#{L::IMG.fetch(:gc_debt) * 4}) << 32 | LD32C(#{L::IMG.fetch(:gc_debt_lo) * 4}));
+            const uint32_t page = (uint32_t)LD32C(#{L::IMG.fetch(:gc_free_heaps) * 4});
+            if (debt + slots > 0 || !page || LD32C(#{L::IMG.fetch(:gc_arena_idx) * 4}) + slots + 1 > LD32C(#{L::IMG.fetch(:gc_arena_capa) * 4})) return 0;
+          }
+          if (!bytes) return 1;
+          const uint64_t limit = LD32C(#{L::IMG.fetch(:gc_malloc_threshold) * 4});
+          if (limit && LD32C(#{L::IMG.fetch(:gc_malloc_increase) * 4}) + 2 * bytes >= limit) return 0;
+          const uint32_t est = (uint32_t)LD32C(#{L::IMG.fetch(:est_heap) * 4});
+          return est && (LD16C(est + #{L::MP_FLI_BITMAP}) & 64); // 一番大きい組 (64 KB 以上の空き) がある
+        }
+        // __fpga_obj_alloc の速い道 (tools/fpga/v2/ref.rb の obj_alloc_fast? と obj_alloc)。乗れなければ 0
+        static uint32_t obj_alloc(uint64_t *M, uint32_t tt, uint32_t cls) {
+          const int64_t debt = (int64_t)(LD32C(#{L::IMG.fetch(:gc_debt) * 4}) << 32 | LD32C(#{L::IMG.fetch(:gc_debt_lo) * 4})) + 1;
+          const uint32_t page = (uint32_t)LD32C(#{L::IMG.fetch(:gc_free_heaps) * 4}), idx = (uint32_t)LD32C(#{L::IMG.fetch(:gc_arena_idx) * 4});
+          if (LD32C(#{L::IMG.fetch(:gc_stress) * 4}) || debt > 0 || !page || idx + 2 > LD32C(#{L::IMG.fetch(:gc_arena_capa) * 4})) return 0;
+          const uint32_t p = (uint32_t)LD32C(page + #{L::HP_FREELIST});
+          ST32C(#{L::IMG.fetch(:gc_debt) * 4}, debt >> 32); ST32C(#{L::IMG.fetch(:gc_debt_lo) * 4}, debt);
+          ST32C(page + #{L::HP_FREELIST}, LD32C(p + #{L::FREE_NEXT}));
+          if (!LD32C(page + #{L::HP_FREELIST})) ST32C(#{L::IMG.fetch(:gc_free_heaps) * 4}, LD32C(page + #{L::HP_FREE_NEXT}));
+          ST32C(#{L::IMG.fetch(:gc_live) * 4}, LD32C(#{L::IMG.fetch(:gc_live) * 4}) + 1);
+          ST32C(LD32C(#{L::IMG.fetch(:gc_arena) * 4}) + idx * 4, p); ST32C(#{L::IMG.fetch(:gc_arena_idx) * 4}, idx + 1);
+          for (uint32_t i = 0; i < #{L::SLOT}; i += 8) ST64C(p + i, 0);
+          ST32C(p + #{L::H_CLASS}, cls); ST32C(p + #{L::H_FLAGS}, tt | LD32C(#{L::IMG.fetch(:gc_current_white_part) * 4}) << #{L::H_COLOR_SHIFT});
+          return p;
+        }
         static __attribute__((noinline)) void fill(uint64_t *M, uint32_t at, int byte, int64_t n) { for (int64_t i = 0; i < n; i++) ST8C(at + i, byte); }
         static __attribute__((noinline)) void copy(uint64_t *M, uint32_t to, uint32_t from, int64_t n) {
           if (to <= from) for (int64_t i = 0; i < n; i++) ST8C(to + i, LD8C(from + i)); else for (int64_t i = n; i-- > 0;) ST8C(to + i, LD8C(from + i));
@@ -105,12 +194,18 @@ module VmGen
             }
           return 0;
         }
-        typedef int (*native_t)(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out);
-        #{table.each_with_index.map { |(c, lo, hi, guard), i| wrapper(c, lo, hi, guard, i + 1) }.join}static const native_t NATIVE[] = {0, #{(1..table.size).map { |i| "native_#{i}" }.join(', ')}};
+                typedef int (*native_t)(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out);
+        #{table.each_with_index.map { |(c, lo, hi, guard, rest), i| wrapper(c, lo, hi, guard, rest, i + 1) }.join}static const native_t NATIVE[] = {0, #{(1..table.size).map { |i| "native_#{i}" }.join(', ')}};
+        // 罠の番号 → C の関数の番号
+        static inline uint32_t trap_native(uint32_t no) { switch (no) { #{TRAPS.filter_map { |t| (i = @names.index("Object##{t}")) && "case #{trap_no(t)}: return #{i + 1};" }.join(' ')} default: return 0; } }
       C
     end
 
     private
+
+    def trap_no(name) = FpgaV2::Ops::NUM[name.delete_prefix("__fpga_op_")] || (FpgaV2::Ops::NAMES.size + FpgaV2::Image::HW_TRAPS.index(name))
+    # 残り全部を受ける引数の名前 (*vals)
+    def rest(node) = node.parameters&.rest&.name
 
     def scan(node, klass)
       case node
@@ -130,23 +225,24 @@ module VmGen
     def arity(node)
       ps = node.parameters
       return [0, 0] unless ps
-      raise Unfit, "parameters" if ps.rest || ps.posts.any? || ps.keywords.any? || ps.keyword_rest || ps.block
+      raise Unfit, "parameters" if ps.posts.any? || ps.keywords.any? || ps.keyword_rest || ps.block
       [ps.requireds.size, ps.optionals.size]
     end
 
     # 引数は R[a+1] から。n は渡された数
-    def wrapper(c, lo, hi, guard, i)
+    def wrapper(c, lo, hi, guard, rest, i)
       args = (0...hi).map { |k| k < lo ? "ARG(#{k + 1})" : "n > #{k} ? ARG(#{k + 1}) : V(15, 0)" }
       "static int native_#{i}(vm_t *vm, uint64_t *M, uint32_t v, uint32_t n, val_t *out) {\n" \
-        "  if (n < #{lo} || n > #{hi}) return 0;\n#{"  if (#{guard}) return 0;\n" if guard}#define ARG(k) V(GETT(v + 16 * (k)), GETP(v + 16 * (k)))\n  return #{c}(vm, M, ARG(0)#{args.map { |a| ", #{a}" }.join}, out);\n#undef ARG\n}\n"
+        "  if (n < #{lo}#{" || n > #{hi}" unless rest}) return 0;\n#define A(k) (GETP(v + 16 * (k)))\n#define T(k) (GETT(v + 16 * (k)))\n#define RV(k) (GETP(vm->trap_base + (uint32_t)(A(1) + (k)) * 16))\n#define RT(k) (GETT(vm->trap_base + (uint32_t)(A(1) + (k)) * 16))\n#{"  if (#{guard}) return 0;\n" if guard}#undef A\n#undef T\n#undef RV\n#undef RT\n#define ARG(k) V(GETT(v + 16 * (k)), GETP(v + 16 * (k)))\n#{"  REST_ARRAY();\n" if rest}  return #{"REST_DONE" if rest}(#{c}(vm, M, ARG(0)#{args.map { |a| ", #{a}" }.join}#{", v, n" if rest}, out));\n#undef ARG\n}\n"
     end
 
     # 関数 1 つ。中で呼ぶ物を先に出す。答えは {stores: 記憶に書くか, gives: 降り得るか, req:, opt:}
     # known: 呼ぶ所で値の決まっている引数 (true、false、nil)。通らない道は出さない
-    def fn(m, known = {})
+    # sure: 途中で GC も例外も起きないと確かめてから呼ぶ版 (SURE)
+    def fn(m, known = {}, sure: false)
       node = @defs.fetch(m)
       base = m
-      m = [m, *known.map { |k, v| "#{k}_#{v.inspect}" }].join("__")
+      m = [m, *known.map { |k, v| "#{k}_#{v.inspect}" }, *("sure" if sure)].join("__")
       return @done.fetch(m) if @done.key?(m)
       raise Unfit, @unfit[m] if @unfit.key?(m)
       # 自分を呼んでいる途中: 書く、降りない、と仮に決め、できた後で確かめる
@@ -154,7 +250,9 @@ module VmGen
 
       @busy << m
       before = @done.keys
-      saved = [@body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left]
+      saved = [@body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left, @sure, @rest]
+      @sure = sure
+      @rest = rest(node)
       @left = false
       req, opt = arity(node)
       @known = known
@@ -170,7 +268,7 @@ module VmGen
       put("*out = #{last}; return 1;")
       raise Unfit, "calls itself and may give up" if @again&.key?(m) && @gives
       locals = (@vars.keys - params).map { |v| " val_t l_#{v} = V(0, 0);" }.join
-      head = "static int #{cname(m)}(vm_t *vm, uint64_t *M, val_t self#{params.map { |p| ", val_t l_#{p}" }.join}, val_t *out)"
+      head = "static int #{cname(m)}(vm_t *vm, uint64_t *M, val_t self#{params.map { |p| ", val_t l_#{p}" }.join}#{', uint32_t rest_, uint32_t n_' if @rest}, val_t *out)"
       frame = FpgaV2::Image::PRIMS.include?(base) ? "" : " FRAME();" # マイクロ命令の手順になった関数は、参照でも枠を積まない
       @body.map! { |l| l.sub(/INT\(V\(3, ARITH\(add, (\w+), INT64_C\(1\), LOST\(\)\)\), LOST\(\)\)/) { "INT(V(3, ARITH(add, #{$1} + DEPTH(M, l_c), INT64_C(1), LOST())), LOST())" } } if m == "__fpga_gc_mark_children" # children += (ci - cibase) / 64 + 1 の所だけ
       @code[m] = ["#{head};\n", "#{head} {#{frame}#{locals}\n  #{@body.join("\n  ")}\n}\n"]
@@ -183,7 +281,7 @@ module VmGen
     ensure
       if saved
         @busy.delete(m)
-        @body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left = saved
+        @body, @vars, @tmp, @dirty, @stores, @gives, @after, @known, @left, @sure, @rest = saved
       end
     end
 
@@ -195,7 +293,11 @@ module VmGen
 
     # ここから先は C にできない (例外、user の Ruby の呼び出しなど、本当に通り得る道)。もう書いていたら、やり直せないので断る
     def give_up(why)
-      raise Unfit, "may give up after a store (#{why})" if @dirty
+      raise Unfit, "may give up after a store (#{why})" if @dirty && !@sure
+      if @dirty
+        put("LOST(); /* #{why} */")
+        return "V(0, 0)"
+      end
       @gives = true
       put("return 0; /* #{why} */")
       "V(0, 0)"
@@ -285,7 +387,7 @@ module VmGen
       when Prism::FalseNode then "V(1, 0)"
       when Prism::SelfNode then "self"
       when Prism::IntegerNode then node.value.bit_length < 64 ? "V(3, INT64_C(#{node.value}))" : give_up("a big literal")
-      when Prism::LocalVariableReadNode then "l_#{node.name}"
+      when Prism::LocalVariableReadNode then node.name == @rest ? give_up("the rest array") : "l_#{node.name}"
       when Prism::LocalVariableWriteNode then assign(node.name, val(node.value))
       when Prism::LocalVariableOperatorWriteNode then assign(node.name, "V(3, #{arith(node.binary_operator, "INT(l_#{node.name}, #{no})", node.value)})")
       when Prism::ParenthesesNode then val(node.body)
@@ -319,6 +421,7 @@ module VmGen
         branch { put("#{t} = #{val(node.right)}; }") }
         merge(1)
         t
+      when Prism::ArrayNode then array(node)
       when Prism::CallNode then call(node)
       else give_up(node.class.name.split("::").last)
       end
@@ -374,9 +477,10 @@ module VmGen
     end
 
     def arith(op, a, node)
-      return give_up("operator #{op}") && "0" unless BIN.key?(op)
+      return give_up("operator #{op}") && "0" unless BIN.key?(op) || DIV.key?(op)
       a = hold("int64_t", a)
       b = int(node)
+      return "({ uint64_t q_; if (UNLIKELY(int_op(#{DIV[op]}, (uint64_t)#{a}, (uint64_t)#{b}, &q_))) #{no}; (int64_t)q_; })" if DIV.key?(op)
       "ARITH(#{BIN[op]}, #{a}, #{b}, #{no})"
     end
 
@@ -386,19 +490,44 @@ module VmGen
       return give_up("a block") if node.block || args.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
       return prim(name, args) if node.receiver.nil? && name.start_with?("__fpga_")
       return give_up("a call of #{name}") unless node.receiver
+      return helper("Array##{name}", args, hold("val_t", val(node.receiver))) if @defs.key?("Array##{name}") && name.start_with?("__fpga_")
 
       case name
       when :!, :<, :>, :<=, :>=, :==, :!= then "V((#{truth(node)}) ? 2 : 1, 0)"
-      when :+, :-, :* then "V(3, #{arith(name, int(node.receiver), args[0])})"
+      when :+, :-, :*, :/, :% then "V(3, #{arith(name, int(node.receiver), args[0])})"
       when :-@ then "V(3, #{arith(:-, '0', node.receiver)})"
       when :nil? then "V((#{val(node.receiver)}).t == 0 ? 2 : 1, 0)"
       else give_up("a call of #{name}")
       end
     end
 
+    # 要素が 2 つまでの配列 (枠の中に収まる)
+    def array(node)
+      return give_up("an array") unless @sure # 確保は、入口で確かめた版だけ
+      return give_up("a long array") if node.elements.size > L::A_EMBED || node.elements.any?(Prism::SplatNode)
+      vs = node.elements.map { |e| hold("val_t", val(e)) }
+      p = hold("uint32_t", "obj_alloc(M, #{L::TT[:ARRAY]}, (uint32_t)LD32C(LD32C(#{L::IMG.fetch(:core_classes) * 4}) + #{L::CORE_ARRAY * 4}))")
+      put("if (!#{p}) #{no};")
+      @gives ||= !@dirty
+      @dirty = @stores = true
+      unless vs.empty?
+        put("ST32C(#{p} + #{L::A_LEN}, #{vs.size}); ST32C(#{p} + #{L::A_CAPA}, #{L::A_EMBED}); ST32C(#{p} + #{L::A_PTR}, #{p} + #{L::A_EMBED_AT});")
+        vs.each_with_index { |v, i| put("PUTV(#{p} + #{L::A_EMBED_AT + i * L::VALUE}, #{v}.t, #{v}.p);") }
+      end
+      "V(7, #{p})"
+    end
+
     def prim(name, args)
+      return give_up(name) if name == :__fpga_obj_alloc && !@sure
+      # *vals は配列を作らず、渡されたレジスタを直に見る。ほかの使い方は降りる
+      if @rest && args[0].is_a?(Prism::LocalVariableReadNode) && args[0].name == @rest
+        return "V(3, n_)" if name == :__fpga_alen
+        return give_up("the rest array") unless name == :__fpga_aref
+        at = hold("uint32_t", "rest_ + 16 + 16 * (uint32_t)#{int(args[1])}")
+        return "V(GETT(#{at}), GETP(#{at}))"
+      end
       a = args.map { |x| hold("uint64_t", raw(x)) } if %i[__fpga_ld8 __fpga_ld32 __fpga_ldv __fpga_addr __fpga_int __fpga_obj __fpga_mkval __fpga_hi __fpga_lo __fpga_image __fpga_shl __fpga_shr
-                                                          __fpga_st8 __fpga_st32 __fpga_clz __fpga_fill __fpga_copy __fpga_rem].include?(name) || BITS.key?(name)
+                                                          __fpga_st8 __fpga_st32 __fpga_clz __fpga_fill __fpga_copy __fpga_rem __fpga_core __fpga_reg __fpga_setreg __fpga_obj_alloc].include?(name) || BITS.key?(name)
       case name
       when :__fpga_tag then "V(3, (#{val(args[0])}).t)"
       when :__fpga_addr, :__fpga_int then "V(3, #{a[0]})"
@@ -415,6 +544,17 @@ module VmGen
       when :__fpga_rem then "V(3, ({ const int64_t x_ = (int64_t)#{a[0]}, y_ = (int64_t)#{a[1]}; if (y_ == 0) #{no}; y_ == -1 ? 0 : x_ % y_; }))"
       when :__fpga_clz then "V(3, (uint32_t)#{a[0]} ? __builtin_clz((uint32_t)#{a[0]}) : 32)"
       when *BITS.keys then "V(3, #{a[0]} #{BITS[name]} #{a[1]})"
+      when :__fpga_core then "V(7, LD32C(LD32C(#{L::IMG.fetch(:core_classes) * 4}) + #{a[0]} * 4))"
+      when :__fpga_reg then "V(GETT(vm->trap_base + (uint32_t)#{a[0]} * 16), GETP(vm->trap_base + (uint32_t)#{a[0]} * 16))"
+      when :__fpga_setreg
+        x = hold("val_t", val(args[1]))
+        store("PUTV(vm->trap_base + (uint32_t)#{a[0]} * 16, #{x}.t, #{x}.p)")
+      when :__fpga_obj_alloc
+        p = hold("uint32_t", "obj_alloc(M, (uint32_t)#{a[0]}, (uint32_t)#{a[1]})")
+        put("if (!#{p}) #{no};")
+        @gives ||= !@dirty
+        @dirty = @stores = true
+        "V(3, #{p})"
       when :__fpga_fill then store("fill(M, (uint32_t)#{a[0]}, (int)#{a[1]}, (int64_t)#{a[2]})")
       when :__fpga_copy then store("copy(M, (uint32_t)#{a[0]}, (uint32_t)#{a[1]}, (int64_t)#{a[2]})")
       when :__fpga_mcache_clear then store("memset(vm->mc, 0, sizeof vm->mc)")
@@ -434,12 +574,12 @@ module VmGen
       "V(0, 0)"
     end
 
-    def helper(name, args)
-      return give_up(name) unless @defs.key?(name)
+    def helper(name, args, me = "self")
+      return give_up(name) if !@defs.key?(name) || (@sure && NEVER.include?(name)) || rest(@defs[name])
       ps = (@defs[name].parameters&.requireds || []).map(&:name)
       known = ps.zip(args).filter_map { |k, x| [k, false] if x.is_a?(Prism::FalseNode) }.to_h # 今は false だけ (true の道は、作る側で重い)
       f = begin
-        fn(name, known)
+        fn(name, known, sure: @sure)
       rescue Unfit => e
         return give_up("#{name}: #{e.message}")
       end
@@ -450,10 +590,11 @@ module VmGen
         @dirty = true # 降りたら LOST
         gives = false
       end
-      raise Unfit, "may give up after a store (#{name})" if gives && @dirty
+      raise Unfit, "may give up after a store (#{name})" if gives && @dirty && !@sure
+      gives = false if @dirty
       @gives ||= gives
       t = tmp
-      put("val_t #{t}; if (!#{f[:c]}(vm, M, self#{vs.map { |v| ", #{v}" }.join}, &#{t})) #{no};")
+      put("val_t #{t}; if (!#{f[:c]}(vm, M, #{me}#{vs.map { |v| ", #{v}" }.join}, &#{t})) #{no};")
       @dirty = @stores = true if f[:stores]
       t
     end

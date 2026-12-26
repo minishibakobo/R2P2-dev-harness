@@ -47,6 +47,7 @@ module VmGen
         #define BOP_ADDR #{L::IMG.fetch(:bop_redefined) * L::WORD}u
         #define SWITCHING #{L::IMG.fetch(:task_switching) * L::WORD}u
         #{%i[STBASE STEND CIBASE CIEND].map { |n| "#define CTX_#{n} #{L.const_get(:"CTX_#{n}")}" }.join("\n")}
+        #{{ CI_SIZE: L::CI_SIZE, CI_STACK: L::CI_STACK, CI_N: L::CI_N, CI_PROC: L::CI_PROC, P_BODY: L::P_BODY, I_NREGS: L::I_NREGS, I_ISEQ: L::I_ISEQ }.map { |n, v| "#define #{n} #{v}" }.join("\n")}
         #define TICK #{FpgaV2::Board::INSNS_PER_TICK}
         #define MMIO_BASE #{FpgaMmio::BASE}u
         #{FpgaMmio::TABLE.map { |n, a| "#define MMIO_#{n} #{a}u" }.join("\n")}
@@ -325,12 +326,18 @@ module VmGen
     # C にしたメソッドがあれば、枠を積まずに呼ぶ。降りたら (0) いつもの道。戻った後は、firmware から戻った時 (RETURN の手順) と同じ事をする
     def native_call((i, r1, r2))
       jumped = go([@m.labels.fetch(:jumped), r1, r2])
+      # 罠: 値は捨てて次の命令へ (CONT_ADVANCE)。arena を戻すのは、そう頼まれた時だけ (fcall)
+      if @flow.native_at[i] == :trap_go
+        return " if (#{v(:r_t4)} == #{L::CONT_ADVANCE} && #{v(:r_fcall)} <= 1) { const uint32_t k = trap_native(#{u32(v(:r_t0))}); val_t out; vm->trap_base = (uint32_t)r_base;" \
+               " if (k && NATIVE[k](vm, M, #{u32(v(:r_w))}, #{u32(v(:r_n))}, &out)) { SKIPPED(#{v(:r_w)}); fpc = #{u32(v(:r_ret_pc))};" \
+               " if (!fw && #{v(:r_fcall)}) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{jumped} } #{finish} } }"
+      end
       ok, k, at, n, to = if @flow.native_at[i] == :call_fast then ["1", "mc[mc_row].native", "r_base + ((uint64_t)opa << 4)", "opc", ""]
                          else # 普通の呼び出し (置き場所の指定も、続きも、特別な見え方も無い) だけ
                            ["#{v(:r_dst)} == 0 && #{v(:r_resumed)} == 0 && #{v(:r_fcall)} <= 1 && #{v(:r_n)} < 15", "native_of(M, #{u32(v(:r_link))})", v(:r_w), u32(v(:r_n)), " fpc = #{u32(v(:r_ret_pc))};"]
                          end
       " if (#{ok}) { const uint32_t k = #{k}; val_t out; const uint32_t v = (uint32_t)(#{at});" \
-        " if (k && NATIVE[k](vm, M, v, #{n}, &out)) { PUTV(v, out.t, out.p); SKIPPED();#{to}" \
+        " if (k && NATIVE[k](vm, M, v, #{n}, &out)) { PUTV(v, out.t, out.p); SKIPPED(v);#{to}" \
         " if (!fw) { ST32C(#{L::IMG.fetch(:gc_arena_idx) * L::WORD}, #{v(:r_ai)}); if (#{cond(:look, {})}) #{jumped} } #{finish} } }"
     end
 

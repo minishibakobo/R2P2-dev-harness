@@ -102,6 +102,9 @@ static inline uint32_t int_op(int op, uint64_t x, uint64_t y, uint64_t *q) {
 #define H(i) ((uint32_t)(w >> (48 - 8 * (i))) & 65535)
 // 作り分け: VM_TRACE は参照の列と命令ごとに比べる (境目で一時の値にごみを入れる。C で済ませた後は、参照がそこへ戻るまで列を読み飛ばす。insns は読んだ行)、VM_COUNT は命令と行ごとに通った数を数える、VM_STEP は行を 1 つずつ出す
 #if defined(VM_TRACE)
+// 呼び出しから戻った時、使い終わった一時のレジスタ (呼ばれた側の窓の 2 つ目から、自分のレジスタの終わりまで) と、入った枠の、まだ書いていないレジスタを nil にする。GC はそこの古い値も
+// 生きていると見るので、残りかすが違うと解放の時期がずれる。参照の側でも同じ事をする (check.rb の Clean)
+static void clean(uint64_t *M, uint32_t from, uint32_t to) { for (; from < to; from += 8) ST64C(from, 0); }
 // 走った context と、その時の stack の範囲 (広げて引っ越したら、もう 1 つ)
 static void seen_context(vm_t *vm, uint64_t *M, uint32_t ctx) {
   for (uint32_t i = 0; i < vm->nctx; i++) if (vm->ctxs[i][0] == ctx && vm->ctxs[i][1] == (uint32_t)LD32C(ctx + CTX_STBASE) && vm->ctxs[i][3] == (uint32_t)LD32C(ctx + CTX_CIBASE)) return;
@@ -114,6 +117,17 @@ static void seen_context(vm_t *vm, uint64_t *M, uint32_t ctx) {
     const int late_ = vm->skipped; \
     int wait_ = late_ ? 50000000 : 1; \
     seen_context(vm, M, (uint32_t)S->r_ctx); \
+    { const uint32_t up_ = late_ ? vm->window : (uint32_t)r_ci < vm->last_ci ? (uint32_t)LD32C(r_ci + CI_SIZE + CI_STACK) : 0; \
+      const uint32_t end_ = (uint32_t)r_base + 16 * (uint32_t)LD16C(S->r_irep + I_NREGS); \
+      const uint32_t at_ = (uint32_t)LD32C(S->r_ctx + CTX_CIBASE) ^ (uint32_t)LD32C(S->r_ctx + CTX_STBASE) << 1; /* 引っ越した時は掃除しない */ \
+      if (vm->last_ctx == (uint32_t)S->r_ctx && vm->last_at == at_) { \
+        if (up_) clean(M, up_ + 16, end_); \
+        else if ((uint32_t)r_ci > vm->last_ci && fpc == (uint32_t)LD32C(S->r_irep + I_ISEQ)) { const uint32_t n_ = (uint32_t)LD8C(r_ci + CI_N); clean(M, (uint32_t)r_base + 16 * (2 + ((n_ & 15) == 15 ? 1 : n_ & 15) + (n_ >> 4 & 1)), end_); \
+          const uint32_t by_ = (uint32_t)r_ci - CI_SIZE, proc_ = (uint32_t)LD32C(by_ + CI_PROC); /* 呼んだ枠との間のすき間も (罠の窓は 1 つ空ける) */ \
+          if (proc_) clean(M, (uint32_t)LD32C(by_ + CI_STACK) + 16 * (uint32_t)LD16C(LD32C(proc_ + P_BODY) + I_NREGS), (uint32_t)r_base); } \
+      } \
+      vm->last_at = at_; } \
+    vm->last_ci = (uint32_t)r_ci; vm->last_ctx = (uint32_t)S->r_ctx; \
     vm->skipped = 0; \
     S->r_t3 = S->r_t4 = S->r_dst = S->m = S->yp = 0xDEADBEEFDEADBEEFull; S->yt = 9; \
     do { \
@@ -122,12 +136,12 @@ static void seen_context(vm_t *vm, uint64_t *M, uint32_t ctx) {
     } while (--wait_ && (a_ != fpc || b_ != (uint32_t)r_ci)); \
     if (a_ != fpc || b_ != (uint32_t)r_ci) { fprintf(stderr, "DIFF at insn %llu: pc %x ci %x, reference pc %x ci %x\n", (unsigned long long)vm->insns, fpc, (uint32_t)r_ci, a_, b_); return 9; } \
     } while (0)
-#define SKIPPED() (vm->skipped = 1)
+#define SKIPPED(w) (vm->skipped = 1, vm->window = (uint32_t)(w))
 #elif defined(VM_COUNT)
-#define SKIPPED()
+#define SKIPPED(w)
 #define SEEN() (vm->insns++)
 #else
-#define SKIPPED()
+#define SKIPPED(w)
 #define SEEN()
 #endif
 #ifdef VM_COUNT

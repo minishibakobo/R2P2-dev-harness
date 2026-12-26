@@ -5,6 +5,34 @@ module VmGen
   S = FpgaV2::CoreSim
   module_function
 
+  # 参照の側の掃除: 呼び出しから戻った時、使い終わった一時のレジスタを、枠に入った時、まだ書いていないレジスタを nil にする (vm_body.h の clean と同じ)
+  module Clean
+    L = FpgaV2::Layout
+    def place(ctx) = [r32(ctx + L::CTX_CIBASE), r32(ctx + L::CTX_STBASE)]
+
+    def step
+      ctx = @ctx
+      ci = @f.addr
+      at = place(ctx)
+      super
+      return if @ctx != ctx || @f.addr == ci || place(ctx) != at # 引っ越した時は掃除しない
+
+      if @f.addr < ci then at = r32(@f.addr + L::CI_SIZE + L::CI_STACK) + L::VALUE
+      elsif r32(@f.addr + L::CI_PC) == r32(@f.irep + L::I_ISEQ) # 頭から入った枠: self、引数、キーワード、ブロックの後ろ
+        n = r8(@f.addr + L::CI_N)
+        at = @f.base + (2 + (n & 15 == 15 ? 1 : n & 15) + (n >> 4 & 1)) * L::VALUE
+        # 呼んだ枠との間のすき間も (罠の窓は 1 つ空ける)
+        by = @f.addr - L::CI_SIZE
+        proc = r32(by + L::CI_PROC)
+        gap = proc.zero? ? @f.base : r32(by + L::CI_STACK) + r16(r32(proc + L::P_BODY) + L::I_NREGS) * L::VALUE
+        @m.clear(0, gap, @f.base - gap) if gap < @f.base
+      else return
+      end
+      to = @f.base + r16(@f.irep + L::I_NREGS) * L::VALUE
+      @m.clear(0, at, to - at) if at < to
+    end
+  end
+
   # firmware のメソッドを C で済ませると、そこに積まれるはずだった枠の残りかすが無い。だから使い終わった所だけは比べない: 走った context の
   # それぞれの枠の一時の場所 (局所変数より上、次の枠の手前まで)、一番上の枠より上の値と枠
   # C: include/mruby.h mrb_context
@@ -31,7 +59,7 @@ module VmGen
 
   def check(src, dir, skip:, count:)
     FileUtils.mkdir_p dir
-    pcs = S.record(src, dir, skip: skip, count: count, settle: true)
+    pcs = S.record(src, dir, skip: skip, count: count, settle: true, with: Clean)
     out = File.join(dir, "vm_end.hex")
     o, = Open3.capture2e(File.join(OUT, "vm_trace"), "#{dir}/start.hex", "#{dir}/dev.txt", "#{dir}/trace.txt", out)
     # between: C で済ませたメソッドの後で列が終わった (参照もそのメソッドを終えた所で切ってある)。終わりまで走った時は、参照の列も残っていないこと

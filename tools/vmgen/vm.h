@@ -19,6 +19,8 @@ typedef struct {
   uint64_t insns;
   char text[256];                // VM_CAPTURE の時の出力 (あふれた分は捨てる)
   uint32_t text_n;
+  uint32_t window, last_ci, last_ctx, last_at; // 使い終わったレジスタの掃除 (VM_TRACE の時)
+  uint32_t trap_base;            // C にした罠の関数が見る、罠を起こした枠のレジスタ
   int skipped;                   // C の関数で済ませた (参照は、その間バイトコードを走らせている)
   uint32_t ctxs[64][5], nctx;       // 走った context (VM_TRACE の時)
   FILE *trace;                   // 参照の列 (pc ci)。命令ごとに比べる (VM_TRACE の時)
