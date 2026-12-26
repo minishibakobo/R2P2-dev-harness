@@ -639,12 +639,18 @@ clone 先に依存してややこしいので配下に移した（2026-10-17）�
 ### Linux の QEMU で Ruby を走らせる (`tools/esp32/qemu_vm`、2026-12-25)
 
 Claude Code Web のような Linux x86_64 で、板も Apple Container も無しに ESP32-S3 の PicoRuby を動かす。
-`rake esp32:qemu:setup` が `vendor/esp32-qemu/` に一式を作り、`tools/esp32/qemu_vm SCRIPT [ARGS]` が
+`rake esp32:qemu:setup` が、実行に要る物 (82 MB) を `~/.cache/r2p2-esp32-qemu/<firmware の名前>/` に用意し、`tools/esp32/qemu_vm SCRIPT [ARGS]` が
 `picoruby` command と同じ形で script を1つ走らせる。Mac の `esp32:build` / `esp32:qemu_check` (Apple Container、
 `bash0C7/R2P2-ESP32`) とは別の firmware で、互いに触らない。
 
-- **版:** `tools/esp32/qemu_pins.rb` (ESP-IDF v5.5.4、esp_littlefs v1.20.0、`picoruby/R2P2-ESP32`)。PicoRuby は
-  `picoruby.lock` の commit。どれかが変わると、次の `esp32:qemu:setup` が作り直す。
+- **版:** `tools/esp32/qemu_pins.rb` (ESP-IDF v5.5.4、esp_littlefs v1.20.0、`picoruby/R2P2-ESP32`)。PicoRuby も
+  ここで リリースの tag (4.1.0) に固定する。`picoruby.lock` は FPGA v2 が写す master の commit で、`pico test --vm esp32` が求める
+  リリースと食い違っていくので使わない。`qemu_pins.rb` か `qemu_build.rb` が変わると別の firmware になる
+- **build 済みの firmware:** `esp32:qemu:setup` は、`tools/esp32/qemu_prebuilt.json` がその firmware を指していれば取ってきて (3 秒)、
+  無ければ `vendor/esp32-qemu/` で build する。置くのは `.github/workflows/esp32-qemu.yml` (手で回す)。log の `inputs` と `sha256` を json に写す
+- **cloud の setup (`tools/cloud/setup.sh`):** Claude Code Web は、環境の setup script が約5分で終わった時だけ disk を保存して使い回す
+  (約2日。超えると session ごとに初めから回す)。2026-12-25 までの setup は Ruby と Spinel の build で6分7秒かかり、超えていた。
+  build を足さず、build 済みの物を取る
   `bash0C7/R2P2-ESP32` の branch は PicoRuby 4.1.0 の directory の形 (`vendor/prism`) に追いついておらず、configure で落ちる
 - **取る先:** GitHub、PyPI、Ubuntu の apt だけ。`espressif.com` は要らない。registry の component は `littlefs` だけなので、
   GitHub の source を `EXTRA_COMPONENT_DIRS` で渡す。pip の constraints が無いと esptool 5 系が入り、`efuse-burn` が落ちるので版を固定する
@@ -663,7 +669,7 @@ Claude Code Web のような Linux x86_64 で、板も Apple Container も無し
 - **板で動かない書き方:** `File.join`、`File.delete`、`Dir[]` が無い。`Dir.glob` は今いる directory しか見ない。
   `Kernel#exit` は何もしないので、`qemu_vm` が例外に置き換える。`$stderr` は `$stdout` と同じ UART に出る
 - **QEMU で分からないこと:** BLE、Wi-Fi、USB、GPIO などの周辺、実機の速さ、DualKey の heap。「実機で動いた」とは書かない
-- **所要 (4コア、2026-12-25):** 何も無い所から setup が 4 分、disk 約 3.2 GB。1 script は約 11 秒、`rake esp32:qemu:check` (4本) は 22 秒。
+- **所要 (4コア、2026-12-25):** build する時は何も無い所から 4 分、disk 約 3.2 GB。build 済みなら 3 秒、82 MB。1 script は約 11 秒、`rake esp32:qemu:check` (4本) は 22 秒。
   picotest (picoruby-picotest-parallel) は host の PicoRuby が束ね、class ごとに `RUBY=tools/esp32/qemu_vm` で起こす形で合否が出る。
   picorake の `test/core` は 145 件成功、例外4件 (後片付けの `File.delete`)、44 秒
 
@@ -725,7 +731,7 @@ fpga/corpus/*.rb --mrbc--> .mrb --mrb2rom.rb (PicoRuby)--> ROM (48bit/命令, $r
 | `rake fpga:rite:hex` | `fpga/rtl/rite_image_pkg.sv` (起動の像の番号) と `fpga/rtl/rite_mmio_pkg.sv` (装置の番地、正本は `tools/fpga/mmio.rb`) と `fpga/rite/*.hex` (ROM 16,384 バイト: 起動の像、mrblib の `kernel.rb`・`gpio.rb`・`driver.rb`、`.rb` を mrbc した `.mrb` を並べたもの) と `*.pins` (host の pin・lcd・psg の行。`.stim` があればそれで駆動した列。`rite_core_tb` の既定の期待値は `blink.pins`) を作り直す |
 | `rake fpga:rite:build[src]` | `rite_core`をPERIDOT-Air向けにQuartusで合成する (USER_LED[0] = pin 28、USER_LED[1] = error)。`.svf`と`.rbf`を作る。SRAMへの書き込みは`rake fpga:flash`、設定用フラッシュへは`rake fpga:flash:epcq`。R3のLチカを実機で確認した (SRAMは2026-10-11、設定用フラッシュからの起動は2026-10-25、下記)。Quartusは`PATH="$PWD/tools/fpga/container:$PATH"`を付けて呼ぶ |
 
-**並べて回す (`FPGA_JOBS`)。** `test:fpga` (ファイルごと)、`fpga:corpus` / `corpus:check` (1 本ごとの mrbc と変換器)、`fpga:tb` ((tb, シミュレーター) ごと)、`fpga:check` / `fpga:gap` / `fpga:emu:check` (1 本ごと)、`fpga:fuzz` (1 本ごと。program は親が seed の rng の順に作るので、seed ごとの program の列と要約は1本ずつ回した時と同じ) は CPU の数だけ並べて回す (`tools/fpga/parallel.rb`)。本数は `FPGA_JOBS` (既定は CPU の数、1 ならその場で順に)。出力は1本ずつ回した時と同じ順にまとめて出す。シミュレーションの実行ファイル (mrb_run_tb、board_emu) は並べる前に親が build する。1つの rake の中で並べるので、同じ worktree で rake の check / gap / fuzz を2つ同時に走らせない (build の dir を取り合う) は変わらない。**長い物から始める (2026-12-17):** 各タスクは 1 本ごとの所要時間を `build/fpga/timings.json` に残し、次の回は長い順に投入する (記録の無い物は先頭)。一番長い 1 本 (accept の string、Icarus の peridot_air_top_tb) が最後に始まって尾を引くのを防ぐ。前回の accept の時間で見積もると 4 並列で 933 秒 → 706 秒。**並べる本数は機械ごとに決める:** `FPGA_JOBS` が無ければ min(CPU の数、Linux の cgroup の CPU の割り当て、使える記憶 / 300 MB) (accept の 1 file の実測は 61 MB)。container (開発用、Gowin、Lean、Quartus) の CPU の既定もホストの CPU の数。`rake fpga:doctor` が本数と YJIT の有無を出す。**YJIT:** Ruby が YJIT 付きなら、rake の中と `test:fpga` の子の ruby で有効にする。accept の kernel の参照は 32.7 秒 → 13.3 秒 (約 2.5 倍、結果は同じ、2026-12-17)。YJIT 付きの Ruby は rustc がある所で build する。版は repo の `.ruby-version` で、CI の setup-ruby、cloud の `tools/cloud/setup_yjit.sh`、Mac の rbenv が同じ版を読む (Mac は `RUBY_CONFIGURE_OPTS=--enable-yjit` を付けて rbenv install し、`ruby --yjit -e 1` で確かめる。cloud の container は `tools/cloud/setup_yjit.sh` が `tools/cloud/ruby-build/<版>` の定義で YJIT 付きで build して `/usr/local/bin` の ruby をそこへ向ける。cloud の ruby-build は新しい版の定義を持たないことがあるので、定義は repo に置く。source は cache.ruby-lang.org から落とすので環境の許可 host に要る (github の archive は proxy に拒まれる)。cloud の accept の 2 file で 488 秒 → 269 秒、全数で約 26 分、2026-12-19)
+**並べて回す (`FPGA_JOBS`)。** `test:fpga` (ファイルごと)、`fpga:corpus` / `corpus:check` (1 本ごとの mrbc と変換器)、`fpga:tb` ((tb, シミュレーター) ごと)、`fpga:check` / `fpga:gap` / `fpga:emu:check` (1 本ごと)、`fpga:fuzz` (1 本ごと。program は親が seed の rng の順に作るので、seed ごとの program の列と要約は1本ずつ回した時と同じ) は CPU の数だけ並べて回す (`tools/fpga/parallel.rb`)。本数は `FPGA_JOBS` (既定は CPU の数、1 ならその場で順に)。出力は1本ずつ回した時と同じ順にまとめて出す。シミュレーションの実行ファイル (mrb_run_tb、board_emu) は並べる前に親が build する。1つの rake の中で並べるので、同じ worktree で rake の check / gap / fuzz を2つ同時に走らせない (build の dir を取り合う) は変わらない。**長い物から始める (2026-12-17):** 各タスクは 1 本ごとの所要時間を `build/fpga/timings.json` に残し、次の回は長い順に投入する (記録の無い物は先頭)。一番長い 1 本 (accept の string、Icarus の peridot_air_top_tb) が最後に始まって尾を引くのを防ぐ。前回の accept の時間で見積もると 4 並列で 933 秒 → 706 秒。**並べる本数は機械ごとに決める:** `FPGA_JOBS` が無ければ min(CPU の数、Linux の cgroup の CPU の割り当て、使える記憶 / 300 MB) (accept の 1 file の実測は 61 MB)。container (開発用、Gowin、Lean、Quartus) の CPU の既定もホストの CPU の数。`rake fpga:doctor` が本数と YJIT の有無を出す。**YJIT:** Ruby が YJIT 付きなら、rake の中と `test:fpga` の子の ruby で有効にする。accept の kernel の参照は 32.7 秒 → 13.3 秒 (約 2.5 倍、結果は同じ、2026-12-17)。YJIT 付きの Ruby は rustc がある所で build する。版は repo の `.ruby-version` で、CI の setup-ruby、cloud の `tools/cloud/setup_yjit.sh`、Mac の rbenv が同じ版を読む (Mac は `RUBY_CONFIGURE_OPTS=--enable-yjit` を付けて rbenv install し、`ruby --yjit -e 1` で確かめる。cloud の container は `tools/cloud/setup_yjit.sh` が build 済みの YJIT 付きの Ruby (github.com/ruby/ruby-builder) を取り、`/usr/local/bin` の ruby をそこへ向ける。cloud の accept の 2 file で 488 秒 → 269 秒、全数で約 26 分、2026-12-19)
 
 `fpga:test` は `vendor/picoruby` 無しで回る (コーパスの `.mrb` と ROM を commit してあるため)。`rake test` には含まれない。
 picoruby (host VM) が要るのは変換器を走らせる `fpga:rom` / `fpga:run` / `fpga:build` / `fpga:corpus`。この VM は

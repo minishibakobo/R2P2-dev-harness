@@ -500,10 +500,8 @@ D30・D33・D34 は assert の本文で外す。test/t では実質 0 件、gem 
 - 測った例: accept の 2 file (typeerror、module) が 488 秒 → 269 秒 (1.8 倍)。結果と命令数は同じ。
 - accept の全数は約 26 分。
 
-build の仕方 (`tools/cloud/setup_yjit.sh`):
-- 版は repo の `.ruby-version`。`tools/cloud/ruby-build/<版>` の定義で `/opt/rubies/<版>-yjit` に入れ、`/usr/local/bin` の ruby・rake・gem などをそこへ向ける。
-- cloud の ruby-build (20260902) の定義は 4.0.6 までなので、定義は repo に置く (upstream の ruby-build の file をそのまま写す)。
-- ruby-build が `cache.ruby-lang.org` から source を落とすので、環境の許可 host にそれが要る。github の archive (codeload) は proxy に拒まれた。
-- 環境の setup script からこの script を repo の path で呼べば、新しい session で使える。
+入れ方 (`tools/cloud/setup_yjit.sh`):
+- 版は repo の `.ruby-version`。setup-ruby の action が使う build 済みの物 (github.com/ruby/ruby-builder) を sha256 で確かめて `/opt/hostedtoolcache/Ruby/<版>/x64` に入れ、`/usr/local/bin` の ruby・rake・gem などをそこへ向ける。数秒で済む。
+- 環境の setup script から `tools/cloud/setup.sh` を呼べば、新しい session で使える (docs/spec.md §9)。
 - 効いているかは `rake fpga:doctor` の `yjit  on (<版>)` で確かめる。
 - 上の時間は 3.3.6 で測った。

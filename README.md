@@ -89,7 +89,7 @@ rake esp32:reboot                             # RTS パルスで reset して sh
 板が無い Linux (Claude Code Web) では、ESP32-S3 の PicoRuby を QEMU で走らせる。Apple Container は使わない:
 
 ```sh
-rake esp32:qemu:setup                         # ESP-IDF、QEMU、PicoRuby (picoruby.lock) を vendor/esp32-qemu に取って build する (約 4 分、3.2 GB)
+rake esp32:qemu:setup                         # QEMU と、PicoRuby 4.1.0 の firmware を用意する (build 済みがあれば数秒、無ければ build して約 4 分、3.2 GB)
 tools/esp32/qemu_vm app.rb                    # app.rb を走らせる。出力と終了コードは picoruby command と同じ形 (約 11 秒)
 rake esp32:qemu:check                         # 出力、exit、例外、require を QEMU で確かめる
 ```

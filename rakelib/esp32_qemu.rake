@@ -1,29 +1,43 @@
 # ESP32-S3 の PicoRuby を、Linux (Claude Code Web) の QEMU で動かす (docs/spec.md §9)。
 # Mac の build / qemu_check は、これまでどおり Apple Container の esp32:* を使う。
 require "digest"
+require "json"
 require "open3"
 require_relative "../tools/esp32/qemu_board"
+require_relative "../tools/esp32/qemu_build"
+
+QEMU_PREBUILT = File.join(HARNESS_ROOT, "tools", "esp32", "qemu_prebuilt.json")
 
 namespace :esp32 do
   namespace :qemu do
-    desc "Fetch ESP-IDF, QEMU and PicoRuby (picoruby.lock) into vendor/esp32-qemu and build the firmware tools/esp32/qemu_vm boots (Linux)"
+    desc "Get what tools/esp32/qemu_vm runs (Linux x86_64): the prebuilt firmware of this version, or build it when there is none"
     task :setup do
-      raise "esp32:qemu:setup is for Linux x86_64; on the Mac use rake \"container:rake[esp32:build]\"" unless RUBY_PLATFORM == "x86_64-linux"
+      Rake::Task["esp32:qemu:fetch"].invoke
+      next if QemuBoard.ready?
 
-      stamp = File.join(QemuBoard::IMAGE, "stamp")
-      if File.file?(stamp) && File.read(stamp) == qemu_inputs
-        puts "vendor/esp32-qemu is up to date."
-        next
-      end
+      qemu_build
+      qemu_install
+    end
+
+    desc "Only download the prebuilt firmware of this version (seconds; for the cloud setup script). Does nothing when there is none"
+    task :fetch do
+      raise "esp32:qemu is for Linux x86_64; on the Mac use rake \"container:rake[esp32:build]\"" unless RUBY_PLATFORM == "x86_64-linux"
+      next puts("#{QemuBoard::RUNTIME} is ready.") if QemuBoard.ready?
+
       qemu_apt
-      QemuPins::REPOS.each { |repo| qemu_fetch(repo.url, repo.sha, File.join(QemuBoard::ROOT, repo.name), repo.submodules) }
-      qemu_fetch(QemuPins::PICORUBY_URL, qemu_picoruby_sha, qemu_picoruby_dir, nil)
-      qemu_idf_tools
-      # esp32/CMakeLists が呼ぶ mrbc。先に作らないと firmware の build が途中で止まる
-      sh({ "MRUBY_CONFIG" => "mrbc", "LC_ALL" => "C.UTF-8" }, RbConfig.ruby, "-S", "rake", "-C", qemu_picoruby_dir)
-      qemu_firmware
-      File.write(QemuBoard::REVISION, qemu_picoruby_sha)
-      File.write(stamp, qemu_inputs)
+      FileUtils.mkdir_p QemuBoard::RUNTIME
+      prebuilt = JSON.parse(File.read(QEMU_PREBUILT))
+      next puts("no prebuilt firmware for #{QemuBoard::INPUTS[0, 16]}") unless prebuilt["inputs"] == QemuBoard::INPUTS
+
+      qemu_unpack(prebuilt["url"], prebuilt["sha256"], QemuBoard::RUNTIME)
+      qemu_install
+    end
+
+    desc "Pack the firmware built here for a release (.github/workflows/esp32-qemu.yml)"
+    task :pack, [:dir] do |_t, args|
+      name = "esp32-qemu-#{QemuBoard::INPUTS[0, 16]}.tar.xz"
+      sh "tar", "-cJf", File.join(args[:dir], name), "-C", QemuBoard::RUNTIME, *%w[flash.bin efuse.bin mrbc json picoruby-revision]
+      puts JSON.pretty_generate("inputs" => QemuBoard::INPUTS, "sha256" => Digest::SHA256.file(File.join(args[:dir], name)).hexdigest)
     end
 
     desc "Run small scripts on the ESP32-S3 QEMU through tools/esp32/qemu_vm: output, exit status, exception, require"
@@ -53,14 +67,21 @@ namespace :esp32 do
   end
 end
 
-def qemu_picoruby_sha
-  File.read(File.join(HARNESS_ROOT, "picoruby.lock"))[/^picoruby (\h{40})/, 1] or raise "picoruby.lock has no picoruby commit"
+# firmware 以外に実行に要る物: QEMU と、板の filesystem を作る littlefs-python
+def qemu_install
+  qemu_unpack(QemuPins::QEMU_URL, QemuPins::QEMU_SHA256, QemuBoard::RUNTIME)
+  sh "python3", "-m", "pip", "install", "-q", "--disable-pip-version-check", "--root-user-action=ignore", "--upgrade", "--target", QemuBoard::LITTLEFS["PYTHONPATH"], QemuPins::LITTLEFS_PYTHON
+  File.write(File.join(QemuBoard::RUNTIME, "ready"), "")
 end
 
-def qemu_picoruby_dir = QemuBoard::PICORUBY
+def qemu_unpack(url, sha256, dir)
+  archive = File.join(dir, "download.tar.xz")
+  sh "curl", "-fsSL", "--retry", "3", "-o", archive, url
+  actual = Digest::SHA256.file(archive).hexdigest
+  raise "#{url}: sha256 is #{actual}, expected #{sha256}" unless actual == sha256
 
-def qemu_inputs
-  Digest::SHA256.hexdigest([qemu_picoruby_sha, __FILE__, "tools/esp32/qemu_pins.rb"].map { |x| File.file?(x) ? File.read(x) : x }.join("\0"))
+  sh "tar", "-xJf", archive, "-C", dir
+  FileUtils.rm_f archive
 end
 
 def qemu_apt
@@ -73,76 +94,4 @@ def qemu_apt
 
   sh "apt-get", "update", "-qq"
   sh({ "DEBIAN_FRONTEND" => "noninteractive" }, "apt-get", "install", "-y", "-qq", *missing)
-end
-
-def qemu_head(dir)
-  # .git が無い dir では、git は外側の harness を見る
-  return unless File.exist?(File.join(dir, ".git"))
-
-  out, status = Open3.capture2e("git", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD")
-  out.strip if status.success?
-end
-
-# submodules: 取る path。nil なら全部 (入れ子も)
-def qemu_fetch(url, sha, dir, submodules)
-  unless qemu_head(dir) == sha
-    FileUtils.mkdir_p dir
-    sh "git", "init", "-q", dir
-    sh "git", "-C", dir, "fetch", "-q", "--depth", "1", url, sha
-    sh "git", "-C", dir, "checkout", "-q", "--force", "--detach", sha
-  end
-  # submodule の相対 URL の元になる
-  sh "git", "-C", dir, "config", "remote.origin.url", url
-  if submodules.nil?
-    sh "git", "-C", dir, "submodule", "--quiet", "update", "--init", "--recursive", "--depth", "1", "--jobs", "4"
-  elsif !submodules.empty?
-    sh "git", "-C", dir, "submodule", "--quiet", "update", "--init", "--depth", "1", "--jobs", "4", "--", *submodules
-  end
-  raise "#{dir} is at #{qemu_head(dir)}, expected #{sha}" unless qemu_head(dir) == sha
-end
-
-def qemu_only(pattern)
-  found = Dir[File.join(QemuBoard::ROOT, "tools", pattern)]
-  raise "expected one #{pattern} in vendor/esp32-qemu/tools, found #{found.size}. Delete that directory and run setup again" unless found.size == 1
-
-  found.first
-end
-
-def qemu_idf_env
-  { "IDF_PATH" => File.join(QemuBoard::ROOT, "idf"), "IDF_TOOLS_PATH" => File.join(QemuBoard::ROOT, "tools"),
-    "IDF_PYTHON_CHECK_CONSTRAINTS" => "no", "IDF_PIP_WHEELS_URL" => "", "IDF_COMPONENT_MANAGER" => "0",
-    # 使わない component の submodule まで、履歴ごと取りに行くのを止める
-    "IDF_SKIP_CHECK_SUBMODULES" => "1", "LC_ALL" => "C.UTF-8" }
-end
-
-def qemu_idf_tools
-  tools = File.join(QemuBoard::ROOT, "idf", "tools", "idf_tools.py")
-  # 進み具合の表示が何万行にもなる
-  sh qemu_idf_env, "python3", tools, "install", *QemuPins::IDF_TOOLS, out: File::NULL
-  sh qemu_idf_env, "python3", tools, "install-python-env"
-  sh File.join(qemu_only("python_env/*/bin"), "pip"), "install", "-q", QemuPins::ESPTOOL
-end
-
-def qemu_firmware
-  python = qemu_only("python_env/*/bin")
-  path = [python, qemu_only("tools/xtensa-esp-elf/*/xtensa-esp-elf/bin"), qemu_only("tools/qemu-xtensa/*/qemu/bin"),
-          qemu_only("tools/cmake/*/bin"), qemu_only("tools/ninja/*"), ENV["PATH"]].join(":")
-  env = qemu_idf_env.merge("PATH" => path, "IDF_PYTHON_ENV_PATH" => File.dirname(python), "ESP_IDF_VERSION" => "5.5",
-                           "ESP_ROM_ELF_DIR" => "#{qemu_only('tools/esp-rom-elfs/*')}/")
-  idf = [File.join(python, "python"), File.join(QemuBoard::ROOT, "idf", "tools", "idf.py"), "-B", "build"]
-  FileUtils.mkdir_p QemuBoard::IMAGE
-  Dir.chdir(File.join(QemuBoard::ROOT, "R2P2-ESP32")) do
-    # PSRAM 付き。無いと heap が 172 KB で、テストを読み込み切れない
-    sh env, *idf, "-D", "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfigs/spiram;sdkconfigs/qemu", "-D", "SDKCONFIG=build/sdkconfig",
-       "-D", "PICORB_VM=mruby", "-D", "EXTRA_COMPONENT_DIRS=#{File.join(QemuBoard::ROOT, 'littlefs')}", "set-target", "esp32s3"
-    sh env, *idf, "build"
-    # QEMU の既定の efuse は chip の版が 0 で、firmware が起動を断る
-    FileUtils.rm_f "build/qemu_efuse.bin"
-    sh env, *idf, "qemu", "efuse-burn", "--do-not-confirm", "BLK_VERSION_MAJOR", "1"
-    FileUtils.cp "build/qemu_efuse.bin", File.join(QemuBoard::IMAGE, "efuse.bin")
-    Dir.chdir("build") do
-      sh env, File.join(python, "python"), "-m", "esptool", "--chip", "esp32s3", "merge_bin", "-o", File.join(QemuBoard::IMAGE, "flash.bin"),
-         "--fill-flash-size", "4MB", "@flash_args"
-    end
-  end
 end

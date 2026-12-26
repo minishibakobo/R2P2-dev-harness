@@ -13,7 +13,7 @@ require_relative "qemu_board"
 
 def capture!(*argv)
   out, status = Open3.capture2e(*argv)
-  raise QemuBoard::Error, "#{File.basename(argv.first)}: #{out}" unless status.success?
+  raise QemuBoard::Error, "#{argv.grep(String).first(3).join(' ')}: #{out}" unless status.success?
 end
 
 # 板の compiler は heap を食うので bytecode にして、名前は .rb のまま置く (板の load と require は中身で見分ける)
@@ -32,25 +32,25 @@ def flash(work, script, args, mark)
   File.write(app, QemuBoard.boot(script, args, ENV.to_h, mark: mark))
   put(app, root, "home/app.rb")
   storage = File.join(work, "storage.bin")
-  capture!(QemuBoard::LITTLEFS_PYTHON, "create", root, storage, "--fs-size=#{QemuPins::STORAGE_SIZE}", "--name-max=64", "--block-size=4096")
+  capture!(QemuBoard::LITTLEFS, "python3", "-m", "littlefs", "create", root, storage, "--fs-size=#{QemuPins::STORAGE_SIZE}", "--name-max=64", "--block-size=4096")
   image = File.join(work, "flash.bin")
-  FileUtils.cp(File.join(QemuBoard::IMAGE, "flash.bin"), image)
+  FileUtils.cp(File.join(QemuBoard::RUNTIME, "flash.bin"), image)
   File.binwrite(image, File.binread(storage), QemuPins::STORAGE_OFFSET)
-  FileUtils.cp(File.join(QemuBoard::IMAGE, "efuse.bin"), work)
+  FileUtils.cp(File.join(QemuBoard::RUNTIME, "efuse.bin"), work)
 end
 
 # QEMU は板の2コアで host の2コアを使う。それ以上に重ねると、4コアに4台で1台の時の7倍かかったので、順番を待つ
 def slot
-  files = Array.new([Etc.nprocessors / 2, 1].max) { |i| File.open(File.join(QemuBoard::IMAGE, "slot#{i}"), "w") }
+  files = Array.new([Etc.nprocessors / 2, 1].max) { |i| File.open(File.join(QemuBoard::RUNTIME, "slot#{i}"), "w") }
   sleep 0.1 until files.any? { |file| file.flock(File::LOCK_EX | File::LOCK_NB) }
   yield
 ensure
   files&.each(&:close)
 end
 
-def boot(qemu, work, console, timeout)
+def boot(work, console, timeout)
   deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-  argv = [qemu, "-M", "esp32s3", "-m", "8M",
+  argv = [QemuBoard::QEMU, "-M", "esp32s3", "-m", "8M",
           "-drive", "file=#{work}/flash.bin,if=mtd,format=raw",
           "-drive", "file=#{work}/efuse.bin,if=none,format=raw,id=efuse",
           "-global", "driver=nvram.esp32s3.efuse,property=drive,value=efuse",
@@ -94,12 +94,12 @@ $stdout.sync = true
 timeout = Float(ENV["QEMU_VM_TIMEOUT"] || 120)
 mark = "\u0001#{SecureRandom.hex(8)} "
 begin
-  qemu = QemuBoard.qemu
+  QemuBoard.require_ready!
   mismatch = QemuBoard.mismatch(ENV, File.read(QemuBoard::REVISION))
   raise QemuBoard::Error, mismatch if mismatch
   status = Dir.mktmpdir("qemu-vm") do |work|
     flash(work, script, args, mark)
-    slot { boot(qemu, work, QemuBoard::Console.new(mark, out: $stdout, err: $stderr), timeout) }
+    slot { boot(work, QemuBoard::Console.new(mark, out: $stdout, err: $stderr), timeout) }
   end
 rescue QemuBoard::Error => e
   abort "qemu_vm: #{e.message}"

@@ -1,5 +1,4 @@
 # ESP32-S3 の QEMU (Linux、Claude Code Web) で使う物の版の固定。rake esp32:qemu:setup が vendor/esp32-qemu/ へこの版で取る。
-# PicoRuby の版はここに書かない。picoruby.lock の commit を使う。
 module QemuPins
   Repo = Struct.new(:name, :url, :tag, :sha, :submodules, keyword_init: true)
 
@@ -45,9 +44,15 @@ module QemuPins
   )
 
   REPOS = [IDF, LITTLEFS, R2P2].freeze
-  PICORUBY_URL = "https://github.com/picoruby/picoruby.git".freeze
+  # picoruby.lock (FPGA v2 が写す master の commit) とは別に、リリースの tag を固定する。
+  # pico test --vm esp32 が、手元の PicoRuby のリリースと同じ commit であることを求めるため
+  PICORUBY = Repo.new(name: "picoruby", url: "https://github.com/picoruby/picoruby.git", tag: "4.1.0", sha: "09dbb9d040f47916896aae265a44b62241381e14", submodules: nil)
 
   IDF_TOOLS = %w[xtensa-esp-elf qemu-xtensa cmake ninja esp-rom-elfs].freeze
+  # IDF v5.5.4 の tools/tools.json と同じ物。build しない時は、これだけを取る
+  QEMU_URL = "https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20250817/qemu-xtensa-softmmu-esp_develop_9.2.2_20250817-x86_64-linux-gnu.tar.xz".freeze
+  QEMU_SHA256 = "588bfaccd0f929650655d10a580f020c6ba9c131712d8fa519280081b8d126eb".freeze
+  LITTLEFS_PYTHON = "littlefs-python==0.13.3".freeze
   # IDF の constraints は dl.espressif.com にあって取れない。無いと 5 系が入り、IDF v5.5 の efuse-burn が落ちる
   ESPTOOL = "esptool==4.14.0".freeze
   APT = { "libslirp0" => "libslirp.so.0", "python3-venv" => nil }.freeze

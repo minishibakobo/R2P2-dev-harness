@@ -1,15 +1,20 @@
 #!/bin/bash
-# cloud (Claude Code on the web) の container で、参照 v2 (CRuby) を速くする YJIT 付きの Ruby を入れる。版は repo の .ruby-version、ruby-build の定義は tools/cloud/ruby-build/<版>。
-# 環境の setup script からこの file を repo の path で呼ぶか、session の中で一度回す。source は cache.ruby-lang.org から落とす (環境の許可 host に要る)。
+# cloud (Claude Code Web) の container に、参照 v2 (CRuby) を速くする YJIT 付きの Ruby を入れる。tools/cloud/setup.sh が呼ぶ。session の中で回してもよい。
+# setup-ruby の action が使う build 済みの物 (github.com/ruby/ruby-builder) を取る。置き場所は build 時に決まっていて変えられない。
 # 入れた後は /usr/local/bin の ruby・rake・gem などがこの Ruby を指す。確かめは `rake fpga:doctor` の yjit の行
 set -e
-D=$(cd "$(dirname "$0")" && pwd)
-V=$(cat "$D/../../.ruby-version")
-R=/opt/rubies/$V-yjit
-if [ -x /opt/rbenv/plugins/ruby-build/bin/ruby-build ] && [ ! -x "$R/bin/ruby" ]; then
-  PATH=/root/.cargo/bin:$PATH RUBY_CONFIGURE_OPTS="--enable-yjit --disable-install-doc" MAKE_OPTS=-j4 \
-    /opt/rbenv/plugins/ruby-build/bin/ruby-build "$D/ruby-build/$V" "$R"
+VERSION=4.0.10
+SHA256=1b8d7923945f7e2229e3e71af7be1a48a5e497d120e367f4e5ee15f80389b595
+DIR=/opt/hostedtoolcache/Ruby/$VERSION
+if [ "$VERSION" != "$(cat "$(dirname "$0")/../../.ruby-version")" ]; then
+  echo ".ruby-version is not $VERSION: update VERSION and SHA256 in tools/cloud/setup_yjit.sh" >&2
+  exit 1
 fi
-if [ -x "$R/bin/ruby" ]; then
-  for b in ruby rake gem irb erb bundle bundler; do ln -sf "$R/bin/$b" /usr/local/bin/$b; done
+if [ ! -x "$DIR/x64/bin/ruby" ]; then
+  curl -fsSL --retry 3 -o /tmp/ruby.tar.gz "https://github.com/ruby/ruby-builder/releases/download/ruby-$VERSION/ruby-$VERSION-ubuntu-24.04-x64.tar.gz"
+  echo "$SHA256  /tmp/ruby.tar.gz" | sha256sum -c --quiet
+  mkdir -p "$DIR"
+  tar -xzf /tmp/ruby.tar.gz -C "$DIR"
+  rm /tmp/ruby.tar.gz
 fi
+for command in ruby rake gem irb erb bundle bundler; do ln -sf "$DIR/x64/bin/$command" "/usr/local/bin/$command"; done

@@ -1,24 +1,29 @@
 # tools/esp32/qemu_vm の、QEMU を起こさない部分: 板へ置く file、起動の script、UART の読み取り。
+require "digest"
 require_relative "qemu_pins"
 require_relative "qemu_verdict"
 
 module QemuBoard
   class Error < StandardError; end
 
-  ROOT = File.expand_path("../../vendor/esp32-qemu", __dir__)
-  IMAGE = File.join(ROOT, "image") # flash.bin、efuse.bin。setup が最後に作る
-  REVISION = File.join(IMAGE, "picoruby-revision") # firmware に入れた PicoRuby の commit
-  PICORUBY = File.join(ROOT, "R2P2-ESP32", "components", "picoruby-esp32", "picoruby")
-  MRBC = File.join(PICORUBY, "build", "mrbc", "int32", "bin", "mrbc")
-  LITTLEFS_PYTHON = File.join(ROOT, "R2P2-ESP32", "build", "littlefs_py_venv", "bin", "littlefs-python")
+  BUILD = File.expand_path("../../vendor/esp32-qemu", __dir__) # build した時だけある
+  PICORUBY = File.join(BUILD, "R2P2-ESP32", "components", "picoruby-esp32", "picoruby")
+
+  # firmware の中身を決める物。どれかが変われば別の firmware になる
+  INPUTS = Digest::SHA256.hexdigest(%w[qemu_pins.rb qemu_build.rb].map { |name| File.read(File.join(__dir__, name)) }.join("\0"))
+  # 実行に要る物だけを置く。repo の外なので、clone し直しても残る
+  RUNTIME = File.join(Dir.home, ".cache", "r2p2-esp32-qemu", INPUTS[0, 16])
+  REVISION = File.join(RUNTIME, "picoruby-revision") # firmware に入れた PicoRuby の commit
+  MRBC = File.join(RUNTIME, "mrbc")
+  QEMU = File.join(RUNTIME, "qemu", "bin", "qemu-system-xtensa")
+  LITTLEFS = { "PYTHONPATH" => File.join(RUNTIME, "littlefs") }.freeze
 
   module_function
 
-  def qemu
-    found = Dir[File.join(ROOT, "tools", "tools", "qemu-xtensa", "*", "qemu", "bin", "qemu-system-xtensa")]
-    raise Error, "ESP32 の QEMU がありません。rake esp32:qemu:setup を回してください" unless found.size == 1 && File.file?(File.join(IMAGE, "flash.bin"))
+  def ready? = File.file?(File.join(RUNTIME, "ready"))
 
-    found.first
+  def require_ready!
+    raise Error, "ESP32 の QEMU がありません。rake esp32:qemu:setup を回してください" unless ready?
   end
 
   # 呼ぶ側 (pico) が PicoRuby の commit を指定していて、firmware と違う時の説明。合っていれば nil
@@ -27,7 +32,7 @@ module QemuBoard
     return if wanted.empty? || wanted == built
 
     "firmware の PicoRuby は #{built}、求められているのは #{wanted} です。" \
-      "picoruby.lock を #{wanted} にして rake esp32:qemu:setup を回すか、呼ぶ側の版を合わせてください"
+      "tools/esp32/qemu_pins.rb の PICORUBY を #{wanted} にして rake esp32:qemu:setup を回すか、呼ぶ側の版を合わせてください"
   end
 
   # 板へ写す host の file。板でも同じ絶対 path に置くので、load も require も path を書き換えずに動く
@@ -40,7 +45,7 @@ module QemuBoard
   def load_path(env)
     dirs = env["RUBYLIB"].to_s.split(":").reject(&:empty?).map { |dir| File.expand_path(dir) }
     # picotest が依存する gem で、板の firmware には入っていない (純 Ruby)
-    dirs << File.join(PICORUBY, "mrbgems", "picoruby-json", "mrblib") if env["PICO_PICOTEST"]
+    dirs << File.join(RUNTIME, "json") if env["PICO_PICOTEST"]
     dirs
   end
 
