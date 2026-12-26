@@ -72,6 +72,8 @@ FPGA で MSX を 1 つにまとめた「1チップMSX」と同じ考え方。違
 | **ucode** | 手順のソースの置き場 `fpga/v2/ucode/`。Ruby で書く | 一般 (microcode の略) |
 | **アセンブラ** | 手順のソースを 72 bit の数にする道具 (`tools/fpga/v2/ucode.rb`) | 一般 |
 | **生成器** | firmware の関数を、手順へ自動で変える道具 (`tools/fpga/v2/ugen.rb`)。同じ関数から参照の側も作る | ここでの呼び方 |
+| **枠** (フレーム) | 呼び出し 1 つ分の記録。戻り先やレジスタの始まりを持つ。C の `mrb_callinfo` | 一般 |
+| **呼ぶ・入る・戻る** | メソッドを呼ぶ時に必ず起きる 3 つ。`SEND`、`ENTER`、`RETURN`。図は[トレードオフの地図](research/fpga-tradeoffs.md) | ここでの呼び方 |
 | **primitive** | firmware から名前で呼ぶ、手順でできた小さな仕事 (`__fpga_ld32` など) | 一般 |
 | **命令セット (ISA)** | CPU が受け取る命令の決まり。このコアではバイトコード | 一般 |
 
