@@ -1,0 +1,675 @@
+# firmware の関数 (fpga/firmware/*.rb の def、mruby ソースコード) を、マイクロ命令の手順へ変える生成器 (Ruby コード)。
+#
+# - どれを変えるかは fpga/v2/ucode/generated.txt (1 行に 1 つ、関数の名前)。載せた関数は、名前で引く primitive になる (Image::PRIMS の後ろ)。
+#   firmware の中の呼び方も、写し元の注釈 (# C:) も変わらない。外せばバイトコードに戻る
+# - 同じソースから、参照 (ref.rb) が使う Ruby の本体も作る (ref_gen.rb)。だから参照とコアの突き合わせが、この変換の検査になる
+# - 変えられるのは: 必須の引数が 4 つまで、整数の局所変数、+ - と定数倍、比較、&& || !、if / unless / while / return、記憶の読み書き、__fpga_and などの計算。
+#   ほかの物は Error (黙って別の意味にしない)。整数は 64 bit で回り、桁あふれは見ない (番地と小さい数だけを扱う関数に使う)
+require "prism"
+require_relative "layout"
+
+module FpgaV2
+  module Ugen
+    class Error < StandardError; end
+    ROOT = File.expand_path("../../..", __dir__)
+    LIST = File.join(ROOT, "fpga/v2/ucode/generated.txt")
+    # 手順の間だけ使ってよいレジスタ (w は結果の置き場なので使わない)
+    POOL = %i[t0 t1 t2 t3 t4 t5 t6 t7 n ret_pc dst found fcall link sym].freeze
+    LOADS = { __fpga_ld32: :ld32, __fpga_ld8: :ld8 }.freeze
+    STORES = { __fpga_st32: :st32, __fpga_st8: :st8 }.freeze
+    BIN = { __fpga_and: :and, __fpga_or: :or, __fpga_xor: :xor }.freeze
+    SAME = %i[__fpga_addr __fpga_int].freeze # 整数の引数では、そのまま
+    CMP = { :== => %i[z nz], :< => %i[lts ges], :>= => %i[ges lts] }.freeze # op sub の [真の条件, 偽の条件]。> と <= は左右を入れ替える
+    # 参照の Ruby で使う名前
+    REF = { __fpga_ld32: "gen_ld32", __fpga_ld8: "r8", __fpga_st32: "gen_st32", __fpga_st8: "w8", __fpga_image: "gen_image" }.freeze
+
+    # 生成器が自分で変えるか、変えられないと決まっている primitive (def があっても埋め込まない)
+    Prims = (LOADS.keys + STORES.keys + BIN.keys + SAME + %i[__fpga_image __fpga_shl __fpga_shr __fpga_clz __fpga_hi __fpga_lo]).freeze
+
+    module_function
+
+    def names = File.readlines(LIST, chomp: true).map { |l| l.sub(/#.*/, "").strip }.reject(&:empty?)
+
+    # 名前 → DefNode (firmware の全部から)
+    def defs
+      @defs ||= Dir[File.join(ROOT, "fpga/firmware/*.rb")].sort.each_with_object({}) do |f, h|
+        todo = [Prism.parse_file(f).value]
+        while (n = todo.shift)
+          h[n.name] ||= [n, "#{File.basename(f)}:#{n.location.start_line}"] if n.is_a?(Prism::DefNode)
+          todo.concat(n.compact_child_nodes)
+        end
+      end
+    end
+
+    def find(name) = defs[name.to_sym] || raise(Error, "#{LIST}: no def #{name} in fpga/firmware")
+
+    # マイクロ命令の列を ucode (Ucode) に足す
+    def emit(ucode) = names.each { |n| Func.new(name: n, node: find(n)[0]).emit(ucode) }
+
+    # 呼ぶ所に埋め込む関数: firmware の def で、この生成器が扱える形の物。自分を (回って) 呼ぶ関数は埋め込まない
+    def inline(name)
+      @inline ||= {}
+      return @inline[name] if @inline.key?(name)
+      @inline[name] = nil
+      node = defs[name]&.first
+      return unless node && name.start_with?("__fpga_") && !Prims.include?(name)
+      f = Func.new(name: name.to_s, node: node)
+      f.reads_memory? # 中で呼ぶ関数も、ここで決まる
+      @inline[name] = f
+    rescue Error
+      nil
+    end
+
+    # node が呼ぶ、埋め込む関数の名前
+    def helpers(node)
+      todo, out = [node], []
+      while (n = todo.shift)
+        out |= [n.name.to_s] if n.is_a?(Prism::CallNode) && inline(n.name)
+        todo.concat(n.compact_child_nodes)
+      end
+      out
+    end
+
+    # 参照の側の Ruby (tools/fpga/v2/ref_gen.rb の中身)
+    def ref_source
+      o = +"# tools/fpga/v2/ugen.rb の生成物 (rake fpga:v2:ugen)。手で変えない。元は fpga/firmware の同じ名前の def で、コアの手順も同じ物から作る\nmodule FpgaV2\n  class Ref\n"
+      o << "    # 生成した primitive か (そうなら走らせる)\n    #: (Integer, Integer, Integer) -> bool\n    def gen_call(k, a, n)\n"
+      return o << "      false\n    end\n  end\nend\n" if names.empty?
+      o << "      x = n > 0 ? rval(a + 1) : 0\n      y = n > 1 ? rval(a + 2) : 0\n      z = n > 2 ? rval(a + 3) : 0\n      v = n > 3 ? rval(a + 4) : 0\n      case k\n"
+      names.each do |name|
+        f = Func.new(name: name, node: find(name)[0])
+        call = "#{f.ref_name}(#{%w[x y z v].first(f.params.size).join(', ')})"
+        o << "      when Prim::#{name.delete_prefix('__fpga_').upcase} then " + { int: "set_int(a, #{call})", bool: "set_bool(a, #{call})", nil: "(#{call}; set_nil(a))", opt: "(o = #{call}).nil? ? set_nil(a) : set_int(a, o)" }.fetch(f.kind) + "\n"
+      end
+      o << "      else return false\n      end\n      true\n    end\n"
+      all = names.dup
+      all.each { |name| all.concat(helpers(find(name)[0]) - all) } # 埋め込んだ関数の、その中の関数も
+      all.each { |name| o << "\n" << Func.new(name: name, node: find(name)[0]).ref_def }
+      o << "  end\nend\n"
+    end
+
+    # 1 つの関数
+    class Func
+      attr_reader :params, :kind, :name
+
+      def body = @node.body
+
+      def initialize(name:, node:)
+        @name = name
+        @node = node
+        pr = node.parameters
+        bad(node, "optional, rest, keyword or block parameters") if pr && (pr.optionals.any? || pr.rest || pr.posts.any? || pr.keywords.any? || pr.keyword_rest || pr.block)
+        @params = pr ? pr.requireds.map(&:name) : []
+        bad(node, "more than 4 parameters") if @params.size > 4
+        @body = node.body&.body || []
+        kinds = returns(@node.body).uniq
+        bad(node, "returns of several kinds: #{kinds.join(', ')}") if kinds.size > 1 && kinds.sort != %i[int nil]
+        @kind = kinds.size > 1 ? :opt : kinds.first || :nil
+      end
+
+      def ref_name = "gen_#{@name.delete_prefix('__fpga_')}"
+      def bad(node, what) = raise(Error, "#{@name} (line #{node.location.start_line}): #{what} cannot become microcode: #{node.slice.lines.first.strip}")
+
+      # --- 返す物の種類 (:int / :bool / :nil)。最後の文と return から
+      def returns(node, tail = true)
+        case node
+        when nil then tail ? [:nil] : []
+        when Prism::StatementsNode
+          node.body[..-2].flat_map { |s| returns(s, false) } + returns(node.body.last, tail)
+        when Prism::ReturnNode then [value_kind(node.arguments&.arguments&.first)]
+        when Prism::IfNode, Prism::UnlessNode
+          els = node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause
+          returns(node.statements, tail) + (els.is_a?(Prism::ElseNode) ? returns(els.statements, tail) : returns(els, tail))
+        when Prism::WhileNode then returns(node.statements, false) + (tail ? [:nil] : [])
+        when Prism::ParenthesesNode then returns(node.body, tail)
+        else tail ? [value_kind(node)] : []
+        end
+      end
+
+      def value_kind(n)
+        case n
+        when nil, Prism::NilNode then :nil
+        when Prism::TrueNode, Prism::FalseNode, Prism::AndNode, Prism::OrNode then :bool
+        when Prism::CallNode
+          return :bool if %i[== != < <= > >= !].include?(n.name)
+          STORES.key?(n.name) ? :nil : (Ugen.inline(n.name)&.kind || :int).then { |k| k == :opt ? bad(n, "a value that may be nil") : k }
+        else :int
+        end
+      end
+
+      # --- 参照の Ruby
+      def ref_def
+        src = @node.slice.gsub(/\b__fpga_\w+/) do |m|
+          next ref_name if m == @name.to_s
+          REF[m.to_sym] || (Ugen.inline(m.to_sym) && "gen_#{m.delete_prefix('__fpga_')}") || (BIN.key?(m.to_sym) || SAME.include?(m.to_sym) || %w[__fpga_shl __fpga_shr __fpga_clz __fpga_hi __fpga_lo].include?(m) ? "gen_#{m.delete_prefix('__fpga_')}" : raise(Error, "#{@name}: no Ruby for #{m}"))
+        end
+        "    # #{@name}\n    #: (#{(['Integer'] * @params.size).join(', ')}) -> #{{ int: 'Integer', bool: 'bool', nil: 'void', opt: 'Integer?' }.fetch(@kind)}\n" +
+          src.lines.map.with_index { |l, i| i.zero? ? "    #{l}" : l.sub(/\A {2}/, "    ") }.join + "\n"
+      end
+
+      # --- マイクロ命令
+      def emit(ucode)
+        @ucode = ucode
+        @ucode_k = ->(v) { ucode.k(v) }
+        @out = []
+        @free = POOL.dup
+        @regs = {}
+        @nlabel = 0
+        @hoist = {}
+        @kept = []    # 埋め込みの外側で使っているレジスタ
+        @back = nil   # 埋め込みの中なら、return の行き先
+        @loops = []   # 輪の [次の周の label, 出口の label]
+        @inside = [@name]
+        assigned = assigned_in(@node.body)
+        place(@name.to_sym)
+        put(dst: @regs[@params[1]] = take, a: :yp) if @params.size > 2 || assigned.include?(@params[1])
+        put(dst: @regs[@params[0]] = take, a: :xp) if assigned.include?(@params[0])
+        @regs[@params[0]] ||= :xp if @params[0]
+        @regs[@params[1]] ||= :yp if @params[1]
+        @params.drop(2).each_with_index do |p, i|
+          put(a: :w, imm: 48 + 16 * i, val: %i[rdy alu])
+          put(dst: @regs[p] = take, a: :yp)
+        end
+        @in_mem = mem_locals(@node.body)
+        tail(@node.body)
+        tidy
+        @out.each { |o| o[:label] ? ucode.label(o[:label]) : ucode.u(**o) }
+      end
+
+      def reads_memory? = reads?(@node.body)
+
+      private
+
+      def nodes(n, all = [])
+        return all if n.nil?
+        all << n
+        n.compact_child_nodes.each { |c| nodes(c, all) }
+        all
+      end
+
+      # 記憶を読むか (埋め込む関数の中も)
+      def reads?(n) = nodes(n).any? { |x| load?(x) || (x.is_a?(Prism::CallNode) && (f = Ugen.inline(x.name)) && f.reads_memory?) }
+
+      def load?(n) = n.is_a?(Prism::CallNode) && (LOADS.key?(n.name) || n.name == :__fpga_image)
+      def put(**o) = @out << o
+      def place(l) = @out << { label: l }
+      def new_label = :"#{@name}.#{@nlabel += 1}"
+      def take = @free.shift || raise(Error, "#{@name}: too many live values")
+      def give(r) = POOL.include?(r) && !@regs.value?(r) && !@hoist.value?(r) && !@kept.include?(r) && !@free.include?(r) && @free.unshift(r)
+
+      # すぐ後ろの label へ飛ぶだけの行き先を消し、何もしない物と、誰も来ない物を捨てる
+      def tidy
+        loop do
+          before = @out.size
+          @out.each_with_index do |o, i|
+            next if o[:label] || !o[:jmp].is_a?(Symbol)
+            after = @out[(i + 1)..].take_while { |x| x[:label] }.map { |x| x[:label] }
+            o.delete(:jmp) if after.include?(o[:jmp])
+          end
+          @out.reject! { |o| o.empty? }
+          dead = false
+          @out.reject! do |o|
+            dead = false if o[:label]
+            gone = dead
+            dead ||= o[:done] == true || o[:jmp].is_a?(Symbol)
+            gone
+          end
+          used = @out.flat_map { |o| [o[:jmp]].flatten }.compact
+          @out.reject! { |o| o[:label] && o[:label] != @name.to_sym && !used.include?(o[:label]) }
+          break if @out.size == before
+        end
+      end
+
+      # 前のマイクロ命令に行き先が無ければ、そこに付ける
+      def goto(label)
+        last = @out.last
+        if last[:label] || (last.keys & %i[jmp done]).any? then put(jmp: label)
+        else last[:jmp] = label
+        end
+      end
+
+      def assigned_in(node) = nodes(node).select { |n| n.is_a?(Prism::LocalVariableWriteNode) || n.is_a?(Prism::LocalVariableOperatorWriteNode) }.map(&:name)
+
+      # 読みの結果 (:mem) のまま使ってよい局所変数: 書くのは読み 1 か所だけで、そこから最後の使用まで、ほかの読みが無く、同じ輪の中
+      def mem_locals(body)
+        order = nodes(body)
+        loads = order.select { |n| load?(n) || (n.is_a?(Prism::CallNode) && Ugen.inline(n.name)&.reads_memory?) }
+        writes = order.grep(Prism::LocalVariableWriteNode).group_by(&:name)
+        writes.select do |name, ws|
+          next if ws.size != 1 || !load?(ws[0].value) || order.grep(Prism::LocalVariableOperatorWriteNode).any? { |o| o.name == name }
+          at = ws[0].location.end_offset
+          uses = order.grep(Prism::LocalVariableReadNode).select { |r| r.name == name }.map { |r| r.location.start_offset }
+          span = at..(uses.max || at)
+          next if uses.any? { |x| x < at } || loads.any? { |l| span.cover?(l.location.start_offset) }
+          order.grep(Prism::WhileNode).all? { |w| (inside = w.location.start_offset..w.location.end_offset) && uses.all? { |x| inside.cover?(x) == inside.cover?(at) } }
+        end.keys
+      end
+
+      # --- 文
+      def tail(node)
+        case node
+        when nil then ret(nil)
+        when Prism::StatementsNode
+          node.body[..-2].each { |s| stmt(s) }
+          tail(node.body.last)
+        when Prism::ParenthesesNode then tail(node.body)
+        when Prism::IfNode, Prism::UnlessNode
+          yes, no = arms(node)
+          l = new_label
+          branch(node.predicate, l, false)
+          tail(yes)
+          place(l)
+          tail(no)
+        when Prism::WhileNode, Prism::LocalVariableWriteNode
+          stmt(node)
+          node.is_a?(Prism::WhileNode) ? ret(nil) : bad(node, "an assignment as the result")
+        when Prism::ReturnNode then ret(node.arguments&.arguments&.first)
+        else
+          if node.is_a?(Prism::CallNode) && (STORES.key?(node.name) || Ugen.inline(node.name)&.kind == :nil)
+            stmt(node)
+            ret(nil)
+          else ret(node)
+          end
+        end
+      end
+
+      # if と unless の [真の枝, 偽の枝] (unless は、条件が偽の時の枝が先なので入れ替える)
+      def arms(node)
+        no = node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause
+        no = no.statements if no.is_a?(Prism::ElseNode)
+        node.is_a?(Prism::IfNode) ? [node.statements, no] : [no, node.statements]
+      end
+
+      def stmt(node)
+        case node
+        when nil, Prism::NilNode then nil
+        when Prism::StatementsNode then node.body.each { |s| stmt(s) }
+        when Prism::ParenthesesNode then stmt(node.body)
+        when Prism::ReturnNode then ret(node.arguments&.arguments&.first)
+        when Prism::LocalVariableWriteNode
+          if @in_mem.include?(node.name)
+            value(node.value) == :mem or bad(node, "a load that is not one")
+            @regs[node.name] = :mem
+          else
+            bad(node, "a boolean variable") if value_kind(node.value) == :bool
+            assign(node.name, node.value)
+          end
+        when Prism::LocalVariableOperatorWriteNode
+          bad(node, "the operator #{node.binary_operator}") unless %i[+ -].include?(node.binary_operator)
+          v = value(node.value)
+          binary(node.binary_operator, @regs.fetch(node.name), v, @regs[node.name])
+          give(v)
+        when Prism::IfNode, Prism::UnlessNode then if_stmt(node)
+        when Prism::WhileNode then loop_stmt(node)
+        when Prism::BreakNode, Prism::NextNode
+          bad(node, "a value") if node.arguments
+          goto(@loops.last[node.is_a?(Prism::BreakNode) ? 1 : 0])
+        when Prism::CallNode
+          if STORES.key?(node.name) then store(node)
+          elsif (f = Ugen.inline(node.name)) then fin = new_label
+            enter(f, node, [:void, fin])
+            place(fin)
+          else bad(node, "a call for its effect")
+          end
+        else bad(node, node.class.name.split("::").last)
+        end
+      end
+
+      def assign(name, v)
+        reg = @regs[name] ||= take
+        r = value(v, reg)
+        put(dst: reg, **source(r)) unless r == reg
+        give(r)
+      end
+
+      def if_stmt(node)
+        yes, no = arms(node)
+        return branch_over(node.predicate, no, true) if yes.nil?
+        return branch_over(node.predicate, yes, false) if no.nil?
+        other, fin = new_label, new_label
+        branch(node.predicate, other, false)
+        stmt(yes)
+        goto(fin) unless ended?
+        place(other)
+        stmt(no)
+        place(fin)
+      end
+
+      def branch_over(cond, body, skip_if)
+        l = new_label
+        branch(cond, l, skip_if)
+        stmt(body)
+        place(l)
+      end
+
+      def ended? = @out.last[:done] || (@out.last[:jmp].is_a?(Symbol))
+
+      # while: 頭で 1 度確かめ、後は輪の終わりで確かめて戻る。輪の中で変わらない計算は、輪の前に出す
+      def loop_stmt(node)
+        changed = assigned_in(node)
+        mine = invariant(node.statements, changed) + invariant(node.predicate, changed)
+        mine = mine.uniq(&:slice).reject { |n| @hoist.key?(n.slice) }.first([@free.size - 3, 0].max)
+        top, fin, again = new_label, new_label, new_label
+        branch(node.predicate, fin, false)
+        mine.each do |n|
+          r = value(n)
+          @hoist[n.slice] = POOL.include?(r) && !@regs.value?(r) ? r : take.tap { |t| put(dst: t, **source(r)) }
+        end
+        place(top)
+        @loops.push([again, fin])
+        stmt(node.statements)
+        @loops.pop
+        place(again)
+        branch(node.predicate, top, true)
+        place(fin)
+        mine.each { |n| r = @hoist.delete(n.slice) and give(r) }
+      end
+
+      # 変わらない変数と定数だけの、読みの無い計算 (一番大きい物)
+      def invariant(node, changed)
+        return [] if node.nil?
+        if node.is_a?(Prism::CallNode) && arith?(node) && const(node).nil?
+          inner = nodes(node)
+          vars = inner.grep(Prism::LocalVariableReadNode).map(&:name)
+          return [node] if vars.any? && (vars & (changed + @in_mem)).empty? && inner.grep(Prism::CallNode).all? { |c| arith?(c) }
+        end
+        node.compact_child_nodes.flat_map { |c| invariant(c, changed) }
+      end
+
+      def arith?(c) = %i[+ - * __fpga_shl __fpga_shr].include?(c.name) || BIN.key?(c.name)
+
+      def ret(v)
+        return hand_back(v) if @back
+        kind = v.nil? || v.is_a?(Prism::NilNode) ? :nil : value_kind(v)
+        case kind
+        when :nil then put(a: :w, val: %i[wrt alu nil], done: true)
+        when :bool
+          return put(a: :w, val: [:wrt, :alu, v.is_a?(Prism::TrueNode) ? true : false].then { |x| [x[0], x[1], x[2] ? :true : :false] }, done: true) if v.is_a?(Prism::TrueNode) || v.is_a?(Prism::FalseNode)
+          l = new_label
+          branch(v, l, false)
+          put(a: :w, val: %i[wrt alu true], done: true)
+          place(l)
+          put(a: :w, val: %i[wrt alu false], done: true)
+        else
+          r = value(v)
+          r = take.tap { |t| put(dst: t, **source(r)) } if r.is_a?(Integer) && r != 0
+          put(a: :w, b: r == 0 ? :z : r, val: %i[wrt alu int], done: true)
+          give(r)
+        end
+      end
+
+      def hand_back(v)
+        how, *to = @back
+        case how
+        when :void then goto_end(to[0])
+        when :branch # [真の行き先, 偽の行き先]
+          return goto_end(v.is_a?(Prism::TrueNode) ? to[0] : to[1]) if v.is_a?(Prism::TrueNode) || v.is_a?(Prism::FalseNode)
+          branch(v, to[0], true)
+          goto_end(to[1])
+        when :value
+          r = value(v, to[0])
+          put(dst: to[0], **source(r)) unless r == to[0]
+          give(r) unless r == to[0]
+          goto_end(to[1])
+        end
+      end
+
+      # 出口が次に来るなら飛ばない (置いた後の label を見て、終わりに消す)
+      def goto_end(l) = goto(l)
+
+      # --- 条件: want と同じなら label へ、違えば下へ
+      def branch(node, label, want)
+        case node
+        when Prism::ParenthesesNode then return branch(node.body.body.last, label, want)
+        when Prism::TrueNode, Prism::FalseNode then return node.is_a?(Prism::TrueNode) == want ? goto(label) : nil
+        when Prism::AndNode, Prism::OrNode
+          both = node.is_a?(Prism::AndNode)
+          if both == want # and が真なら / or が偽なら: 1 つ目が外れたら下へ
+            skip = new_label
+            branch(node.left, skip, !want)
+            branch(node.right, label, want)
+            return place(skip)
+          end
+          branch(node.left, label, want)
+          return branch(node.right, label, want)
+        when Prism::CallNode
+          return branch(node.receiver, label, !want) if node.name == :!
+          if (f = Ugen.inline(node.name)) && f.kind == :bool
+            skip = new_label
+            enter(f, node, want ? [:branch, label, skip] : [:branch, skip, label])
+            return place(skip)
+          end
+          a, b, op = node.receiver, node.arguments&.arguments&.first, node.name
+          want, op = !want, :== if op == :!=
+          a, b, op = b, a, { :> => :<, :<= => :>= }[op] if %i[> <=].include?(op)
+          if CMP.key?(op)
+            l, r = pair(a, b)
+            compare(l, r, CMP[op][want ? 0 : 1], label)
+            give(l)
+            return give(r)
+          end
+        end
+        bad(node, "a condition that is not a comparison")
+      end
+
+      def compare(l, r, cond, label)
+        l, r = r, l if l.is_a?(Integer) && %i[z nz].include?(cond)
+        if l.is_a?(Integer) then l = take.tap { |t| put(dst: t, **source(l)) }
+        end
+        if r == 0 && %i[z nz].include?(cond) then put(a: l, jmp: [cond, label])
+        elsif r == 0 then put(a: l, jmp: [cond == :lts ? :neg : :nneg, label])
+        elsif r.is_a?(Integer) && r.between?(-2047, 2047) then put(op: :sub, a: l, imm: r, jmp: [cond, label])
+        elsif r.is_a?(Integer) then put(op: :sub, a: l, **@ucode_k.(r), jmp: [cond, label])
+        else put(op: :sub, a: l, b: r, jmp: [cond, label])
+        end
+      end
+
+      # --- 値。答えは、レジスタか読み元の名前か Integer。into は、できれば置いてほしいレジスタ
+      def value(node, into = nil)
+        c = const(node) and return c
+        h = @hoist[node.slice] and return h
+        case node
+        when Prism::ParenthesesNode then value(node.body.body.last, into)
+        when Prism::LocalVariableReadNode then @regs[node.name] || bad(node, "a variable read before it is set")
+        when Prism::CallNode then call(node, into)
+        when Prism::IfNode then choose(node, into)
+        else bad(node, node.class.name.split("::").last)
+        end
+      end
+
+      # 値としての if: 両方の枝が同じレジスタへ
+      def choose(node, into)
+        yes, no = arms(node)
+        bad(node, "an if without both values") unless [yes, no].all? { |a| a.is_a?(Prism::StatementsNode) && a.body.size == 1 }
+        d = into || take
+        other, fin = new_label, new_label
+        branch(node.predicate, other, false)
+        [[yes, other], [no, fin]].each do |arm, after|
+          r = value(arm.body[0], d)
+          put(dst: d, **source(r)) unless r == d
+          give(r) unless r == d
+          goto(fin) if after == other
+          place(after)
+        end
+        d
+      end
+
+      def const(node)
+        case node
+        when Prism::IntegerNode then node.value
+        when Prism::ParenthesesNode then node.body&.body&.size == 1 ? const(node.body.body[0]) : nil
+        when Prism::CallNode
+          return node.name == :-@ && (v = const(node.receiver)) ? -v : nil if node.arguments.nil?
+          return unless %i[+ - *].include?(node.name) && node.receiver
+          a, b = const(node.receiver), const(node.arguments.arguments[0])
+          a && b && a.public_send(node.name, b)
+        end
+      end
+
+      def source(r) = r.is_a?(Integer) ? big(r) : { a: r }
+      def big(v) = v.between?(-2048, 2047) ? { imm: v } : @ucode_k.(v)
+
+      # 2 つの値。1 つ目が読みの結果のままで 2 つ目も読むなら、先に退ける
+      def pair(a, b)
+        l = value(a)
+        l = take.tap { |t| put(dst: t, a: :mem) } if l == :mem && reads?(b) && !(a.is_a?(Prism::LocalVariableReadNode))
+        [l, value(b)]
+      end
+
+      def call(node, into)
+        args = node.arguments&.arguments || []
+        return value(args[0], into) if SAME.include?(node.name)
+        return load(node, args) if load?(node)
+        if %i[+ -].include?(node.name) && node.receiver
+          l, r = pair(node.receiver, args[0])
+          return binary(node.name, l, r, into).tap { |d| [l, r].each { |x| give(x) unless x == d } }
+        elsif node.name == :* then return times(node, args[0], into)
+        elsif BIN.key?(node.name)
+          f = field(node, args, into) and return f
+          l, r = pair(*args)
+          l, r = r, l if l.is_a?(Integer)
+          d = target(into, l, r)
+          put(op: BIN[node.name], dst: d, a: l, **operand(r))
+          return d.tap { [l, r].each { |x| give(x) unless x == d } }
+        elsif %i[__fpga_shl __fpga_shr].include?(node.name)
+          n = const(args[1])
+          if n.nil? # 回数は 0 以上の時だけ (負なら参照が Error)
+            l, r = pair(*args)
+            l = take.tap { |t| put(dst: t, **source(l)) } if l.is_a?(Integer)
+            r = take.tap { |t| put(dst: t, a: :mem) } if r == :mem
+            d = target(into, l, r)
+            put(op: node.name == :__fpga_shl ? :shl : :sar, dst: d, a: l, b: r)
+            return d.tap { [l, r].each { |x| give(x) unless x == d } }
+          end
+          l = value(args[0])
+          d = target(into, l)
+          put(op: (node.name == :__fpga_shl) == (n >= 0) ? :shl : :sar, dst: d, a: l, imm: n.abs)
+          return d.tap { give(l) unless l == d }
+        end
+        if %i[__fpga_clz __fpga_hi __fpga_lo].include?(node.name)
+          l = value(args[0], into)
+          l = take.tap { |t| put(dst: t, **source(l)) } if l.is_a?(Integer)
+          d = target(into, l)
+          put(op: node.name == :__fpga_clz ? :clz : :bfx, dst: d, a: l, imm: { __fpga_clz: 0, __fpga_hi: 32 << 6 | 32, __fpga_lo: 32 << 6 }[node.name])
+          return d.tap { give(l) unless l == d }
+        end
+        if (f = Ugen.inline(node.name)) && f.kind == :int
+          d = into && !args.any? { |a| nodes(a).any? { |x| x.is_a?(Prism::LocalVariableReadNode) && @regs[x.name] == into } } ? into : take
+          fin = new_label
+          enter(f, node, [:value, d, fin])
+          place(fin)
+          return d
+        end
+        bad(node, "the call #{node.name}")
+      end
+
+      # 埋め込み: 引数を先に計算し、変数の名前を関数の物に替えて、本体をここに出す。return は back へ
+      def enter(f, node, back)
+        args = node.arguments&.arguments || []
+        bad(node, "a call with #{args.size} arguments") unless args.size == f.params.size
+        bad(node, "a recursive call") if @inside.include?(f.name) || @inside.size > 6
+        written = assigned_in(f.body)
+        vals = args.each_with_index.map do |a, i|
+          v = value(a)
+          own = POOL.include?(v) && !@regs.value?(v) && !@hoist.value?(v) && !@kept.include?(v)
+          move = v == :mem || (written.include?(f.params[i]) && !own)
+          move ? take.tap { |t| put(dst: t, **source(v)) } : v
+        end
+        saved = [@regs, @hoist, @in_mem, @kept, @back, @loops]
+        @kept = @kept + @regs.values + @hoist.values + (back[0] == :value ? [back[1]] : [])
+        @regs, @hoist, @loops, @back = f.params.zip(vals).to_h, {}, [], back
+        @in_mem = mem_locals(f.body)
+        @inside.push(f.name)
+        tail(f.body)
+        @inside.pop
+        mine = @regs.values.uniq
+        @regs, @hoist, @in_mem, @kept, @back, @loops = saved
+        mine.each { |r| give(r) }
+      end
+
+      # and(shr(x, 定数), 2 の累乗 - 1) は bfx 1 つ
+      def field(node, args, into)
+        return unless node.name == :__fpga_and
+        m, s = const(args[1]), args[0]
+        return unless m&.positive? && (m & (m + 1)).zero? && s.is_a?(Prism::CallNode) && s.name == :__fpga_shr && (n = const(s.arguments.arguments[1]))&.positive?
+        l = value(s.arguments.arguments[0])
+        d = target(into, l)
+        put(op: :bfx, dst: d, a: l, imm: m.bit_length << 6 | n)
+        d.tap { give(l) unless l == d }
+      end
+
+      # 置き場: 頼まれた所か、使い終わる一時の物か、新しい物
+      def target(into, *used) = into || used.find { |r| temp?(r) } || take
+      def temp?(r) = POOL.include?(r) && !@regs.value?(r) && !@hoist.value?(r) && !@kept.include?(r)
+      def operand(r) = r.is_a?(Integer) ? (r.between?(-2048, 2047) ? { imm: r } : @ucode_k.(r)) : { b: r }
+
+      def binary(op, l, r, into)
+        op, r = :+, -r if op == :- && r.is_a?(Integer)
+        l, r = r, l if op == :+ && l.is_a?(Integer)
+        l = take.tap { |t| put(dst: t, **source(l)) } if l.is_a?(Integer)
+        d = target(into, l, r)
+        put(op: op == :+ ? :add : :sub, dst: d, a: l, **operand(r))
+        d
+      end
+
+      # 定数倍: 立っている bit が 2 つまで
+      def times(node, arg, into)
+        k, v = const(arg), node.receiver
+        k, v = const(node.receiver), arg unless k
+        bad(node, "a product of variables") unless k
+        bits = (0..62).select { |i| k[i] == 1 }
+        bad(node, "a product by #{k}") if k <= 0 || bits.size > 2
+        l = value(v)
+        return l if k == 1
+        t = bits.size == 1 ? target(into, l) : take
+        if bits[0].zero? then t2 = l
+        else put(op: :shl, dst: t, a: l, imm: bits[0])
+          return t.tap { give(l) unless l == t } if bits.size == 1
+          t2 = t
+        end
+        t3 = take
+        put(op: :shl, dst: t3, a: l, imm: bits[1])
+        d = into || t3
+        put(dst: d, a: t3, b: t2)
+        [l, t, t3].each { |x| give(x) unless x == d }
+        d
+      end
+
+      # 番地を a + b か a + 定数の形に分ける
+      def address(node)
+        node = node.body.body.last while node.is_a?(Prism::ParenthesesNode)
+        if node.is_a?(Prism::CallNode) && node.name == :+ && !@hoist.key?(node.slice) && const(node).nil?
+          return pair(node.receiver, node.arguments.arguments[0])
+        end
+        [value(node), 0]
+      end
+
+      def load(node, args)
+        l, r = node.name == :__fpga_image ? [(const(args[0]) or bad(node, "an image field by a variable")) * Layout::WORD, 0] : address(args[0])
+        l, r = r, l if l.is_a?(Integer)
+        at = l == 0 ? source(r) : { a: l, **(r == 0 ? {} : operand(r)) }
+        put(mem: LOADS[node.name] || :ld32, **at)
+        give(l)
+        give(r)
+        :mem
+      end
+
+      # 書き: 番地は a + 定数、書く物は b
+      def store(node)
+        at, data = node.arguments.arguments
+        d = value(data)
+        d = take.tap { |t| put(dst: t, **source(d)) } if d == :mem || (d.is_a?(Integer) && d != 0)
+        l, r = address(at)
+        l, r = r, l if l.is_a?(Integer)
+        unless r.is_a?(Integer) && r.between?(-2048, 2047)
+          t = target(nil, l, r)
+          put(dst: t, a: l, **operand(r))
+          l, r = t, 0
+        end
+        l = take.tap { |t| put(dst: t, **source(l)) } if l.is_a?(Integer)
+        put(mem: STORES[node.name], a: l, imm: r, b: d == 0 ? :z : d)
+        [d, l].each { |x| give(x) }
+      end
+    end
+  end
+end

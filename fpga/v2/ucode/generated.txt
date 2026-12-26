@@ -1,0 +1,15 @@
+# firmware の関数のうち、マイクロ命令の手順にする物 (tools/fpga/v2/ugen.rb)。1 行に 1 つ。変えたら rake fpga:v2:ugen
+__fpga_tbl_find
+__fpga_mt_get
+__fpga_cref_class
+__fpga_proc_env
+__fpga_ci_env
+__fpga_est_calc_index
+__fpga_est_add_free_block
+__fpga_est_remove_free_block
+__fpga_est_split_block
+__fpga_est_merge_block
+__fpga_est_alloc_size
+__fpga_est_block_size
+__fpga_est_fb
+__fpga_est_set_fb

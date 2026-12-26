@@ -60,7 +60,10 @@ module FpgaV2
     end
 
     def self.build(files = Dir[File.expand_path("../../../fpga/v2/ucode/*.rb", __dir__)].sort)
-      new.tap { |m| files.each { |f| m.instance_eval(File.read(f, encoding: "UTF-8"), f) } }
+      new.tap do |m|
+        files.each { |f| m.instance_eval(File.read(f, encoding: "UTF-8"), f) }
+        Ugen.emit(m)
+      end
     end
 
     def label(name)
