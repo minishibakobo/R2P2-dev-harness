@@ -965,7 +965,7 @@ namespace :fpga do
       l = FpgaV2::Ledger
       books = l.measure
       File.write(l::PL, "#{JSON.pretty_generate(books)}\n")
-      puts "work: { #{books.map { |k, s| "#{k}: #{s[:cycles]}" }.join(', ')} }"
+      puts "work: { #{books[:ideal].map { |k, s| "#{k}: #{s[:cycles]}" }.join(', ')} }"
       Rake::Task["fpga:v2:ledger"].invoke
     end
 

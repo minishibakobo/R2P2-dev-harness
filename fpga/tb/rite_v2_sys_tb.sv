@@ -88,6 +88,11 @@ module rite_v2_sys_tb;
     end
   end
 
+  bit books; // +BOOKS: cycle の内訳を数えて終わりに出す
+  rite_v2_books ledger (.clk, .on(books && dut.core_rst_n), .enter(dut.trace_valid), .halted, .ci(dut.trace_ci), .fw(dut.core.fw), .op(dut.core.f_op[6:0]), .upc(dut.core.upc), .commit(dut.core.commit),
+                        .d_wait(dut.mem.dcache.miss || dut.mem.dcache.state != dut.mem.dcache.S_RUN), .i_wait(dut.mem.icache.miss || dut.mem.icache.state != dut.mem.icache.S_RUN),
+                        .asleep(dut.dev_q && !dut.dev_end), .st(dut.d_we && dut.d_req && dut.d_ready), .st_addr(dut.d_addr), .st_size(dut.d_size), .st_data(dut.d_wdata));
+
   task automatic next_stim;
     more = 1'b0;
     if (fd != 0) more = $fscanf(fd, "%d %d %d", at_ms, at_pin, at_level) == 3;
@@ -97,6 +102,7 @@ module rite_v2_sys_tb;
     if (!$value$plusargs("UNTIL=%d", until_ms)) until_ms = 2000;
     fd = 0;
     if ($value$plusargs("STIM=%s", stim_file)) fd = $fopen(stim_file, "r");
+    books = $test$plusargs("BOOKS") != 0;
     video = $test$plusargs("VIDEO") != 0;
     load_we = 1'b0; load_addr = '0; load_data = '0; load_done = 1'b0;
     drive = '0; level = '0; cycles = 0; busy = 0; insns = 0; i_miss = 0; i_wait = 0; d_miss = 0; d_wait = 0; d_stale = 0;
@@ -122,6 +128,7 @@ module rite_v2_sys_tb;
       if (halted || ms > until_ms) begin
         $display("END %s ms %0d insns %0d cycles %0d busy %0d i_miss %0d i_wait %0d d_miss %0d d_wait %0d d_stale %0d",
                  halted ? "halted" : "until", ms, insns, cycles, busy, i_miss, i_wait, d_miss, d_wait, d_stale);
+        if (books) begin #1 ledger.dump(); end
         $finish;
       end
     end

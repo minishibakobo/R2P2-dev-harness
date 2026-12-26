@@ -114,19 +114,10 @@ module rite_v2_core_tb;
   longint u_cycles [0:4095];
   int     dbg;
   longint free, freed, spent;
-  // +BOOKS (free の時): cycle を、命令の種類 (フレームを 1 つ積んだ命令は別に)、使った者 (firmware の関数の名前の番号、app は 0)、マイクロ命令の行で数える
-  bit     books;
-  longint by_kind [int], kind_count [int], by_owner [int], owner_calls [int], began;
-  logic [31:0] was_ci;
-  bit     was_fw;
-  task automatic post(input longint now, input logic [31:0] next_ci);
-    int kind, owner;
-    kind = int'({1'b0, last_op}) + (next_ci == was_ci + 32'd64 ? 128 : 0);
-    owner = was_fw ? int'(mem[was_ci[22:3]][31:0]) : 0;
-    by_kind[kind] += now - began; kind_count[kind]++;
-    by_owner[owner] += now - began;
-    if (next_ci == was_ci + 32'd64) begin owner = dut.fw ? int'(mem[next_ci[22:3]][31:0]) : 0; owner_calls[owner]++; end
-  endtask
+  bit     books; // +BOOKS (free の時): cycle の内訳を数えて終わりに出す
+  logic   in_free = 1'b0;
+  rite_v2_books ledger (.clk, .on(books && in_free), .enter(trace_valid), .halted, .ci(trace_ci), .fw(dut.fw), .op(dut.f_op[6:0]), .upc(dut.upc), .commit(dut.commit),
+                        .d_wait(1'b0), .i_wait(1'b0), .asleep(1'b0), .st(d_we && d_req && d_ready), .st_addr(d_addr), .st_size(d_size), .st_data(d_wdata));
   bit     freely;
   int     fd, n, cycles, idle, start_cycles;
   logic [31:0] want_pc, want_ci;
@@ -165,27 +156,16 @@ module rite_v2_core_tb;
     n = 0; cycles = 0; idle = 0; start_cycles = 0; last_op = '0;
     #22 rst_n = 1'b1;
     freed = 0; spent = 0;
+    in_free = freely;
     while (freely) begin
       @(negedge clk);
       spent++; idle++;
       if (con_valid) $write("%c", con_data);
-      if (books && freed > 0) u_cycles[dut.upc]++;
-      if (trace_valid || halted) begin
-        if (books) begin
-          if (freed > 0) post(spent, trace_ci);
-          began = spent; was_ci = trace_ci; was_fw = dut.fw; last_op = dut.f_op[6:0];
-        end
-        if (trace_valid) freed++;
-        idle = 0;
-      end
+      if (trace_valid) begin freed++; idle = 0; end
       if (error || idle > 50000000) begin $display("\nFREE %s %0d %0d op %0d u %0d pc %h", error ? "error" : "stuck", freed, spent, err_code, dut.upc, dut.pc0); $finish; end
       if (halted || freed >= free) begin
         $display("\nFREE %s %0d %0d", halted ? "halted" : "limit", freed, spent);
-        if (books) begin
-          foreach (by_kind[k]) $display("kind %0d %0d %0d", k, kind_count[k], by_kind[k]);
-          foreach (by_owner[k]) $display("owner %0d %0d %0d", k, owner_calls[k], by_owner[k]);
-          for (int i = 0; i < 4096; i++) if (u_cycles[i] > 0) $display("line %0d %0d", i, u_cycles[i]);
-        end
+        if (books) begin #1 ledger.dump(); end
         $finish;
       end
     end

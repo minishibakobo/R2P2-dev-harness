@@ -1,9 +1,10 @@
 # 総勘定元帳 (Ruby コード): fpga/v2/ledger.rb の仕訳から、貸借対照表 (BS)、損益計算書 (PL)、仕訳帳、利回りを作る。
 #   BS 資源の残高。使用中 + 残り = 上限。払える物があと幾つか
-#   PL 決まった仕事を最初から最後まで走らせた cycle を、命令の種類、関数、マイクロ命令の行の 3 つの分け方で数えた物。3 つの合計が合わなければ、測り方の間違い
+#   PL 決まった仕事を最初から最後まで走らせた cycle を、命令の種類、関数、マイクロ命令の行の 3 つの分け方で数えた物。合計が合わなければ、測り方の間違い
 # cycle と語と LUT は単位が違うので、足さない。比べる時は「残りの何 % を払って、時間の何 % を得たか」にそろえる
 require "json"
 require_relative "core_debug"
+require_relative "sys_sim"
 
 module FpgaV2
   class Ledger
@@ -75,36 +76,55 @@ module FpgaV2
       own.merge(%i[deltablue bounce].to_h { |n| [n, File.read(File.join(awfy, "#{n}.rb"), encoding: "UTF-8")] })
     end
 
-    # 仕事を最後まで。{仕事 => {total, kinds, owners, lines ...}}
+    # {"ideal" => 記憶が待たせない時、"memory" => cache と PSRAM と画面の合成を入れた時 (fpga:v2:sys の回路)} の、仕事ごとの内訳
+    # 画面と音の app は、本当の時計で動くので memory の側だけ
+    APPS = %w[lcd rhythm].freeze
     def self.measure
       CoreSim.sim_bin
+      SysSim.sim_bin
       Build.booted(heap_size: CoreSim::HEAP)
-      jobs.map { |k, src| [k, Thread.new { CoreSim.free_run([Build.compile_source(src)], File.join(ROOT, "tmp/work/ledger/#{k}"), max: 20_000_000, books: true) }] }.to_h do |k, t|
-        r = t.value
-        raise "#{k}: #{r.how}" unless r.how.start_with?("halted")
-        [k, statement(r)]
+      dir = ->(kind, k) { File.join(ROOT, "tmp/work/ledger/#{kind}_#{k}") }
+      ideal = jobs.map do |k, src|
+        [k, Thread.new do
+          r = CoreSim.free_run([Build.compile_source(src)], dir.(:ideal, k), max: 20_000_000, books: true)
+          raise "#{k}: #{r.how}" unless r.how.start_with?("halted")
+          statement(r.books, r.cycles, r.insns)
+        end]
       end
+      memory = jobs.map { |k, src| [k, Thread.new { sys(Build.compile_source(src), dir.(:memory, k), "halted", until_ms: 60_000) }] } +
+               APPS.map { |k| [k, Thread.new { rb = File.join(ROOT, "fpga/rite/#{k}.rb"); sys(Build.compile([rb]), dir.(:memory, k), "until", stim: FpgaRite.stim_path(rb)) }] }
+      { ideal: ideal, memory: memory }.transform_values { |list| list.to_h { |k, t| [k, t.value] } }
+    end
+
+    def self.sys(mrb, dir, how, **opts)
+      out = SysSim.run(mrb, dir, books: true, **opts)
+      last = out.find { |l| l.start_with?("END", "ERROR") }.to_s
+      raise "#{dir}: #{last}" unless last.match?(/\AEND +#{how}\b/)
+      statement(CoreSim.read_books(out.join("\n")), last[/ cycles (\d+)/, 1].to_i, last[/ insns (\d+)/, 1].to_i)
     end
 
     # 合計は回路が数えた全部の cycle。最初の命令までの分 (起動) は、内訳に無いので分けて置く
-    def self.statement(run)
-      b = run.books
+    def self.statement(b, cycles, insns)
       kinds = Hash.new(0)
+      waits = Hash.new { |h, k| h[k] = [0, 0, 0, 0] }
       calls = 0
-      b[:kinds].each do |(op, deeper), (n, c)|
-        kinds[deeper ? "呼ぶ" : KINDS.find { |_, list| list.include?(op) }&.first || "ほか"] += c
+      b[:kinds].each do |(op, deeper), (n, c, *why)|
+        kind = deeper ? "呼ぶ" : KINDS.find { |_, list| list.include?(op) }&.first || "ほか"
+        kinds[kind] += c
+        waits[kind] = waits[kind].zip(why).map(&:sum)
         calls += n if deeper
       end
       owners = b[:owners].reject { |f, _| f == :app }
-      { cycles: run.cycles, insns: run.insns, calls: calls, booked: kinds.values.sum, kinds: kinds.sort_by { |_, c| -c }.to_h, app: b[:owners].fetch(:app, [0, 0])[1], firmware: owners.sum { |_, (_, c)| c },
-        top: owners.sort_by { |_, (_, c)| -c }.first(20).to_h, lines: b[:lines].values.sum }
+      { cycles: cycles, insns: insns, calls: calls, booked: kinds.values.sum, kinds: kinds.sort_by { |_, c| -c }.to_h, app: b[:owners].fetch(:app, [0, 0])[1], firmware: owners.sum { |_, (_, c)| c },
+        top: owners.sort_by { |_, (_, c)| -c }.first(20).to_h, lines: b[:lines].values.sum, waits: b[:waits], kind_waits: waits }
     end
 
     # --- 書く
     def n(v) = v.to_s.gsub(/(\d)(?=(\d{3})+$)/, '\1,')
     def pct(v) = v.infinite? ? "∞" : format("%.1f%%", 100 * v)
 
-    def document(pl)
+    def document(books)
+      pl, memory = books.values_at("ideal", "memory")
       b = balance
       o = +"<!-- rake fpga:v2:ledger が fpga/v2/ledger.rb と ledger_pl.json から書く。手で直さない -->\n# ワンチップ mruby の総勘定元帳\n\n"
       o << "改良 1 つが仕訳 1 本。言葉とつながりは[トレードオフの地図](fpga-tradeoffs.md)、経緯は[研究の計画](fpga-research-plan.md)の台帳。数は全部シミュレーションと yosys で、板の数ではない。\n\n"
@@ -125,6 +145,18 @@ module FpgaV2
       o << "| **検算 3: マイクロ命令の行の合計** | #{pl.values.map { |s| n(s['lines']) }.join(' | ')} |\n\n"
       o << "多く使うランタイムの関数 (自分だけの cycle と、呼ばれた数):\n\n"
       pl.each { |k, s| o << "- `#{k}`: #{s['top'].first(8).map { |f, (calls, c)| "`#{f}` #{pct(c.fdiv(s['booked']))} (#{n(calls)} 回)" }.join('、')}\n" }
+      o << "\n## 記憶の待ちを入れた PL\n\n上は記憶が待たせない時。こちらは cache、PSRAM、画面の合成が読む分を入れた回路 (`fpga:v2:sys`) で、同じ仕事と、画面と音の app (2 秒間、眠っている間を除く)。\n\n"
+      o << "| 命令の種類 | #{memory.keys.join(' | ')} |\n|---|#{'---|' * memory.size}\n"
+      share = ->(s, *ks) { pct(s["kinds"].values_at(*ks).sum(&:to_i).fdiv(s["booked"])) }
+      memory.values.flat_map { |s| s["kinds"].keys }.uniq.sort_by { |k| -memory.values.sum { |s| s["kinds"].fetch(k, 0).fdiv(s["booked"]) } }.each { |k| o << "| #{k} | #{memory.values.map { |s| share[s, k] }.join(' | ')} |\n" }
+      o << "| *呼ぶ・入る・戻るの小計* | #{memory.values.map { |s| share[s, '呼ぶ', '入る', '戻る'] }.join(' | ')} |\n"
+      o << "| **合計 (cycle)** | #{memory.values.map { |s| n(s['booked']) }.join(' | ')} |\n\n"
+      o << "| 待ちの理由 | #{memory.keys.join(' | ')} |\n|---|#{'---|' * memory.size}\n"
+      %w[動いた データの記憶を待つ 命令の記憶を待つ 中の計算などを待つ].each_with_index { |name, i| o << "| #{name} | #{memory.values.map { |s| pct(s['waits'][i].fdiv(s['booked'])) }.join(' | ')} |\n" }
+      o << "| **検算 4: 待ちの理由の合計** | #{memory.values.map { |s| n(s['waits'].sum) }.join(' | ')} |\n\n"
+      o << "記憶 (データと命令) を待つ割合が大きい種類 (仕事と app の平均、全体に対して): "
+      per = memory.values.flat_map { |s| s["kind_waits"].keys }.uniq.to_h { |k| [k, memory.values.sum { |s| s["kind_waits"].fetch(k, [0, 0, 0, 0]).values_at(1, 2).sum.fdiv(s["booked"]) } / memory.size] }
+      o << per.sort_by { |_, v| -v }.first(6).map { |k, v| "#{k} #{pct(v)}" }.join("、") << "\n"
       o << "\n## 仕事の値段\n\n決まった仕事を最後まで走らせた cycle。\n\n| 仕事 | 期首 | 今 | 減った割合 |\n|---|---|---|---|\n"
       work.each { |k, c| o << "| `#{k}` | #{n(@start[:work][k])} | #{n(c)} | #{pct(1 - c.fdiv(@start[:work][k]))} |\n" }
       o << "\n## 仕訳帳\n\n得は減った時間の割合、払は残りに対する割合が一番大きい資源。**利回り = 得 ÷ 払** (大きいほどよい。違う物で測った得どうしは比べない)。\n\n| 日 | 仕訳 | 状態 | 得 (借方) | 払 (貸方) | 一番痛い払 | 利回り |\n|---|---|---|---|---|---|---|\n"

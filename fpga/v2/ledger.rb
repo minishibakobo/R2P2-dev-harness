@@ -21,4 +21,4 @@ entry "est-malloc", "2026-12-26", "確保の本体 est_malloc をマイクロ命
 
 entry "frame-bank", "2026-12-26", "枠の控え: 枠のレジスタを 16 段の分散 RAM に置き、戻る時に記憶を読まない", state: :planned,
       words: 10, lut: 300, depth: 1, guess: 0.10,
-      why: "戻る 25 → 5 cycle と見た。当たる割合は測って 99%。LUT と段数は勘"
+      why: "戻る 25 → 5 cycle と見た (記憶の待ちを入れると 12%)。当たる割合は測って 99%。LUT と段数は勘"
