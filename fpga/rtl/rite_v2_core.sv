@@ -43,7 +43,7 @@ module rite_v2_core
   output logic [31:0] trace_pc,
   output logic [31:0] trace_ci
 );
-  typedef struct packed {logic [12:0] tg; logic fw; logic own; logic [23:0] pc;} card_t;
+  typedef struct packed {logic [12:0] tg; logic fw; logic own;} card_t;
   // --- マイクロ命令の記憶 (BSRAM、同期読み、読みの口 2 つ)
   logic [UW-1:0] urom [0:UDEPTH-1];
   initial $readmemh(UCODE, urom);
@@ -71,6 +71,7 @@ module rite_v2_core
   logic [63:0] rf_wd;                                    // レジスタへ書く物: 演算の結果か、枠の控え
   logic        own, card_hit, card_fresh;                // 枠の控え (下)
   card_t       card;
+  logic [23:0] card_to;                                 // 控えの戻り先
   logic [15:0] count;                                   // くり返しの残り (unit count と条件 more)
   logic        look;                                    // task の切り替えの印 (mrb->task.switching、context の STOPPED) が、最後に見た後で変わったかもしれない
   logic [63:0] ra, rb, result;
@@ -83,7 +84,7 @@ module rite_v2_core
   logic [23:0] f_a, opa;
   logic [15:0] f_b, f_c, opb, opc, opc1; // opc1 は opc + 1
   logic [31:0] pc0, pcn;          // 走っている命令の pc と、その次
-  rite_v2_fetch fetch (.clk, .rst_n, .take(f_take), .jump(f_jump), .target(u.unit == U_BACK ? {8'd0, card.pc} : agu), .valid(f_valid), .pc(f_pc), .pc_next(f_pc_next),
+  rite_v2_fetch fetch (.clk, .rst_n, .take(f_take), .jump(f_jump), .target(u.unit == U_BACK ? {8'd0, card_to} : agu), .valid(f_valid), .pc(f_pc), .pc_next(f_pc_next),
                        .op(f_op), .a(f_a), .b(f_b), .c(f_c), .i_req, .i_addr, .i_ready, .i_valid, .i_data);
 
   // --- 値の口 (stack の窓)
@@ -446,35 +447,39 @@ module rite_v2_core
   // 戻り先と印の行 (card_mem) は、呼ばれた側の ci の [9:6] で引き、鍵はその上 (引き算が要らない)。枠のレジスタの行は、その枠の ci の [9:6]。
   // 枠は 64 バイトごとに並ぶが、並びの始まりは 64 の倍数とは限らない (下の 6 bit は並びの中で同じ)。
   // 書きの見張りは今の並びの下の 6 bit で数えるので、並びが替われば (context を替えた、並びを広げて動かした) 全部捨てる。
-  // own は、走っている枠が普通の形 (env も続きも置き場所の指定も無い) だという印: 速い道で積んだ時に立て (unit plain)、その枠へ CI_PC のほかを書くか、ci が替われば落とす
+  // own は、走っている枠が普通の形 (env も続きも置き場所の指定も無い) だという印: 積んだ時に、演算の結果が 0 なら立て (unit plain)、その枠へ、戻り先と引数の数 (戻り方に関わらない) のほかを書くか、
+  // ci が替われば落とす。控えを使わずに戻った時 (unit pop) は、戻った先の印だけを控えから取る
   card_t       card_mem [0:15], card_rd;
   logic [12:0] card_tag [0:15];     // 書きを見張る側の鍵の写し
   logic [15:0] card_v;
   logic [3:0]  st_row;              // 書いた枠が呼んだ側である行
-  logic [23:0] card_base [0:15], card_proc [0:15], card_irep [0:15], card_syms [0:15], card_reg;
+  logic [23:0] card_base [0:15], card_proc [0:15], card_irep [0:15], card_syms [0:15], card_pc [0:15], card_reg;
   assign card_reg = u.dst == R_BASE[4:0] ? card_base[ci[9:6]] : u.dst == R_PROC[4:0] ? card_proc[ci[9:6]] : u.dst == R_IREP[4:0] ? card_irep[ci[9:6]] : card_syms[ci[9:6]];
   assign rf_wd    = u.unit == U_FILL ? {40'd0, card_reg} : result;
   logic [22:0] st_at, st_rel;       // 前の cycle の書きと、その番地を枠の並びの始まりから数えた物
-  logic        st_mem, st_q, st_word, st_kill, st_own, card_we, card_moved;
+  logic        st_mem, st_q, st_word, st_byte, st_kill, st_own, card_we, card_moved, pc_we;
   assign card_rd    = card_mem[ci[9:6]];
   assign st_row     = st_rel[9:6] + 4'd1;
+  assign pc_we      = commit && u.mem == M_STC32 && u.imm == 12'(CI_PC_AT); // 呼ぶ道はどれも、ci を進める前に戻り先を今の枠へ書く。行が別の枠の控えだったとしても、今の枠に入った時 (base を書いた時) に無効になっている
   assign card_we    = commit && u.unit == U_CARD;
   assign card_moved = commit && (u.dst == R_CTX[4:0] || (u.dst == R_CI[4:0] && result[5:0] != ci[5:0]));
   assign st_mem     = d_req && d_ready && d_we && d_addr[26:23] == '0;
   assign st_rel     = st_at - {17'd0, ci[5:0]};
   assign st_kill    = st_q && card_v[st_row] && card_tag[st_rel[9:6]] == st_rel[22:10];
-  assign st_own     = st_q && st_rel[22:6] == ci[22:6] && !(st_rel[5:0] == CI_PC_AT && st_word);
+  assign st_own     = st_q && st_rel[22:6] == ci[22:6] && !(st_word ? st_rel[5:0] inside {CI_PC_AT, CI_ARGC_AT} : st_byte && st_rel[5:0] == CI_N_AT);
   always_ff @(posedge clk) begin
     if (commit && u.dst == R_BASE[4:0]) card_base[ci[9:6]] <= rf_wd[23:0];
     if (commit && u.dst == R_PROC[4:0]) card_proc[ci[9:6]] <= rf_wd[23:0];
     if (commit && u.dst == R_IREP[4:0]) card_irep[ci[9:6]] <= rf_wd[23:0];
     if (commit && u.dst == R_SYMS[4:0]) card_syms[ci[9:6]] <= rf_wd[23:0];
     if (card_we) begin
-      card_mem[result[9:6]] <= '{tg: result[22:10], fw: fw, own: own, pc: pcn[23:0]};
+      card_mem[result[9:6]] <= '{tg: result[22:10], fw: fw, own: own && !st_own};
       card_tag[ci[9:6]] <= ci[22:10];
     end
+    if (pc_we) card_pc[ci[9:6] + 4'd1] <= b_l[23:0];
     card <= card_rd;
-    st_at <= d_addr[22:0]; st_word <= d_size == 2'd2;
+    card_to <= card_pc[ci[9:6]];
+    st_at <= d_addr[22:0]; st_word <= d_size == 2'd2; st_byte <= d_size == 2'd0;
   end
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin card_v <= '0; card_hit <= 1'b0; card_fresh <= 1'b0; own <= 1'b0; st_q <= 1'b0; end
@@ -487,8 +492,9 @@ module rite_v2_core
       if (card_moved) card_v <= '0;
       card_hit   <= card_v[ci[9:6]] && card_rd.tg == ci[22:10];
       card_fresh <= !(card_we || st_mem || st_q || (commit && (u.dst == R_CI[4:0] || u.dst == R_CTX[4:0])));
-      if (commit && u.unit == U_PLAIN) own <= 1'b1;
+      if (commit && u.unit == U_PLAIN) own <= z;
       else if (commit && u.unit == U_BACK) own <= card.own;
+      else if (commit && u.unit == U_POP) own <= card_hit && card.own; // ここまでに読みが続くので、card_hit は決着している (tb が見る)
       else if (st_own || (commit && u.dst == R_CI[4:0])) own <= 1'b0;
     end
 

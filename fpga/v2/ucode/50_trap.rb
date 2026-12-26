@@ -318,6 +318,7 @@ u a: :t0, jmp: %i[nz call_deep]
 label :blkcall_push
 u dst: :t0, call: :proc_env
 u call: :push
+u a: :t5, unit: :plain
 u dst: :fcall, a: :n, imm: 1                             # 残すレジスタ (nargs = b + 1)
 label :block_start                                       # fcall 個より上を nregs まで nil にして、フレームを頭から
 u dst: :t1, a: :fcall, call: :check_room

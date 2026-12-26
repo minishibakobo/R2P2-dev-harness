@@ -118,9 +118,16 @@ module rite_v2_core_tb;
   logic [31:0] up;
   assign up = dut.ci - 32'd64;
   always_ff @(posedge clk)
-    if (rst_n && dut.commit && dut.u.unit == rite_v2_ucode_pkg::U_BACK && mem[up[22:3] + 20'd2] != {8'd0, dut.card_base[up[9:6]], 8'd0, dut.card.pc})
-      $fatal(1, "the frame card of ci %h (%h, pc %h) is not the memory (%h)", up, dut.card_base[up[9:6]], dut.card.pc, mem[up[22:3] + 20'd2]);
+    if (rst_n && dut.commit && dut.u.unit == rite_v2_ucode_pkg::U_BACK && mem[up[22:3] + 20'd2] != {8'd0, dut.card_base[up[9:6]], 8'd0, dut.card_to})
+      $fatal(1, "the frame card of ci %h (%h, pc %h) is not the memory (%h)", up, dut.card_base[up[9:6]], dut.card_to, mem[up[22:3] + 20'd2]);
 
+  // 控えから戻る時、終わる枠は、渡したブロックも、置き場所の指定も、活性化の印も持たない
+  always_ff @(posedge clk)
+    if (rst_n && dut.commit && dut.u.unit == rite_v2_ucode_pkg::U_BACK && (mem[dut.ci[22:3] + 20'd1][31:0] != 0 || mem[dut.ci[22:3] + 20'd6][63:32] != 0 || mem[dut.ci[22:3] + 20'd7][63:32] != 0))
+      $fatal(1, "ci %h returns through its card but is not plain (u %0d)", dut.ci, dut.upc);
+  // 控えを使わずに戻る時、控えの当たり外れは決着している
+  always_ff @(posedge clk)
+    if (rst_n && dut.commit && dut.u.unit == rite_v2_ucode_pkg::U_POP && !dut.card_fresh) $fatal(1, "unit pop before the frame card settles (u %0d)", dut.upc);
   string  mem_file, trace_file, out_file, dev_file, cost_file; // +COST: 命令ごとの cycle を 1 行ずつ、+COST.u にマイクロ命令の行ごとの cycle
   int     cost_fd = 0;
   longint u_cycles [0:4095];

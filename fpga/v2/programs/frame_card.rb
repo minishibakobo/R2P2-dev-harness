@@ -43,3 +43,35 @@ fb = Array.new(3) { |i| Fiber.new { |x| 6.times { |k| x = Fiber.yield(down(14 + 
 # 戻る途中で stack が伸びる
 def wide(n, *a) = n == 0 ? a.size : wide(n - 1, *a, n) + leaf(n, 0)
 p wide(40), down(200, 0)
+
+# 引数の並べ直し (数が書き換わる枠) と、block の枠から戻る。境目の前後の深さで
+def opt(a, b = 7, *r) = leaf(a, b) + r.size
+def yielder(n) = n == 0 ? yield(1) + yield(2, 3) : yielder(n - 1) { |x, y = 5| opt(x, y) + yield(x) } + opt(n)
+[0, 3, 14, 15, 16, 17].each { |n| puts yielder(n) { |x, y = 9| opt(x, y, n) } }
+
+# 枠を積まない呼び出し (attr_reader、組み込み) を深い所でしてから戻る: 戻り先だけが書かれて、控えの行は使われない
+class Box
+  attr_accessor :v
+  def initialize(v) = @v = v
+  def deep(n) = n == 0 ? v + v.abs : deep(n - 1) + v
+  def low(n) = n == 0 ? v : low(n - 1) + v                 # 底は attr_reader だけで、枠を 1 つも積まない
+  def method_missing(name, *a) = name == :ghost ? leaf(a.size, v) : super
+  def respond_to_missing?(name, _) = name == :ghost
+end
+box = Box.new(3)
+13.upto(19) { |n| puts box.deep(n) + box.ghost(n, n) }
+33.upto(34) { |n| puts box.deep(n) }
+13.upto(34) { |n| puts box.low(n) }
+
+# 罠を通る命令の後で戻る (文字列、配列、Hash、範囲、定数)。罠の中から例外も
+def trapped(n, s)
+  t = "#{s}#{n}"
+  h = { n => [t, *s.chars] }
+  return h[n].size if n == 0
+  trapped(n - 1, t[0, 3]) + h[n][0].size + (1..n).to_a.size
+end
+[2, 15, 16, 17].each { |n| puts trapped(n, "ab") }
+def bad(n) = n == 0 ? nil + 1 : bad(n - 1)
+[1, 15, 16, 17].each { |n| puts((bad(n) rescue "#{$!.class} #{leaf(n, 1)}")) }
+def brk(n) = n == 0 ? [4, 5, 6].each { |x| break x * 2 if x == 5 } : brk(n - 1) + 1
+p brk(3), brk(15), brk(16), [1, 2].map { |x| next x * 3 if x == 1; x }
