@@ -11,6 +11,8 @@ module QemuBoard
 
   # firmware の中身を決める物。どれかが変われば別の firmware になる
   INPUTS = Digest::SHA256.hexdigest(%w[qemu_pins.rb qemu_build.rb].map { |name| File.read(File.join(__dir__, name)) }.join("\0"))
+  # build 済みの firmware。INPUTS と名前が合わなければ、今の版の物は無い (build する)
+  FIRMWARE = File.join(__dir__, "firmware", "#{INPUTS[0, 16]}.tar.xz")
   # 実行に要る物だけを置く。repo の外なので、clone し直しても残る
   RUNTIME = File.join(Dir.home, ".cache", "r2p2-esp32-qemu", INPUTS[0, 16])
   REVISION = File.join(RUNTIME, "picoruby-revision") # firmware に入れた PicoRuby の commit

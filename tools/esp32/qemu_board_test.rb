@@ -1,5 +1,6 @@
 require "minitest/autorun"
 require "stringio"
+require "open3"
 require "tmpdir"
 require_relative "qemu_board"
 
@@ -60,6 +61,14 @@ class QemuBoardTest < Minitest::Test
     assert_nil QemuBoard.mismatch({ "PICO_PICORUBY_REVISION" => a }, a)
     message = QemuBoard.mismatch({ "PICO_PICORUBY_REVISION" => b }, a)
     [a, b, "rake esp32:qemu:setup"].each { |text| assert_includes message, text }
+  end
+
+  # qemu_pins.rb か qemu_build.rb を変えて pack を忘れると、cloud の setup が build になり、5分を超えてキャッシュされなくなる
+  def test_the_committed_firmware_is_of_this_version
+    assert File.file?(QemuBoard::FIRMWARE), "rake esp32:qemu:setup esp32:qemu:check esp32:qemu:pack を回し、#{QemuBoard::FIRMWARE} を commit する"
+    revision, status = Open3.capture2("tar", "-xJOf", QemuBoard::FIRMWARE, "picoruby-revision")
+    assert status.success?
+    assert_equal QemuPins::PICORUBY.sha, revision
   end
 
   def test_files

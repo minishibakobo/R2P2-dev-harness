@@ -1,43 +1,35 @@
 # ESP32-S3 の PicoRuby を、Linux (Claude Code Web) の QEMU で動かす (docs/spec.md §9)。
 # Mac の build / qemu_check は、これまでどおり Apple Container の esp32:* を使う。
 require "digest"
-require "json"
 require "open3"
 require_relative "../tools/esp32/qemu_board"
 require_relative "../tools/esp32/qemu_build"
 
-QEMU_PREBUILT = File.join(HARNESS_ROOT, "tools", "esp32", "qemu_prebuilt.json")
-
 namespace :esp32 do
   namespace :qemu do
-    desc "Get what tools/esp32/qemu_vm runs (Linux x86_64): the prebuilt firmware of this version, or build it when there is none"
+    desc "Get what tools/esp32/qemu_vm runs (Linux x86_64): the firmware in tools/esp32/firmware, or build it when qemu_pins.rb or qemu_build.rb changed"
     task :setup do
-      Rake::Task["esp32:qemu:fetch"].invoke
-      next if QemuBoard.ready?
-
-      qemu_build
-      qemu_install
-    end
-
-    desc "Only download the prebuilt firmware of this version (seconds; for the cloud setup script). Does nothing when there is none"
-    task :fetch do
       raise "esp32:qemu is for Linux x86_64; on the Mac use rake \"container:rake[esp32:build]\"" unless RUBY_PLATFORM == "x86_64-linux"
       next puts("#{QemuBoard::RUNTIME} is ready.") if QemuBoard.ready?
 
       qemu_apt
       FileUtils.mkdir_p QemuBoard::RUNTIME
-      prebuilt = JSON.parse(File.read(QEMU_PREBUILT))
-      next puts("no prebuilt firmware for #{QemuBoard::INPUTS[0, 16]}") unless prebuilt["inputs"] == QemuBoard::INPUTS
-
-      qemu_unpack(prebuilt["url"], prebuilt["sha256"], QemuBoard::RUNTIME)
-      qemu_install
+      if File.file?(QemuBoard::FIRMWARE)
+        sh "tar", "-xJf", QemuBoard::FIRMWARE, "-C", QemuBoard::RUNTIME
+      else
+        qemu_build
+      end
+      qemu_unpack(QemuPins::QEMU_URL, QemuPins::QEMU_SHA256, QemuBoard::RUNTIME)
+      sh "python3", "-m", "pip", "install", "-q", "--disable-pip-version-check", "--root-user-action=ignore", "--upgrade",
+         "--target", QemuBoard::LITTLEFS["PYTHONPATH"], QemuPins::LITTLEFS_PYTHON
+      File.write(File.join(QemuBoard::RUNTIME, "ready"), "")
     end
 
-    desc "Pack the firmware built here for a release (.github/workflows/esp32-qemu.yml)"
-    task :pack, [:dir] do |_t, args|
-      name = "esp32-qemu-#{QemuBoard::INPUTS[0, 16]}.tar.xz"
-      sh "tar", "-cJf", File.join(args[:dir], name), "-C", QemuBoard::RUNTIME, *%w[flash.bin efuse.bin mrbc json picoruby-revision]
-      puts JSON.pretty_generate("inputs" => QemuBoard::INPUTS, "sha256" => Digest::SHA256.file(File.join(args[:dir], name)).hexdigest)
+    desc "Put the firmware built here into tools/esp32/firmware, to commit it (after changing qemu_pins.rb or qemu_build.rb)"
+    task :pack do
+      FileUtils.rm_rf File.dirname(QemuBoard::FIRMWARE)
+      FileUtils.mkdir_p File.dirname(QemuBoard::FIRMWARE)
+      sh "tar", "-cJf", QemuBoard::FIRMWARE, "-C", QemuBoard::RUNTIME, *%w[flash.bin efuse.bin mrbc json picoruby-revision]
     end
 
     desc "Run small scripts on the ESP32-S3 QEMU through tools/esp32/qemu_vm: output, exit status, exception, require"
@@ -65,13 +57,6 @@ namespace :esp32 do
       raise "failed on QEMU: #{failed.join(', ')}" unless failed.empty?
     end
   end
-end
-
-# firmware 以外に実行に要る物: QEMU と、板の filesystem を作る littlefs-python
-def qemu_install
-  qemu_unpack(QemuPins::QEMU_URL, QemuPins::QEMU_SHA256, QemuBoard::RUNTIME)
-  sh "python3", "-m", "pip", "install", "-q", "--disable-pip-version-check", "--root-user-action=ignore", "--upgrade", "--target", QemuBoard::LITTLEFS["PYTHONPATH"], QemuPins::LITTLEFS_PYTHON
-  File.write(File.join(QemuBoard::RUNTIME, "ready"), "")
 end
 
 def qemu_unpack(url, sha256, dir)

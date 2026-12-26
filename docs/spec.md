@@ -645,13 +645,14 @@ Claude Code Web のような Linux x86_64 で、板も Apple Container も無し
 
 - **版:** `tools/esp32/qemu_pins.rb` (ESP-IDF v5.5.4、esp_littlefs v1.20.0、`picoruby/R2P2-ESP32`)。PicoRuby も
   ここで リリースの tag (4.1.0) に固定する。`picoruby.lock` は FPGA v2 が写す master の commit で、`pico test --vm esp32` が求める
-  リリースと食い違っていくので使わない。`qemu_pins.rb` か `qemu_build.rb` が変わると別の firmware になる
-- **build 済みの firmware:** `esp32:qemu:setup` は、`tools/esp32/qemu_prebuilt.json` がその firmware を指していれば取ってきて (3 秒)、
-  無ければ `vendor/esp32-qemu/` で build する。置くのは `.github/workflows/esp32-qemu.yml` (手で回す)。log の `inputs` と `sha256` を json に写す
+  リリースと食い違っていくので使わない。`qemu_pins.rb` か `qemu_build.rb` が変わると別の firmware になる。
+  `bash0C7/R2P2-ESP32` の branch は PicoRuby 4.1.0 の directory の形 (`vendor/prism`) に追いついておらず、configure で落ちる
+- **build 済みの firmware:** `tools/esp32/firmware/<firmware の名前>.tar.xz` (1.8 MB) を commit してあり、`esp32:qemu:setup` は
+  それを使う (3 秒)。`qemu_pins.rb` か `qemu_build.rb` を変えると名前が合わなくなり、`vendor/esp32-qemu/` で build する。
+  変えた時は `rake esp32:qemu:setup esp32:qemu:check esp32:qemu:pack` を回し、できた file を同じ PR に入れる
 - **cloud の setup (`tools/cloud/setup.sh`):** Claude Code Web は、環境の setup script が約5分で終わった時だけ disk を保存して使い回す
   (約2日。超えると session ごとに初めから回す)。2026-12-25 までの setup は Ruby と Spinel の build で6分7秒かかり、超えていた。
-  build を足さず、build 済みの物を取る
-  `bash0C7/R2P2-ESP32` の branch は PicoRuby 4.1.0 の directory の形 (`vendor/prism`) に追いついておらず、configure で落ちる
+  今は Ruby を build 済みの物に替え、PicoRuby の build を Spinel と同時に走らせて収めている。物を足す時は、script が最後に出す秒数を見る
 - **取る先:** GitHub、PyPI、Ubuntu の apt だけ。`espressif.com` は要らない。registry の component は `littlefs` だけなので、
   GitHub の source を `EXTRA_COMPONENT_DIRS` で渡す。pip の constraints が無いと esptool 5 系が入り、`efuse-burn` が落ちるので版を固定する
 - **IDF の submodule:** 使う物だけを取り、`IDF_SKIP_CHECK_SUBMODULES=1` で IDF 自身の取得を止める。止めないと、
