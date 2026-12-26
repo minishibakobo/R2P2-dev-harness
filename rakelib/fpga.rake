@@ -943,6 +943,14 @@ namespace :fpga do
       raise "differ from host: #{bad.join(', ')}" unless bad.empty?
     end
 
+    desc "Write tools/fpga/v2/ref_gen.rb, the reference's side of the firmware functions annotated %a{place:microcode} (run it after changing an annotation or one of them)"
+    task :ugen do
+      require_relative "../tools/fpga/v2/image"
+      File.write("tools/fpga/v2/ref_gen.rb", FpgaV2::Ugen.ref_source)
+      FpgaV2::Ugen.names.each { |n| puts format("%-20s %s", FpgaV2::Ugen.find(n)[1], n) }
+      puts "#{FpgaV2::Ugen.names.size} function(s)"
+    end
+
     desc "Assemble the microcode of the v2 core (fpga/v2/ucode/*.rb) into build/fpga/v2core/{ucode.hex,rite_v2_ucode_pkg.sv}, for a synthesis outside of rake"
     task :ucode do
       require_relative "../tools/fpga/v2/core_sim"

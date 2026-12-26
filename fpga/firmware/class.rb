@@ -39,6 +39,7 @@ class Object
   end
 
   # 行の番地 (無ければ 0)
+  #: %a{place:microcode} (Integer t, Integer sym) -> Integer
   # C: src/variable.c iv_get (D06)
   def __fpga_tbl_find(t, sym)
     return 0 if t == 0
@@ -1097,6 +1098,7 @@ class Object
   end
 
   # メソッド表を引く: 値 (undef は 0) か、無ければ -1
+  #: %a{place:microcode} (Integer t, Integer sym) -> Integer
   # C: src/class.c mt_get (D05)
   def __fpga_mt_get(t, sym)
     return -1 if t == 0

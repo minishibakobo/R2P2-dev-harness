@@ -41,6 +41,7 @@ class Object
   end
 
   # 定数の入れ物: upper の鎖の一番近い cref (MRB_PROC_CREF、クラスを与えられた MRB_PROC_GIVEN は飛ばす)。C の関数なら 0
+  #: %a{place:microcode} (Integer ci) -> Integer
   # C: src/proc.c mrb_vm_cref_class
   def __fpga_cref_class(ci)
     p = __fpga_ld32(ci + 8) # L:CI_PROC
@@ -149,6 +150,7 @@ class Object
     __fpga_invoke(self_, p, args, nil, mid, __fpga_obj(c), nil, true) # c はクラスの番地
   end
 
+  #: %a{place:microcode} (Integer p) -> Integer
   # C: include/mruby/proc.h MRB_PROC_ENV
   def __fpga_proc_env(p)
     __fpga_and(__fpga_ld32(p + 12), 1024) > 0 ? __fpga_ld32(p + 16) : 0 # L:P_FLAGS L:PROC_ENVSET L:P_ENV
@@ -257,6 +259,7 @@ class Object
   end
 
   # ci->u が REnv なら それ、でなければ 0
+  #: %a{place:microcode} (Integer ci) -> Integer
   # C: src/vm.c mrb_vm_ci_env
   def __fpga_ci_env(ci)
     u = __fpga_ld32(ci + 24) # L:CI_U

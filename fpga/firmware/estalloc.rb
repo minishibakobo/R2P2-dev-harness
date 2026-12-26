@@ -28,22 +28,26 @@ class Object
   end
 
   # BLOCK_SIZE(p): 見出しの size の下 3bit (ALIGNMENT_MASK) は印
+  #: %a{place:microcode} (Integer p) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c BLOCK_SIZE
   def __fpga_est_block_size(p)
     __fpga_and(__fpga_ld32(p), -8) # ~ALIGNMENT_MASK
   end
 
   # free_blocks[index] (pool の見出しの中の並び)
+  #: %a{place:microcode} (Integer pool, Integer index) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c MEMORY_POOL
   def __fpga_est_fb(pool, index)
     __fpga_ld32(pool + 52 + index * 4) # L:MP_FREE_BLOCKS
   end
 
+  #: %a{place:microcode} (Integer pool, Integer index, Integer v) -> void
   # C: picoruby-machine/lib/estalloc/estalloc.c MEMORY_POOL
   def __fpga_est_set_fb(pool, index, v)
     __fpga_st32(pool + 52 + index * 4, v) # L:MP_FREE_BLOCKS
   end
 
+  #: %a{place:microcode} (Integer alloc_size) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c calc_index
   def __fpga_est_calc_index(alloc_size)
     return 80 - 1 if __fpga_shr(alloc_size, 9 + 3 + 5) > 0 # L:SIZE_FREE_BLOCKS L:ESTALLOC_FLI_BIT_WIDTH L:ESTALLOC_SLI_BIT_WIDTH L:ESTALLOC_IGNORE_LSBS
@@ -53,6 +57,7 @@ class Object
     fli * 8 + sli # fli << ESTALLOC_SLI_BIT_WIDTH
   end
 
+  #: %a{place:microcode} (Integer pool, Integer target) -> void
   # C: picoruby-machine/lib/estalloc/estalloc.c add_free_block
   def __fpga_est_add_free_block(pool, target)
     __fpga_st32(target, __fpga_and(__fpga_ld32(target), -2)) # SET_FREE_BLOCK
@@ -70,6 +75,7 @@ class Object
     __fpga_est_set_fb(pool, index, target)
   end
 
+  #: %a{place:microcode} (Integer pool, Integer target) -> void
   # C: picoruby-machine/lib/estalloc/estalloc.c remove_free_block
   def __fpga_est_remove_free_block(pool, target)
     prev = __fpga_ld32(target + 8) # L:FB_PREV_FREE
@@ -93,6 +99,7 @@ class Object
   end
 
   # 分けた後ろのブロック (分けない時は 0)
+  #: %a{place:microcode} (Integer target, Integer size) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c split_block
   def __fpga_est_split_block(target, size)
     bsize = __fpga_est_block_size(target)
@@ -103,6 +110,7 @@ class Object
     split
   end
 
+  #: %a{place:microcode} (Integer target, Integer nxt) -> void
   # C: picoruby-machine/lib/estalloc/estalloc.c merge_block
   def __fpga_est_merge_block(target, nxt)
     __fpga_st32(target, __fpga_and(__fpga_ld32(target) + __fpga_est_block_size(nxt), 4294967295)) # size は ESTALLOC_MEMSIZE_T (uint32)
@@ -128,6 +136,7 @@ class Object
   end
 
   # 要る大きさ (見出し込み、ALIGNMENT に切り上げ、最小のブロック以上)
+  #: %a{place:microcode} (Integer size) -> Integer
   # C: picoruby-machine/lib/estalloc/estalloc.c est_malloc
   def __fpga_est_alloc_size(size)
     a = __fpga_and(size + 8, 4294967295) # L:USED_BLOCK_SIZE (ESTALLOC_MEMSIZE_T)

@@ -27,7 +27,7 @@ module FpgaV2
       SPINEL = File.join(ROOT, "vendor", "spinel", "bin", "spinel")
       OUT_DIR = File.join(ROOT, "build", "fpga", "v2ref")
       # native にするソース。layout.rb と ref_consts.rb は RefConsts.spinel_source が代わりになる
-      SOURCES = %w[ref ref_state board ops gc_edges gc_check stack_move].freeze
+      SOURCES = %w[ref ref_gen ref_state board ops gc_edges gc_check stack_move].freeze
       # --no-bigint: 64bit を越える Integer を作らない。越える計算 (ref.rb は先に調べる) は、黙って丸めずに例外で止まる
       # -O 3 と cc の inline の上限: 記憶の読み書き (範囲の検査と byte の並べ替え) を、呼ぶ所へ開かせる
       OPTIONS = ["--no-bigint", "-O", "3", "--cc=cc --param inline-unit-growth=1000 --param max-inline-insns-auto=300 --param max-inline-insns-single=600 " \

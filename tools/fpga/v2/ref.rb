@@ -13,6 +13,7 @@
 require_relative "ref_consts"
 require_relative "ops"
 require_relative "board"
+require_relative "ref_gen"
 
 module FpgaV2
   class Ref
@@ -1972,6 +1973,48 @@ module FpgaV2
       trap_call("__fpga_op_#{i.name}", [int(i.a), int(i.b), int(i.c)], resume: i.restore ? CONT_NEXT_RESTORE : CONT_NEXT)
     end
 
+    # firmware の def から生成した primitive (ref_gen.rb) が使う、記憶の読み書きと計算
+    #: (Integer) -> Integer
+    def gen_ld32(a)
+      raise Error, "load of a word at #{a}" if a & 3 != 0
+      a >= MMIO_BASE ? mmio_ld32(a) : r32(a)
+    end
+
+    #: (Integer, Integer) -> void
+    def gen_st32(a, v)
+      raise Error, "store of a word at #{a}" if a & 3 != 0
+      a >= MMIO_BASE ? mmio_st32(a, v) : w32(a, v)
+    end
+
+    #: (Integer) -> Integer
+    def gen_image(k) = r32(k * WORD)
+    #: (Integer, Integer) -> Integer
+    def gen_and(x, y) = x & y
+    #: (Integer, Integer) -> Integer
+    def gen_or(x, y) = x | y
+    #: (Integer, Integer) -> Integer
+    def gen_xor(x, y) = x ^ y
+    #: (Integer, Integer) -> Integer
+    def gen_shl(x, n)
+      raise Error, "a shift by #{n}" if n.negative? # 生成した手順は、負の回数を逆向きにしない
+      shift_left(x, n)
+    end
+    #: (Integer, Integer) -> Integer
+    def gen_shr(x, n)
+      raise Error, "a shift by #{n}" if n.negative?
+      shift_left(x, -n)
+    end
+    #: (Integer) -> Integer
+    def gen_clz(x) = 32 - (x & 0xFFFF_FFFF).bit_length
+    #: (Integer) -> Integer
+    def gen_hi(x) = (x >> 32) & 0xFFFF_FFFF
+    #: (Integer) -> Integer
+    def gen_lo(x) = x & 0xFFFF_FFFF
+    #: (Integer) -> Integer
+    def gen_addr(x) = x
+    #: (Integer) -> Integer
+    def gen_int(x) = x
+
     # --- 特権の primitive (Image::PRIMS の並び)。k は番号、R[a] は受け手で結果の置き場、引数は R[a+1] から n 個
     #: (Integer, Integer, Integer) -> void
     def prim_call(k, a, n)
@@ -2068,7 +2111,7 @@ module FpgaV2
       when Prim::INVOKE # (recv, proc, args の配列, blk, mid, tclass, kdict, クラスを与えた印)
         invoke(reg(a + 1), y, reg(a + 3), n > 3 ? reg(a + 4) : NIL, n > 4 ? reg(a + 5) : NIL, a, n > 5 ? reg(a + 6) : NIL, n > 6 ? reg(a + 7) : NIL,
                n > 7 && truthy?(rtag(a + 8)))
-      else raise Error, "primitive #{Image::PRIMS[k]} is not implemented"
+      else gen_call(k, a, n) || raise(Error, "primitive #{Image::PRIMS[k]} is not implemented")
       end
       nil
     end

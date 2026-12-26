@@ -13,6 +13,43 @@ class FpgaV2CoreTest < Minitest::Test
     skip_without_mrbc!
   end
 
+  # 生成した手順 (ugen.rb) の参照の側が、今の firmware から作った物か
+  def test_the_generated_reference_is_current
+    assert_equal FpgaV2::Ugen.ref_source, File.read(File.expand_path("ref_gen.rb", __dir__), encoding: "UTF-8"), "rake fpga:v2:ugen"
+  end
+
+  # 置き場の注釈の間違いを、黙って捨てない
+  def test_a_wrong_annotation_stops
+    good = "#: %a{place:microcode} (Integer a) -> Integer\n# C: src/x.c x\ndef __fpga_try(a) = a + 1\n"
+    assert_equal ["Integer a", "Integer"], annotated(good).placed[:__fpga_try]
+    { "misspelt place" => good.sub("microcode", "microcod"), "no def below" => good.sub("\n", "\n\n"), "no type" => good.sub(" (Integer a) -> Integer", "") }.each do |why, src|
+      assert_raises(FpgaV2::Ugen::Error, why) { annotated(src) }
+    end
+    [good.sub("Integer a", "Integer b"), good.sub("-> Integer", "-> bool")].each do |src|
+      u = annotated(src)
+      f = FpgaV2::Ugen::Func.new(name: "__fpga_try", node: u.defs[:__fpga_try][0])
+      assert_raises(FpgaV2::Ugen::Error, src) { u.check(f, "try.rb:2") }
+    end
+  end
+
+  # 1 つの source だけを読んだ Ugen
+  def annotated(src)
+    u = FpgaV2::Ugen.dup
+    u.instance_variable_set(:@defs, {})
+    u.instance_variable_set(:@placed, {})
+    u.scan_file("try.rb", Prism.parse(src))
+    u
+  end
+
+  # 生成器は、同じ意味にできない物を黙って変えない
+  def test_the_generator_refuses_what_it_cannot_say
+    refuse = { "a, *b" => "a", "a" => "a / 3", "x" => "x * x", "y" => "[y]", "z" => "z == 1 ? nil.to_s : 2" }
+    refuse.each do |params, body|
+      node = Prism.parse("def __fpga_try(#{params})\n  #{body}\nend").value.statements.body[0]
+      assert_raises(FpgaV2::Ugen::Error, body) { FpgaV2::Ugen::Func.new(name: "__fpga_try", node: node).emit(FpgaV2::Ucode.new) }
+    end
+  end
+
   def test_the_loads_run_like_the_reference
     FpgaV2::CoreSim.sim_bin
     FpgaV2::Build.booted(heap_size: FpgaV2::CoreSim::HEAP)

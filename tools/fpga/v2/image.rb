@@ -8,6 +8,7 @@
 require_relative "layout"
 require_relative "ops"
 require_relative "est_host"
+require_relative "ugen"
 
 module FpgaV2
   class Image
@@ -101,7 +102,7 @@ module FpgaV2
     CORE_TABLE = TAG_CLASSES + %w[Array String Proc Hash Range Object Class Module]
 
     # 特権の primitive (回路が symbol で引く、設計 §14)。番号は ref.rb の PRIM と同じ並び
-    PRIMS = %w[
+    HAND_PRIMS = %w[
       __fpga_ld8 __fpga_st8 __fpga_ld32 __fpga_st32 __fpga_ldv __fpga_stv __fpga_addr __fpga_obj __fpga_tag __fpga_mkval
       __fpga_putc __fpga_obj_alloc __fpga_mcache_clear __fpga_invoke __fpga_run __fpga_mid __fpga_halt
       __fpga_int __fpga_hi __fpga_lo __fpga_image __fpga_reg __fpga_setreg __fpga_irep __fpga_tclass __fpga_and __fpga_or
@@ -109,6 +110,9 @@ module FpgaV2
       __fpga_class_of __fpga_sendv __fpga_ci __fpga_unwind __fpga_unwind_ret __fpga_mcache_clear_id __fpga_fill __fpga_vm_exec
       __fpga_exec_irep __fpga_ctx_switch __fpga_ctx_move __fpga_clz
     ].freeze
+    # 後ろは、firmware の def からマイクロ命令を生成した物 (ugen.rb)
+    PRIMS = (HAND_PRIMS + Ugen.names).freeze
+    raise "#{PRIMS.size} primitives do not fit in 6 bits" if PRIMS.size > 64
 
     # 回路が名前で送るシンボル (演算の落ち先と method_missing。mruby の MRB_OPSYM と同じく presym)
     # method_missing の後ろは、task の切り替えが C の関数の境に数えない def (ref.rb の INLINE_DEFS と同じ並び、D184)
