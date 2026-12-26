@@ -15,7 +15,7 @@ module FpgaV2
     ROOT = CoreSim::ROOT
     BUILD = CoreSim::BUILD
     RTL = %w[rite_v2_int rite_v2_window rite_v2_fetch rite_v2_core rite_icache rite_dcache rite_mem_port rite_mem rite_v2_sys rite_mmio].map { |n| "fpga/rtl/#{n}.sv" }.freeze
-    TB = %w[fpga/tb/psram_ctrl_model.sv fpga/tb/rite_v2_sys_tb.sv].freeze
+    TB = ["fpga/tb/psram_ctrl_model.sv", CoreSim::BOOKS_TB, "fpga/tb/rite_v2_sys_tb.sv"].freeze
     TOP = "rite_v2_sys_tb"
     SLACK_MS = 100
     LINE = /\A(?:pin|lcd|psg) (\d+) /
@@ -40,10 +40,10 @@ module FpgaV2
     end
 
     # app を回路で until_ms まで。印字の全部の行
-    def run(mrb, dir, stim: nil, until_ms: FpgaRite::UNTIL_MS, video: true, load: false)
+    def run(mrb, dir, stim: nil, until_ms: FpgaRite::UNTIL_MS, video: true, load: false, books: false)
       FileUtils.mkdir_p dir
       Build.with_booted([mrb], max_steps: 0, heap_size: CoreSim::HEAP) { |r| CoreSim.write_state(r, dir) }
-      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+UNTIL=#{until_ms}", *("+STIM=#{stim}" if stim), *("+VIDEO=1" if video), *("+LOAD=1" if load))
+      o, = Open3.capture2e(sim_bin, "+MEM=#{dir}/start.hex", "+UNTIL=#{until_ms}", *("+STIM=#{stim}" if stim), *("+VIDEO=1" if video), *("+LOAD=1" if load), *("+BOOKS=1" if books))
       o.lines(chomp: true)
     end
 

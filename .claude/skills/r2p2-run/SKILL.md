@@ -36,7 +36,7 @@ build と検査は決定論で、走らせる間に考える事は無い。main 
 | `bundle exec rake fpga:v2:sys` | 3〜5 分 | 7 本とも `ok` |
 | `bundle exec rake "fpga:synth[rite_v2_sys]"` | 1〜2 分 | `within budget` と LUT、BSRAM、depth |
 | `bundle exec rake picoruby:check` | 15〜30 分 | 種類ごとに `ok` |
-| `bundle exec rake fpga:v2:core_accept` | 25 分〜1 時間半 (ほかに走っている物が無ければ短い) | `171 of 171` |
+| `bundle exec rake fpga:v2:core_accept` | 25 分〜1 時間半 (ほかに走っている物が無ければ短い) | `172 of 172` |
 | `bundle exec ruby tools/fpga/v2/riscv/compare.rb` | 約 10 分 | 表 (cycle の比) |
 
 - **並べない**: `picoruby:*` 同士、`fpga:picoruby` を含む rake 同士 (共有の `vendor/` に patch を当てて戻す)。CPU は 4 つなので、`core_accept` の間に重い物を足すと、両方遅くなる (結果は変わらない)

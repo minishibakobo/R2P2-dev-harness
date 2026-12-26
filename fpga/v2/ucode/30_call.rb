@@ -37,7 +37,7 @@ u op: :shl, dst: :t1, a: :mem, imm: 4                    # 新しい窓の上に
 u dst: :t1, a: :t1, b: :w
 u op: :sub, a: :stlim, b: :t1, jmp: %i[ltu call_fast_low]
 label :call_fast_push
-u dst: :ci, a: :ci, imm: L::CI_SIZE
+u dst: :ci, a: :ci, imm: L::CI_SIZE, unit: :card          # 呼んだ側の枠を控える (CI_PC はもう書いた)
 u op: :mov, dst: :irep, a: :t6, mem: :ld64, imm: L::I_ISEQ, unit: :setfw
 u mem: :stc, dst: :base, a: :w, b: :memh, imm: L::CI_STACK
 u a: :memh, unit: :setpc
@@ -49,7 +49,7 @@ u mem: :st32, a: :ctx, imm: L::CTX_CI, b: :ci
 u mem: :ld32, a: :ctx, imm: L::CTX_SVARS                 # cipush: c->svars[ci - c->cibase] = NULL
 u mem: :stc, a: :mem, imm: L::CI_CDST, jmp: %i[nz call_fast_svars] # ふつうは 0 なので、そのまま {CI_CDST, CI_CFCALL} の 0 に
 label :call_fast_ai
-u mem: :stc, imm: L::CI_AI, jmp: %i[look jumped]
+u mem: :stc, imm: L::CI_AI, unit: :plain, jmp: %i[look jumped]
 u done: true
 label :call_fast_fw                                      # firmware から呼べるのは helper (名前が __fpga_) だけ。ほかは印が要る
 u op: :and, a: :mc_val, imm: 4, jmp: %i[z call_full]
@@ -572,12 +572,29 @@ u dst: :t0, imm: trap_no(:__fpga_op_enter_kw), jmp: :trap_advance
 
 # --- 戻り
 label :RETURN
-u val: %i[rdx a], jmp: :return_op
+u val: %i[rdx a], mem: :ld32, a: :irep, imm: L::I_CLEN, jmp: %i[nocard return_far]
+label :return_near                                        # 控えから戻る。catch があれば (ensure) 遅い道
+u a: :mem, jmp: %i[nz return_far]
+u dst: :ci, a: :ci, imm: -L::CI_SIZE, val: %i[wrx self], unit: :back, jmp: %i[fw return_near_fw] # 値は終わった枠の R[0] へ
+u mem: :st32, a: :ctx, imm: L::CTX_CI, b: :ci, dst: :base, unit: :fill
+u mem: :st32, **img_store(:gc_arena_idx, :ai), dst: :proc, unit: :fill # R3: Ruby のフレームへ戻ったら arena を戻す
+u dst: :irep, unit: :fill
+u dst: :syms, unit: :fill, done: true
+label :return_near_fw
+u mem: :st32, a: :ctx, imm: L::CTX_CI, b: :ci, dst: :base, unit: :fill
+u dst: :proc, unit: :fill
+u dst: :irep, unit: :fill
+u dst: :syms, unit: :fill, jmp: %i[fw ret_done]
+u mem: :st32, **img_store(:gc_arena_idx, :ai), jmp: %i[look jumped] # C の関数から Ruby へ: RETURN_IF_TASK_STOPPED
+u done: true
 label :RETSELF
 u val: %i[rdx self], jmp: :return_op
-# x の値を返す (return_op)。一番多い形: env も catch も渡したブロックも無く、一番下のフレームでなく、続き、置き場所、活性化の印が無い。
+# x の値を返す (return_op)。控えが無くても一番多い形 (return_far): env も catch も渡したブロックも無く、一番下のフレームでなく、続き、置き場所、活性化の印が無い。
 # 合わなければ :ret_any (まだ何も書いていない)
 label :return_op
+u mem: :ld32, a: :irep, imm: L::I_CLEN, jmp: %i[nocard return_far]
+u jmp: :return_near
+label :return_far
 u mem: :ldc, imm: L::CI_U
 u op: :mov, dst: :t1, a: :memh, mem: :ld8, imm: L::H_FLAGS + 3, jmp: %i[z ret_any]
 u a: :mem, imm: -L::TT[:ENV], jmp: %i[z ret_any]
