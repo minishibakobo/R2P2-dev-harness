@@ -46,6 +46,7 @@ Mac でブラウザが要る作業 (Gowin の配布物、ライセンスの申�
   - **`$>` の2文字は起動時の ESP-IDF boot log に偶然出る。** プロンプト判定は banner の後に受信した bytes だけを見る
   - **短時間に reset を繰り返すと無応答になることがある。** 復旧は USB の抜き差し (物理操作なので人に頼む)
 - firmware の build は数分かかる。長い処理は `nohup ... & disown` で切り離し、ログを `tmp/work/` に書く
+- **1 分以上かかる build・合成・検査は、Haiku の subagent (`.claude/agents/runner.md`) に任せる。** 決定論で、走らせる間に考える事が無いため。出力は全部 `tools/common/run_log.sh <名前> <command>` で `tmp/work/runs/` の log に残す。合否の意味と次の手は main が log を読んで決める。FPGA で何を変えたら何を回すかは skill `r2p2-run`。同じように、よく回す command と読み方の組ができたら skill にする
 
 ## 並行開発 (Claude Code Web と Mac)
 
