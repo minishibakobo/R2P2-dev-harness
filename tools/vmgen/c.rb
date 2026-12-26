@@ -1,0 +1,397 @@
+# マイクロ命令の手順 (fpga/v2/ucode/*.rb、生成した手順も) から、C の通訳を作る (Ruby コード)。
+# 手順の 1 行 (72 bit) を C の 1 塊に直すだけで、手順の中身は変えない。意味は fpga/rtl/rite_v2_core.sv の 1 cycle と同じ:
+#   a と b を読む → 演算 → 条件 → 記憶と値の口 → dst と unit → 次の行
+# 回路にあって要らない物は作らない: stack の窓と cache (記憶をじかに読む)、待ち、枠の控え (nocard はいつも真で、意味の同じ長い道へ行く)
+# 記憶は 64 bit の語を機械の並びで持つ。番地はビッグエンディアンなので、小さい読み書きは番地の下を裏返す (^7、^6、^4)
+#
+# 出す関数は 2 つ:
+#   vm_run: 命令ごとに、よく通る行 (profile) だけを切り出して並べた速い道。一時の値は命令の塊の中の変数なので、機械のレジスタに収まる
+#   slow:   手順の全部。速い道から外れた時に、その時に生きている値だけ (flow.rb) を受けて、その命令の終わりまで走る
+require_relative "../fpga/mmio"
+require_relative "flow"
+
+module VmGen
+  class C
+    U = FpgaV2::Ucode
+    L = FpgaV2::Layout
+    O = FpgaV2::Ops
+    VARS = Flow::VARS
+    # 命令の境目では意味を持たない値。流れの上では生きて見えるが、起こらない組み合わせの道の分 (VM_TRACE では境目でごみを入れて、頼っていないことを見る)
+    SCRATCH = %i[r_t3 r_t4 r_dst m yp yt].freeze
+    # 速い道で機械のレジスタに置く物。ほかの、境目をまたぐ値は S の中
+    HOT = %i[fpc r_base r_syms r_ci fw].freeze
+    # 装置の番地を触り得る primitive。ほかの行の 32 bit の読み書きは、装置を見ない
+    DEVICE = %w[__fpga_ld32 __fpga_st32].freeze
+
+    # profile: {命令の番号 => {行 => 通った数}}
+    def initialize(profile = {}, flow: Flow.new, ratio: 200)
+      @flow = flow
+      @m = flow.m
+      @kept = flow.kept - SCRATCH
+      @mix = @m.pt_mix(FpgaV2::Image::PRIMS.map { |n| FpgaV2::Image.sym_hash(n) })
+      @entry = @m.dispatch
+      @hot = profile.to_h { |op, rows| [op, rows.select { |_, n| n * ratio >= rows.values.max }.keys.to_h { |r| [r, true] }] }
+      @exits = {}
+      # 遅い道の入口: primitive の配り、電源の後、時刻の割り込み、命令ごと。残りは速い道から外れる所で、出しながら足す
+      @cold = [:prim, *[0, @m.labels.fetch(:irq), *@entry].uniq.map { |e| [e, nil, nil] }]
+    end
+
+    def source
+      fast = O::NAMES.each_with_index.map { |n, i| op(n, i) }.join
+      <<~C
+        // tools/vmgen/c.rb の生成物。手で変えない
+        #include "vm.h"
+        #define BOP_ADDR #{L::IMG.fetch(:bop_redefined) * L::WORD}u
+        #define SWITCHING #{L::IMG.fetch(:task_switching) * L::WORD}u
+        #define TICK #{FpgaV2::Board::INSNS_PER_TICK}
+        #define MMIO_BASE #{FpgaMmio::BASE}u
+        #{FpgaMmio::TABLE.map { |n, a| "#define MMIO_#{n} #{a}u" }.join("\n")}
+        typedef struct { #{VARS.map { |v, t| "#{t} #{v};" }.join(' ')} uint32_t ret1, ret2; } state_t;
+        #include "vm_body.h"
+        static inline uint32_t pt_turn(uint32_t s, int by) { const uint32_t t = (s >> 14 & 3) << 4 | (s & 15); return ((t << by) | (t >> (10 - by))) & 1023; }
+        static inline uint32_t pt_row(uint32_t s) { return ((s >> 4) & 1023)#{@mix.reject(&:negative?).map { |i| " ^ pt_turn(s, #{i})" }.join}; }
+        #{decode_any}
+        #{slow}
+        static const uint16_t EXT_ROW[128] = {#{@entry.map { |e| cold([e, nil, nil]) }.join(', ')}};
+        int vm_run(vm_t *vm) {
+          static state_t state;
+          state_t *const S = &state;
+          uint64_t *const M = vm->mem;
+          mc_t *const mc = vm->mc;
+          uint64_t w;
+          int run = vm->run;
+          uint32_t row = #{cold([0, nil, nil])};
+          #{HOT.map { |v| "#{VARS[v]} #{v} = 0;" }.join(' ')}
+          fw = 1;
+          static const void *const OP[128] = {#{O::NAMES.map { |n| "&&OP_#{n}" }.join(', ')}, #{(['&&OP_BAD'] * (128 - O::NAMES.size)).join(', ')}};
+          // 次の mruby の命令。Ruby のフレームでは、命令を TICK 個走らせるごとに時刻の割り込み
+          #define NEXT() do { run += !fw; if (UNLIKELY(run >= TICK)) goto TICKED; SEEN(); w = CODE(fpc); goto *OP[w >> 56 & 127]; } while (0)
+        SLOW:
+          #{HOT.map { |v| "S->#{v} = #{v};" }.join(' ')}
+          { const int r = slow(vm, S, row); if (UNLIKELY(r)) return r; }
+          #{HOT.map { |v| "#{v} = S->#{v};" }.join(' ')}
+          NEXT();
+        TICKED: run = -1; vm->ticks++; vm->irqs |= 1;
+          { const decoded_t d = decode_any(CODE(fpc)); S->opnum = d.op; S->opa = d.a; S->opb = d.b; S->opc = d.c; S->pc0 = fpc; S->pcn = fpc + d.len; }
+          row = #{cold([@m.labels.fetch(:irq), nil, nil])}; goto SLOW;
+        OP_BAD: vm->error = 3; return 3;
+        #{fast}
+        }
+      C
+    end
+
+    private
+
+    # --- 遅い道: 全部の行
+    def slow
+      @where = :slow
+      rows = @flow.rows.each_index.map { |i| "U#{i}: { STEP(#{i});#{row([i, nil, nil])} }\n" }.join
+      returns = @flow.rows.each_index.select { |i| @flow.rows[i][:seq] == :call }.map { |i| [i + 1, i + 1] }
+      <<~C
+        static __attribute__((noinline)) int slow(vm_t *const vm, state_t *const S, const uint32_t row) {
+          uint64_t *const M = vm->mem;
+          mc_t *const mc = vm->mc;
+          #{VARS.map { |v, t| "#{t} #{v} = 0;" }.join(' ')}
+          uint32_t ret1 = 0, ret2 = 0;
+          COUNT_FROM(S->opnum);
+          #{HOT.map { |v| "#{v} = S->#{v};" }.join(' ')}
+          #{(@kept - HOT).map { |v| "#{v} = S->#{v};" }.join(' ')}
+          switch (row) {
+        #{@cold.each_with_index.map { |s, n| "  case #{n}: #{enter(s)}\n" }.join}  default: __builtin_unreachable();
+          }
+        PRIM: #{switch('pt_num', @flow.prims.each_with_index.to_a.map(&:reverse))}
+        RET: { const uint32_t to = ret1; ret1 = ret2; #{switch('to', returns)} }
+        #{rows}
+        END: #{@kept.map { |v| "S->#{v} = #{v};" }.join(' ')} return 0;
+        }
+      C
+    end
+
+    # 行き先を並べた飛び先。計算した番地へ飛ぶ (goto *) のは命令の配りだけにする: コンパイラは goto * を 1 つにまとめて見るので、
+    # 手順の戻りまでそれにすると、どこからどこへも飛び得ることになり、使い終わった値がどれも消えない
+    def switch(what, pairs) = "switch (#{what}) { #{pairs.map { |n, to| "case #{n}: goto U#{to};" }.join(' ')} default: __builtin_unreachable(); }"
+
+    # 遅い道の入口の番号。速い道を先に出し、使った入口だけを slow に作る
+    def cold(state) = @cold.index(state) || (@cold << state).size - 1
+
+    def carried(state) = (state == :prim ? [:pt_num, *@flow.prims.flat_map { |e| @flow.live.fetch([e, nil, nil]) }].uniq : @flow.live.fetch(state)) - @kept - SCRATCH + (state == :prim ? [] : scratch_of(state))
+    # 命令の途中では SCRATCH も値を持つ
+    def scratch_of(state) = @flow.live.fetch(state) & SCRATCH
+
+    def enter(state)
+      load = (state == :prim ? carried(state) | SCRATCH : carried(state)).map { |v| "#{v} = S->#{v};" }.join(" ")
+      return "#{load} goto PRIM;" if state == :prim
+      i, r1, r2 = state
+      "#{load}#{" ret1 = #{r1};" if r1}#{" ret2 = #{r2};" if r2} goto U#{i};"
+    end
+
+    # --- 速い道: 命令ごと
+    def op(name, num)
+      @where = :fast
+      return "OP_#{name}: { const decoded_t d = decode_any(w); S->opnum = d.op; S->opa = d.a; S->opb = d.b; S->opc = d.c; S->pc0 = fpc; fpc = S->pcn = fpc + d.len; row = EXT_ROW[d.op]; } goto SLOW;\n" if O::EXT.key?(name)
+
+      len, a, b, c = SHAPES.fetch(O::FORMATS.fetch(name))
+      start = [@entry[num], nil, nil]
+      @rows_hot = @hot.fetch(num, {})
+      @op = name
+      @todo = [start]
+      @seen = { start => true }
+      @outs = {}
+      body = +""
+      if @rows_hot.key?(start[0])
+        until @todo.empty?
+          s = @todo.pop
+          body << "#{label(s)}: {#{row(s)} }\n"
+        end
+      else
+        body << "S->opnum = #{num}; #{out(start)};\n" # 番号は、数える時 (VM_COUNT) に要る
+      end
+      outs = @outs.map do |s, l|
+        "#{l}: #{(s == :prim ? carried(s) | SCRATCH : carried(s)).map { |v| "S->#{v} = #{v};" }.join(' ')} row = #{cold(s)}; goto SLOW;\n"
+      end.join
+      locals = (VARS.keys - @kept).select { |v| /\b#{v}\b/.match?(body + outs) } | %i[opnum opa opb opc pc0 pcn]
+      "OP_#{name}: { #{locals.map { |v| "#{VARS[v]} #{v};" }.join(' ')} opnum = #{num}; opa = #{a}; opb = #{b}; opc = #{c}; pc0 = fpc; fpc = pcn = pc0 + #{len};\n#{body}#{outs}}\n"
+    end
+
+    def label(s) = "F_#{@op}_#{s.map { |x| x || 0 }.join('_')}"
+    def out(s) = "goto #{@outs[s] ||= "X_#{@op}_#{@outs.size}"}"
+
+    # 次の行へ
+    def go(s)
+      return "goto U#{s[0]};" if @where == :slow
+      return "#{out(s)};" unless @rows_hot.key?(s[0])
+
+      @todo << s unless @seen[s]
+      @seen[s] = true
+      "goto #{label(s)};"
+    end
+
+    # 値の名前: 速い道では、境目をまたいで、レジスタに置かない物は S の中
+    def v(name) = @where == :fast && @kept.include?(name) && !HOT.include?(name) ? "S->#{name}" : name.to_s
+
+    # --- 1 行
+    def u32(e) = "(uint32_t)(#{e})"
+    def imm(f) = f[:imm] >= 2048 ? f[:imm] - 4096 : f[:imm]
+
+    def src(s, f)
+      case s
+      when :z then "0ull"
+      when *U::REGS then v(:"r_#{s}")
+      when :mem then v(:m)
+      when :meml then "(uint64_t)#{u32(v(:m))}"
+      when :memh then "(#{v(:m)} >> 32)"
+      when :xt, :yt then "(uint64_t)#{v(s)}"
+      when :xp, :yp, :int_q then v(s)
+      when :opa, :opb, :opc, :opnum, :pcn, :pc0 then "(uint64_t)#{v(s)}"
+      when :a16 then "((uint64_t)opa << 4)"
+      when :b16 then "((uint64_t)opb << 4)"
+      when :b4 then "((uint64_t)opb << 2)"
+      when :cn then "((uint64_t)(opc & 255) << 24)"
+      when :sb then "(uint64_t)(int64_t)(int16_t)opb"
+      when :sa then "(uint64_t)(int64_t)(int16_t)opa"
+      when :sbc then "(uint64_t)(int64_t)(int32_t)(opb << 16 | opc)"
+      when :mc_val then "(uint64_t)mc[mc_row].val"
+      when :mc_proc then "(uint64_t)(mc[mc_row].val & ~7u)"
+      when :mc_found then "(uint64_t)(mc[mc_row].found << 3)"
+      when :k then "#{@m.consts[f[:imm] & 63]}ull"
+      when :imm then "(uint64_t)(int64_t)#{imm(f)}"
+      when :img then "#{0x1000 | f[:imm]}ull"
+      else raise "source #{s}"
+      end
+    end
+
+    def alu(f)
+      case f[:op]
+      when :mov then "a"
+      when :add then "a + b"
+      when :sub then "a - b"
+      when :and then "a & b"
+      when :or then "a | b"
+      when :xor then "a ^ b"
+      when :shl then "(b > 63 ? 0 : a << b)"
+      when :shr then "(b > 63 ? 0 : a >> b)"
+      when :sar then "(uint64_t)((int64_t)a >> (b > 63 ? 63 : b))"
+      when :bfx then "((a >> #{f[:imm] & 63}) & #{(1 << (f[:imm] >> 6)) - 1}ull)"
+      when :clz then "(uint64_t)(#{u32('a')} ? __builtin_clz(#{u32('a')}) : 32)"
+      when :ivrow then "(uint64_t)((#{u32('a')} & #{u32('b - 1')} & 0xFFFF) * 24)"
+      end
+    end
+
+    PLAIN = "(fw || LD32C(BOP_ADDR) == 0)" # 整数の演算が再定義されていない
+    MC_HIT = "(mc[mc_row].v && mc[mc_row].cls == mc_cls && mc[mc_row].sym == mc_sym)"
+    def cond(c, f)
+      case c
+      when :always, :nocard then nil
+      when :z then "r == 0"
+      when :nz then "r != 0"
+      when :neg then "(int64_t)r < 0"
+      when :nneg then "(int64_t)r >= 0"
+      when :ltu then "a < b"
+      when :geu then "a >= b"
+      when :lts then "(int64_t)a < (int64_t)b"
+      when :ges then "(int64_t)a >= (int64_t)b"
+      when :mcmiss then "!#{MC_HIT}"
+      when :mcodd then "!#{MC_HIT} || (mc[mc_row].val & 3)"
+      when :fw then "fw"
+      when :nfw then "!fw"
+      when :badint then "xt != 3 || yt != 3 || !#{PLAIN}"
+      when :xbadint then "xt != 3 || !#{PLAIN}"
+      when :badadd, :xbadadd
+        over = f[:op] == :sub ? "((a ^ b) & (a ^ r)) >> 63" : "(~(a ^ b) & (a ^ r)) >> 63"
+        "xt != 3 || #{'yt != 3 || ' if c == :badadd}!#{PLAIN} || #{over}"
+      when :int_err then "int_err != 0"
+      when :cbig then "opc >= 15"
+      when :prim then "pt_hit"
+      # 回路は「変わったかもしれない」の印で見る回数を減らす。ここではいつも見る (続く手順が見直すので、答えは同じ)
+      when :look then "!fw && (LD32C(SWITCHING) != 0 || LD32C(#{v(:r_ctx)} + #{L::CTX_STATUS}) == #{L::TASK_STOPPED})"
+      when :noiv then "((a & 255) < #{L::TT[:OBJECT]} || (a & 255) > #{L::TT[:EXCEPTION]})"
+      when :more then "count != 1"
+      when :xfalsy then "xt < 2"
+      when :xtruthy then "xt >= 2"
+      when :xnil then "xt == 0"
+      when :xnnil then "xt != 0"
+      when :xobj then "xt == 7"
+      when :xnobj then "xt != 7"
+      else raise "cond #{c}"
+      end
+    end
+
+    # 値の番地
+    def vaddr(f)
+      e = case f[:vsel]
+          when :a then "r_base + ((uint64_t)opa << 4)"
+          when :a1 then "r_base + ((uint64_t)opa << 4) + 16"
+          when :a2 then "r_base + ((uint64_t)opa << 4) + 32"
+          when :b then "r_base + ((uint64_t)opb << 4)"
+          when :b1 then "r_base + ((uint64_t)opb << 4) + 16"
+          when :n1 then "r_base + ((uint64_t)(opa + opc + 1) << 4)"
+          when :self then "r_base"
+          when :alu then "a + #{%i[wrt wrb wrg].include?(f[:val]) ? off(f) : 'b'}"
+          end
+      u32(e)
+    end
+
+    def off(f) = [f[:a], f[:b]].any? { |s| %i[k img].include?(s) } ? "0" : "(uint64_t)(int64_t)#{imm(f)}"
+
+    LOADS = { ld8: "LD8", ld16: "LD16", ld32: "LD32", ld64: "LD64", ldc: "LD64", ldc8: "LD8", ldc32: "LD32" }.freeze
+    STORES = { st8: "ST8", st32: "ST32", st64: "ST64", stc: "ST64", stc32: "ST32" }.freeze
+
+    # 32 bit の読み書きの名前。装置を見るのは、遅い道と、装置を触り得る primitive だけ
+    def port(name, i)
+      return name unless name.end_with?("32")
+      @where == :slow || DEVICE.any? { |p| @m.where(i).start_with?(p) } ? "#{name}D" : name
+    end
+
+    def row(state)
+      i, = state
+      f = @flow.rows[i]
+      return " vm->error = 2; return #{i};" if %i[back fill].include?(f[:unit]) # 枠の控えの道。nocard がいつも真なので来ない
+
+      o = +" const uint64_t a = #{src(f[:a], f)}, b = #{src(f[:b], f)}, r = #{alu(f)}; (void)a; (void)b; (void)r;"
+      c = cond(f[:cond], f)
+      o << " const int c = #{c};" if c && (%i[jmp call ret jmpd jmpq table].include?(f[:seq]) || f[:val] == :wrb)
+      # 書かない、読まない条件。x の tag を見て飛ぶ時は、飛ぶなら読まない
+      kill = %i[jmpd jmpq].include?(f[:seq]) && c ? "if (!c) " : ""
+      if f[:mem] != :none
+        ci = %i[ldc ldc8 ldc32 stc stc32].include?(f[:mem])
+        at = u32(ci ? "r_ci + #{off(f)}" : STORES[f[:mem]] ? "a + #{off(f)}" : "a + b")
+        o << if (st = STORES[f[:mem]]) then " #{port(st, i)}(#{at}, #{f[:mem] == :stc ? 'a << 32 | (uint32_t)b' : 'b'});"
+             else " #{'if (!c) ' if f[:seq] == :jmp && @flow.tag_cond?(f)}#{v(:m)} = #{port(LOADS[f[:mem]], i)}(#{at});"
+             end
+      end
+      case f[:val]
+      when :rdx, :rdy then x = f[:val][2]; o << " { const uint32_t v = #{vaddr(f)}; #{x}t = GETT(v); #{x}p = GETP(v); }"
+      when :wrx, :wry then x = f[:val][2]; o << " #{kill}PUTV(#{vaddr(f)}, #{x}t, #{x}p);"
+      when :wrt then o << " #{kill}PUTV(#{vaddr(f)}, #{f[:vtag]}u, #{f[:vtag] < 3 ? '0' : f[:vsel] == :alu ? 'b' : 'r'});"
+      when :wrg then o << " #{kill}PUTV(#{vaddr(f)}, xp & 15, b);"
+      when :wrb then o << " PUTV(#{vaddr(f)}, #{c ? '(c ? 2 : 1)' : '2'}, 0);"
+      end
+      o << unit(f, kill)
+      o << " #{v(:"r_#{f[:dst]}")} = r;" unless f[:dst] == :z
+      o << " count--;" if f[:cond] == :more
+      o << next_row(state, f, c)
+    end
+
+    def unit(f, kill)
+      case f[:unit]
+      when :none, :calm, :flush, :wsize, :card, :plain, :pop then ""
+      when :setpc then " #{kill}fpc = #{u32('a + b')} & 0xFFFFFF;"
+      when :mc_look then " mc_cls = #{u32('a')} >> 3; mc_sym = (uint16_t)#{v(:r_sym)}; mc_row = mc_hash(#{u32('a')}, mc_sym);"
+      when :mc_fill then " mc[mc_row] = (mc_t){1, mc_cls, mc_sym, #{u32('a')}, #{u32('b')} >> 3};"
+      when :mc_clear then " memset(mc, 0, sizeof vm->mc);"
+      when :mc_clear_id then " for (int k = 0; k < 1024; k++) if (mc[k].v && mc[k].sym == (uint16_t)a) mc[k].v = 0;"
+      when :int then " int_err = int_op(#{f[:imm] & 3}, xp, yp, &int_q);"
+      when :setfw then " fw = #{u32('a')} < #{u32(v(:r_heap))};"
+      when :halt then " vm->halted = 1; return 1;"
+      when :err then " vm->error = 1; vm->pc = pc0; return 1000 + (int)opnum;"
+      when :putc then " putchar((int)(r & 255));"
+      when :setx then " xt = #{f[:vtag]}; xp = #{f[:vtag] < 3 ? '0' : 'r'};"
+      when :pt_fill then " vm->pt[pt_row(#{u32('a')} & 0xFFFF)] = (pt_t){1, (uint8_t)((a >> 14 & 3) << 4 | (a & 15)), (uint8_t)(b & 127)};"
+      when :pt_look then " { const pt_t p = vm->pt[pt_row(#{u32('a')} & 0xFFFF)]; pt_num = p.num; pt_hit = p.v && p.tg == ((a >> 14 & 3) << 4 | (a & 15)); }"
+      when :count then " count = (uint16_t)r;"
+      when :take then " { const decoded_t d = decode_any(CODE(fpc)); pc0 = fpc; opnum = d.op; opa = d.a; opb = d.b; opc = d.c; fpc = pcn = pc0 + d.len; }"
+      else raise "unit #{f[:unit]}"
+      end
+    end
+
+    def next_row((i, r1, r2), f, c)
+      fall = go([i + 1, r1, r2]) unless %i[done halt].include?(f[:seq]) || c.nil? && f[:seq] != :next || f[:seq] == :jmpd
+      to = case f[:seq]
+           when :next then return f[:unit] == :halt || f[:unit] == :err ? "" : " #{fall}"
+           when :done then return " #{finish}"
+           when :jmp, :jmpq, :jmpd then go([f[:target], r1, r2])
+           when :call then @where == :slow ? "{ ret2 = ret1; ret1 = #{i + 1}; goto U#{f[:target]}; }" : go([f[:target], i + 1, r1])
+           when :ret then @where == :slow ? "goto RET;" : go([r1, r2, r2])
+           when :table then @where == :slow ? "goto PRIM;" : prims(r1)
+           end
+      return " if (c) #{to} #{finish}" if f[:seq] == :jmpd
+
+      c ? " if (c) #{to} #{fall}" : " #{to}"
+    end
+
+    def finish = @where == :slow ? "goto END;" : "NEXT();"
+
+    # primitive へ。よく通る物だけを並べる
+    def prims(ret)
+      raise "a primitive inside a subroutine" if ret
+      hot = @flow.prims.each_with_index.select { |e, _| @rows_hot.key?(e) }
+      "switch (pt_num) { #{hot.map { |e, n| "case #{n}: #{go([e, nil, nil])}" }.join(' ')} default: #{out(:prim)}; }"
+    end
+
+    # --- 命令の取り出し: 番号ごとに、その形の operand を取り出してから手順へ
+    SHAPES = {
+      "Z" => [1, "0", "0", "0"], "B" => [2, "B(1)", "0", "0"], "BB" => [3, "B(1)", "B(2)", "0"], "BBB" => [4, "B(1)", "B(2)", "B(3)"], "BS" => [4, "B(1)", "H(2)", "0"],
+      "BSS" => [6, "B(1)", "H(2)", "H(4)"], "S" => [3, "H(1)", "0", "0"], "W" => [4, "B(1) << 16 | H(2)", "0", "0"]
+    }.freeze
+
+    # EXT1〜3 の付いた物も
+    def decode_any
+      shapes = O::NAMES.map { |n| SHAPES.keys.index(O::FORMATS.fetch(n)) }.join(", ")
+      <<~C
+        static const uint8_t SHAPE[128] = {#{shapes}}; // #{SHAPES.keys.join(' ')}
+        static __attribute__((noinline)) decoded_t decode_any(uint64_t w) {
+          uint32_t ext = 0, len = 1;
+          const uint32_t first = w >> 56;
+          if (first == #{O::NUM["EXT1"]}) ext = 1; else if (first == #{O::NUM["EXT2"]}) ext = 2; else if (first == #{O::NUM["EXT3"]}) ext = 3;
+          if (ext) { w <<= 8; len = 2; }
+          decoded_t d = {(w >> 56) & 127, 0, 0, 0, 0};
+          w <<= 8;
+          const int f = SHAPE[d.op], la = (ext & 1) && !(ext == 3 && f == #{SHAPES.keys.index("B")}), lb = ext >> 1;
+          #define TAKE(n) ({ const uint32_t t_ = (uint32_t)(w >> (64 - 8 * (n))); w <<= 8 * (n); len += (n); t_; })
+          switch (f) {
+          case #{SHAPES.keys.index("B")}: d.a = TAKE(1 + la); break;
+          case #{SHAPES.keys.index("BB")}: d.a = TAKE(1 + la); d.b = TAKE(1 + lb); break;
+          case #{SHAPES.keys.index("BBB")}: d.a = TAKE(1 + la); d.b = TAKE(1 + lb); d.c = TAKE(1); break;
+          case #{SHAPES.keys.index("BS")}: d.a = TAKE(1 + la); d.b = TAKE(2); break;
+          case #{SHAPES.keys.index("BSS")}: d.a = TAKE(1 + la); d.b = TAKE(2); d.c = TAKE(2); break;
+          case #{SHAPES.keys.index("S")}: d.a = TAKE(2); break;
+          case #{SHAPES.keys.index("W")}: d.a = TAKE(3); break;
+          }
+          #undef TAKE
+          d.len = len;
+          return d;
+        }
+      C
+    end
+  end
+end

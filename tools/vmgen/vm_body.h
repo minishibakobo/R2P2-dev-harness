@@ -1,0 +1,120 @@
+// 生成した手順が使う部品
+typedef uint32_t __attribute__((may_alias)) u32a;
+typedef uint16_t __attribute__((may_alias)) u16a;
+typedef uint8_t __attribute__((may_alias)) u8a;
+#define UNLIKELY(x) __builtin_expect(!!(x), 0)
+#define AT(p) ((uint32_t)(p) & 0x7FFFFFF)
+
+static __attribute__((noinline, cold)) uint32_t dev_read(vm_t *vm, uint32_t a) {
+  switch (a) {
+  case MMIO_GPIO_OUT: return vm->out;
+  case MMIO_GPIO_DIR: return vm->dir;
+  case MMIO_GPIO_IN: return (vm->dir & vm->out) | (~vm->dir & ((vm->drive & vm->level) | (~vm->drive & ~vm->down)));
+  case MMIO_GPIO_PULL_UP: return vm->up;
+  case MMIO_GPIO_PULL_DOWN: return vm->down;
+  case MMIO_TIMER_TICKS: return vm->ticks;
+  case MMIO_IRQ: return vm->irqs;
+  case MMIO_RNG: vm->rng ^= vm->rng << 13; vm->rng ^= vm->rng >> 17; vm->rng ^= vm->rng << 5; return vm->rng;
+  }
+  fprintf(stderr, "read of %08x\n", a); exit(3);
+}
+static __attribute__((noinline, cold)) void dev_write(vm_t *vm, uint32_t a, uint32_t v) {
+  switch (a) {
+  case MMIO_GPIO_OUT: vm->out = v; return;
+  case MMIO_GPIO_DIR: vm->dir = v; return;
+  case MMIO_GPIO_PULL_UP: vm->up = v; return;
+  case MMIO_GPIO_PULL_DOWN: vm->down = v; return;
+  case MMIO_WFI: vm->ticks++; vm->irqs |= 1; return;
+  case MMIO_IRQ: vm->irqs &= ~v; return;
+  case MMIO_LCD_PUT: case MMIO_PSG_SELECT: case MMIO_PSG_REG: case MMIO_PSG_MUTE: return;
+  }
+  fprintf(stderr, "write of %08x\n", a); exit(3);
+}
+
+// 記憶のバイトの並び。番地はビッグエンディアン (回路と同じ) なので、
+//   MEM_BYTES: 記憶もその並びのまま持ち、語の読み書きで裏返す (bswap)。命令の取り出しが 1 回の読みで済む。x86-64 と ARM はこちらが速い
+//   無ければ: 64 bit の語を機械の並びで持ち、小さい読み書きの番地の下を裏返す。bswap の無い wasm 向き
+#ifdef MEM_BYTES
+typedef uint64_t __attribute__((may_alias, aligned(1))) u64u;
+#define LD8C(p) ((uint64_t)((u8a *)M)[AT(p)])
+#define LD16C(p) ((uint64_t)__builtin_bswap16(((u16a *)M)[AT(p) >> 1]))
+#define LD32C(p) ((uint64_t)__builtin_bswap32(((u32a *)M)[AT(p) >> 2]))
+#define LD64C(p) (__builtin_bswap64(M[AT(p) >> 3]))
+#define ST8C(p, v) (((u8a *)M)[AT(p)] = (uint8_t)(v))
+#define ST32C(p, v) (((u32a *)M)[AT(p) >> 2] = __builtin_bswap32((uint32_t)(v)))
+#define ST64C(p, v) (M[AT(p) >> 3] = __builtin_bswap64(v))
+#define CODE(at) (__builtin_bswap64(*(const u64u *)((const u8a *)M + (at))))
+#define GETT(v) (((u8a *)M)[(v) + 3] & 15u)
+#define GETP(v) (__builtin_bswap64(*(uint64_t *)((u8a *)M + (v) + 8)))
+#define PUTV(p, t, q) do { const uint32_t v_ = (p); *(uint64_t *)((u8a *)M + v_) = (uint64_t)(t) << 24; *(uint64_t *)((u8a *)M + v_ + 8) = __builtin_bswap64(q); } while (0)
+#else
+#define LD8C(p) ((uint64_t)((u8a *)M)[AT(p) ^ 7])
+#define LD16C(p) ((uint64_t)((u16a *)M)[(AT(p) >> 1) ^ 3])
+#define LD32C(p) ((uint64_t)((u32a *)M)[(AT(p) >> 2) ^ 1])
+#define LD64C(p) (M[AT(p) >> 3])
+#define ST8C(p, v) (((u8a *)M)[AT(p) ^ 7] = (uint8_t)(v))
+#define ST32C(p, v) (((u32a *)M)[(AT(p) >> 2) ^ 1] = (uint32_t)(v))
+#define ST64C(p, v) (M[AT(p) >> 3] = (v))
+#define CODE(at) ({ const uint32_t p_ = (at), s_ = (p_ & 7) * 8; M[p_ >> 3] << s_ | (M[(p_ >> 3) + 1] >> 1) >> (63 - s_); })
+#define GETT(v) ((uint32_t)(M[(v) >> 3] >> 32) & 15)
+#define GETP(v) (M[((v) >> 3) + 1])
+#define PUTV(p, t, q) do { const uint32_t v_ = (p); M[v_ >> 3] = (uint64_t)(t) << 32; M[(v_ >> 3) + 1] = (q); } while (0)
+#endif
+#define LD8 LD8C
+#define LD16 LD16C
+#define LD64 LD64C
+#define ST8 ST8C
+#define ST64 ST64C
+// 装置は 32 bit の読み書きだけ
+#define LD32D(p) ({ const uint32_t p_ = AT(p); UNLIKELY(p_ >= MMIO_BASE) ? (uint64_t)dev_read(vm, p_) : LD32C(p_); })
+#define ST32D(p, v) do { const uint32_t p_ = AT(p); if (UNLIKELY(p_ >= MMIO_BASE)) dev_write(vm, p_, (uint32_t)(v)); else ST32C(p_, v); } while (0)
+#ifdef VM_TRACE
+// 装置を見ない所が装置を触ったら止める
+#define NOT_DEVICE(p) ({ const uint32_t q_ = AT(p); if (q_ >= MMIO_BASE) { fprintf(stderr, "line %d touches the device %08x\n", __LINE__, q_); exit(3); } q_; })
+#define LD32(p) LD32C(NOT_DEVICE(p))
+#define ST32(p, v) ST32C(NOT_DEVICE(p), v)
+#else
+#define LD32 LD32C
+#define ST32 ST32C
+#endif
+static inline uint32_t mc_hash(uint32_t cls, uint32_t s) { return ((cls >> 6) ^ s ^ (s >> 10) ^ (cls >> 16 & 255)) & 1023; }
+
+static inline uint32_t int_op(int op, uint64_t x, uint64_t y, uint64_t *q) {
+  const int64_t a = (int64_t)x, b = (int64_t)y;
+  int64_t r;
+  if (op == 0) { const int over = __builtin_mul_overflow(a, b, &r); *q = (uint64_t)r; return over; }
+  if (b == 0) return 2;
+  if (b == -1) { *q = op == 1 ? 0 - x : 0; return op == 1 && a == INT64_MIN; }
+  if (op == 1) { r = a / b; if (a % b != 0 && (a ^ b) < 0) r--; } else { r = a % b; if (r != 0 && (r ^ b) < 0) r += b; }
+  *q = (uint64_t)r;
+  return 0;
+}
+
+// w (pc から 8 バイト) の i バイト目から
+#define B(i) ((uint32_t)(w >> (56 - 8 * (i))) & 255)
+#define H(i) ((uint32_t)(w >> (48 - 8 * (i))) & 65535)
+// 作り分け: VM_TRACE は参照の列と命令ごとに比べる (境目で一時の値にごみを入れる)、VM_COUNT は命令と行ごとに通った数を数える、VM_STEP は行を 1 つずつ出す
+#if defined(VM_TRACE)
+#define SEEN() do { \
+    unsigned a_, b_; \
+    S->r_t3 = S->r_t4 = S->r_dst = S->m = S->yp = 0xDEADBEEFDEADBEEFull; S->yt = 9; \
+    if (fscanf(vm->trace, "%x %x", &a_, &b_) != 2) { vm->halted = 2; return 0; } \
+    if (a_ != fpc || b_ != (uint32_t)r_ci) { fprintf(stderr, "DIFF at insn %llu: pc %x ci %x, reference pc %x ci %x\n", (unsigned long long)vm->insns, fpc, (uint32_t)r_ci, a_, b_); return 9; } \
+    vm->insns++; } while (0)
+#elif defined(VM_COUNT)
+#define SEEN() (vm->insns++)
+#else
+#define SEEN()
+#endif
+#ifdef VM_COUNT
+uint64_t vm_count[128][4096];
+#define COUNT_FROM(op) const uint32_t from_ = (op) & 127
+#define STEP(i) (vm_count[from_][i]++)
+#else
+#define COUNT_FROM(op)
+#ifdef VM_STEP
+#define STEP(i) fprintf(stderr, "u %d insn %llu x %u.%llx y %u.%llx m %llx\n", i, (unsigned long long)vm->insns, xt, (unsigned long long)xp, yt, (unsigned long long)yp, (unsigned long long)m)
+#else
+#define STEP(i)
+#endif
+#endif
