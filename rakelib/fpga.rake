@@ -937,7 +937,7 @@ namespace :fpga do
       FpgaV2::Build.booted(heap_size: FpgaV2::CoreSim::HEAP)
       results = FpgaParallel.map(apps, timing: "v2sys") { |rb| FpgaV2::SysSim.check(rb, File.join(FpgaV2::CoreSim::BUILD, "sysrun", File.basename(rb, ".rb")), until_ms: until_ms) }
       results.each do |r|
-        puts format("%-4s %-8s %5d line(s) up to %d ms, late %3d ms, %8d insns, %.1f%% busy  %s", r.ok ? "ok" : "DIFF", r.name, r.lines, until_ms, r.lag, r.insns.to_i, 100.0 * r.busy.to_i / [r.cycles.to_i, 1].max, r.ok ? (r.moved.zero? ? "" : "(#{r.moved} button edge(s) moved to the same turn of the loop on the host)") : r.text)
+        puts format("%-4s %-8s %5d line(s) up to %d ms, late %3d ms, %8d insns, %.1f%% busy  %s", r.ok ? "ok" : "DIFF", r.name, r.lines, until_ms, r.lag, r.insns.to_i, 100.0 * r.busy.to_i / [r.cycles.to_i, 1].max, r.ok ? (r.moved.zero? ? "" : "(#{r.moved} button edge(s) moved on the host to meet the same turn of the loop)") : r.text)
       end
       bad = results.reject(&:ok).map(&:name)
       raise "differ from host: #{bad.join(', ')}" unless bad.empty?
