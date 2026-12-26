@@ -33,7 +33,7 @@ module VmGen
   end
 
   # 群れにできる each を探すプログラム。VM は走らせる app に合わせて作るので、app の mruby ソースコードを VMGEN_HERD (glob) で渡す
-  def herd_sources = Dir[ENV["VMGEN_HERD"].to_s].sort.map { |f| File.read(f) } + STY.keys.map { |k| prog(k, 1, 1) }
+  def herd_sources = Dir[ENV["VMGEN_HERD"].to_s].sort.map { |f| File.read(f) } + STY.keys.map { |k| prog(k, 1, 1) } + READS.values.product(%w[each_obj method]).map { |r, k| frame(k, 1, 16, r[0]) }
 
   # [普通の物, 参照の列と比べる物]
   def build

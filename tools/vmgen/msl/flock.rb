@@ -4,7 +4,7 @@
 # 出す物は 1 個分の関数 (欄の今の値と、外の変数の値 → 欄の次の値と、やり直しの印)。本体は C99、C++17、Metal に共通 (rb2msl.rb の Ranges と Emit)。
 #
 # 群れとして扱ってよいのは、1 個の仕事がほかの 1 個に関わらない時だけ。本体から言えなければ Error (行つき)。黙って別の意味にしない:
-#   触ってよい物: その物の欄、局所変数、外の変数を読む事。だめな物: 外の変数へ書く、ほかの物を触る、出力、確保、順番に頼る事
+#   触ってよい物: その物の欄、局所変数、外の変数を読む事。だめな物: 外の変数へ書く (carry: true なら、並べずに順に回す約束で許す)、ほかの物を触る、出力、確保、順番に頼る事
 # 走らせる時に確かめる物 (Herd#each): 全部が同じクラス、同じ物が 2 度入っていない
 #
 # 1 個ずつの時と同じに見えるための決まり:
@@ -53,15 +53,17 @@ module Flock
 
   # ブロックの本体 → 小さい木 (rb2msl.rb の Lower と同じ形)。欄は変数 f_<名前>、外の変数は o_<名前>
   class Lower < Rb2Msl::Lower
-    attr_reader :fields, :outer, :written, :uses # uses: 使ったメソッド [種類, 名前, 呼んだメソッド (nil はブロック), def]。呼ぶ順
+    attr_reader :fields, :outer, :written, :carried, :uses # carried: 書く外の変数。 uses: 使ったメソッド [種類, 名前, 呼んだメソッド (nil はブロック), def]。呼ぶ順
 
-    def initialize(each, klass) # rubocop:disable Lint/MissingSuper -- 親は注釈つきの def から始める
+    def initialize(each, klass, scopes, carry: false) # rubocop:disable Lint/MissingSuper -- 親は注釈つきの def から始める
       @k = klass
       @name = "each"
       @nid = 0
       @fields = []
       @outer = []
       @written = []
+      @carried = []
+      @around = carry ? scopes.flat_map(&:locals) : []
       ps = each.block.parameters.parameters
       bad(each, "the block needs exactly one argument") unless ps && ps.requireds.size == 1 && ps.optionals.empty? && ps.rest.nil?
       @it = ps.requireds[0].name
@@ -93,11 +95,11 @@ module Flock
     def stmt(n)
       case n
       when Prism::LocalVariableWriteNode
-        outside(n, n.name)
-        put(mine(n.name), expr(n.value))
+        e = expr(n.value)
+        put(target(n, n.name), e)
       when Prism::LocalVariableOperatorWriteNode
-        outside(n, n.name)
-        put(mine(n.name), bin(op(n), var(n, n.name), expr(n.value)))
+        e = bin(op(n), var(n, n.name), expr(n.value))
+        put(target(n, n.name), e)
       when Prism::InstanceVariableWriteNode
         bad(n, "@ of another object") unless inside?
         e = expr(n.value)
@@ -127,8 +129,13 @@ module Flock
     def reader(n, name) = (use(:reader, name) if @k.readers.include?(name)) || bad(n, "#{@k.name}##{name} is not an attr_reader")
     def writer(n, name) = (use(:writer, "#{name}=") if @k.writers.include?(name)) || bad(n, "#{@k.name}##{name}= is not an attr_writer")
 
-    def outside(n, name)
-      bad(n, "#{name} lives outside the block: the result would depend on the order") unless @own.last.include?(name)
+    # 書く先。外の変数は、順に回す時だけ
+    def target(n, name)
+      return mine(name) if @own.last.include?(name)
+      bad(n, "#{name} lives outside the block: the result would depend on the order") if inside? || name == @it || !@around.include?(name)
+      @outer |= [name]
+      @carried |= [name]
+      :"o_#{name}"
     end
 
     def var(n, name)
@@ -203,21 +210,23 @@ module Flock
 
   # 1 個分の関数。欄の次の値の組と印を返す
   class Emit < Rb2Msl::Emit
-    def initialize(func, fields, outer)
+    def initialize(func, fields, outer, carried)
       super(func)
       @fields = fields
       @outer = outer
+      @carried = carried
     end
 
     def function
       s = "S_#{@f.name}"
       body = block(@f.body, 1)
       locals = (@f.ranges.keys - @f.params).map { |n| "v_#{n}" } + @temps
-      o = +"struct #{s} { #{@fields.map { |f| "i64 #{f};" }.join(' ')} i64 trap; };\n"
+      o = +"struct #{s} { #{(@fields + @carried.map { |c| "o_#{c}" }).map { |f| "i64 #{f};" }.join(' ')} i64 trap; };\n"
       o << "static inline struct #{s} #{@f.name}(#{@f.params.map { |p| "i64 v_#{p}" }.join(', ')}) {\n  struct #{s} r;\n  i64 trap = 0L;\n"
       locals.each_slice(8) { |g| o << "  i64 #{g.map { |n| "#{n} = 0L" }.join(', ')};\n" }
       body.each { |l| o << "  #{l}\n" }
       @fields.each { |f| o << "  r.#{f} = v_f_#{f};\n" }
+      @carried.each { |c| o << "  r.o_#{c} = v_o_#{c};\n" }
       o << "  r.trap = trap;\n  return r;\n}\n"
     end
 
@@ -256,19 +265,20 @@ module Flock
   end
 
   # fn は 1 個分の関数、args はそれを列から呼ぶ引数。each、scopes、uses は、バイトコードと照合する時の材料 (../flock_vm.rb)
-  Made = Struct.new(:name, :klass, :fields, :written, :outer, :core, :c, :msl, :fn, :args, :each, :scopes, :uses)
+  Made = Struct.new(:name, :klass, :fields, :written, :outer, :core, :c, :msl, :fn, :args, :each, :scopes, :uses, :carried)
 
   # source の、at 番目の each を、クラス klass の物の群れとして
-  def compile(source, klass, at: 0)
+  def compile(source, klass, at: 0, carry: false)
     root = Prism.parse(source).then { |r| r.errors.empty? ? r.value : raise(Error, r.errors.first.message) }
     k = classes(root).fetch(klass) { raise Error, "no class #{klass}" }
     each = eaches(root).fetch(at) { raise Error, "no each" }
-    low = Lower.new(each, k)
+    around = scopes(root, each)
+    low = Lower.new(each, k, around, carry: carry)
     Rb2Msl::Ranges.new(low.func)
-    e = Emit.new(low.func, low.fields, low.outer)
+    e = Emit.new(low.func, low.fields, low.outer, low.carried)
     fn = e.function
     Made.new(low.func.name, klass, low.fields, low.fields & low.written, low.outer, Rb2Msl::PRELUDE + "\n" + fn,
-             Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.loop_c(low), "#include <metal_stdlib>\nusing namespace metal;\n\n" + Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.kernel(low), fn, e.args, each, scopes(root, each), low.uses)
+             Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.loop_c(low), "#include <metal_stdlib>\nusing namespace metal;\n\n" + Rb2Msl::PRELUDE + "\n" + fn + "\n" + e.kernel(low), fn, e.args, each, around, low.uses, low.carried)
   end
 end
 

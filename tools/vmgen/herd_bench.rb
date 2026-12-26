@@ -4,17 +4,6 @@ require_relative "bench"
 module VmGen
   module_function
 
-  # 動かした後に、毎コマする事 (描く代わり)。[物の側, 配列の側]
-  READS = {
-    "動かすだけ" => ["", ""],
-    "毎コマ 1 個を読む" => ["t = (t + ps[3].x) & 65535\n", "t = (t + px[3]) & 65535\n"],
-    "毎コマ全部を読む" => ["ps.each { |p| t = (t * 31 + p.x) & 65535 }\n", "i = 0\n  while i < 16\n    t = (t * 31 + px[i]) & 65535\n    i += 1\n  end\n"]
-  }.freeze
-
-  def frame(style, steps, n, read)
-    prog(style, 1, steps).sub("s = 0\n", "t = 0\ns = 0\n").sub("  s += 1\nend\n") { "  #{read}#{$&}" }.gsub("i < 16", "i < #{n}")
-  end
-
   def herd_bench(sizes = [16, 64, 256, 1024, 4096, 8192], reads = ["", ""])
     puts format("%6s | %-28s | %-28s", "個数", "生成した VM: each method while", "上流の VM: each method while")
     sizes.each do |n|
@@ -32,5 +21,5 @@ module VmGen
 end
 if $PROGRAM_NAME == __FILE__
   VmGen.build
-  VmGen::READS.each { |name, reads| puts name; VmGen.herd_bench(name == "動かすだけ" ? [16, 64, 256, 1024, 4096, 8192] : [16, 256, 4096], reads) }
+  READS.each { |name, reads| puts name; VmGen.herd_bench(name == "動かすだけ" ? [16, 64, 256, 1024, 4096, 8192] : [16, 256, 4096], reads) }
 end

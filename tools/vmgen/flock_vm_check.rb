@@ -28,6 +28,16 @@ module FlockVmCheck
     ["モジュールの prepend", "module Over\n def x\n  5\n end\n def step\n  @x = 5\n end\n def go\n  @x = 6\n end\nend\nclass K\n prepend Over\nend\n"]
   ].freeze
 
+  # 外の変数へ書く each (順に回す) と、違う each が続く形 (||| で区切る。列を使い回す)
+  MORE = [
+    ["合計", "attr_accessor :x, :v", "|p| g = (g * 31 + p.x) & 65535"],
+    ["動かしながら数える", "attr_accessor :x, :v", "|p| p.x += p.v; if p.x > 500; g += 1; p.v -= g; end"],
+    ["前の物の値を渡す", "attr_accessor :x, :v", "|p| n = p.x; p.x = g; g = n"],
+    ["動かして、読む", "attr_accessor :x, :v\n def step; n = @x + @v; if n < 0 || n > 1023; @v = -@v; n = @x + @v; end; @x = n; end", "|p| p.step ||| |p| g = (g * 31 + p.x) & 65535"],
+    ["読んでから、別の欄を動かす", "attr_accessor :x, :v", "|p| g = (g + p.v) & 1023 ||| |p| p.x = p.x + 1 ||| |p| p.v = p.v - p.x"],
+    ["途中の each だけが降りる", "attr_accessor :x, :v", "|p| p.x += 1 ||| |p| g += p.x / (p.v & 7) ||| |p| p.v += 1"],
+    ["足し込みがあふれる", "attr_accessor :x, :v", "|p| p.v += 1 ||| |p| g = g * 3 + p.x * p.x"]
+  ].freeze
   # 混ぜる違うクラスは、同じ名前で違う事をする
   OTHER = " def x=(v)\n  @x = v.to_s\n end\n def step\n  @x = 1\n end\n def go\n  @x = 2\n end\n"
 
@@ -56,7 +66,7 @@ module FlockVmCheck
     head, mid, tail = PLACES.fetch(place)
     klass = ->(n) { "class #{n}\n def initialize(x, v)\n  @x = x\n  @v = v\n end\n def show\n  [@x, @v].inspect\n end\n def drop_v\n  remove_instance_variable(:@v)\n end\n #{body}\nend\n" }
     # 続けて呼ぶ (答えは列に置いたまま)。途中の 1 回で、読む、配列を変える、GC、外の変数を変える
-    each = "one = ps[-1]\nother = ps.reverse\nother.pop\nagain = 0\nwhile again < 4\nps.each { #{block} }\nif again == 1\n#{mix}end\nagain += 1\nend\n"
+    each = "one = ps[-1]\nother = ps.reverse\nother.pop\nagain = 0\nwhile again < 4\n#{block.split(' ||| ').map { |b| "ps.each { #{b} }\n" }.join}if again == 1\n#{mix}end\nagain += 1\nend\nputs g\n"
     # 群れは枠を積まないので、stack を広げる (確保する) 時期が参照とずれる。意味には関わらないので、先に深く呼んで、広げ終えておく
     round = "deep(30)\nbegin\n#{place == '一番外' ? each : "work(ps, g)\n"}rescue => e\n puts e.class\nend\nputs ps.map { |p| p.show }.join(' ')\n"
     # each は 1 か所: 一番外の時も、輪の中の同じブロックを何度も通る
@@ -70,6 +80,7 @@ module FlockVmCheck
     cases = FlockCheck::CASES.each_with_index.flat_map { |(name, body, block, _), c| PLACES.keys.each_with_index.map { |place, p| [name, place, *TWISTS[(c * 3 + p) % TWISTS.size], body, block] } }
     # 残りの差し替えは、それが効く書き方で
     cases += TWISTS.each_with_index.map { |(t, src), i| ["差し替え", "一番外", t, src, "attr_accessor :x, :v", i.even? ? "|p| p.x = -p.x + p.v % 5" : "|p| if p.x != p.v; p.x = -p.v; end"] }
+    cases += MORE.each_with_index.flat_map { |(name, body, block), c| PLACES.keys.each_with_index.map { |place, p| [name, place, *TWISTS[(c + p * 3) % TWISTS.size], body, block] } }
     dir = "tmp/work/vmgen/herd_check"
     FileUtils.mkdir_p "#{dir}/plain"
     FileUtils.rm_f Dir["#{dir}/**/*.rb"]

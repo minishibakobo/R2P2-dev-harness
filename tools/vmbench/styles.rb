@@ -21,3 +21,13 @@ STY={
 "branchless"=>["","","i = 0\n  while i < 16\n    x = px[i]\n    v = pv[i]\n    n = x + v\n    f = 1 - (((n >> 20) | ((1023 - n) >> 20)) & 2)\n    v = v * f\n    pv[i] = v\n    px[i] = x + v\n    i += 1\n  end\n","t = 0\npx.each { |x| t = (t * 31 + x) & 65535 }\n"],
 "map_new"=>["","ps = px.zip(pv)\n","ps = ps.map do |x, v|\n    n = x + v\n    if n < 0 || n > 1023\n      [x - v, -v]\n    else\n      [n, v]\n    end\n  end\n","t = 0\nps.each { |x, v| t = (t * 31 + x) & 65535 }\n"]}
 def prog(st,seed,steps)=(a,b,c,d=STY[st]; a+HEAD.sub("SEED",seed.to_s)+b+"s = 0\nwhile s < #{steps}\n  "+c+"  s += 1\nend\n"+d+"puts t\n")
+# 動かした後に、毎コマする事 (描く代わり)。[物の側, 配列の側]
+READS = {
+  "動かすだけ" => ["", ""],
+  "毎コマ 1 個を読む" => ["t = (t + ps[3].x) & 65535\n", "t = (t + px[3]) & 65535\n"],
+  "毎コマ全部を読む" => ["ps.each { |p| t = (t * 31 + p.x) & 65535 }\n", "i = 0\n  while i < 16\n    t = (t * 31 + px[i]) & 65535\n    i += 1\n  end\n"]
+}.freeze
+
+def frame(style, steps, n, read)
+  prog(style, 1, steps).sub("s = 0\n", "t = 0\ns = 0\n").sub("  s += 1\nend\n") { "  #{read}#{$&}" }.gsub("i < 16", "i < #{n}")
+end

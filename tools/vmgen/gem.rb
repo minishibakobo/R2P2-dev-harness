@@ -6,7 +6,9 @@ require_relative "../vmbench/styles"
 module VmGen
   STEPS = { "while_if" => 41_000, "map_new" => 5_000 }.freeze # ほかは 21,000。短い方は 1,000
   # [表の名前, 書き方, 粒の数, 歩数 2 つ]。粒 1,024 個の行は、群れ (flock_vm.rb) で書き方の順位が入れ替わるかを見る
-  GEM_CASES = (STY.keys.map { |k| [k, k, 16, [1000, STEPS.fetch(k, 21_000)]] } + %w[each_obj method while_if].map { |k| ["#{k}_1k", k, 1024, [20, 420]] }).freeze
+  GEM_CASES = (STY.keys.map { |k| [k, k, 16, [1000, STEPS.fetch(k, 21_000)]] } + [["each_obj", 4020], ["method", 4020], ["while_if", 420]].map { |k, s| ["#{k}_1k", k, 1024, [20, s]] } +
+               # 毎コマ、動かして全部を読む
+               [["frame_1k", "each_obj", 1024, [20, 4020], 0], ["frame_whl_1k", "while_if", 1024, [20, 420], 1]]).freeze
   module_function
 
   def words_c(name, runs, words)
@@ -20,10 +22,10 @@ module VmGen
   def gem(dir = File.join(OUT, "picoruby-vmgen_bench"))
     build
     s = FpgaV2::CoreSim
-    cases = GEM_CASES.flat_map do |name, k, objects, steps|
+    cases = GEM_CASES.flat_map do |name, k, objects, steps, side|
       steps.map do |n|
         # 上流では画面に出さず、最後の式の値を答えにする
-        mrb = FpgaV2::Build.compile_source(prog(k, 1, n).gsub("i < 16", "i < #{objects}").sub(/puts t\n\z/, "puts t unless $vmgen_quiet\nt\n"))
+        mrb = FpgaV2::Build.compile_source(frame(k, n, objects, side ? READS.fetch("毎コマ全部を読む")[side] : "").sub(/puts t\n\z/, "puts t unless $vmgen_quiet\nt\n"))
         tmp = FileUtils.mkdir_p("tmp/work/vmgen/gem")[0]
         FpgaV2::Build.with_booted([mrb], max_steps: 0, heap_size: s::HEAP) { |r| s.write_state(r, tmp) }
         mem = Array.new(s::SIZE / 8, 0)
