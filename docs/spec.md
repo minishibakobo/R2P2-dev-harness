@@ -636,13 +636,16 @@ clone 先に依存してややこしいので配下に移した（2026-10-17）�
   `rake esp32:run`もDualKey実機で`.rb`→`.mrb`→転送→実行まで通した（出力`hello from mrb 3`）。
   板に戻らない`/home/app.mrb`が残っている場合の復旧は[faq.md](faq.md)
 
-### Linux の QEMU で Ruby を走らせる (`tools/esp32/qemu_vm`、2026-12-25)
+### QEMU で Ruby を走らせる (`tools/esp32/qemu_vm`、2026-12-25)
 
-Claude Code Web のような Linux x86_64 で、板も Apple Container も無しに ESP32-S3 の PicoRuby を動かす。
+Linux x86_64 (Claude Code Web) とMacで、板無しにESP32-S3のPicoRubyを動かす。
 `rake esp32:qemu:setup` が、実行に要る物 (82 MB) を `~/.cache/r2p2-esp32-qemu/<firmware の名前>/` に用意し、`tools/esp32/qemu_vm SCRIPT [ARGS]` が
 `picoruby` command と同じ形で script を1つ走らせる。Mac の `esp32:build` / `esp32:qemu_check` (Apple Container、
 `bash0C7/R2P2-ESP32`) とは別の firmware で、互いに触らない。
 
+- **Mac:** `esp32:qemu:setup`が`tools/esp32/container/Dockerfile`からx86_64のimage `r2p2-esp32-qemu`を作り、その中でLinuxと同じsetupを走らせる。
+  `tools/esp32/qemu_vm`はscriptごとに`container run --rosetta`で`qemu_vm.rb`を起動する。mountするのはharness、`~/.cache/r2p2-esp32-qemu`、scriptのdirectory、
+  `RUBYLIB`、`PICO_PICOTEST`だけで、どれもhostと同じ絶対path。入口がshなのは、`pico`のprojectの中では`ruby`がPicoRubyを指すため
 - **版:** `tools/esp32/qemu_pins.rb` (ESP-IDF v5.5.4、esp_littlefs v1.20.0、`picoruby/R2P2-ESP32`)。PicoRuby も
   ここで リリースの tag (4.1.0) に固定する。`picoruby.lock` は FPGA v2 が写す master の commit で、`pico test --vm esp32` が求める
   リリースと食い違っていくので使わない。`qemu_pins.rb` か `qemu_build.rb` が変わると別の firmware になる。
