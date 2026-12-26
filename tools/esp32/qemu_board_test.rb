@@ -69,7 +69,7 @@ class QemuBoardTest < Minitest::Test
         File.write("#{dir}/#{name}", "")
       end
       found = QemuBoard.files("#{dir}/main.rb", { "RUBYLIB" => "#{dir}/lib:#{dir}/lib", "PICO_PICOTEST" => "#{dir}/pt" })
-      json, found = found.partition { |path| path.end_with?("/picoruby-json/mrblib/json.rb") }
+      json, found = found.partition { |path| path == "#{QemuBoard::RUNTIME}/json/json.rb" }
       assert_operator json.size, :<=, 1 # setup の後だけある
       assert_equal %w[lib/a.rb lib/n/b.rb main.rb pt/t.rb], found.map { |path| path.delete_prefix("#{dir}/") }.sort
     end
