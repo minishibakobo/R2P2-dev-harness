@@ -45,7 +45,7 @@ module QemuBoard
   end
 
   def load_path(env)
-    dirs = env["RUBYLIB"].to_s.split(":").reject(&:empty?).map { |dir| File.expand_path(dir) }
+    dirs = env["RUBYLIB"].to_s.split(":").reject(&:empty?).map { |dir| File.expand_path(dir) }.reject { |dir| File.file?(File.join(dir, "bundler", "setup.rb")) }
     # picotest が依存する gem で、板の firmware には入っていない (純 Ruby)
     dirs << File.join(RUNTIME, "json") if env["PICO_PICOTEST"]
     dirs
