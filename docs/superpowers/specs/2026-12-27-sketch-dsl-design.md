@@ -1,7 +1,7 @@
 # p5 のように描ける mruby の言語内 DSL (設計案、2026-12-27)
 
 [p5.js](https://p5js.org/) と [p5.rb](https://p5rb.ongaeshi.me/) (CRuby の wasm + p5.js) の書き心地を、mruby で。同じスケッチが、ブラウザ、iPhone、Mac、Chromatic で動く。仮の名前は `sketch`。
-**まだ作っていない。** user が「決めること」に答えてから、段 1 に入る。
+**まだ作っていない。** 記法は、**p5.rb との互換を最大限に取り、その上に拡張を足す**と決めた (user、2026-12-27)。
 
 ## 芯: 普通の `each` が、そのまま GPU の一括描画になる
 
@@ -70,20 +70,57 @@ flowchart TD
 3. **画面の大きさに合わせた数**: `width`、`height`、`fit 160, 144` で、同じスケッチが小さい画面でも同じ構図になる
 4. **測る道具が付いている**: `stats` で、1 コマの時間、群れになった `each`、ならなかった `each` とその理由を画面に出す
 
-## 決めること
+## p5.rb との互換 (user と決めた、2026-12-27)
 
-| 事 | 案 | おすすめ |
+**p5.rb のスケッチを、1 字も変えずに動かす事を目標にする。** 上の例の `canvas`、`draw do`、塊ごとの `fill` は拡張で、正は `createCanvas`、`def draw` の側。
+
+[p5.rb の本体](https://github.com/ongaeshi/p5rb) (285 行) を読んで分かった事: p5.rb は図形の関数を 1 つも定義していない。`method_missing` で、呼ばれた名前をそのまま p5.js へ渡す。だから **p5.rb との互換 = p5.js の関数の名前と意味の互換**で、相手は大きい。段を切る:
+
+| 層 | 中身 | いつ |
 |---|---|---|
-| 名前の付け方 | (ア) Ruby らしく `no_stroke`、`draw do` を正にし、p5 の名前 (`createCanvas`、`noStroke`、`def draw`) も別名で通す / (イ) p5 と同じ名前だけ | **(ア)**。p5 の例がほぼ写せて、Ruby としても気持ちよく書ける |
+| 骨組み | `def setup`、`def draw`、`P5::init()`、`noLoop`、`loop`、`frameRate`、`frameCount`、`width`、`height`、`mouseX`、`mouseY`、`mousePressed` など | 段 1 |
+| 図形と色 | `createCanvas background fill noFill stroke noStroke strokeWeight circle ellipse rect square line triangle quad point arc`、`text textSize`、`colorMode` | 段 1 |
+| 動かす、数 | `push pop translate rotate scale`、`map constrain dist lerp random noise sin cos`、`PI`、`TWO_PI` など | 段 1 |
+| 自由な形 | `beginShape vertex endShape bezier curve` | 段 2 |
+| 無い物 | 画像、3D (`WEBGL`)、音、DOM | 呼ばれたら、**名前を言って止まる**。黙って飛ばさない |
+
+- **検査**: p5.rb の README の例を 1 本目にし、同じスケッチを本物の p5.rb (CRuby の wasm + p5.js) と並べて、絵を比べる。動いた関数の一覧を表で出す。「互換」と言うのは、この表に載った分だけ
+- **守れない所を先に書く**: (1) p5.rb の数は JS から戻ると全部小数 (`width` は `720.0`)。ここも合わせる。Chromatic だけは整数にするしかない。(2) 縁の滑らかさと `noise` の値は、1 画素、1 桁までは揃わない。(3) CRuby にあって mruby に無いメソッド、`require 'js'` から先の JS の呼び出しは対象外
+- `method_missing` は遅いので、関数は普通のメソッドとして定義する。`each` の中の `circle` が群れになるのも、この形だから
+- 拡張は p5 に無い名前か、p5 では塊を渡さない所だけに足す。p5 のスケッチの意味は変えない
+
+## Core ML を Ruby から
+
+出来上がった model を呼ぶのは、普通の gem で直に届く (C の関数 → Objective-C)。**VM の手間は問題にならない**: Ruby から C への 1 回の呼び出しは 1 µs 未満、Neural Engine の推論 1 回は ms の桁 (開発者の報告に 2.8 ms の例。[forum](https://developer.apple.com/forums/thread/850110))。重いのは別の所:
+
+| 手間 | 大きさ | 避け方 |
+|---|---|---|
+| model の読み込みと準備 | 初めの 1 回だけ。小さい model でも 0.2〜0.4 秒という報告 ([TensorFlow](https://blog.tensorflow.org/2020/04/tensorflow-lite-core-ml-delegate-faster-inference-iphones-ipads.html)) | `setup` で済ませる |
+| 1 個ずつ呼ぶ | 起こす手間が個数の分だけ | **群れごと 1 回で**。群れの列は、もう「個数 × 欄」の表の形をしている |
+| 値の形の変換 | 列は 64 bit 小数、Neural Engine の中は 16 bit 小数 | 1 回の変換は要る。答えの精度も落ちるので、当たり判定などには使わない |
+| 待つ | 数 ms で 1 コマの半分 | 待たずに次のコマで受け取る |
+
+書き方の案。2 つ目が、群れとかみ合う独自の形:
+
+```ruby
+hands = model "HandPose"            # setup で 1 度
+hands.see(camera) { |h| circle h.x, h.y, 40 }
+
+brain = model "FishBrain"           # 入力 3 つ、出力 2 つの小さい model
+brain.think fishes, from: [:x, :y, :hunger], to: [:vx, :vy]   # 全員の頭を 1 回で
+```
+
+小さい model と少ない個数では、CPU で計算した方が速い見込み。**どこから得になるかは測っていない。** どの計算機で走るかは OS が決める。ブラウザと Chromatic には無いので、そこでは名前を言って止まる。
+model を「作る」(学習する) のは対象外。
 
 ## 段
 
 | 段 | 作る物 | 終わりの線 | 場所 |
 |---|---|---|---|
-| 1 | 命令の列、図形 6 つ (`background circle rect line triangle text`) と色、WebGL2 の描き手、VM を切り替える例のページ (噴水、総当たりの群れ、時計の 3 本) | 2 つの VM の列がバイトで同じ。スマホで、噴水 2 万個が毎秒 60 コマ | cloud |
+| 1 | 命令の列、上の互換の表の段 1、WebGL2 の描き手、VM を切り替える例のページ (p5.rb の README の例、噴水、総当たりの群れ) | 2 つの VM の列がバイトで同じ。スマホで、噴水 2 万個が毎秒 60 コマ | cloud |
 | 2 | 同じ列を読む Metal の描き手 | 段 1 の 3 本が 16e と Mac で動く | Mac |
 | 3 | `each` を GPU で動かす | 個数を変えて、CPU と入れ替わる線が言える。`precision: :fast` の時だけ | 両方。#104 の後 |
-| 4 | 音、カメラ、手 | 手の動きに粒が付いて来る | Mac |
+| 4 | Core ML を呼ぶ gem、カメラ、手、`think` | 手の動きに粒が付いて来る。`think` が CPU より得になる個数が言える | Mac |
 | 5 | Chromatic | 図形を減らした版。絵の回路の形 ([設計案](2026-12-25-fpga-v2-graphics.md)) が決まってから | 両方 |
 
 ## 弱い所、先に確かめる事
