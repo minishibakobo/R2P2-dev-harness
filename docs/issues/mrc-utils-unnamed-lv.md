@@ -10,7 +10,7 @@ end
 p local_var_list
 ```
 
-| 走らせ方 (PicoRuby `0a80e0e`) | 結果 |
+| 走らせ方 (PicoRuby 4.1.0) | 結果 |
 |---|---|
 | 上流のまま `picoruby t.rb` | `[:"", :a]` |
 | 上流のまま mrbc で `.mrb` にして走らせる | `[:a]` |

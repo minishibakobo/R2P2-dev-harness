@@ -15,8 +15,10 @@ PicoRuby の装置を作るための知見と rake タスクの repo。対象は
 ## 版
 
 PicoRuby の版は `picoruby.lock` の 1 つで、板、QEMU、host のテストが同じ commit から作られる。ESP32 の残りは `tools/esp32/pins.rb`。
+PicoRuby は最新の release に合わせ、未 release の master には合わせない。picoruby-selfhost が release の配布物 (tarball と npm の wasm) を使うため。
+上げる時は picoruby-selfhost の `pico.lock` と同じ commit にする。`pico --vm esp32` は、commit が同じ時だけ動く。
 上げたら `rake esp32:qemu:setup esp32:qemu:pack` で QEMU の firmware を作り直し、`rake check` を通して、`tools/esp32/firmware/` の file も同じ PR に入れる。
-ESP-IDF は R2P2-ESP32 が決めている版に合わせる。picoruby-selfhost の `pico --vm esp32` は、`pico.lock` の commit がこれと同じ時だけ動く。
+ESP-IDF は R2P2-ESP32 が決めている版に合わせる。
 
 ## 板を触る
 

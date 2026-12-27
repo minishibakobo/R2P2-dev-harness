@@ -1,2 +1,2 @@
-# 板の firmware (Pico 2 W、ESP32)、ESP32 の QEMU、host のテストが使う PicoRuby の commit。上げ方は CLAUDE.md
-picoruby 0a80e0e6f0e6833948b6632f5bec6a1e58d6a4e3 2026-12-25
+# 板の firmware (Pico 2 W、ESP32)、ESP32 の QEMU、host のテストが使う PicoRuby の commit。4.1.0。上げ方は CLAUDE.md
+picoruby 09dbb9d040f47916896aae265a44b62241381e14 2026-12-25
