@@ -24,6 +24,12 @@ class CacheTest < Minitest::Test
     assert_equal "/w", env["CCACHE_BASEDIR"]
   end
 
+  # 無いと CMake は次に CC を探し、大文字と小文字を区別しない Mac の disk では cc に当たる
+  def test_cmake_finds_the_cxx_compiler_beside_cc
+    %w[ccache cc c++].each { |name| tool(name) }
+    assert_equal %w[c++ cc], Dir.children(compiler_env["PATH"].split(":").first).sort
+  end
+
   def test_nothing_changes_without_ccache
     tool("gcc")
     assert_equal({ "PATH" => File.join(@root, "bin") }, compiler_env)
