@@ -227,7 +227,7 @@ serial や USB を開く物は、板の種類ごとの lock で排他する (`to
 - **排他にする:** upload / run / reboot / flash / reset と、読むだけの `shell_ok.rb` / `boot_state.rb`。**しない:** build、host のテスト、QEMU、`ioreg`、別の種類の板
 - rake は command の全体で持つ。中で呼ぶ道具も自分で取るが、持ち主の pid を環境変数で受け取って通る
 - `DEVICE_LOCK_WAIT` 秒 (既定 600) 待って失敗する。持ち主が死んでいれば奪う
-- 同じ種類の板を 2 枚挿す使い方は想定しない
+- 同じ製品名の板が 2 枚見えたら、選ばずに止まる (`board_port.rb`)。ESP32-S3 の板は、DualKey も CoreS3 も同じ製品名になる
 
 ## 7. ESP32 の罠
 
@@ -242,6 +242,7 @@ serial や USB を開く物は、板の種類ごとの lock で排他する (`to
 - **heap が小さい** (172 KB)。1.4〜2.3 KB の `.rb` を送って板の上で compile すると `NoMemoryError` で落ちた。同じ script を `.mrb` にすれば走る。`upload` / `run` が `.mrb` にして送るのはこのため (Pico 2 W も同じ)
 - **gem の組み合わせで、起動直後に Core 1 が panic して boot loop になることがある。** `ws2812` (picoruby-rmt) を入れた構成で、`main_task: Returned from app_main()` の直後に毎回起きた。
   その gem を外すか `PICORB_TASK_STACK_SIZE=16384` (既定 8192) で消えたが、原因は分かっていない。焼く前に `rake esp32:build` の QEMU の起動で見つけられる
+- **`rake esp32:flash` も `/home` を消すことがある。** app だけを書くのは、ほかの image と port が前回と同じ時だけ。控えは `vendor/R2P2-ESP32/build/flashed_images.json` で、無ければ storage まで全部書く
 - `/home/app.mrb` が残って転送が失敗する時は [faq.md](faq.md)
 
 ## 8. Mac の container

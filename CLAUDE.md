@@ -27,7 +27,7 @@ ESP-IDF は R2P2-ESP32 が決めている版に合わせる。
 - serial を開く道具は `tools/pico2w/tmo.rb` 越しに回す。固まった板への open は macOS で返らないため
 - Ctrl-C で止めた app は `teardown` が走らず、押したままのボタンや鳴ったままの note が host に残ることがある
 - ESP32 の reset は間を空ける。短い間に何十回も繰り返すと無応答になり、人の抜き差しが要る
-- `esp32:flash_storage` は板の `/home` を消す。回す前に人に確かめる
+- `esp32:flash_storage` は板の `/home` を消す。`esp32:flash` も、初回や port が変わった時は消す (spec §7)。回す前に人に確かめる
 
 ## code
 

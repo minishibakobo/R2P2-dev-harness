@@ -7,7 +7,10 @@ module BoardPort
 
   # 小さい順。Pico 2 W は 3 本あり、最初が CDC0 = R2P2 の shell
   def all(target, ioreg: method(:ioreg))
-    ioreg.call(PRODUCTS.fetch(target)).scan(/"IOCalloutDevice" = "([^"]+)"/).flatten.sort
+    boards = ioreg.call(PRODUCTS.fetch(target)).split(/^\+-o /).map { |board| board.scan(/"IOCalloutDevice" = "([^"]+)"/).flatten.sort }.reject(&:empty?)
+    raise "#{boards.size} boards named \"#{PRODUCTS.fetch(target)}\" are on USB (#{boards.map(&:first).join(', ')}). Leave only the #{target} board plugged in" if boards.size > 1
+
+    boards.flatten
   end
 
   def find!(target, **options)
