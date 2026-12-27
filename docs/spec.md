@@ -142,17 +142,11 @@ upstream の build_config を `load` して、そこへ `conf.gem gemdir:` を�
    自前で持つ (§5)
 2. upstream の r2p2 firmware task は build_config の path を
    `build_config/r2p2-<vm>-<board>.rb` と決め打つので、ハーネスの build_config を渡す口が無い。
-   `rake setup` / `rake refresh` が `vendor/picoruby/build_config/` にその名前の
-   **shim を生成**し、upstream の原本は `*.upstream.rb` として隣に退避する。
-   vendor を書き換えるのはこの1点だけで、何を書き換えたかは
-   `rakelib/vendor.rake` の `vendor:overlay` に書いてある。
+   `rake rp2040:build` は `--rakelibdir build_config/r2p2_rakelib` を渡し、path を決める method
+   (`r2p2_mruby_config`) を差し替える。vendor の file は書き換えない
 
-   shim は tracked file を書き換えるので、**`refresh` は checkout の前に必ず戻す**。
-   戻さないと、upstream がその file を変えた瞬間に
-   "local changes would be overwritten" で止まる。そして overlay は
-   「もう張ってある」で早戻りしない。早戻りすると HEAD が動いたあとも
-   `*.upstream.rb` が前の commit のままになり、build が古い build_config を
-   読み続ける — 落ちずに間違う
+**`vendor/` は、決めた commit に `firmware-patches/` を当てた形で置く** (`tools/common/pinned_checkout.rb`)。
+どの build も同じ木から作り、同じ版なら触らない。手の変更があれば、上書きせずに止まる。
 
 ## 4. rake の共通インタフェース
 
@@ -160,15 +154,14 @@ upstream の build_config を `load` して、そこへ `conf.gem gemdir:` を�
 
 | タスク | 意味 | 状態 |
 |---|---|---|
-| `rake setup` | `vendor/picoruby` を取得し、submodule と overlay を張る | 実装済み |
-| `rake refresh` | 既存の `vendor/picoruby` を取得し直す | 実装済み |
+| `rake setup` | `vendor/picoruby` を `picoruby.lock` の版にする。build の task も最初に回す | 実装済み |
+| `rake host_tools` | 板無しで使う PicoRuby (picotest の VM と、板へ送る `.mrb` を作る mrbc) を build する | 実装済み |
 | `rake test:host` | ホストで picotest を回す。実機不要 | 実装済み |
 | `rake test:examples` | example を picoruby の compiler に通す。実機不要 | 実装済み |
 | `rake test` | 上の2つ。**board 無しで確かめられるのはここまで** | 実装済み |
 | `rake clean` | build 生成物を捨てる (vendor は残す) | 実装済み |
 | `rake <target>:setup` | そのターゲットにだけ要る重い submodule を取る | rp2040 実装済み |
 | `rake <target>:build` | firmware / 実行ファイルを作る | rp2040 実装済み。ビルドは通る。compiler の heap 消費は §6 |
-| `rake <target>:stamp` | 前回の build が今の入力に対してまだ有効か | rp2040 実装済み |
 | `rake <target>:flash` | 実機へ焼く (§6) | rp2040 実装済み。**Pico 2 W 実機で BOOTSEL 押下なしに通した**。BOOTSEL は patch 無し firmware の時だけ人間 |
 | `rake <target>:upload[src,dst]` | `.rb` を mrbc で `.mrb` にして board へ転送する (`HARNESS_SEND_RB=1` でソースのまま。§9) | rp2040 実装済み。Pico 2 W 実機で `.rb` → `.mrb` → 実行まで通した。esp32 も実装済み |
 | `rake <target>:run[app,secs]` | 実機でアプリを走らせ、ログを取る | rp2040 実装済み。Pico 2 W 実機で通した |
@@ -178,15 +171,8 @@ upstream の build_config を `load` して、そこへ `conf.gem gemdir:` を�
 `<target>` は v1 では `rp2040` だけ。**darwin 版の USB 機器は対象外**にした。
 Mac は USB 機器になる側ではなく、**相手役と開発機**として使う。
 
-版は `picoruby.lock` (上げる時は 1 行目の sha を書き換えて `rake refresh`)。環境変数は `PICORUBY_REPO` / `PICORUBY_REF` (取得元と ref、lock より優先) と `SKIP_BUILD`
-(`test:host` で再 build を飛ばす)。**ただし `SKIP_BUILD` は無条件の skip ではない。**
-`vendor/picoruby/build/picoruby-test/` は upstream 自身の rake タスク (`vendor/picoruby` の中で
-直接叩く `rake test:gems:picoruby[...]` など) とも共有される場所で、そちらは自分専用の
-build_config で作り直すことがある。`test:host` は毎回、今の
-`vendor/picoruby` の SHA・`build_config/host-test.rb`・ハーネスの gem の内容から
-stamp を計算し、`build/picoruby-test/` の中身と食い違っていれば `SKIP_BUILD` が立っていても
-作り直す (`rakelib/test.rake` の `ensure_host_vm_current!`)。rp2040 firmware 側の
-stamp (下記) と同じ考え方。
+版は `picoruby.lock` (上げ方は CLAUDE.md)。host の build は `build/host/<platform>/` に置く。`vendor/picoruby/build/` は
+upstream 自身のテストや Mac の container が使うので、同じ場所に置くと別物の VM に差し替わる。
 
 **未実装のタスクは、黙って通ったふりをせずに落とす。** 何が無くて、代わりに
 今は何をするのかを message に書く。実機まで通って初めて完了 (§5) という線引きは、
@@ -197,13 +183,8 @@ stamp (下記) と同じ考え方。
 見る口が無ければ、verify は「落ちなかった」以上の
 ことを言えない。それは完了の線引きとしては使えない。
 
-`build/<target>/` の stale 化は R2P2-darwin と同じ方法で防ぐ:
-`vendor/picoruby` の SHA、build_config の digest、**ハーネスの gem のうち
-firmware に入る file の path と digest** (`mrbgem.rake` `mrblib/` `src/` `ports/`
-`include/`。`test/` と `sig/` は build に効かないので見ない) を stamp に記録し、
-一致しなければ dir ごと捨てて再 build する。mruby の compile rule は `.c` の mtime しか
-見ないので、取得し直した tree の方が既存 `.o` より古いと何も再 compile されず、
-成功したと言いながら前の archive を stage する。
+mruby の compile rule は `.c` の mtime しか見ないので、取り直した tree の方が既存 `.o` より古いと何も再 compile されず、
+成功したと言いながら前の archive を使う。`rake setup` は、木が動いたら build を捨てる。
 
 ## 5. テストの範囲
 
@@ -223,8 +204,7 @@ upstream の `picoruby-usb-cdc-midi/test/midi_output_test.rb` が
 
 runner は本 repo が持つ (§3 の代償)。といっても upstream の `Picotest::Runner` を
 そのまま require して使えるので、持つのは「`build_config/host-test.rb` で host VM を
-建てて、gem ごとに Runner を回す」処理と、`build/picoruby-test/` が今の入力に対して
-まだ有効かを見る stamp guard (上記 §4)。`collect_gems` の代わりは要らない。
+建てて、gem ごとに Runner を回す」処理だけ。`collect_gems` の代わりは要らない。
 
 **`gems/*/mrbgem.rake` は ASCII だけにする。** `rakelib/test.rake` の
 `require_name_of` が `File.read(rake_file)` で読むが、明示 encoding が無いと
@@ -235,18 +215,6 @@ gem の `mrbgem.rake` に日本語コメントが混ざっているだけで `ra
 テストではなく、HARNESS_GEMS 内で先に処理された無関係な gem の出力の後に出るので
 原因がわかりにくい。`require_name_of` 側は `encoding: "UTF-8"` を明示して直したが、
 `mrbgem.rake` は既存の慣習通り英語のみに保つ (`mrblib/` 側の日本語コメントは対象外)。
-
-**`vendor/picoruby` の中で upstream 自身の rake タスクを直接叩くと、
-`build/picoruby-test/` を取り合う。** `rake test:host` は `build_config/host-test.rb`
-(このharnessの gem 入り) で `vendor/picoruby/build/picoruby-test/` を建てる。upstream 自身の
-`rake test:gems:picoruby[<gem>]` のような、`vendor/picoruby` の中で直接動かすタスクは
-**自分専用の一時 build_config で同じ `build/picoruby-test/` を `rake clean` してから作り直す**
-ことがあり、このharnessの gem を含まない別物の VM に静かに差し替わる
-(`picoruby-dfu` の依存を検証したときに実際に踏んだ。詳細:
-docs/research/picoruby-ble-dfu-survey.md)。**§4 の stamp guard がこれを自動で
-検知して直すので、手で `rake test:host` を取り直す必要はない** —
-`SKIP_BUILD=1` を付けたままでも、次に `rake test:host`(または `rake test`)を
-叩けば「stamp mismatch」を表示してから作り直す。
 
 ### 実機層 (`rake <target>:verify`)
 
@@ -270,16 +238,15 @@ Mac でクリックが効くことの目視。mouse インタフェースは app
 (picomodem / pmput / rsh / runapp / stages)。**これを本 repo に取り込む。**
 そのうえで、いま人間に頼っている操作を減らす。
 
-取り込み済みのもの: `tools/pico2w/` の device helper と board 上に置く script、
-`firmware-patches/machine-usb-boot.patch`。
+取り込み済みのもの: `tools/pico2w/` の device helper と board 上に置く script。
 BLE 検証に依る `stages/` は持ってきていない (あちらの repo のもの)。
 `rake rp2040:upload` / `run` / `reboot` / `flash` がこれらを呼ぶ。macOS の `ioreg` と `serialport` gem (Gemfile、`bundle exec rake` で回す) が要る。
 本 repo から Pico 2 W 実機で `rp2040:build` / `flash` / `upload` / `run` / `reboot` を通した。
 
 ### いま人間にしか頼めない3つ
 
-1. **patch 無し firmware が載った board の BOOTSEL 書き込み** — USB を抜き、BOOTSEL を押したまま挿し、離す。
-   初回と、patch 無しの firmware を焼いた後だけ
+1. **bootloader へ落ちる口の無い firmware が載った board の BOOTSEL 書き込み** — USB を抜き、BOOTSEL を押したまま挿し、離す。
+   初回と、2026-12-24 より前の PicoRuby が載っている時だけ
 2. **ハング復旧の USB 抜き差し**
 3. **Mac の Bluetooth 許可ダイアログ** (BLE を使う検証のときだけ)
 
@@ -288,25 +255,16 @@ BLE 検証に依る `stages/` は持ってきていない (あちらの repo の
 | 段階 | 内容 | 人間の関与 |
 |---|---|---|
 | G0 | `picotool load -x` で焼くだけ | 毎回 BOOTSEL |
-| G1 | firmware に `Machine.usb_boot` を足し、shell から BOOTSEL へ落とす | **初回だけ** BOOTSEL |
+| G1 | shell から `Machine.reboot(bootloader: true)` で BOOTSEL へ落とす | **初回だけ** BOOTSEL |
 | G2 | ハング時の電源サイクル | 未決 (機材依存) |
 
-### G1: `Machine.usb_boot` で BOOTSEL へ落とす
+### G1: `Machine.reboot(bootloader: true)` で BOOTSEL へ落とす
 
 R2P2 firmware は VID 0x16c0 で `CFG_TUD_VENDOR 0`、つまり reset interface を持たない。
 picotool は Raspberry Pi の VID で絞るので、動作中の R2P2 を列挙すらせず、
 `picotool reboot -f -u` は効かない。1200-baud touch も効かない。
 BOOTSEL 中は ROM の bootloader なので picotool から普通に見える。
-そこで firmware 自身に ROM の USB bootloader へ落ちる口を足す。
-
-**firmware 側** — `firmware-patches/machine-usb-boot.patch`。上流の picoruby-machine gem に bootloader へ落ちる口
-(`Machine.reboot(bootloader: true)`、C は `mrb_s__reboot_to_bootloader`) があるので、`src/mruby/machine.c` の登録に
-`Machine.usb_boot` の名前を 1 行足すだけ。harness の rake はこの名前を送る。CMake の定義は足さない。
-
-mruby VM 側だけなので、femtoruby (mrubyc) firmware では使えない。
-vendor/picoruby は upstream の木なので patch は残さない。
-`rake rp2040:build` が build の間だけ `git apply` し、終わったら `git apply --reverse` で戻す。
-patch の中身は firmware の stamp に入る。
+そこで、firmware が持つ `Machine.reboot(bootloader: true)` (ROM の USB bootloader へ落ちる) を board 上の script から呼ぶ。
 
 **ホスト側** — `rake rp2040:flash` の手順:
 
@@ -314,22 +272,16 @@ patch の中身は firmware の stamp に入る。
 2. R2P2 の port が居れば `tools/pico2w/usbboot_app.rb` を `/home/usbboot.rb` へ PicoModem で置き、shell で実行する。
    port が落ちるのは正常。`picotool info` を最大 30 秒 poll する
 3. BOOTSEL に来なければ原因で分ける。timeout だけでは区別できない
-   - shell が `NoMethodError` を返した → patch 無しの firmware。人手の BOOTSEL を頼んで待つ
-   - 転送が失敗した / 何も返らない → wedge か転送失敗。BOOTSEL では直らないので、USB 抜き差しを促して落ちる
+   - shell が答える → firmware に口が無い。人手の BOOTSEL を頼んで待つ
+   - shell が答えない → wedge。USB 抜き差しを促して落ちる
    - R2P2 が USB に居ない → 人手の BOOTSEL を頼んで待つ
 4. `picotool load -x <uf2>`
 5. `tools/pico2w/shell_ok.rb` で `$>` プロンプトが返るまで最大 90 秒待つ。起動バナーだけでは応答と見なさない
 
 serial を開く helper は `tools/pico2w/tmo.rb` で壁時計の上限を掛けて回す。
 
-**人間の関与** — patch 入りの firmware を最初に焼く1回だけ BOOTSEL が要る。
-以後は、焼く firmware が毎回 patch を含む限り無人で回る。patch 無しを焼くと口を失う。
-wedge した board (CDC は列挙されるが無音) には命令が届かないので、USB 抜き差しが要る (G2)。
-
-**実証** — `bash0C7/picoruby-ble-verify` で Pico 2 W (RP2350) を相手に確認済み。
-`Machine.usb_boot` から BOOTSEL まで約2秒。BLE の回帰を役ごとに焼き直しながら、BOOTSEL の押下ゼロで完走した。
-本 repo でも、空の build dir からの `rake rp2040:build` → `rake rp2040:flash` を Pico 2 W 実機で通した。
-flash は BOOTSEL 押下なしで約40秒、焼き直し後に `$>` プロンプトが返る。
+**実証** — `rake rp2040:flash` は、同じ ROM の口を harness の patch (`Machine.usb_boot`) で足した firmware で、Pico 2 W 実機に
+BOOTSEL 押下なし・約40秒で通した。上流の `Machine.reboot(bootloader: true)` に替えてからは実機で未確認。
 Claude Code の Bash tool から、sandbox を外さずに picotool と serial に触れた。
 
 ### compiler の heap 消費
@@ -421,12 +373,11 @@ upstream の `build_config/r2p2-picoruby-pico2_w.rb` が `PM_ARENA_INITIAL_SIZE=
 
 ## 9. ESP32 の罠
 
-対象: M5Stack Chain DualKey（ESP32-S3、PSRAM無し）。`bash0C7/R2P2-ESP32` branch
-`r2p2-esp32-btstack-integration`、VM は `mruby`。build/flash はそちらの rake
-タスクへ委ねる（`rake esp32:build` / `flash`）。checkout は `rake esp32:setup` が
-harness 配下の `vendor/R2P2-ESP32` に作る（ENV `R2P2_ESP32_REPO` で上書き可能）。
-以前は harness と同列の `../R2P2-ESP32` を既定にしていたが、相対パスが harness の
-clone 先に依存してややこしいので配下に移した（2026-10-17）。
+対象: M5Stack Chain DualKey（ESP32-S3、PSRAM無し）、VM は `mruby`。firmware は上流の `picoruby/R2P2-ESP32` で作る。
+版は `tools/esp32/pins.rb` と `picoruby.lock` にあり、`rake esp32:setup` が `vendor/R2P2-ESP32` に置く
+（手を入れた checkout を使う時は ENV `R2P2_ESP32_REPO`）。
+この節の「実機で確認した」は、`bash0C7/R2P2-ESP32` の firmware での結果。上流の firmware は、QEMU で shell の prompt まで
+起動することだけを確かめてあり、実機では未確認。
 
 - **shellのCtrl-B/コマンド入力が一切届かなかった根本原因は、ESP-IDFのconsole
   routing設定だった。** Chain DualKeyにはUART0の物理配線が無く、唯一の露出
@@ -438,10 +389,8 @@ clone 先に依存してややこしいので配下に移した（2026-10-17）�
   をする。判別法: reset後、host側が端末query（`\e[6n`等）に一切応答しなくても
   `"$> "`プロンプトの描画タイミングが応答した場合と寸分違わない（実測: 常に
   reset後約22秒）→ deviceがhostからの返信を読んでいない証拠。恒久対応として
-  `build_config/esp32-chain_dualkey.sdkconfig.defaults`
-  （`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`）を`rake esp32:build`が
-  `vendor/R2P2-ESP32/sdkconfig.defaults`に自動追記し、古い`sdkconfig`を
-  削除して再生成させる（`rakelib/esp32.rake`の`ensure_console_overlay!`）。
+  `sdkconfigs/usb_console`（`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`）を`SDKCONFIG_DEFAULTS`で渡し、できた`sdkconfig`に
+  その行が無ければ作り直す（`tools/esp32/sdkconfig.rb`）。
   この修正だけでCtrl-B ACK・PicoModemアップロード・`rsh.rb`での任意コマンド
   実行すべてが実機で確認できた
 - **`"$>"`という2文字は起動時のESP-IDF boot logノイズの中に偶然出現しうる。**
@@ -511,7 +460,7 @@ clone 先に依存してややこしいので配下に移した（2026-10-17）�
   Mac に IDF v5.4.2 が入っていた（下の QEMU の項）。責務の名目を`R2P2-ESP32`へ移した
   だけで、動機は満たしていなかった。今は `espressif/idf:v5.5.4` から作る常駐コンテナ
   （`rake container:up`、追加パッケージは`container/provision.sh`）が IDF を持ち、
-  `rake "container:rake[esp32:evq_green]"`のように container の中で回す。焼き込みは`R2P2-ESP32`の`rake flash`が esptool を
+  `rake "container:rake[esp32:build]"`のように container の中で回す。焼き込みは`R2P2-ESP32`の`rake flash`が esptool を
   PATH に見つけなければ espflash を repo 内`.tools/`に落として使うので、ホスト全体は
   汚れない。container からは serial が見えないので、実機を触るタスクはホストのまま
 - **派生 image は作らず、base image から常駐コンテナを 1 つ作って provision する。**
@@ -549,58 +498,21 @@ clone 先に依存してややこしいので配下に移した（2026-10-17）�
   見ないので通る。tree の状態は tree 自身のパスかホストで見る
 - **container から見えるのは mount したものだけ。** harness root、R2P2-ESP32、picoruby の tree と
   その git dir。scratchpad など他の場所に置いた script は見えないので、harness の`tmp/`
-  に置く。ホストの環境変数は`tools/container/run_args.rb`の許可リスト（`EVQ_*`、`QEMU_*`など）
+  に置く。ホストの環境変数は`tools/container/run_args.rb`の許可リスト（`QEMU_*`など）
   に載ったものだけが渡る
 - **base image には`LANG`が無い。** Ruby が QEMU の log（化けた byte を含む）を US-ASCII で
-  読み、`evq_verdict.rb`が`invalid byte sequence in US-ASCII`で落ちた。container には
+  読み、`invalid byte sequence in US-ASCII`で落ちた。container には
   `LANG=C.UTF-8`を渡す
-- **base image の Ruby は 3.2。** upstream picoruby の`test:gems:steep`は`bundle install`で
-  落ちる（typeprof 0.32.0 が Ruby 3.3 以上を要る）。`rake "container:ruby[4.0.1]"`（upstream の
-  CI と同じ版）で`tmp/container/ruby/`に build し、`CONTAINER_RUBY=4.0.1`を付けて exec する。
-  `BUNDLE_FROZEN=true`なら`Gemfile.lock`は書き換わらない
-- **container で作る mrbc は Linux 版（未解決）。** `esp32:upload` / `run`はホストで
-  `R2P2-ESP32/components/picoruby-esp32/picoruby/build/host/bin/mrbc`を使うが、PR の tree を
-  重ねて container で build すると、そこはホストからは空で、tree 側の mrbc は Linux の ELF。
-  実機が戻ったら、ホスト用の mrbc の出どころを決める
-- **R2P2-ESP32 #135 は picoruby PR #427 の今の NimBLE port に追いついていない。evq rig は
-  足りない分を`firmware-patches/qemu-ble-evq/r2p2-esp32-catchup.patch`で一緒に当てる。**
-  rig の`r2p2-esp32.patch`が前提にしていた R2P2-ESP32 の file（femtoruby の build_config は
-  blob`dcaadc15`）は、fork にも upstream にも無かった。rig を作った Mac の R2P2-ESP32 に push
-  されていない変更があった。GitHub の #135（`41bad40`）のままだと次の 4 つで壊れる
-  （2026-10-17、container の中で確認）:
-  - NimBLE の build がリンクで落ちる（`picoruby_nimble_attach_vm`が未定義）。`BLE_SRCS`に
-    PR #427 の`ports/esp32/pump_${PICORB_VM}.c`が無い
-  - mruby/c の firmware に BLE の gem が入らず、rig の app が`require 'ble'`で落ちて Guru
-    Meditation。femtoruby の build_config に`USE_BLE`のときの`picoruby-ble` / `picoruby-ble-uart`が無い
-  - mruby/c で pump の scheduler service が呼ばれない。`MRBC_TASK_SCHEDULER_HOOK`が
-    femtoruby の build_config と CMake の mrubyc の定義の両方に要る
-  - mruby/c の symbol 表が BLE の gem で溢れる。`MAX_SYMBOLS_COUNT=2000`（`USE_BLE`のとき。
-    Pico 2 W と同じ値）
-
-  `apply.sh`は branch にこの 4 つが無ければ rig と一緒に当て（marker に`catchup`の行を残す）、
-  `revert.sh`が外す。branch に同じ変更が入れば当てずに進むので、#135 が追いついても rig 側の
-  片付けは要らない。rig の外で NimBLE を build するとき（`sdkconfigs/bt_nimble`）は、同じ patch を
-  `vendor/R2P2-ESP32`に手で当てる。DualKey 既定の`esp32:build`は NimBLE を使わないので要らない。
-  `apply.sh`が途中で失敗したときは、marker に残した手順を`revert.sh`で戻してから終わる
+- **base image の Ruby は 3.2。** `container/provision.sh`が host と同じ版（`.ruby-version`）を入れて、そちらを使う
 - **R2P2-ESP32 の新しい clone は target が決まっていない。** R2P2-ESP32 は`rake setup_esp32s3`
   （`idf.py set-target esp32s3`）を済ませた checkout を前提にしている。`esp32:setup`の clone の
   まま build すると idf.py は無印 ESP32 で build し、DualKey 既定の構成で
   `region 'dram0_0_seg' overflowed by 73736 bytes`のリンクエラーになる（2026-10-18、container の
   中で）。console の overlay も、無印 ESP32 には USB Serial/JTAG が無いので黙って UART に戻る。
-  `esp32:build`は overlay（`sdkconfig`を消すことがある）の後で、`sdkconfig`が esp32s3 を向いて
-  いるか（`tools/esp32/idf_target.rb`）を見て、向いていなければ`idf.py set-target esp32s3`して
-  から build する。`qemu_check`と evq rig は自前の build dir で set-target するので影響を受けない
+  `esp32:build`は`sdkconfig`が esp32s3 を向いているかを見て、向いていなければ`idf.py set-target esp32s3`してから build する
 - **QEMU起動確認が`build`に含まれる。** `R2P2-ESP32`の`scripts/qemu_boot_check.sh`
   （デフォルト300秒、`$> `を見つけたら成功、失敗パターンでも即終了）を実機の前段
   として通す。実機無しでbuildの健全性がある程度わかる
-- **QEMUのESP-IDFバージョンはCIと厳密に合わせる。** ローカルに入れたESP-IDF
-  `v5.4.2`で`qemu_boot_check.sh`を走らせると、"Initializing FLASH disk as the
-  root volume..."で止まったまま`$> `に到達せず、600秒待っても進まない。
-  `.github/workflows/qemu.yml`は`esp_idf_version: v5.5.4`を指定しており、
-  バージョン差が原因と推定（未確定）。実機検証だけを優先する場合はQEMU確認を
-  一旦保留してよいが、CIのQEMU jobを信頼するにはローカルのESP-IDFをCI指定
-  バージョンへ合わせる必要がある。container の IDF v5.5.4 では`qemu_boot_check.sh`が
-  mruby・mruby/c の両方で`$> `に届いた（2026-10-17）。版の差という推定と合う
 - **gem構成によっては起動直後にCore 1のpanicでboot loopすることがある。原因は未特定
   （stack不足とは確認できていない）。** sendairk03のDualKey検証（upstream
   `picoruby/R2P2-ESP32` master + IDF v5.4.2 + `sdkconfigs/usb_console`）で、
@@ -613,14 +525,9 @@ clone 先に依存してややこしいので配下に移した（2026-10-17）�
   panicしない最終構成もあり（`rake esp32:qemu_check`でPASS）、panicはgem構成と
   メモリ配置に依存して出たり出なかったりする。btstack branchのgem構成で同じことが
   起きるかは未確認
-- **QEMU確認はboot loopの検出器として使える。** `scripts/qemu_boot_check.sh mruby`
-  はローカルIDF v5.4.2では`$> `に届かずtimeoutするが（上記）、panicの有無は
-  見分けられる。実機を焼く前に、`QEMU_BOOT_TIMEOUT=60`でgem構成を1変数ずつ変えて
-  切り分けられる。`rake esp32:qemu_check`（container の中で回す、
-  `QEMU_BOOT_TIMEOUT`既定60）がログで判定する: `Guru Meditation`/`Rebooting...`
-  があればFAIL、なくて`main_task: Returned from app_main()`が出ていればPASS
-  （`$> `未到達は既知としてその旨を表示）、それも無ければFAIL。QEMUで実測済み: 通常構成はPASS、
-  `PICORB_TASK_STACK_SIZE=1024`にするとCore 1が`LoadProhibited`でpanicしFAIL（exit 1、該当行を表示）
+- **QEMU確認はboot loopの検出器として使える。** `rake esp32:qemu_check`（container の中で回す）は、`Guru Meditation`/`Rebooting...` が
+  あればFAIL、shell の banner の後に`$> `が出ればPASS、出なければどこまで進んだかを添えてFAILにする。
+  `PICORB_TASK_STACK_SIZE=1024`にするとCore 1が`LoadProhibited`でpanicしてFAILになる
 - **`upload` / `run` は既定で mrbc により `.mrb` にコンパイルして送る。** 実機に `.rb` を
   送って shell から走らせると、板上で prism がコンパイルするため heap を食い、DualKey
   （ESP32-S3、mruby VM）で1.4〜2.3KBの小さなscriptでも`NoMemoryError`で落ちた
@@ -629,9 +536,7 @@ clone 先に依存してややこしいので配下に移した（2026-10-17）�
   送り先も`.mrb`にする（`/home/app.rb`を指定しても`/home/app.mrb`。`/etc/init.d/r2p2`は
   `app.mrb`を先に見る）。`.mrb`を渡せばそのまま送る。`HARNESS_SEND_RB=1`で`.rb`を
   ソースのまま送る。mrbcが無い/compileが失敗した時は`.rb`に戻さず、理由を出して落ちる。
-  使うmrbcは firmware を build した picoruby のもの（VMの版が板と合う必要がある）: ESP32は
-  `R2P2-ESP32/components/picoruby-esp32/picoruby/build/host/bin/mrbc`、Pico 2 Wは
-  `vendor/picoruby/build/r2p2-picoruby-pico2_w/bin/mrbc`。`MRBC=`で差し替えられる。DualKeyでの実測はconcurrency-r1-ff
+  使うmrbcは`rake host_tools`が作る（firmware と同じ commit で、整数の幅も板と同じ）。DualKeyでの実測はconcurrency-r1-ff
   session（`.mrb`を直接送る別scriptでの実測）。Pico 2 Wは`rake rp2040:run`で`.rb`→`.mrb`→実行まで実機で通した。
   `rake esp32:run`もDualKey実機で`.rb`→`.mrb`→転送→実行まで通した（出力`hello from mrb 3`）。
   板に戻らない`/home/app.mrb`が残っている場合の復旧は[faq.md](faq.md)
@@ -640,24 +545,21 @@ clone 先に依存してややこしいので配下に移した（2026-10-17）�
 
 Linux x86_64 (Claude Code Web) とMacで、板無しにESP32-S3のPicoRubyを動かす。
 `rake esp32:qemu:setup` が、実行に要る物 (82 MB) を `~/.cache/r2p2-esp32-qemu/<firmware の名前>/` に用意し、`tools/esp32/qemu_vm SCRIPT [ARGS]` が
-`picoruby` command と同じ形で script を1つ走らせる。Mac の `esp32:build` / `esp32:qemu_check` (Apple Container、
-`bash0C7/R2P2-ESP32`) とは別の firmware で、互いに触らない。
+`picoruby` command と同じ形で script を1つ走らせる。板の firmware (`esp32:build`) とは、版は同じで、PSRAM と console の構成が違う。
 
 - **Mac:** `esp32:qemu:setup`が`tools/esp32/container/Dockerfile`からx86_64のimage `r2p2-esp32-qemu`を作り、その中でLinuxと同じsetupを走らせる。
   `tools/esp32/qemu_vm`はscriptごとに`container run --rosetta`で`qemu_vm.rb`を起動する。mountするのはharness、`~/.cache/r2p2-esp32-qemu`、scriptのdirectory、
   `RUBYLIB`、`PICO_PICOTEST`だけで、どれもhostと同じ絶対path。入口がshなのは、`pico`のprojectの中では`ruby`がPicoRubyを指すため
-- **版:** `tools/esp32/qemu_pins.rb` (ESP-IDF v5.5.4、esp_littlefs v1.20.0、`picoruby/R2P2-ESP32`)。PicoRuby も
-  ここで リリースの tag (4.1.0) に固定する。`picoruby.lock` は `vendor/picoruby` に取る master の commit で、`pico test --vm esp32` が求める
-  リリースと食い違っていくので使わない。`qemu_pins.rb` か `qemu_build.rb` が変わると別の firmware になる。
-  `bash0C7/R2P2-ESP32` の branch は PicoRuby 4.1.0 の directory の形 (`vendor/prism`) に追いついておらず、configure で落ちる
+- **版:** 板の firmware と同じ (`picoruby.lock` と `tools/esp32/pins.rb`)。どれかを変えると別の firmware になる。
+  `pico --vm esp32` は、selfhost の `pico.lock` の commit がこれと同じ時だけ動く
 - **build 済みの firmware:** `tools/esp32/firmware/<firmware の名前>.tar.xz` (1.8 MB) を commit してあり、`esp32:qemu:setup` は
-  それを使う (3 秒)。`qemu_pins.rb` か `qemu_build.rb` を変えると名前が合わなくなり、`vendor/esp32-qemu/` で build する。
+  それを使う (3 秒)。版、`firmware-patches/`、`qemu_build.rb` のどれかを変えると名前が合わなくなり、`vendor/esp32-qemu/` で build する。
   変えた時は `rake esp32:qemu:setup esp32:qemu:check esp32:qemu:pack` を回し、できた file を同じ PR に入れる
 - **cloud の setup (`tools/cloud/setup.sh`):** Claude Code Web は、環境の setup script が約5分で終わった時だけ disk を保存して使い回す
   (約2日。超えると session ごとに初めから回す)。2026-12-25 までの setup は Ruby と Spinel の build で6分7秒かかり、超えていた。
   今は Ruby を build 済みの物に替えて収めている。物を足す時は、script が最後に出す秒数を見る
 - **取る先:** GitHub、PyPI、Ubuntu の apt だけ。`espressif.com` は要らない。registry の component は `littlefs` だけなので、
-  GitHub の source を `EXTRA_COMPONENT_DIRS` で渡す。pip の constraints が無いと esptool 5 系が入り、`efuse-burn` が落ちるので版を固定する
+  GitHub の source を `components/littlefs` に置く。pip の constraints が無いと esptool 5 系が入り、`efuse-burn` が落ちるので版を固定する
 - **IDF の submodule:** 使う物だけを取り、`IDF_SKIP_CHECK_SUBMODULES=1` で IDF 自身の取得を止める。止めないと、
   使わない bt と openthread を履歴ごと取りに行く
 - **約束:** `RUBYLIB` の directory と `PICO_PICOTEST` を板の同じ絶対 path に写す。`PICO_*` と `RUBY` は板の `ENV` に入る。

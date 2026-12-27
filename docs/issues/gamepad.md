@@ -26,7 +26,7 @@ example 第1号として、Raspberry Pi Pico 2 W の基板上のボタン1つを
 | 道 | 中身 | 代償 |
 |---|---|---|
 | A. overlay / patch | 取得した `vendor/picoruby` の working copy にだけ patch を当てる | upstream 追従のたびに patch の当たり外れが出る |
-| B. fork branch | `bash0C7/picoruby` に branch を持ち `PICORUBY_REF` で差す。R2P2-darwin と同じ運用 | branch のメンテが増える |
+| B. fork branch | `bash0C7/picoruby` に branch を持ち `picoruby.lock` で差す | branch のメンテが増える |
 | C. upstream へ PR | report ID 付き HID + ゲームパッドを提案する | 完了が他人の時間に依存する |
 
 C が本筋。A は「本 repo の中で閉じる」点で B より軽いが、

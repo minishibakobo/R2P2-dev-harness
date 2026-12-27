@@ -168,7 +168,7 @@ module Deploy
         raise AutostartBlocked,
               "[picomodem] /home/app.mrb started but never returned, so main_task.rb never " \
               "reaches `$shell.start` — the shell that answers Ctrl-B does not exist, and no " \
-              "amount of retrying will change that. Run `rake r2p2:wipe_storage` to drop the " \
+              "amount of retrying will change that. Run `rake esp32:flash_storage` to drop the " \
               "autostart payload, then retry the upload."
       end
       raise "[picomodem] no shell banner and no boot log within #{boot_timeout}s of reset — " \
