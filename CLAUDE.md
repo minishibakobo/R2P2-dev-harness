@@ -44,4 +44,4 @@ FPGA の mruby マシン、Chromatic、生成した VM は minishibakobo/one-chi
   出力は全部 `tools/common/run_log.sh <名前> <command>` で `tmp/work/runs/` の log に残し、合否の意味と次の手は main が log を読んで決める。走っている間は、その検査が読む file を変えない。
 - **人に聞くのは、人にしか決められない事だけ。** 何を先に欲しいか、負荷と予算、何を主張するか、板で見た結果、戻せない操作の承認。
   技術の正しさは自分で確かめて言い切り、論拠と弱い所を添える (承認を求める形にすると、技術の判断まで人に預けることになる)
-- **Ruby:** 版は `.ruby-version`。CI の setup-ruby、cloud の `tools/cloud/setup_yjit.sh`、Mac の rbenv が読む
+- **Ruby:** 版は `.ruby-version`。CI の setup-ruby、cloud の `tools/cloud/setup_ruby.sh`、Mac の rbenv が読む

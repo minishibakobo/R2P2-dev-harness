@@ -71,6 +71,14 @@ class QemuBoardTest < Minitest::Test
     assert_equal QemuPins::PICORUBY.sha, revision
   end
 
+  def test_bundler_stays_on_the_host
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(["#{dir}/gem/bundler", "#{dir}/lib"])
+      ["main.rb", "gem/bundler/setup.rb", "gem/bundler.rb", "lib/a.rb"].each { |f| File.write("#{dir}/#{f}", "") }
+      assert_equal ["#{dir}/main.rb", "#{dir}/lib/a.rb"], QemuBoard.files("#{dir}/main.rb", { "RUBYLIB" => "#{dir}/gem:#{dir}/lib" })
+    end
+  end
+
   def test_files
     Dir.mktmpdir do |dir|
       %w[main.rb lib/a.rb lib/n/b.rb pt/t.rb other.rb].each do |name|
