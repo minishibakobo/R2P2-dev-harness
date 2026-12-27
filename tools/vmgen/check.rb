@@ -24,7 +24,10 @@ module VmGen
         # 呼んだ枠との間のすき間も (罠の窓は 1 つ空ける)
         by = @f.addr - L::CI_SIZE
         proc = r32(by + L::CI_PROC)
-        gap = proc.zero? ? @f.base : r32(by + L::CI_STACK) + r16(r32(proc + L::P_BODY) + L::I_NREGS) * L::VALUE
+        # 渡された引数がレジスタの数より多いと、ENTER が並べるまでは、その上にも生きた引数がある
+        k = r8(by + L::CI_N)
+        given = 2 + (k & 15 == 15 ? 1 : k & 15) + (k >> 4 & 1)
+        gap = proc.zero? ? @f.base : r32(by + L::CI_STACK) + [r16(r32(proc + L::P_BODY) + L::I_NREGS), given].max * L::VALUE
         @m.clear(0, gap, @f.base - gap) if gap < @f.base
       else return
       end
@@ -53,8 +56,10 @@ module VmGen
       from = stacks[i] + mem.byteslice(w[proc + l::P_BODY] + l::I_NLOCALS, 2).unpack1("n") * l::VALUE
       from...stacks[i + 1] if from < stacks[i + 1]
     end
+    # 罠の続きの語 (CI_CA から CI_CRET) は、続き (CI_CONT) がある枠だけの物。無い枠に残っているのは、前にここを使った罠の書き残しで、読まれない。
+    stale = frames.filter_map { |f| (f + l::CI_CA)...(f + l::CI_CDST) if mem.getbyte(f + l::CI_CONT).zero? }
     # 終わりに並びを縮めた分も (見た時の終わりまで)
-    [*gone, *temps, (ci + l::CI_SIZE)...[w[ctx + l::CTX_CIEND], seen[3]].max]
+    [*gone, *temps, *stale, (ci + l::CI_SIZE)...[w[ctx + l::CTX_CIEND], seen[3]].max]
   end
 
   def check(src, dir, skip:, count:)
@@ -68,6 +73,12 @@ module VmGen
 
     want = File.binread(File.join(dir, "end.bin"))
     holes = o.b.scan(/^ctx (\d+) (\d+) (\d+) (\d+) (\d+)/n).flat_map { |c| dead(want, *c.map(&:to_i)) }
+    # GC の arena の、今の数 (gc_arena_idx) より上。前に守っていた物の番地が残っているだけで、読む前に必ず書く
+    im = ->(k) { want.byteslice(FpgaV2::Layout::IMG.fetch(k) * 4, 4).unpack1("N") }
+    holes << ((im[:gc_arena] + im[:gc_arena_idx] * 4)...(im[:gc_arena] + im[:gc_arena_capa] * 4))
+    # 走っている context の一番上の枠の pc は、次に呼ぶ時に書いてから使う (C で済ませた罠は書かない)。下の 32 bit だけを比べない
+    ctx = want.byteslice(FpgaV2::Layout::IMG.fetch(:c) * 4, 4).unpack1("N")
+    pcs += [want.byteslice(ctx + FpgaV2::Layout::CTX_CI, 4).unpack1("N") + FpgaV2::Layout::CI_PC]
     bad = S.memory_differences(want, out, pcs).reject { |d| holes.any? { |r| r.cover?(d.to_i(16)) } }
     bad.empty? ? "same #{m[2]} insns#{" to the end" if m[1] == "halted"}" : "memory differs: #{bad.first(8).join(', ')} (#{bad.size} words)"
   ensure

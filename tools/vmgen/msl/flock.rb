@@ -53,7 +53,7 @@ module Flock
 
   # ブロックの本体 → 小さい木 (rb2msl.rb の Lower と同じ形)。欄は変数 f_<名前>、外の変数は o_<名前>
   class Lower < Rb2Msl::Lower
-    attr_reader :fields, :outer, :written, :carried, :arrays, :consts, :uses # consts: 読む定数 {名前 => 読むメソッド (nil はブロック)}。 carried: 書く外の変数。arrays: 要素を読み書きする外の配列 {名前 => 書くか}。uses: 使ったメソッド [種類, 名前, 呼んだメソッド (nil はブロック), def]。呼ぶ順
+    attr_reader :fields, :outer, :written, :carried, :arrays, :consts, :uses, :objects, :props # objects: 欄を読み書きする外の物。props: その欄 {仮の外の変数の名前 => [物、欄、書くか]}。consts: 読む定数 {名前 => 読むメソッド (nil はブロック)}。 carried: 書く外の変数。arrays: 要素を読み書きする外の配列 {名前 => 書くか}。uses: 使ったメソッド [種類, 名前, 呼んだメソッド (nil はブロック), def]。呼ぶ順
 
     def initialize(each, klass, scopes, carry: false) # rubocop:disable Lint/MissingSuper -- 親は注釈つきの def から始める
       @k = klass
@@ -64,6 +64,8 @@ module Flock
       @written = []
       @carried = []
       @arrays = {}
+      @objects = []
+      @props = {}
       @consts = {}
       @pre = []
       @loops = 0
@@ -78,8 +80,15 @@ module Flock
       @own = [locals_of(each.block)]
       @set = []
       body = each.block.body ? list(each.block.body.body) : []
-      params = @fields.map { |f| :"f_#{f}" } + (@outer - @arrays.keys).map { |o| :"o_#{o}" }
+      params = @fields.map { |f| :"f_#{f}" } + (@outer - @arrays.keys - @objects).map { |o| :"o_#{o}" }
       bad(each, "an array is also used as a number") if @arrays.keys.any? { |a| @carried.include?(a) || @set.include?(:"o_#{a}") }
+      bad(each, "an object is also used as a number or an array") if @objects.any? { |a| @carried.include?(a) || @set.include?(:"o_#{a}") || @arrays.key?(a) }
+      # 外の物は、群れの中の 1 個かもしれないし、外の物どうしが同じ物かもしれない。だから、片方が書く欄に、もう片方は触れない
+      @props.each_value do |o, f, w|
+        bad(each, "#{o}.#{f}: the block also writes @#{f} of each object") if @written.include?(f)
+        bad(each, "#{o}.#{f} is written, and the block also reads @#{f} of each object") if w && @fields.include?(f)
+        bad(each, "#{f} of two objects that may be the same") if w && @props.values.any? { |o2, f2,| f2 == f && o2 != o }
+      end
       @func = Rb2Msl::Func.new("each_#{klass.name}", params, body, each.location.start_line, {}, {}, @nid)
     end
 
@@ -185,9 +194,13 @@ module Flock
         e = bin(op(n), [:var, field(f)], expr(n.value))
         put(field(f, write: true), e)
       when Prism::CallOperatorWriteNode # p.x += 1
-        bad(n, "another object") unless me?(n.receiver)
+        bad(n, "another object") unless me?(n.receiver) || outside?(n.receiver)
         reader(n, n.read_name)
         writer(n, n.read_name)
+        if outside?(n.receiver)
+          e = bin(op(n), [:var, prop(n, n.receiver, n.read_name)], expr(n.value))
+          return put(prop(n, n.receiver, n.read_name, write: true), e)
+        end
         e = bin(op(n), [:var, field(n.read_name)], expr(n.value))
         put(field(n.read_name, write: true), e)
       when Prism::IndexOperatorWriteNode # a[i] += 1。添字は 1 度だけ計算する
@@ -261,6 +274,21 @@ module Flock
       :"o_#{name}"
     end
 
+    # 外の物の欄 (a.x)。同じクラスの attr_* だけ。値は始めに 1 度読み、書くなら、順に回して終わりに 1 度書く (仮の外の変数にする)
+    def outside?(n) = array?(n)
+    def prop(n, recv, f, write: false)
+      bad(n, "a method used as a value writes another object") if write && @plain
+      name = :"#{recv.name}__of_#{f}"
+      bad(n, "#{name} is also a local variable") if @around.include?(name) || @own.any? { |l| l.include?(name) }
+      @outer |= [recv.name]
+      @objects |= [recv.name]
+      @outer |= [name]
+      @props[name] = [recv.name, f, write || @props.dig(name, 2) || false]
+      @carried |= [name] if write
+      @set |= [:"o_#{name}"]
+      :"o_#{name}"
+    end
+
     # 外の配列か。順に回す時だけ
     def array?(n) = n.is_a?(Prism::LocalVariableReadNode) && !inside? && n.name != @it && !@own.last.include?(n.name) && @around.include?(n.name)
     def array(n, recv, write)
@@ -282,6 +310,12 @@ module Flock
     # 文としての呼び出し: p.x = e、p.step(...)
     def call(n)
       args = n.arguments&.arguments || []
+      if n.name.end_with?("=") && args.size == 1 && outside?(n.receiver)
+        f = n.name.to_s.chomp("=").to_sym
+        e = expr(args[0])
+        writer(n, f)
+        return put(prop(n, n.receiver, f, write: true), e)
+      end
       bad(n, "a call that is not to the object itself") unless me?(n.receiver)
       if n.name.end_with?("=") && args.size == 1 && @k.writers.include?(n.name.to_s.chomp("=").to_sym)
         f = n.name.to_s.chomp("=").to_sym
@@ -399,6 +433,7 @@ module Flock
         if me?(n.receiver) && args.empty? && n.block.nil?
           return (reader(n, n.name); [:var, field(n.name)]) if @k.readers.include?(n.name)
         end
+        return (reader(n, n.name); [:var, prop(n, n.receiver, n.name)]) if args.empty? && n.block.nil? && outside?(n.receiver) && @k.readers.include?(n.name)
         return value(n, args, :expr) if me?(n.receiver) && n.block.nil? && @k.methods.key?(n.name) && !n.name.end_with?("=")
         if n.name == :abs && args.empty? && n.receiver && n.block.nil?
           x = :"_a#{@nid += 1}"
@@ -520,7 +555,7 @@ module Flock
 
   # 1 個分の関数。欄の次の値の組と印を返す
   class Emit < Rb2Msl::Emit
-    def initialize(func, fields, outer, carried, arrays, kinds)
+    def initialize(func, fields, outer, carried, arrays, objects, kinds)
       super(func)
       @kinds = kinds
       @ftemps = []
@@ -528,6 +563,7 @@ module Flock
       @outer = outer
       @carried = carried
       @arrays = arrays.keys
+      @bare = @arrays + objects # 数として渡さない外の変数
     end
 
     # 配列 (C だけ)。読めない、書けない添字は trap。書く物は、後で元に戻せるように控える (../flock_vm.rb の herd_get、herd_set)
@@ -594,7 +630,7 @@ module Flock
       o << "  r.trap = trap;\n  return r;\n}\n"
     end
 
-    def args = (@fields.map { |f| "col_#{f}[i]" } + @outer.each_index.reject { |k| @arrays.include?(@outer[k]) }.map { |k| "outer[#{k}]" } + (@arrays.empty? ? [] : %w[M arys undo])).join(", ")
+    def args = (@fields.map { |f| "col_#{f}[i]" } + @outer.each_index.reject { |k| @bare.include?(@outer[k]) }.map { |k| "outer[#{k}]" } + (@arrays.empty? ? [] : %w[M arys undo])).join(", ")
     def written(lower) = @fields & lower.written
 
     # Metal: 欄ごとの列。書かない欄は読むだけ
@@ -629,7 +665,7 @@ module Flock
   end
 
   # fn は 1 個分の関数、args はそれを列から呼ぶ引数。each、scopes、uses は、バイトコードと照合する時の材料 (../flock_vm.rb)
-  Made = Struct.new(:name, :klass, :fields, :written, :outer, :core, :c, :msl, :fn, :args, :each, :scopes, :uses, :carried, :arrays, :consts, :kinds)
+  Made = Struct.new(:name, :klass, :fields, :written, :outer, :core, :c, :msl, :fn, :args, :each, :scopes, :uses, :carried, :arrays, :consts, :kinds, :objects, :props)
 
   # source の、at 番目の each を、クラス klass の物の群れとして。値は全部整数
   def compile(source, klass, at: 0, carry: false)
@@ -665,12 +701,12 @@ module Flock
   def made(klass, low, types, each, around)
     func = types.func
     Ranges.new(func)
-    e = Emit.new(func, low.fields, low.outer, low.carried, low.arrays, types.kinds)
+    e = Emit.new(func, low.fields, low.outer, low.carried, low.arrays, low.objects, types.kinds)
     fn = e.function
     real = low.func.params.any? { |p| types.kinds[p] == :f } || fn.include?("f64")
     msl = "#include <metal_stdlib>\nusing namespace metal;\n\n#{Rb2Msl::PRELUDE}\n#{fn}\n#{e.kernel(low)}" unless real
     Made.new(func.name, klass, low.fields, low.fields & low.written, low.outer, Rb2Msl::PRELUDE + "\n" + fn, Rb2Msl::PRELUDE + (real ? REAL : "") + "\n" + fn + "\n" + (real ? "" : e.loop_c(low)),
-             msl, fn, e.args, each, around, low.uses, low.carried, low.arrays, low.consts, types.kinds)
+             msl, fn, e.args, each, around, low.uses, low.carried, low.arrays, low.consts, types.kinds, low.objects, low.props)
   end
 end
 

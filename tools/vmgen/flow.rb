@@ -27,7 +27,7 @@ module VmGen
     NATIVE_USES = { call_fast: %i[mc_row opa opc r_base fw r_ctx r_ai], call_proc: %i[r_w r_n r_fcall r_dst r_resumed r_ret_pc r_link fw r_ctx r_ai],
                     trap_go: %i[r_w r_n r_t0 r_t4 r_fcall r_ret_pc r_base r_ci fw r_ctx r_ai] }.freeze
     # 戻る枠の env を閉じてから戻る所 (c.rb の close_env)
-    CLOSE_USES = %i[xt xp r_ci r_irep r_proc r_ctx r_base].freeze
+    CLOSE_USES = %i[pcn xt xp r_ci r_irep r_proc r_ctx r_base].freeze
     def close_at = @close_at ||= m.labels.fetch(:return_trap)
     def native_at = @native_at ||= NATIVE_USES.keys.to_h { |l| [m.labels.fetch(l), l] }
     def initialize(ucode = FpgaV2::CoreSim.ucode, prims = FpgaV2::Image::PRIMS)

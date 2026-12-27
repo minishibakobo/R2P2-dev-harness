@@ -3,7 +3,7 @@
 require "base64"
 require "zlib"
 ENV["VMGEN_OUT"] ||= File.expand_path("../../../build/vmgen/web", __dir__)
-ENV["VMGEN_HERD"] = File.join(__dir__, "dots.rb")
+ENV["VMGEN_HERD"] ||= File.join(__dir__, "dots.rb")
 require_relative "../../fpga/v2/core_sim"
 FpgaV2::Image.send(:remove_const, :MEM_SIZE)
 FpgaV2::Image.const_set(:MEM_SIZE, 64 << 20)
@@ -22,7 +22,7 @@ module WebDemo
 
   # [0 でない語の {番地 => 語}, 装置の状態]
   def start(name)
-    mrb = FpgaV2::Build.compile_source(File.read(File.join(__dir__, name)))
+    mrb = FpgaV2::Build.compile_source(File.read(File.expand_path(name, __dir__)))
     FpgaV2::Build.with_booted([mrb], max_steps: 0, heap_size: S::HEAP) do |r|
       words = S.board_memory(r).unpack("Q>*")
       dev = %i[@out @dir @pull_up @pull_down @drive @level @ticks @irq @rng].map { |v| r.board.instance_variable_get(v) }
@@ -50,17 +50,19 @@ module WebDemo
     #define WEB_A_PTR #{L::A_PTR}
   C
 
+  def wasm(gen)
+    system("emcc", "-O2", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off", "-w", "-DVM_SLICE", "-I#{__dir__}/..", "-I#{OUT}", gen, "#{__dir__}/web.c", "-o", "#{OUT}/vm.wasm", "--no-entry", "-sSTANDALONE_WASM",
+           "-sALLOW_MEMORY_GROWTH=1", "-sEXPORTED_FUNCTIONS=#{EXPORTS.map { |e| "_#{e}" }.join(',')}") || raise("emcc failed")
+    Base64.strict_encode64(Zlib.gzip(File.binread("#{OUT}/vm.wasm"), level: 9))
+  end
+
   def build(html)
     FileUtils.mkdir_p OUT
     gen = File.join(OUT, "vm_gen.c")
     herd = VmGen::FlockVm.new(VmGen.herd_sources)
     VmGen.put(gen, VmGen::C.new(VmGen.profile(S.ucode), herd: herd).source)
     layout
-    wasm = Thread.new do
-      system("emcc", "-O2", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off", "-w", "-DVM_SLICE", "-I#{__dir__}/..", "-I#{OUT}", gen, "#{__dir__}/web.c", "-o", "#{OUT}/vm.wasm", "--no-entry", "-sSTANDALONE_WASM",
-             "-sALLOW_MEMORY_GROWTH=1", "-sEXPORTED_FUNCTIONS=#{EXPORTS.map { |e| "_#{e}" }.join(',')}") || raise("emcc failed")
-      Base64.strict_encode64(Zlib.gzip(File.binread("#{OUT}/vm.wasm"), level: 9))
-    end
+    wasm = Thread.new { wasm(gen) }
     (each, dev), (loop_, dev2) = %w[dots.rb dots_while.rb].map { |f| start(f) }
     raise "the devices differ" unless dev == dev2
     # 共通の分と、プログラムごとに違う語 (片方だけ 0 の語も入れる)

@@ -52,13 +52,22 @@ module FlockVmCheck
     ["小数と整数を混ぜる", "attr_accessor :x, :v", "|p| p.x = p.x * 0.98 + p.v; p.v = (p.x.to_i & 63) - 31"],
     ["小数の合計と割り算", "attr_accessor :x, :v", "|p| g += p.x / 3.0 ||| |p| p.v = p.v / (p.x - 5.0)"],
     ["小数を 0 に戻す", "attr_accessor :x, :v", "|p| p.x = p.x * 1.5; if p.x > 900; p.x = 0; end ||| |p| p.v = p.x > 10 ? 1.25 : -p.v"],
-    ["回している配列へ書く、途中で降りる", "attr_accessor :x, :v", "|p| if p.x > 900; ps[p.v & 3] = g; end; g += 1"]
+    ["回している配列へ書く、途中で降りる", "attr_accessor :x, :v", "|p| if p.x > 900; ps[p.v & 3] = g; end; g += 1"],
+    ["外の物と比べる", "attr_accessor :x, :v", "|a| ps.each { |p| d = a.x - p.x; a.v += 1 if d > -99 && d < 99 }"],
+    ["外の物に足し込む、あふれる", "attr_accessor :x, :v", "|a| ps.each { |p| a.v = a.v * 3 + p.x }"],
+    ["動かしてから、外の物と比べる", "attr_accessor :x, :v", "|p| p.x += 1; p.v -= 1 ||| |a| ps.each { |p| a.v += 1 if p.x > a.x } ||| |p| p.v -= p.x"],
+    ["外の物の値を、皆に配る", "attr_accessor :x, :v", "|a| ps.each { |p| p.v += a.x } ||| |a| ps.each { |p| p.x += a.x & 7 }"],
+    ["外の物 2 つ", "attr_accessor :x, :v", "|a| [ps[-1], ps[1]].each { |b| ps.each { |p| a.v = (a.v + b.v + p.x) & 1023 } } ||| |a| [ps[-1], ps[1]].each { |b| ps.each { |p| g = (g + a.v + b.x + p.x) & 1023 } }"],
+    ["外の物の中で、列を使い回す", "attr_accessor :x, :v", "|a| ps.each { |p| p.x += 1 }; ps.each { |p| a.v += 1 if p.x > a.x }; ps.each { |p| p.v -= p.x }"],
+    ["凍った外の物", "attr_accessor :x, :v", "|p| p.v += 1 ||| |a| a.freeze if a.x & 1 == 1; ps.each { |p| a.v += p.x & 7 }"],
+    ["違うクラスの外の物", "attr_accessor :x, :v", "|a| b = a.v > 0 ? a : Other.new(5, 6); ps.each { |p| b.x = p.v }; puts b.show"],
+    ["外の物に書いた欄を、列から読む", "attr_accessor :x, :v", "|a| ps.each { |p| g = (g + p.v) & 1023 }; ps.each { |p| a.v += p.x & 3 }; ps.each { |p| g = (g * 3 + p.v) & 1023 }"]
   ].freeze
   # 混ぜる違うクラスは、同じ名前で違う事をする
   OTHER = " def x=(v)\n  @x = v.to_s\n end\n def step\n  @x = 1\n end\n def go\n  @x = 2\n end\n"
 
   # 続けて呼ぶ each の間に 1 度だけする事。余計な呼び出しがあると、そこで列が書き戻されて検査にならないので、1 つのプログラムに 1 つ、じかに書く
-  MIX = ["got = one.x\nputs got\n", "ps[0] = one\n", "ps = other\n", "puts ps[0].show\n", "ps.push(one)\n", "GC.start\n", "g += 1\n", "one.x = 5\n", "board.freeze\n", "LCD.put(1, 2, g & 63)\n", "g = board[1] + board[-1]\n", "board[2] = 9\nboard[3] = nil\n", "other[0] = one\nps = other\n"].freeze
+  MIX = ["got = one.x\nputs got\n", "ps[0] = one\n", "ps = other\n", "puts ps[0].show\n", "ps.push(one)\n", "GC.start\n", "g += 1\n", "g = (g + 7) % 64\n", "g = (g >> 1) ^ 5 | 1\n", "one.x = 5\n", "board.freeze\n", "LCD.put(1, 2, g & 63)\n", "g = board[1] + board[-1]\n", "board[2] = 9\nboard[3] = nil\n", "other[0] = one\nps = other\n"].freeze
 
   module_function
 
@@ -82,7 +91,7 @@ module FlockVmCheck
     head, mid, tail = PLACES.fetch(place)
     klass = ->(n) { "class #{n}\n def initialize(x, v)\n  @x = x\n  @v = v\n end\n def show\n  [@x, @v].inspect\n end\n def drop_v\n  remove_instance_variable(:@v)\n end\n #{body}\nend\n" }
     # 続けて呼ぶ (答えは列に置いたまま)。途中の 1 回で、読む、配列を変える、GC、外の変数を変える
-    each = "board = Array.new(40, 7)\nboard[35] = nil\none = ps[-1]\nother = ps.reverse\nother.pop\nagain = 0\nbegin\nwhile again < 4\n#{block.split(' ||| ').map { |b| "ps.each { #{b} }\n" }.join}if again == 1\n#{mix}end\nagain += 1\nend\nrescue => e\nputs e.class\nend\nputs g\nputs board.inspect\n"
+    each = "few = [ps[0], ps[-1], ps[1], ps[0]].compact\nboard = Array.new(40, 7)\nboard[35] = nil\none = ps[-1]\nother = ps.reverse\nother.pop\nagain = 0\nbegin\nwhile again < 4\n#{block.split(" ||| ").map { |b| "#{b.start_with?("|a|") ? "few" : "ps"}.each { #{b} }\n" }.join}if again == 1\n#{mix}end\nagain += 1\nend\nrescue => e\nputs e.class\nend\nputs g\nputs board.inspect\n"
     # 群れは枠を積まないので、stack を広げる (確保する) 時期が参照とずれる。意味には関わらないので、先に深く呼んで、広げ終えておく
     round = "deep(30)\nbegin\n#{place == '一番外' ? each : "work(ps, g)\n"}rescue => e\n puts e.class\nend\nputs ps.map { |p| p.is_a?(Integer) ? p : p.show }.join(' ')\n"
     # each は 1 か所: 一番外の時も、輪の中の同じブロックを何度も通る

@@ -1,4 +1,4 @@
-# 全部の組を比べる: each の中の each。ほかの物を見るので、群れにならない
+# 全部の組を比べる (当たり判定): each の中の each。内側が、外の物 a を読み書きする群れになる
 class Body
   attr_reader :x
   attr_accessor :near

@@ -149,7 +149,8 @@ static void seen_context(vm_t *vm, uint64_t *M, uint32_t ctx) {
         if (up_) clean(M, up_ + 16, end_); \
         else if ((uint32_t)r_ci > vm->last_ci && fpc == (uint32_t)LD32C(S->r_irep + I_ISEQ)) { const uint32_t n_ = (uint32_t)LD8C(r_ci + CI_N); clean(M, (uint32_t)r_base + 16 * (2 + ((n_ & 15) == 15 ? 1 : n_ & 15) + (n_ >> 4 & 1)), end_); \
           const uint32_t by_ = (uint32_t)r_ci - CI_SIZE, proc_ = (uint32_t)LD32C(by_ + CI_PROC); /* 呼んだ枠との間のすき間も (罠の窓は 1 つ空ける) */ \
-          if (proc_) clean(M, (uint32_t)LD32C(by_ + CI_STACK) + 16 * (uint32_t)LD16C(LD32C(proc_ + P_BODY) + I_NREGS), (uint32_t)r_base); } \
+          if (proc_) { const uint32_t k_ = (uint32_t)LD8C(by_ + CI_N), given_ = 2 + ((k_ & 15) == 15 ? 1 : k_ & 15) + (k_ >> 4 & 1), regs_ = (uint32_t)LD16C(LD32C(proc_ + P_BODY) + I_NREGS); /* 引数がレジスタの数より多い時は、その上も生きている */ \
+            clean(M, (uint32_t)LD32C(by_ + CI_STACK) + 16 * (regs_ > given_ ? regs_ : given_), (uint32_t)r_base); } } \
       } \
       vm->last_at = at_; } \
     vm->last_ci = (uint32_t)r_ci; vm->last_ctx = (uint32_t)S->r_ctx; \
