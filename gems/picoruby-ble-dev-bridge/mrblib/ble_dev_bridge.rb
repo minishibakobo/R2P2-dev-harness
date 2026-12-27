@@ -1,10 +1,5 @@
-# iOS 開発ハーネスアプリ向けの BLE UART フレーマ。
-#
-# BLE::UART の1本の接続で「REPL の1行」と「DFU::Updater 向けのバイナリペイロード」
-# を両方受けるための、バイトの出し入れだけをする器。BLE にも DFU にも Sandbox にも
-# 触らない — 依存はゼロ。実際に BLE::UART / DFU::Updater / Sandbox を配線するのは
-# examples/rp2040/ble_dev_bridge.rb の役目
-# (docs/superpowers/plans/2026-09-20-ios-dev-harness-app.md)。
+# BLE UART の 1 本の接続に届くバイト列を、REPL の 1 行と DFU の payload に切り分ける。
+# BLE にも DFU にも Sandbox にも触らない。つなぐのは examples/rp2040/ble_dev_bridge.rb。
 #
 # モード遷移:
 #   :repl (既定) -- 改行までを1行として #feed が返す。ただし buffer の先頭が

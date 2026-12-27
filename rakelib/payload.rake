@@ -3,7 +3,7 @@ require_relative "../tools/common/device_lock"
 
 # upload / run が板に置くものを決める。既定は mrbc で .mrb に compile して送る
 # (実機で prism が .rb を compile すると heap を食い NoMemoryError になる。
-# docs/spec.md §9)。HARNESS_SEND_RB=1 で .rb をそのまま送る。
+# docs/spec.md §7)。HARNESS_SEND_RB=1 で .rb をそのまま送る。
 def prepare_payload(src, remote)
   raw = ENV["HARNESS_SEND_RB"] == "1"
   Rake::Task[:host_tools].invoke unless raw || File.extname(src) == ".mrb"

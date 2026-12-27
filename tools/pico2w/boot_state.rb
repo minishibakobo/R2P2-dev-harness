@@ -1,30 +1,19 @@
-# Classify what's on the other end of the R2P2 shell's CDC0 port right now,
-# without the caller having to blind-wait for a "$>" that may never come.
+# 再列挙した直後の CDC0 の出力から、板が今どうなっているかを数秒で答える。
 #   ruby boot_state.rb [device] [enumerate_wait] [read_budget]
-# Prints one of: shell / app / hung / unknown, and exits 0.
+# shell / app / hung / unknown のどれかを印字し、0 で終わる。
 #
-# Opening the instant the board re-enumerates catches the boot sequence from
-# its start ("Initializing FLASH disk..." -> "Loading /etc/init.d/r2p2..." ->
-# "Loading <app>.rb" / "No app found" -> "$>"), so the state is usually known
-# within a couple of seconds -- far short of blind-waiting the full 20s that
-# an autostarted app (which never prints "$>") used to cost every boot.
-#
-# Opens non-blocking and never closes: closing can block on a wedged board
-# (same reasoning as shell_ok.rb).
+# 起動時に自動実行された app は "$>" を出さない。出ない prompt を待ち続けないために使う。
+# non-blocking で開き、閉じない (wedge した板では close が返らないことがある)。
+require_relative "../common/board_port"
 require_relative "../common/term"
 
 module BootState
-  # Confirmed on real hardware (vendor/picoruby's picoruby-shell): the r2p2
-  # init script prints a bare "Loading app.rb" / "Loading app.mrb" / "Loading
-  # <dfu-resolved path>" (no "/home/" prefix, no trailing "..."), while
-  # Shell.bootstrap's own "Loading <file>..." for /etc/init.d/r2p2 itself
-  # always ends in "...". Match by excluding the init.d line rather than by
-  # a "/home/"-prefixed shape, which the real output never has.
+  # 実機の出力: app は "Loading app.rb" / "Loading app.mrb" / "Loading <DFU が選んだ path>" で、
+  # init の script 自身は "Loading /etc/init.d/r2p2..."。init の行でない Loading を app とみなす
   APP_LOADING = %r{^Loading (?!.*init\.d/r2p2).+$}.freeze
   INIT_LOADING = "init.d/r2p2"
 
-  # $> wins even if an app ran and exited first (e.g. "No app found" then the
-  # shell comes up) -- shell is the terminal state we actually care about.
+  # app が走って終わった後の shell も shell
   def self.classify(buf)
     return :shell if buf.include?(Term::SHELL_PROMPT)
     return :app if buf.match?(APP_LOADING)
@@ -32,13 +21,8 @@ module BootState
     :unknown
   end
 
-  # Reads sp for up to budget seconds, answering terminal queries as they
-  # arrive, and returns early only once a *positive* state is confirmed
-  # (:shell or :app -- seeing "Loading /etc/init.d/r2p2" alone does not
-  # return early: that line prints during a completely normal boot too, so
-  # only silence for the *whole* budget after it means :hung, not the
-  # instant it first appears). sp needs #write and #read, the same duck type
-  # Term already expects (see term_test.rb's FakeSerial).
+  # budget 秒まで問い合わせに答えながら読む。shell か app と分かれば、すぐ返す。
+  # init の行は普通の起動でも出るので、その後に何も出ないまま budget を使い切った時だけ hung になる
   def self.read(sp, budget:, sleep_step: 0.1)
     buf = +""
     pending = +""
@@ -61,25 +45,19 @@ end
 if $PROGRAM_NAME == __FILE__
   require_relative "../common/device_lock"
   DeviceLock.hold("rp2040")
-  def r2p2_ports
-    `ioreg -w 0 -r -n "R2P2" -l 2>/dev/null`.scan(/"IOCalloutDevice" = "([^"]+)"/).flatten.sort
-  end
 
   dev = ARGV[0]
   dev = nil if dev && dev.empty?
   enumerate_wait = (ARGV[1] || "15").to_f
-  # Measured on real Pico 2 W hardware: enumerate + boot-to-"$>" together
-  # take ~4.2s consistently across a normal reboot (see rp2040.rake's
-  # wait_for_booted_shell! for why this matters -- it used to blind-wait up
-  # to 20s). 10s leaves ample margin without giving up much of the speedup.
+  # Pico 2 W の実測では、列挙から "$>" まで約 4.2 秒
   read_budget = (ARGV[2] || "10").to_f
 
   unless dev
     deadline = Time.now + enumerate_wait
-    dev = r2p2_ports.first
+    dev = BoardPort.all("rp2040").first
     until dev || Time.now > deadline
       sleep 0.1
-      dev = r2p2_ports.first
+      dev = BoardPort.all("rp2040").first
     end
   end
 

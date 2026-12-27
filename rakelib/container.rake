@@ -1,6 +1,6 @@
 # Apple Container (`container` CLI) の中で build と QEMU を回すタスク。
 #
-# Mac に ESP-IDF も arm-none-eabi も入れない (docs/spec.md §9)。base image (espressif/idf、版は tools/esp32/pins.rb) から
+# Mac に ESP-IDF も arm-none-eabi も入れない (docs/spec.md §8)。base image (espressif/idf、版は tools/esp32/pins.rb) から
 # 常駐コンテナ r2p2-dev-harness を 1 つ作り、container/provision.sh で足りないパッケージを一度だけ入れ、
 # 各タスクは `container exec` で走らせる。派生 image を build しない理由は tools/container/run_args.rb。
 # argv の組み立ては tools/container/run_args.rb にあり、`rake test:tools` で確かめる。
@@ -23,8 +23,7 @@ CONTAINER_SHAPE_ENV = %w[ESP32_PICORUBY R2P2_ESP32_REPO CONTAINER_CPUS CONTAINER
 CONTAINER_MIN_FREE_GB = Integer(ENV["CONTAINER_MIN_FREE_GB"] || 20)
 
 namespace :container do
-  # `container image pull` はこの Mac で 2 回とも 3 GB の layer の途中で止まった (速度 0 のまま
-  # 10 分以上、再試行は最初から)。blob ごとに curl で途中から再開できる取得にして、OCI layout を
+  # `container image pull` は 3 GB の layer の途中で止まり、再試行は最初からになる。blob ごとに curl で途中から再開できる取得にして、OCI layout を
   # tar にまとめて load する。
   desc "Fetch #{ContainerRun::IMAGE} (linux/arm64) blob by blob with resumable curl and load it"
   task :image do

@@ -2,10 +2,10 @@
 #
 # firmware は vendor/R2P2-ESP32 (上流の picoruby/R2P2-ESP32。版は tools/esp32/pins.rb) の rake で作る。
 # ESP-IDF は Mac に入れない。build / qemu_check は Apple Container の中で回す
-# (`rake "container:rake[esp32:build]"`、rakelib/container.rake と docs/spec.md §9)。
+# (`rake "container:rake[esp32:build]"`、rakelib/container.rake と docs/spec.md §8)。
 # upload/run/reboot はこの harness 自前の tools/esp32/ で picomodem プロトコルを直接話す。
+require_relative "../tools/common/board_port"
 require_relative "../tools/esp32/idf_build"
-require_relative "../tools/esp32/port"
 require_relative "../tools/esp32/qemu_build"
 require_relative "../tools/esp32/qemu_verdict"
 
@@ -97,7 +97,7 @@ def esp32_repo_dir = ENV["R2P2_ESP32_REPO"] || File.join(VENDOR_DIR, "R2P2-ESP32
 
 # 書き込みは上流の rake が esp_flash gem でする
 def esp32_flash(task)
-  with_board("esp32") { sh({ "PORT" => Esp32Port.find }, "rake", task, chdir: esp32_repo_dir) }
+  with_board("esp32") { sh({ "PORT" => BoardPort.find!("esp32") }, "rake", task, chdir: esp32_repo_dir) }
 end
 
 def esp32_device_tool(name, *args)

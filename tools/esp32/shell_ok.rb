@@ -1,39 +1,19 @@
-# Report whether the R2P2 shell answers, without ever wedging this process.
-# Prints OK or DEAD and exits 0 / 1.
+# R2P2 の shell が答えるかを、呼び出し元を固まらせずに確かめる。OK か DEAD を印字し、0 か 1 で終わる。
+#   ruby shell_ok.rb [port]
 #
-# CAUTION (ESP32-specific, unlike Pico 2 W): this check is NOT a
-# side-effect-free liveness probe — it pulses RTS to reset the board first,
-# same as reset.rb, and then waits for it to come back up to "$>".
-#
-# Two things confirmed on Chain DualKey in Task 8:
-# - The shell prints its banner (down through "Starting shell...") and a
-#   couple of "\e[5n" queries entirely on its own, but does NOT print its
-#   "$>" prompt on its own — it needs one "\r\n" sent after the banner, same
-#   as tools/common/term.rb's Term.settle does for an already-running shell.
-# - macOS's read of this board's native USB Serial/JTAG occasionally stalls
-#   partway through the boot burst for no discoverable reason (roughly 1 in
-#   2 single attempts, cutting off at an arbitrary line) even though a
-#   fresh reset+read attempt right after reliably goes all the way through.
-#   So this retries the whole reset+read a few times rather than trusting
-#   one attempt, each attempt on its own freshly-opened connection.
-# - Boot to "Starting shell..." can itself take 20-25s (a WiFi config probe
-#   runs during boot and doesn't fail fast), so each attempt's window has to
-#   be generous, not just a few seconds.
-# - "$>" can appear by coincidence inside the ESP-IDF boot log noise itself
-#   (well before the real shell banner, let alone a nudge) — checking the
-#   whole cumulative buffer for it is a false-positive trap. Only bytes
-#   received AFTER the nudge count as a real prompt.
+# Pico 2 W の物と違い、板を reset してから起動を待つ。走っている app は止まる。
+# - shell は、banner の後に改行を送るまで "$>" を出さない
+# - "$>" は ESP-IDF の boot log の雑音にも出るので、改行を送った後の分だけを見る
+# - banner まで 20〜25 秒かかる (起動の途中で WiFi の設定を探す)
+# - macOS では、起動の出力の読み取りが途中で止まることがある (原因は不明、およそ 2 回に 1 回)。開き直せば最後まで届くので 3 回試す
 require_relative "../common/device_lock"
 DeviceLock.hold("esp32")
 require "serialport"
-require_relative "reset"
+require_relative "../common/board_port"
 require_relative "../common/term"
+require_relative "reset"
 
-def r2p2_ports
-  `ioreg -w 0 -r -n "USB JTAG/serial debug unit" -l 2>/dev/null`.scan(/"IOCalloutDevice" = "([^"]+)"/).flatten.sort
-end
-
-dev = ARGV[0] || r2p2_ports.first
+dev = ARGV[0] || BoardPort.all("esp32").first
 unless dev
   puts "DEAD (not enumerated)"
   exit 1
@@ -62,16 +42,16 @@ pid = fork do
           post << chunk if nudged
           Term.answer(sp, pending)
         end
-        if !nudged && got.include?("Starting shell...")
+        if !nudged && got.include?(Term::SHELL_BANNER)
           sp.write("\r\n")
           nudged = true
         end
-        break if post.include?("$>")
+        break if post.include?(Term::SHELL_PROMPT)
       end
       sp.close
-      break if post.include?("$>")
+      break if post.include?(Term::SHELL_PROMPT)
     end
-    w.write(post.include?("$>") ? "OK#{got}" : "NOPROMPT#{post}")
+    w.write(post.include?(Term::SHELL_PROMPT) ? "OK#{got}" : "NOPROMPT#{post}")
   rescue => e
     w.write("ERR #{e.class}")
   end

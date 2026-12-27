@@ -1,19 +1,14 @@
-# Report whether the R2P2 shell answers, without ever wedging this process.
-# Prints OK or DEAD and exits 0 / 1. The open happens in a forked child that is
-# SIGKILLed if it does not return, so a hung board cannot block the caller.
+# R2P2 の shell が答えるかを、呼び出し元を固まらせずに確かめる。OK か DEAD を印字し、0 か 1 で終わる。
+#   ruby shell_ok.rb [port]
+# port は fork した子で開き、返ってこなければ SIGKILL する (wedge した板では open が返らない)。
 #
-# OK means the "$>" prompt came back, not merely that bytes did: a board that
-# hangs while loading /etc/init.d/r2p2 still prints its boot banner first.
-# The line editor draws the prompt only after its terminal probes are answered.
+# OK は "$>" が返ったことを指す。/etc/init.d/r2p2 の load で固まる板も、起動の banner は出すため。
 require_relative "../common/device_lock"
 DeviceLock.hold("rp2040")
+require_relative "../common/board_port"
 require_relative "../common/term"
 
-def r2p2_ports
-  `ioreg -w 0 -r -n "R2P2" -l 2>/dev/null`.scan(/"IOCalloutDevice" = "([^"]+)"/).flatten.sort
-end
-
-dev = ARGV[0] || r2p2_ports.first
+dev = ARGV[0] || BoardPort.all("rp2040").first
 unless dev
   puts "DEAD (not enumerated)"
   exit 1
@@ -35,7 +30,7 @@ pid = fork do
       got << chunk
       pending << chunk
       Term.answer(replier, pending)
-      break if got.include?("$>")
+      break if got.include?(Term::SHELL_PROMPT)
       sleep 0.25
     end
     w.write(got)
@@ -60,7 +55,7 @@ if out.empty? || out.start_with?("ERR")
   puts "DEAD (#{dev}: #{out.empty? ? 'silent' : out})"
   exit 1
 end
-unless out.include?("$>")
+unless out.include?(Term::SHELL_PROMPT)
   puts "DEAD (#{dev}: no prompt, got #{out[0, 60].inspect})"
   exit 1
 end

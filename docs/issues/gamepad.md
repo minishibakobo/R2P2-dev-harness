@@ -1,74 +1,32 @@
 # 課題: USB HID ゲームパッド
 
-やりたかったこと: PicoRuby を Xbox コントローラー偽装のゲームパッドにする。
-example 第1号として、Raspberry Pi Pico 2 W の基板上のボタン1つを使う。
+PicoRuby をゲームパッドにする。例は Pico 2 W の基板のボタン 1 つ。**v1 ではやらない。** USB descriptor を変えないと決めたため。
 
-**v1 ではやらない。** USB descriptor を変えないと決めたため。
-ここは課題の記録であって、計画ではない。
+## 何が邪魔か
 
-## 何が邪魔しているのか
+上流の `mrbgems/picoruby-r2p2/ports/rp2040/usb_descriptors.c` が、インタフェースの構成を C に書いている。
 
-`vendor` 側の `mrbgems/picoruby-r2p2/ports/rp2040/usb_descriptors.c` で
-インタフェース構成が C にハードコードされている。
+- CDC×3 と HID×3 (keyboard / mouse / consumer)。数 (`ITF_NUM_TOTAL`) は compile 時に決まる
+- 3 つの HID は report ID を持たないので、ゲームパッドを相乗りさせられない
+- `tusb_config.h` は `CFG_TUD_HID 3`、`CFG_TUD_VENDOR 0`
 
-- インタフェースは CDC×3 + HID×3 (keyboard / mouse / consumer)。
-  `ITF_NUM_TOTAL` は enum の最後の要素で、コンパイル時に決まる
-- `tusb_config.h`: `CFG_TUD_CDC 3` / `CFG_TUD_HID 3` / `CFG_TUD_MIDI 0` / `CFG_TUD_VENDOR 0`
-- 3つの HID はいずれも **report ID を持たない** (`TUD_HID_REPORT_DESC_KEYBOARD()` 等を
-  そのまま使っている)。report ID が無いので、
-  **ゲームパッドを既存インタフェースに相乗りさせられない**
+## 道
 
-つまり4本目の HID インタフェースを足すには picoruby 本体の C を変えるしかなく、
-「既存 repo に直接変更を加えない」という制約と正面から衝突する。
+| 道 | 代償 |
+|---|---|
+| A. `firmware-patches/` | enum とエンドポイント番号が絡むので patch が大きく、版を上げるたびに当たり外れが出る |
+| B. fork の branch を `picoruby.lock` で指す | branch の手入れが増える |
+| C. 上流へ PR (report ID 付きの HID とゲームパッド) | 完了が他人の時間に依る |
 
-## 取りうる道
+本筋は C。
 
-| 道 | 中身 | 代償 |
-|---|---|---|
-| A. overlay / patch | 取得した `vendor/picoruby` の working copy にだけ patch を当てる | upstream 追従のたびに patch の当たり外れが出る |
-| B. fork branch | `bash0C7/picoruby` に branch を持ち `picoruby.lock` で差す | branch のメンテが増える |
-| C. upstream へ PR | report ID 付き HID + ゲームパッドを提案する | 完了が他人の時間に依存する |
+## Xbox 偽装は 2 通り
 
-C が本筋。A は「本 repo の中で閉じる」点で B より軽いが、
-descriptor は enum とエンドポイント番号が絡むので patch の粒度が大きく、壊れ方が静か。
+- **XInput (本物):** ベンダクラス。`CFG_TUD_VENDOR` と専用の VID/PID が要る
+- **標準の HID ゲームパッド:** TinyUSB に `TUD_HID_REPORT_DESC_GAMEPAD` がある。macOS がそのまま認識し、ずっと易しい。USB で行くならこちらから
 
-## Xbox 偽装には2通りある
+## BLE なら C を変えずに済むか
 
-- **XInput (本物)**: ベンダクラス。`CFG_TUD_VENDOR` と専用の VID/PID が要る。現在 0
-- **標準 HID ゲームパッド**: TinyUSB に `TUD_HID_REPORT_DESC_GAMEPAD` がある。
-  macOS はそのまま認識する。難易度が段違いに低い
-
-USB で行くなら後者から。
-
-## BLE-HID なら C 変更が要らない、は半分しか正しい
-
-`picoruby-ble-hid` の report map は Ruby 側の文字列定数
-(`KEYBOARD_REPORT_MAP` / `CONSUMER_REPORT_MAP` / `MOUSE_REPORT_MAP`) で、
-`_build_report_map` が enabled なものを連結する。
-**report map を足すだけなら確かに C 変更は要らない。**
-
-しかし report map だけでは動かない。`BLE::HID#initialize` が
-
-- GATT database の characteristic (Report Reference descriptor 込み) を
-  keyboard / consumer / mouse の3つ分**直書き**している
-- `@keyboard_input_handle` / `@consumer_input_handle` / `@mouse_input_handle` を
-  そこで拾い、`_flush_reports` がその3本だけを見ている
-
-ので、4本目の report characteristic を subclass から足す隙が無い。
-`initialize` は分割されておらず、super を呼ばずに全部書き直す以外の道が無い。
-
-現実的な抜け道は2つ。どちらも v1 では採らない。
-
-1. **既存の report slot を乗っ取る。** `_build_report_map` を override して
-   keyboard の代わりに Report ID 1 のゲームパッド map を返し、
-   `@keyboard_report` にゲームパッドの payload を入れて `keyboard_send` の経路で流す。
-   C 変更ゼロで届くが、keyboard を名乗る口からゲームパッドを出す形になる
-2. **upstream の `initialize` を分割してもらう。** report ごとの characteristic 追加を
-   メソッドに切り出せば、subclass で足せるようになる。C ではなく Ruby の PR
-
-## 判断の材料
-
-- CDC-MIDI と BLE-HID のクイック送信は、既存 repo を一切触らずに到達できる
-- USB HID ゲームパッドだけが C を要求する
-- USB 周辺機器のライブラリは器を先に固める方針なので、
-  器が固まったあとに descriptor の道 (A / B / C) を選ぶ方が、選択の材料が揃う
+半分だけ。`picoruby-ble-hid` の report map は Ruby の文字列で、`_build_report_map` を override して足せる。
+しかし `BLE::HID#initialize` が GATT の characteristic を keyboard / consumer / mouse の 3 つ分だけ作り、`_flush_reports` もその 3 つだけを見る。
+4 本目を足すには、keyboard の枠を乗っ取るか、上流で `initialize` を分けてもらう。

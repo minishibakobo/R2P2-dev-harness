@@ -157,10 +157,10 @@ class RunArgsTest < Minitest::Test
   end
 
   def test_exec_passes_only_listed_host_env_and_keeps_home_in_tmp_container
-    env = env_of(exec(host_env: { "QEMU_BOOT_TIMEOUT" => "60", "SDKCONFIG_DEFAULTS" => "a;b",
+    env = env_of(exec(host_env: { "USE_WIFI" => "1", "SDKCONFIG_DEFAULTS" => "a;b",
                                   "PICORB_TASK_STACK_SIZE" => "16384", "PATH" => "/opt/homebrew/bin",
                                   "HOME" => "/Users/me", "GITHUB_TOKEN" => "secret" }))
-    assert_equal "60", env["QEMU_BOOT_TIMEOUT"]
+    assert_equal "1", env["USE_WIFI"]
     assert_equal "a;b", env["SDKCONFIG_DEFAULTS"]
     assert_equal "16384", env["PICORB_TASK_STACK_SIZE"]
     assert_equal "#{HARNESS}/tmp/container/home", env["HOME"]

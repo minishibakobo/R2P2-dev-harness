@@ -1,22 +1,10 @@
-# frozen_string_literal: true
-
-# PicoModem file uploader for R2P2 (PicoRuby shell), called from the Rakefile.
+# R2P2 の shell へ file を送る PicoModem の host 側。shell の行エディタは Ctrl-B (0x02) を受けると PicoModem の session に入る。
+# Ctrl-B は prompt を待たずに受け付けられるので、"$>" は探さない (ESP-IDF の boot log の雑音にも出る)。
 #
-# This mirrors bash0C7/stackchan-picoruby's lib/deploy/picomodem.rb (proven
-# working there against CoreS3, same ESP32-S3 native USB Serial/JTAG chip
-# family as Chain DualKey). An earlier version of this file, written during
-# Task 8's real-hardware debugging, diverged from that proven design on a
-# theory that turned out to be wrong: it assumed the shell needed a "\r\n"
-# nudge before it would answer Ctrl-B, and checked for "$>" to confirm the
-# prompt came back. Neither holds up — "$>" can appear by coincidence inside
-# the ESP-IDF boot log's own noise well before the real shell banner, which
-# made that check a false-positive trap, and the shell never needed a nudge
-# in the first place: Ctrl-B (0x02) is a raw control byte the editor's read
-# loop reacts to directly, not something that requires being "at a prompt"
-# first. This file goes back to the reference design: wait for the banner,
-# wait for the trailing terminal-query burst to go quiet, then offer Ctrl-B
-# directly — no "\r\n", no prompt string to look for.
+# upload は ESP32 用で、板を reset してから送る。Pico 2 W は DTR/RTS で reset されないので、
+# tools/pico2w/pmput.rb が settle / offer_file_write / send_chunks を直に使う。
 require "serialport"
+require_relative "term"
 
 module Deploy
   module Picomodem
@@ -35,14 +23,8 @@ module Deploy
     DONE_ACK   = 0x8F
     CHUNK_SIZE = 480
 
-    CURSOR_QUERY = "\e[6n"
-    CURSOR_REPLY = "\e[1;1R"
-    DSR_QUERY    = "\e[5n"
-    DSR_REPLY    = "\e[0n"
-
     # main_task.rb prints these, in this order, on every boot.
     APP_AUTOSTART = "Loading app.mrb"
-    SHELL_BANNER  = "Starting shell"
 
     DEFAULT_BOOT_TIMEOUT = 25.0
     DEFAULT_ATTEMPTS     = 3
@@ -97,7 +79,7 @@ module Deploy
       hint = others.empty? ? "no /dev/cu.usbmodem* node exists at all" : "present instead: #{others.inspect}"
       raise PortMissing,
             "[picomodem] #{port} does not exist (#{hint}). The board is not enumerated on USB — " \
-            "replug the USB-C cable, or pass ESPPORT=... if the node was renamed."
+            "replug the USB-C cable."
     end
 
     # Pulses RTS, waits out re-enumeration, returns [serial, port] (the node
@@ -151,13 +133,13 @@ module Deploy
         next unless chunk
         seen << chunk
         pending << chunk
-        answer_queries(serial, pending)
+        Term.answer(serial, pending)
 
         if !autostart && seen.include?(APP_AUTOSTART)
           autostart = true
           stdout.puts "[picomodem] device is loading /home/app.mrb"
         end
-        if seen.include?(SHELL_BANNER)
+        if seen.include?(Term::SHELL_BANNER)
           stdout.puts "[picomodem] shell banner seen#{autostart ? ' (app.mrb returned)' : ''}"
           settle(serial, stdout)
           return
@@ -277,29 +259,11 @@ module Deploy
         chunk = read_available(serial, 0.05)
         next unless chunk
         pending << chunk
-        replies += answer_queries(serial, pending)
+        replies += Term.answer(serial, pending)
         quiet_at = now + QUIET_SECONDS
       end
       stdout.puts "[picomodem] settled after #{format('%.1f', QUIET_SECONDS)}s quiet " \
                   "(terminal queries answered: #{replies})"
-    end
-
-    # Answers every \e[6n / \e[5n in buf, consuming what it answers.
-    # Returns how many replies were sent.
-    def answer_queries(serial, buf)
-      replies = 0
-      while (i = buf.index(CURSOR_QUERY))
-        buf.slice!(0, i + CURSOR_QUERY.bytesize)
-        serial.write CURSOR_REPLY
-        replies += 1
-      end
-      while (i = buf.index(DSR_QUERY))
-        buf.slice!(0, i + DSR_QUERY.bytesize)
-        serial.write DSR_REPLY
-        replies += 1
-      end
-      buf.slice!(0, buf.bytesize - 64) if buf.bytesize > 1024
-      replies
     end
 
     def read_available(io, timeout)

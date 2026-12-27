@@ -1,8 +1,8 @@
 # Raspberry Pi Pico 2 W 向けのタスク。
 #
-# 本 repo の完了条件は実機まで通って green (docs/spec.md §5) なので、
-# build 以外はまだ「無い」ことを明示的に言う。黙って通ったふりはしない。
+# 手順の理由と罠は docs/spec.md §6。
 require "open3"
+require_relative "../tools/common/board_port"
 
 namespace :rp2040 do
   desc "Get the pico-sdk submodule (big; only needed for firmware builds)"
@@ -114,7 +114,7 @@ def enter_bootsel!
   # 中断した run は board を BOOTSEL に置き去りにする。その時 shell は居ない。
   return if bootsel?
 
-  if r2p2_ports.empty?
+  if BoardPort.all("rp2040").empty?
     ask_for_bootsel "No R2P2 board on USB and picotool sees no BOOTSEL device."
     return
   end
@@ -152,7 +152,7 @@ end
 # Ctrl-C で app を止めて "$>" を出す。止めた app は USB の挿し直しか reboot でまた起動する。
 def ensure_shell
   return true if shell_answers?
-  return false if r2p2_ports.empty?
+  return false if BoardPort.all("rp2040").empty?
   bounded_device_tool 10, "interrupt.rb"
   wait_until(10) { shell_answers? }
 end
@@ -164,11 +164,8 @@ def require_shell!
   MSG
 end
 
-# boot 直後は shell が上がるまで数秒かかる。/home/app.rb が自動起動していると
-# shell は出ない。tools/pico2w/boot_state.rb が再列挙直後の出力を読んで
-# shell/app/hung を判定するので、app が居るせいで $> が絶対に返らない
-# ケースでも 20 秒を盲目に待たない (issue #16)。判定できなかった (unknown:
-# 読み逃した等) ときだけ、以前どおりの盲目 wait + Ctrl-C に落ちる。
+# 自動起動した app は "$>" を出さないので、起動の出力から状態を決める (tools/pico2w/boot_state.rb)。
+# 決められなかった (読み逃した) 時だけ、20 秒待ってから Ctrl-C で確かめる。
 def wait_for_booted_shell!(what)
   case boot_state
   when "shell"
@@ -178,8 +175,8 @@ def wait_for_booted_shell!(what)
   when "hung"
     raise <<~MSG
       #{what}, but the board is stuck loading /etc/init.d/r2p2 (normal boot
-      reaches shell or an app within a few seconds -- see docs/spec.md §6's
-      compiler heap section for one known cause).
+      reaches shell or an app within a few seconds -- docs/spec.md §6 has
+      one known cause, the compiler heap).
       If it stays stuck, unplug and replug USB, then re-run.
     MSG
   else
@@ -197,12 +194,6 @@ def bootsel?
   system("picotool info > /dev/null 2>&1")
 end
 
-# 小さい方が CDC0 = R2P2 shell。/dev/cu.usbmodem* の glob で選ばない
-# (ESP32 が先に並び、開くだけでそちらがリセットされる)。
-def r2p2_ports
-  `ioreg -w 0 -r -n "R2P2" -l 2>/dev/null`.scan(/"IOCalloutDevice" = "([^"]+)"/).flatten.sort
-end
-
 def shell_answers?
   system("#{RbConfig.ruby.shellescape} #{File.join(HARNESS_ROOT, 'tools', 'pico2w', 'shell_ok.rb').shellescape} > /dev/null 2>&1")
 end
@@ -216,32 +207,26 @@ def wait_until(seconds)
   false
 end
 
-# device_tool を tmo.rb 越しに回す。失敗しても raise せず [成否, 出力] を返す。
-def bounded_device_tool(seconds, name, *args)
+# tools/pico2w の道具を tmo.rb 越しに回す command
+def bounded_command(seconds, name, *args)
   tools = File.join(HARNESS_ROOT, "tools", "pico2w")
-  command = [RbConfig.ruby, File.join(tools, "tmo.rb"), seconds.to_s,
-             RbConfig.ruby, File.join(tools, name), *args.map(&:to_s)]
+  command = [RbConfig.ruby, File.join(tools, "tmo.rb"), seconds.to_s, RbConfig.ruby, File.join(tools, name), *args]
   puts command.shelljoin
-  output, status = Open3.capture2e(*command)
+  command
+end
+
+# 出力を調べたい時。失敗しても raise せず [成否, 出力] を返す
+def bounded_device_tool(seconds, name, *args)
+  output, status = Open3.capture2e(*bounded_command(seconds, name, *args))
   puts output
   [status.success?, output]
 end
 
-# bounded_device_tool と同じ壁時計の上限を tmo.rb 越しに掛けるが、出力を
-# 溜め込まず子の stdout/stderr をそのまま継承する。upload / run はログを
-# その場で見たい (run は特に、実行中のアプリのログをそのまま流す)。
-# 出力を検査したい呼び出しは bounded_device_tool (Open3 版) を使うこと。
-def bounded_device_tool!(seconds, name, *args)
-  tools = File.join(HARNESS_ROOT, "tools", "pico2w")
-  command = [RbConfig.ruby, File.join(tools, "tmo.rb"), seconds.to_s,
-             RbConfig.ruby, File.join(tools, name), *args.map(&:to_s)]
-  puts command.shelljoin
-  system(*command)
-end
+# 出力をその場で流したい時 (upload / run)。成否を返す
+def bounded_device_tool!(seconds, name, *args) = system(*bounded_command(seconds, name, *args))
 
 # wedge した board への blocking な serial open は macOS で返らず、SIGTERM も
-# 効かない (docs/spec.md §6)。bounded_device_tool! が壁時計で切ったあとの
-# 診断メッセージを、enter_bootsel! と同じ言い方で揃える。
+# 効かない (docs/spec.md §6)。tmo.rb が切った後の案内。
 def raise_wedged!(step)
   raise <<~MSG
     rp2040:#{step} timed out or failed.
