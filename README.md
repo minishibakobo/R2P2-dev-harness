@@ -42,7 +42,8 @@ darwin 版の USB 機器、ESP32 向けの USB 周辺機器 gem、iPhone / Apple
 ```sh
 bundle install   # Gemfile の gem (serialport ほか) を worktree ごとの .bundle/gems に入れる
 rake setup       # vendor/picoruby を picoruby.lock の版にする (ほかの task も最初に回す)
-rake test        # picotest (ホスト) + example の compile。board 無しではここまで
+rake test        # 板無しの速い検査: tools/ のテスト、picotest、example の compile
+rake check       # merge の前に: rake test、Pico 2 W と ESP32 の firmware、ESP32 の QEMU
 rake -T          # 何ができるか
 ```
 
@@ -78,7 +79,6 @@ ESP-IDF は Mac に入れず、build と QEMU は下の「Apple Container で回
 
 ```sh
 rake "container:rake[esp32:build]"            # firmware を build し、QEMU で起動確認まで通す (container の中で)
-rake "container:rake[esp32:qemu_check]"       # QEMU で 起動の確認だけをやり直す
 rake esp32:flash                              # 焼く (ここから下はホストで。bundle exec で回す)
 rake esp32:run[app.rb,20]                     # .mrb にして転送し、走らせてログを取る
 rake esp32:upload[app.rb,/home/app.rb]        # .mrb にして転送だけ。/home/app.mrb は起動時に自動実行される
@@ -103,9 +103,7 @@ BLE、USB、GPIO などの周辺は QEMU では分からない。約束と制限
   別 session が使っていると待つ ([docs/spec.md](docs/spec.md) §6)
 - ESP32 の罠は [docs/spec.md](docs/spec.md) §9。転送後によく出る問題 (`/home/app.mrb` が残って転送が失敗する等) は [docs/faq.md](docs/faq.md)
 
-board 無しで回せるツールのテスト: `rake test:rp2040` (`tools/common` と `tools/pico2w`)、
-`rake test:esp32` (`tools/common` と `tools/esp32`)、`rake test:container` (`tools/container`)。
-`rake test` には含まれない。
+どの build も、入力 (source、patch、版、compiler とその設定) が前と同じなら省く。毎回手で消す必要は無い ([docs/spec.md](docs/spec.md) §4)。
 
 ### Apple Container で回す
 
@@ -172,10 +170,9 @@ rake container:down             # コンテナを消す (image と tmp/container
 | `rake rp2040:flash` | 実装済み。BOOTSEL ボタンなしの書き込みは、harness の patch `Machine.usb_boot` で Pico 2 W 実機に通した。上流の `Machine.reboot(bootloader: true)` に替えてからは実機で未確認 |
 | `rake rp2040:upload` / `run` / `reboot` | 実装済み。Pico 2 W 実機で通した。`.rb` は mrbc で `.mrb` にして送る (macOS の `ioreg` が要り、`bundle exec rake` で回す) |
 | `rake rp2040:verify` | 未実装。判定する相手役が無いので落ちる |
-| `rake esp32:build` / `flash` / `upload` / `run` / `reboot` | 実装済み。M5Stack Chain DualKey 実機で通したのは `bash0C7/R2P2-ESP32` の firmware と esptool で、上流の `picoruby/R2P2-ESP32` と esp_flash に替えてからは実機で未確認。`.rb` → `.mrb` → 転送 → 実行 (現在の既定) も `rake esp32:run` で DualKey 実機に通した |
-| `rake esp32:qemu_check` | 実装済み。QEMU で shell の prompt まで起動し、panic しないことをログで判定する |
+| `rake esp32:build` (QEMU で shell の prompt まで起動し、panic しないことも判定する) / `flash` / `upload` / `run` / `reboot` | 実装済み。M5Stack Chain DualKey 実機で通したのは `bash0C7/R2P2-ESP32` の firmware と esptool で、上流の `picoruby/R2P2-ESP32` と esp_flash に替えてからは実機で未確認。`.rb` → `.mrb` → 転送 → 実行 (現在の既定) も `rake esp32:run` で DualKey 実機に通した |
 | `rake esp32:qemu:setup` / `esp32:qemu:check`、`tools/esp32/qemu_vm` | 実装済み。Linux x86_64とMac (Apple Container) で、板なしにESP32-S3のPicoRubyをQEMUで走らせる |
-| `rake test:rp2040` / `test:esp32` | 実装済み。`tools/` の plain-Ruby テスト。board 不要 |
+| `rake test:tools` | 実装済み。`tools/` の plain-Ruby テスト。board 不要 |
 | `tools/pico2w/` | Pico 2 W 実機を触る helper。`picoruby-ble-verify` から。実機で通った |
 | `tools/esp32/` | ESP32 実機を触る helper。実機で通った |
 | `tools/common/` | `tools/pico2w/` と `tools/esp32/` が共有する PicoModem・端末問い合わせ応答・mrbc での compile・board の排他 lock |

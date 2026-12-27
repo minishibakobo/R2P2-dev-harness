@@ -8,11 +8,27 @@ cd "$(dirname "$0")/../.." || exit 0
 [ -f /root/.ccr/ca-bundle.crt ] && export SSL_CERT_FILE=/root/.ccr/ca-bundle.crt
 export LC_ALL=C.UTF-8
 
-bash tools/setup_ruby.sh || echo "cloud setup: ZJIT Ruby failed; keeping the stock Ruby"
-# PicoRuby の build は1コアしか使わないので、ESP32 の用意と同時に走らせる
-(bash tools/cloud/setup_picoruby.sh || echo "cloud setup: PicoRuby failed"; echo "cloud setup: PicoRuby done at ${SECONDS}s") &
-rake esp32:qemu:setup || echo "cloud setup: ESP32 QEMU failed"
-echo "cloud setup: the rest done at ${SECONDS}s"
+step() { # step <名前> <command...>
+  "${@:2}" || echo "cloud setup: $1 failed"
+  echo "cloud setup: $1 done at ${SECONDS}s"
+}
+packages() {
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ccache cmake \
+    gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib libusb-1.0-0-dev pkg-config > /dev/null
+}
+# session の最初の rake test と rake check が、続きから始められるようにする
+harness() {
+  bundle config set --local path .bundle/gems
+  bundle install --quiet
+  rake esp32:qemu:setup host_tools > /dev/null
+}
+
+step Ruby bash tools/setup_ruby.sh
+step packages packages
+# PicoRuby の build はどちらも1コアしか使わないので、同時に走らせる
+step PicoRuby bash tools/cloud/setup_picoruby.sh &
+step harness harness
 wait
 echo "cloud setup: ${SECONDS}s"
 # 機械の遅い日もあるので、5分の手前で知らせる

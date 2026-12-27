@@ -1,4 +1,4 @@
-# R2P2-ESP32 の scripts/qemu_boot_check.sh が残す QEMU の起動の log を判定する。
+# QEMU で起動した firmware の UART を読み、shell の prompt が出るか、panic するかを判定する。
 module QemuVerdict
   Result = Struct.new(:pass, :message, keyword_init: true)
 
@@ -8,6 +8,32 @@ module QemuVerdict
   PROMPT = /Starting shell.*\$> /m
 
   module_function
+
+  # command の出力を log に残しながら、結果が決まるまで読む。終わりは process group ごと止める
+  def watch(command, log:, timeout:)
+    text = +""
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+    IO.popen([*command, { err: %i[child out], pgroup: true }], "r+b") do |io|
+      File.open(log, "wb") do |file|
+        until text.match?(PANIC) || text.match?(PROMPT) || (left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) <= 0
+          next unless io.wait_readable([left, 1].min)
+
+          chunk = io.readpartial(65_536)
+          file.write(chunk)
+          text << chunk.force_encoding("UTF-8").scrub
+        end
+      rescue EOFError
+        nil
+      end
+    ensure
+      begin
+        Process.kill(:KILL, -io.pid)
+      rescue Errno::ESRCH
+        nil
+      end
+    end
+    judge(text)
+  end
 
   def judge(log)
     panic_lines = log.lines.grep(PANIC).map(&:chomp)

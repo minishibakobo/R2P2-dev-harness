@@ -3,7 +3,7 @@
 # Mac に ESP-IDF も arm-none-eabi も入れない (docs/spec.md §9)。base image (espressif/idf、版は tools/esp32/pins.rb) から
 # 常駐コンテナ r2p2-dev-harness を 1 つ作り、container/provision.sh で足りないパッケージを一度だけ入れ、
 # 各タスクは `container exec` で走らせる。派生 image を build しない理由は tools/container/run_args.rb。
-# argv の組み立ては tools/container/run_args.rb にあり、`rake test:container` で確かめる。
+# argv の組み立ては tools/container/run_args.rb にあり、`rake test:tools` で確かめる。
 # 実機を触るタスク (flash / upload / run / reboot) はホストのまま。container から serial は見えない。
 require "json"
 require "etc"
@@ -75,15 +75,6 @@ namespace :container do
   task :rake, [:task] do |_t, args|
     name = args[:task] or raise "usage: rake \"container:rake[<task>]\""
     container_exec("rake #{name.shellescape}")
-  end
-end
-
-namespace :test do
-  desc "Run the plain-Ruby host tests for tools/container (no container needed)"
-  task :container do
-    Dir[File.join(HARNESS_ROOT, "tools", "container", "*_test.rb")].sort.each do |test_file|
-      sh "#{RbConfig.ruby.shellescape} #{test_file.shellescape}"
-    end
   end
 end
 

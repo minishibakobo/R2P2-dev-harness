@@ -9,16 +9,26 @@ namespace :rp2040 do
 
   desc "Get the pico-sdk submodule (big; only needed for firmware builds)"
   task setup: "^setup" do
-    sdk = "mrbgems/picoruby-r2p2/lib/pico-sdk"
-    sh "git", "submodule", "--quiet", "update", "--init", "--recursive", "--depth", "1", "--jobs", "4", sdk, chdir: PICORUBY_SRC
+    sdk = File.join(PICORUBY_SRC, PicorubyLock::PICO_SDK)
+    PinnedCheckout.update_submodules(sdk, PicorubyLock::PICO_SDK_SUBMODULES)
     # 浅く取ると tag が付いてこない。upstream の r2p2:check_pico_sdk は tag で版を見る
     tag = File.read(File.join(PICORUBY_SRC, "mrbgems/picoruby-r2p2/r2p2_config.rb"))[/PICO_SDK_TAG\s*=\s*['"]([^'"]+)/, 1]
-    sh "git", "fetch", "-q", "--depth", "1", "origin", "tag", tag, chdir: File.join(PICORUBY_SRC, sdk)
+    sh "git", "fetch", "-q", "--depth", "1", "origin", "tag", tag, chdir: sdk if `git -C #{sdk.shellescape} tag -l #{tag.shellescape}`.empty?
   end
 
   desc "Build the R2P2 firmware for Pico 2 W with the harness gems (prod)"
   task build: :setup do
-    vendor_rake({}, "--rakelibdir", File.join(HARNESS_ROOT, "build_config", "r2p2_rakelib"), "r2p2:picoruby:#{BOARD}:prod")
+    config = Dir[File.join(HARNESS_ROOT, "build_config", "{rp2040-pico2_w.rb,r2p2_rakelib/*}")].sort
+    inputs = BuildInputs.collect(trees: [PICORUBY_SRC], files: config + harness_gem_files, compilers: %w[arm-none-eabi-gcc gcc cmake])
+    clean = lambda do
+      FileUtils.rm_rf [firmware_build_dir, *%w[mrbc prism r2p2-picoruby-pico2_w].map { |name| File.join(PICORUBY_SRC, "build", name) }]
+    end
+    inputs.build(File.join(firmware_build_dir, "inputs.json"), -> { Dir[File.join(firmware_build_dir, "*.uf2")] }, clean: clean) do
+      # CMake は libmruby.a を依存に数えないので、前の .elf が残っていると link し直さない
+      FileUtils.rm_f Dir[File.join(firmware_build_dir, "R2P2-*")]
+      vendor_rake({ "CMAKE_BUILD_PARALLEL_LEVEL" => Etc.nprocessors.to_s },
+                  "--rakelibdir", File.join(HARNESS_ROOT, "build_config", "r2p2_rakelib"), "r2p2:picoruby:#{BOARD}:prod")
+    end
     puts "firmware: #{latest_uf2 or raise 'no .uf2 came out of the build'}"
   end
 
@@ -92,16 +102,6 @@ namespace :rp2040 do
 
       判定が無いまま verify が通ると、完了の線引きが消える。だから落とす。
     MSG
-  end
-end
-
-namespace :test do
-  desc "Run the plain-Ruby host tests for tools/common and tools/pico2w (no board needed)"
-  task :rp2040 do
-    Dir[File.join(HARNESS_ROOT, "tools", "common", "*_test.rb"),
-        File.join(HARNESS_ROOT, "tools", "pico2w", "*_test.rb")].sort.each do |test_file|
-      sh "#{RbConfig.ruby.shellescape} #{test_file.shellescape}"
-    end
   end
 end
 

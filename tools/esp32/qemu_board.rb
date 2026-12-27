@@ -9,7 +9,7 @@ module QemuBoard
   BUILD = File.expand_path("../../vendor/esp32-qemu", __dir__) # build した時だけある
 
   # firmware の中身を決める物。どれかが変われば別の firmware になる
-  INPUTS = Digest::SHA256.hexdigest([PicorubyLock::SHA, *[*PicorubyLock::PATCHES, File.join(__dir__, "pins.rb"), File.join(__dir__, "qemu_build.rb")].map { |path| File.binread(path) }].join("\0"))
+  INPUTS = Digest::SHA256.hexdigest([PicorubyLock::SHA, *[*PicorubyLock::PATCHES, *%w[pins.rb sdkconfig.rb idf_build.rb qemu_build.rb].map { |name| File.join(__dir__, name) }].map { |path| File.binread(path) }].join("\0"))
   # build 済みの firmware。INPUTS と名前が合わなければ、今の版の物は無い (build する)
   FIRMWARE = File.join(__dir__, "firmware", "#{INPUTS[0, 16]}.tar.xz")
   # 実行に要る物だけを置く。repo の外なので、clone し直しても残る
@@ -19,7 +19,23 @@ module QemuBoard
   QEMU = File.join(RUNTIME, "qemu", "bin", "qemu-system-xtensa")
   LITTLEFS = { "PYTHONPATH" => File.join(RUNTIME, "littlefs") }.freeze
 
+  # QEMU に渡す efuse の中身。0x26 は IDF の QEMU の既定 (chip の版 0.3)、0x40 は BLK_VERSION_MAJOR=1 (ADC の校正値がある)。
+  # 後ろが無いと firmware が起動を断る。`idf.py qemu efuse-burn BLK_VERSION_MAJOR 1` と同じ物で、
+  # あちらは TCP の 5555 番固定なので、並んで走る build とぶつかる
+  EFUSE = ("\0" * 1024).b.tap { |bytes| bytes.setbyte(0x26, 0x0c); bytes.setbyte(0x40, 0x01) }.freeze
+
   module_function
+
+  # stdin は開けたままにする (閉じていると、QEMU は UART の出力も捨てる)
+  def qemu_argv(qemu, flash, efuse)
+    [qemu, "-M", "esp32s3", "-m", "8M",
+     "-drive", "file=#{flash},if=mtd,format=raw",
+     "-drive", "file=#{efuse},if=none,format=raw,id=efuse",
+     "-global", "driver=nvram.esp32s3.efuse,property=drive,value=efuse",
+     "-global", "driver=timer.esp32s3.timg,property=wdt_disable,value=true",
+     "-global", "driver=ssi_psram,property=is_octal,value=true",
+     "-nographic", "-monitor", "none", "-serial", "stdio"]
+  end
 
   def ready? = File.file?(File.join(RUNTIME, "ready"))
 

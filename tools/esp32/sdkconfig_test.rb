@@ -6,13 +6,9 @@ class Esp32SdkconfigTest < Minitest::Test
   CONSOLE = "CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y\n"
 
   def test_needs_both_the_target_and_the_console
-    assert Esp32Sdkconfig.dualkey?("CONFIG_IDF_TARGET_ARCH=\"xtensa\"\n#{TARGET}#{CONSOLE}")
-    refute Esp32Sdkconfig.dualkey?(TARGET)
-    refute Esp32Sdkconfig.dualkey?(CONSOLE)
-    refute Esp32Sdkconfig.dualkey?(%(CONFIG_IDF_TARGET="esp32"\n) + CONSOLE)
-  end
-
-  def test_a_commented_line_does_not_count
-    refute Esp32Sdkconfig.dualkey?("# #{TARGET}#{CONSOLE}")
+    assert_nil Esp32Sdkconfig.check!("CONFIG_IDF_TARGET_ARCH=\"xtensa\"\n#{TARGET}#{CONSOLE}")
+    [TARGET, CONSOLE, %(CONFIG_IDF_TARGET="esp32"\n#{CONSOLE}), "# #{TARGET}#{CONSOLE}", ""].each do |text|
+      assert_raises(RuntimeError) { Esp32Sdkconfig.check!(text) }
+    end
   end
 end

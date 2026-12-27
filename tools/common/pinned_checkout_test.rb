@@ -4,7 +4,9 @@ require_relative "pinned_checkout"
 
 class PinnedCheckoutTest < Minitest::Test
   def setup
-    @root = Dir.mktmpdir
+    @root = File.realpath(Dir.mktmpdir)
+    @cache = Cache::ROOT
+    silence { Cache.const_set(:ROOT, File.join(@root, "cache")) }
     @upstream = File.join(@root, "upstream")
     @dir = File.join(@root, "vendor", "it")
     FileUtils.mkdir_p(@upstream)
@@ -14,9 +16,19 @@ class PinnedCheckoutTest < Minitest::Test
     @new = commit("a.txt" => "2\n")
   end
 
-  def teardown = FileUtils.rm_rf(@root)
+  def teardown
+    silence { Cache.const_set(:ROOT, @cache) }
+    FileUtils.rm_rf(@root)
+  end
 
-  def git(*args) = PinnedCheckout.git!(@upstream, "-c", "user.name=t", "-c", "user.email=t@example.com", *args)
+  def silence
+    verbose, $VERBOSE = $VERBOSE, nil
+    yield
+  ensure
+    $VERBOSE = verbose
+  end
+
+  def git(*args) = PinnedCheckout.git!(@upstream, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args)
 
   def commit(files)
     files.each { |name, text| File.write(File.join(@upstream, name), text) }
@@ -78,7 +90,7 @@ class PinnedCheckoutTest < Minitest::Test
     2.times do
       FileUtils.mkdir_p(outer)
       PinnedCheckout.git!(outer, "init", "-q")
-      %w[sub unused].each { |name| PinnedCheckout.git!(outer, "submodule", "--quiet", "add", inner, name) }
+      %w[sub unused].each { |name| PinnedCheckout.git!(outer, "submodule", "--quiet", "add", "--name", "named-#{name}", inner, name) }
       @upstream = outer
       git("commit", "-q", "-m", "x")
       inner, outer = outer, File.join(@root, "outermost")
@@ -89,6 +101,14 @@ class PinnedCheckoutTest < Minitest::Test
     refute File.exist?(File.join(@dir, "sub", "unused", ".git"))
   ensure
     env.each_key { |key| ENV.delete(key) }
+  end
+
+  def test_a_second_checkout_does_not_need_the_upstream
+    checkout(@old)
+    FileUtils.rm_rf([@dir, @upstream])
+    assert checkout(@old)
+    assert_equal "1\n", read("a.txt")
+    assert_raises(PinnedCheckout::Error) { checkout(@new) }
   end
 
   def test_an_interrupted_move_is_finished_by_the_next_one

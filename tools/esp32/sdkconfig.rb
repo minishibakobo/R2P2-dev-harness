@@ -6,6 +6,9 @@ module Esp32Sdkconfig
   DEFAULTS = "sdkconfig.defaults;sdkconfigs/usb_console".freeze
   LINES = [%(CONFIG_IDF_TARGET="#{TARGET}"), "CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y"].freeze
 
-  # sdkconfig は一度できると defaults を変えても残るので、中身で確かめる
-  def self.dualkey?(sdkconfig) = (LINES - sdkconfig.lines(chomp: true)).empty?
+  # defaults の名前や option の綴りが上流で変わると、黙って既定に戻る。できた sdkconfig で確かめる
+  def self.check!(sdkconfig)
+    missing = LINES - sdkconfig.lines(chomp: true)
+    raise "sdkconfig に #{missing.join(' と ')} がありません" unless missing.empty?
+  end
 end

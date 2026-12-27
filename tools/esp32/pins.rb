@@ -49,7 +49,7 @@ module Esp32Pins
   QEMU_URL = "https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz".freeze
   QEMU_SHA256 = "fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815".freeze
   LITTLEFS_PYTHON = "littlefs-python==0.19.2".freeze
-  # IDF の constraints は dl.espressif.com にあって取れない。無いと 5 系が入り、IDF v5.5 の efuse-burn が落ちる
+  # IDF の constraints は dl.espressif.com にあって取れない。IDF v5.5 の esptool は 4 系
   ESPTOOL = "esptool==4.14.0".freeze
   APT = { "libslirp0" => "libslirp.so.0", "python3-venv" => nil }.freeze
 
