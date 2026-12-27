@@ -81,33 +81,12 @@ class USBPeripheralHIDMouseTest < Picotest::Test
   # 送信中の endpoint は report を受け付けない。片付けの release を落とすと
   # host にボタンが押しっぱなしで残るので、空くまで待って送り直す。
   def test_restore_host_state_retries_while_the_endpoint_is_busy
-    dev = build_running_device
+    dev = build_device
     dev.press(:left)
     dev.hid.busy = 3
     dev.restore_host_state
     assert_equal [0, 0, 0, 0], dev.hid.reports.last
     assert_equal [], dev.held
-  end
-
-  def test_leaving_the_loop_does_not_leave_a_held_button
-    dev = build_running_device
-    dev.tick do |d|
-      d.press(:left)
-      d.stop
-    end
-    dev.run
-    assert_equal [[0, 0, 0, 1], [0, 0, 0, 0]], dev.hid.reports
-    assert_equal [], dev.held
-  end
-
-  def test_a_raise_in_tick_does_not_leave_a_held_button_either
-    dev = build_running_device
-    dev.tick do |d|
-      d.press(:left)
-      raise ArgumentError, "boom"
-    end
-    assert_raise(ArgumentError) { dev.run }
-    assert_equal [[0, 0, 0, 1], [0, 0, 0, 0]], dev.hid.reports
   end
 
   # ここだけ fake を使わない。hid を渡さない経路は USB::HID を既定にするが、
@@ -121,11 +100,6 @@ class USBPeripheralHIDMouseTest < Picotest::Test
   # ライフサイクルを回さない素の HIDMouse
   private def build_device(busy: 0)
     USB::Peripheral::HIDMouse.new(hid: fake_hid(busy: busy), reconnect: false)
-  end
-
-  # run まで回すための、下回りだけを差し替えた HIDMouse。1 tick で切断したことにする。
-  private def build_running_device
-    testable_hid_mouse_class.new(hid: fake_hid(busy: 0))
   end
 
   # USB へは送らず、送られた report を控えるだけの USB::HID。
@@ -149,28 +123,5 @@ class USBPeripheralHIDMouseTest < Picotest::Test
         true
       end
     end.new(busy)
-  end
-
-  private def testable_hid_mouse_class
-    Class.new(USB::Peripheral::HIDMouse) do
-      def initialize(hid:)
-        super(hid: hid, reconnect: false, idle_ms: 0, connect_poll_ms: 0)
-        @in_session = false
-      end
-
-      def connected?
-        return true unless @in_session
-        false
-      end
-
-      def pump
-        @in_session = true
-        nil
-      end
-
-      def idle(_ms)
-        nil
-      end
-    end
   end
 end

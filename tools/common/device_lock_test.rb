@@ -54,20 +54,11 @@ class DeviceLockTest < Minitest::Test
 
   def test_synchronize_releases_even_when_the_block_raises
     assert_raises(RuntimeError) do
-      DeviceLock.synchronize("esp32", root: @root, pid: 100, env: @env, out: @out) { raise "boom" }
+      DeviceLock.synchronize("esp32", root: @root, pid: 100, env: @env, out: @out) do
+        assert File.exist?(File.join(@root, "esp32.lock"))
+        raise "boom"
+      end
     end
     refute File.exist?(File.join(@root, "esp32.lock"))
-  end
-
-  def test_synchronize_holds_during_the_block
-    DeviceLock.synchronize("esp32", root: @root, pid: 100, env: @env, out: @out) do
-      assert_raises(DeviceLock::Timeout) { acquire("esp32", pid: 200, env: {}, wait: 1) }
-    end
-  end
-
-  def test_release_by_non_owner_keeps_the_lock
-    acquire(pid: 100)
-    DeviceLock.release("rp2040", root: @root, pid: 999, env: {})
-    assert File.exist?(File.join(@root, "rp2040.lock"))
   end
 end

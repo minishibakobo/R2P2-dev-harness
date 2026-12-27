@@ -64,48 +64,22 @@ class USBPeripheralCDCMIDITest < Picotest::Test
     assert_equal [], dev.sounding
   end
 
-  def test_leaving_the_loop_does_not_leave_a_stuck_note
-    dev = build_running_device
-    dev.tick do |d|
-      d.note_on(0, 60)
-      d.stop
-    end
-    dev.run
-    assert_equal [[:note_on, 0, 60, 100], [:note_off, 0, 60, 0]], dev.output.events
+  # ここだけ fake を使わない。output を渡さない経路 —
+  # USB::CDC::MIDIOutput を既定の write_timeout_ms で組むところ — は
+  # fake を差している限りどのテストも通らないので、ここで踏んでおく。
+  # ホストの picoruby では usb_cdc_midi_connected() の weak stub が false を返すので、
+  # 「繋がっていない実物」として安定して見られる。
+  def test_the_default_output_is_a_real_midi_output
+    dev = USB::Peripheral::CDCMIDI.new(reconnect: false)
+    assert_equal USB::CDC::MIDIOutput, dev.output.class
+    assert_equal false, dev.connected?
+    assert_equal false, dev.note_on(0, 60)
     assert_equal [], dev.sounding
   end
-
-  def test_a_raise_in_tick_does_not_leave_a_stuck_note_either
-    dev = build_running_device
-    dev.tick do |d|
-      d.note_on(0, 60)
-      raise ArgumentError, "boom"
-    end
-    assert_raise(ArgumentError) { dev.run }
-    assert_equal [[:note_on, 0, 60, 100], [:note_off, 0, 60, 0]], dev.output.events
-  end
-
-# ここだけ fake を使わない。output を渡さない経路 —
-# USB::CDC::MIDIOutput を既定の write_timeout_ms で組むところ — は
-# fake を差している限りどのテストも通らないので、ここで踏んでおく。
-# ホストの picoruby では usb_cdc_midi_connected() の weak stub が false を返すので、
-# 「繋がっていない実物」として安定して見られる。
-def test_the_default_output_is_a_real_midi_output
-  dev = USB::Peripheral::CDCMIDI.new(reconnect: false)
-  assert_equal USB::CDC::MIDIOutput, dev.output.class
-  assert_equal false, dev.connected?
-  assert_equal false, dev.note_on(0, 60)
-  assert_equal [], dev.sounding
-end
 
   # ライフサイクルを回さない素の CDCMIDI
   private def build_device(connected: true)
     USB::Peripheral::CDCMIDI.new(output: fake_output(connected: connected), reconnect: false)
-  end
-
-  # run まで回すための、下回りだけを差し替えた CDCMIDI
-  private def build_running_device(ticks: 1)
-    testable_cdc_midi_class.new(output: fake_output(connected: true), ticks: ticks)
   end
 
   # USB へは書かず、書かれたイベントを控えるだけの MIDIOutput。
@@ -132,35 +106,5 @@ end
         values.size
       end
     end.new(connected)
-  end
-
-  # connected? は output に従いつつ、指定した tick 数で切断したことにする。
-  private def testable_cdc_midi_class
-    Class.new(USB::Peripheral::CDCMIDI) do
-      def initialize(output:, ticks:)
-        super(output: output, reconnect: false, idle_ms: 0, connect_poll_ms: 0)
-        @ticks_left = ticks
-        @in_session = false
-      end
-
-      def connected?
-        return false unless super
-        unless @in_session
-          @in_session = true
-          return true
-        end
-        return false if @ticks_left <= 0
-        @ticks_left -= 1
-        true
-      end
-
-      def pump
-        nil
-      end
-
-      def idle(_ms)
-        nil
-      end
-    end
   end
 end

@@ -3,9 +3,16 @@ namespace :test do
   task :tools do
     files = Dir[File.join(HARNESS_ROOT, "tools", "**", "*_test.rb")].sort
     jobs = files.to_h { |path| [path.delete_prefix("#{HARNESS_ROOT}/tools/").delete_suffix(".rb").tr("/", "-"), ["bundle", "exec", RbConfig.ruby, path]] }
-    failed = Parallel.run(jobs, log_dir: File.join(BUILD_DIR, "test", "tools"))
+    logs = File.join(BUILD_DIR, "test", "tools")
+    failed = Parallel.run(jobs, log_dir: logs)
+    # 1 件も走らなかった file も、minitest は 0 で終わる
+    empty = jobs.keys.reject { |name| File.read(File.join(logs, "#{name}.log")).match?(/^[1-9]\d* runs, [1-9]\d* assertions/) } - failed
     raise "failed: #{failed.join(', ')}" unless failed.empty?
+    raise "no test ran in: #{empty.join(', ')}" unless empty.empty?
   end
+
+  desc "RuboCop (Lint only) on the code that runs on CRuby"
+  task(:lint) { sh "bundle", "exec", "rubocop", "--format", "simple" }
 
   desc "Run the harness gems' picotest on the host (no board needed)"
   task host: :host_tools do
@@ -19,19 +26,23 @@ namespace :test do
     failed = HARNESS_GEMS.reject do |name|
       puts "\n=== #{name} ==="
       gem_dir = File.join(HARNESS_ROOT, "gems", name)
-      Picotest::Runner.new(File.join(gem_dir, "test"), tmpdir: tmpdir, require_name: require_name_of(name), load_path: gem_dir).run.zero?
+      runner = Picotest::Runner.new(File.join(gem_dir, "test"), tmpdir: tmpdir, require_name: require_name_of(name), load_path: gem_dir)
+      # 1 件も走らなくても、run は 0 (失敗なし) を返す
+      runner.run.zero? && runner.instance_variable_get(:@result).values.sum { |result| result["success_count"] }.positive?
     end
     raise "picotest failed: #{failed.join(', ')}" unless failed.empty?
   end
 
-  desc "Compile every example with picoruby's own compiler (catches parser-level typos)"
-  task examples: :host_tools do
-    out_dir = File.join(BUILD_DIR, "examples")
+  desc "Compile the mruby sources that run on a board: the examples and the *_app.rb that rake sends"
+  task mruby: :host_tools do
+    out_dir = File.join(BUILD_DIR, "test", "mruby")
     FileUtils.mkdir_p out_dir
-    examples = Dir[File.join(HARNESS_ROOT, "examples", "**", "*.rb")].sort
-    raise "no examples found" if examples.empty?
+    %w[examples/**/*.rb tools/*/*_app.rb].each do |glob|
+      sources = Dir[File.join(HARNESS_ROOT, glob)].sort
+      raise "no #{glob}" if sources.empty?
 
-    examples.each { |path| sh host_mrbc_path, "-o", File.join(out_dir, "#{File.basename(path, '.rb')}.mrb"), path }
+      sources.each { |path| sh host_mrbc_path, "-o", File.join(out_dir, "#{File.basename(path, '.rb')}.mrb"), path }
+    end
   end
 end
 

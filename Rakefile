@@ -39,8 +39,8 @@ def harness_gem_files
   Dir[File.join(HARNESS_ROOT, "gems", "*", "{mrbgem.rake,mrblib/**/*,src/**/*,ports/**/*,include/**/*}")].select { |path| File.file?(path) }.sort
 end
 
-desc "Everything that can be checked without a board, in about a minute: tools, picotest, examples"
-task test: ["test:tools", "test:host", "test:examples"]
+desc "The quick checks without a board: lint, tools, picotest, mruby sources"
+task test: ["test:lint", "test:tools", "test:host", "test:mruby"]
 
 desc "Everything before a merge: rake test, the Pico 2 W and ESP32 firmware (boots under QEMU), and scripts on the ESP32 QEMU"
 task check: %w[setup rp2040:setup esp32:setup esp32:qemu:setup] do

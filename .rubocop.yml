@@ -1,0 +1,18 @@
+# CRuby で走る code だけを、間違いを見つける規則 (Lint) だけで見る。書き方の規則は使わない。
+# mruby のソースコード (gems/、examples/、板に置く *_app.rb) は文法と標準 library が違うので外し、rake test:mruby が mrbc で compile する
+AllCops:
+  DisabledByDefault: true
+  NewCops: disable
+  SuggestExtensions: false
+  TargetRubyVersion: 4.1
+  Exclude:
+    - ".bundle/**/*"
+    - "build/**/*"
+    - "examples/**/*"
+    - "gems/**/*"
+    - "tmp/**/*"
+    - "tools/pico2w/*_app.rb"
+    - "vendor/**/*"
+
+Lint:
+  Enabled: true
