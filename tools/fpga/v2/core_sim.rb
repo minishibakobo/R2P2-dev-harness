@@ -142,14 +142,18 @@ module FpgaV2
         lines: rows.("line").to_h, waits: rows.("wait")[0] }
     end
 
+    # settle: count 命令の後、firmware の中なら、app の命令に戻る所まで進めて切る (tools/vmgen: firmware のメソッドを C で済ませる VM と、区切りを合わせる)
     # src を skip 命令走らせた所から count 命令。dir に始めの記憶と装置、列、終わりの記憶を置く。ci->pc を比べない番地を返す
-    def record(src, dir, skip:, count:, with: nil)
+    def record(src, dir, skip:, count:, with: nil, settle: false)
       Build.with_booted([Build.compile_source(src)], max_steps: 4_000_000_000, heap_size: HEAP) do |r|
         go = lambda do |n|
           r.max = r.steps + n
           r.run
+          :halted
         rescue Ref::Error => e
           raise unless e.message.start_with?("step limit")
+
+          :more
         end
         go.(skip)
         write_state(r, dir)
@@ -157,7 +161,12 @@ module FpgaV2
         r.extend(with) if with
         r.lines = []
         r.pcs = {}
-        go.(count)
+        more = go.(count) == :more
+        begin
+          r.step while settle && more && r.instance_variable_get(:@f).fw
+        rescue Ref::Halt
+          nil # 終わりまで走った
+        end
         File.write(File.join(dir, "trace.txt"), r.lines.join)
         File.binwrite(File.join(dir, "end.bin"), board_memory(r))
         r.pcs.select { |at, pc| r.r32(at) == pc }.keys

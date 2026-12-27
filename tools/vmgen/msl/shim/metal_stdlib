@@ -1,0 +1,9 @@
+// 試作の確かめ用: Metal の言語の文字列を、Linux の clang++ (C++17) でそのまま通すための当て物。
+// Metal のコンパイラーの代わりにはならない (番地の空間、属性、Metal だけの決まりは見ない)。
+#pragma once
+namespace metal {}
+typedef unsigned char uchar;
+typedef unsigned int uint;
+#define kernel
+#define device
+#define constant const
