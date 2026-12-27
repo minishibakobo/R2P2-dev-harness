@@ -23,12 +23,12 @@ HARNESS_GEMS = Dir[File.join(HARNESS_ROOT, "gems", "*", "mrbgem.rake")].map { |p
 
 # vendor/picoruby の中で rake を回す。
 #
-# `rake` が PATH に無い環境 (rbenv の shim が効いていない CI など) でも通るように ruby 経由で叩く。
+# `rake` が PATH に無い環境 (rbenv の shim が効いていない CI など) でも通るように、使う ruby の隣の rake を path で叩く。
 # upstream の r2p2 task は自分の中で裸の `rake` を呼ぶので、子の PATH の先頭にも rake の exe の dir を足す。
 def vendor_rake(env, *args)
-  rake = Gem.bin_path("rake", "rake")
+  rake = File.join(RbConfig::CONFIG["bindir"], "rake")
   path = [File.dirname(rake), ENV["PATH"]].compact.join(File::PATH_SEPARATOR)
-  sh Cache.compiler_env(path: path, base: HARNESS_ROOT).merge(env), RbConfig.ruby, rake, *args, chdir: PICORUBY_SRC
+  sh Cache.compiler_env(path: path, base: HARNESS_ROOT).merge(env), rake, *args, chdir: PICORUBY_SRC
 end
 
 # build/.gitignore は PicoRuby が追跡している file なので残す (glob は dotfile を拾わない)

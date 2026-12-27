@@ -27,7 +27,8 @@ class BuildInputs
         "compilers" => compilers.to_h { |name| [name, compiler(name)] },
         "variables" => VARIABLES.filter_map { |name| [name, env[name]] if env[name] }.to_h,
         "settings" => settings.to_h { |key, value| [key.to_s, value.to_s] },
-        "ruby" => RUBY_DESCRIPTION)
+        # rake の Rakefile は picorake (PicoRuby) でも動くが、build を走らせるのはこの ruby
+        "ruby" => run(RbConfig.ruby, "--version"))
   end
 
   def self.tree(dir)
@@ -47,13 +48,22 @@ class BuildInputs
 
   def self.compiler(name)
     includes = HEADERS.map { |header| "#if __has_include(<#{header}>)\n#include <#{header}>\n#endif\n" }.join
-    digest(run(name, "--version") + run(name, "-dumpmachine") + run(name, "-E", "-x", "c", "-", stdin_data: includes))
+    digest(run(name, "--version") + run(name, "-dumpmachine") + run(name, "-E", "-x", "c", "-", input: includes))
   end
 
-  def self.run(*command, stdin_data: "")
-    Open3.capture2e(*command, stdin_data: stdin_data).first.b
-  rescue SystemCallError => e
-    e.class.name.b
+  # command が無い時は空。Open3 の stdin_data は picorake に無い
+  def self.run(*command, input: "")
+    IO.popen(command, "r+", err: %i[child out]) do |io|
+      begin
+        io.write(input)
+        io.close_write
+      rescue Errno::EPIPE
+        nil # 入力を読まずに終わる command もある
+      end
+      io.read
+    end.to_s.b
+  rescue SystemCallError
+    ""
   end
 
   def self.digest(text) = Digest::SHA256.hexdigest(text)

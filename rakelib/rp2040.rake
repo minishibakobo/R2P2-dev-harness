@@ -48,7 +48,7 @@ namespace :rp2040 do
       enter_bootsel!
       # picotool は mount を待つ。/Volumes/RP2350 への cp は mount 完了前に走ると
       # Device not configured で落ちる。ボリュームは見えているのに、である。
-      sh "picotool load -x #{uf2.shellescape}"
+      sh "picotool", "load", "-x", uf2
       wait_for_booted_shell! "flashed"
     end
   end
