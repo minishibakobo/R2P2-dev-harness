@@ -149,6 +149,7 @@ host の build は `build/host/<platform>/` に置く。Mac の host と contain
 | `vendor/` が決めた commit と patch になる。人の checkout と手の変更は壊さない | `tools/common/pinned_checkout_test.rb` |
 | 板の lock (待ち、再入、持ち主の死、例外) | `tools/common/device_lock_test.rb` |
 | 板の port を製品名で選ぶ | `tools/common/board_port_test.rb` |
+| 止めた command の子を残さない | `tools/common/process_group_test.rb` |
 | 時間切れで process group ごと止める。signal で死んだ command を成功にしない | `tools/pico2w/tmo_test.rb` |
 | 端末の問い合わせに答え、prompt を雑音と見分ける | `tools/common/term_test.rb` |
 | shell の生死 (Pico 2 W) | `tools/pico2w/shell_ok_test.rb` (pty) |
