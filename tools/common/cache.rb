@@ -4,7 +4,7 @@ require "fileutils"
 
 module Cache
   ROOT = File.join(Dir.home, ".cache", "r2p2-dev-harness")
-  COMPILERS = %w[cc gcc g++ arm-none-eabi-gcc arm-none-eabi-g++ xtensa-esp32s3-elf-gcc xtensa-esp32s3-elf-g++].freeze
+  COMPILERS = %w[cc c++ gcc g++ arm-none-eabi-gcc arm-none-eabi-g++ xtensa-esp32s3-elf-gcc xtensa-esp32s3-elf-g++].freeze
 
   module_function
 
