@@ -82,7 +82,7 @@ namespace :test do
   desc "Run the plain-Ruby host tests for tools/container (no container needed)"
   task :container do
     Dir[File.join(HARNESS_ROOT, "tools", "container", "*_test.rb")].sort.each do |test_file|
-      sh "#{RbConfig.ruby.shellescape} #{test_file.shellescape}"
+      sh RbConfig.ruby, test_file
     end
   end
 end

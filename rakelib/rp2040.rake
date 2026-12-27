@@ -38,7 +38,7 @@ namespace :rp2040 do
       enter_bootsel!
       # picotool は mount を待つ。/Volumes/RP2350 への cp は mount 完了前に走ると
       # Device not configured で落ちる。ボリュームは見えているのに、である。
-      sh "picotool load -x #{uf2.shellescape}"
+      sh "picotool", "load", "-x", uf2
       wait_for_booted_shell! "flashed"
     end
   end
@@ -100,7 +100,7 @@ namespace :test do
   task :rp2040 do
     Dir[File.join(HARNESS_ROOT, "tools", "common", "*_test.rb"),
         File.join(HARNESS_ROOT, "tools", "pico2w", "*_test.rb")].sort.each do |test_file|
-      sh "#{RbConfig.ruby.shellescape} #{test_file.shellescape}"
+      sh RbConfig.ruby, test_file
     end
   end
 end
