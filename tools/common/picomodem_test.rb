@@ -63,9 +63,4 @@ class PicomodemTest < Minitest::Test
     Thread.new { receiver.join; @board.close_write }
     assert_raises(RuntimeError) { send_file("x") }
   end
-
-  def test_answer_queries_answers_cursor_and_dsr_queries
-    assert_equal 2, PM.answer_queries(@host, +"\e[6n\e[5n")
-    assert_equal PM::CURSOR_REPLY + PM::DSR_REPLY, @board.readpartial(100)
-  end
 end

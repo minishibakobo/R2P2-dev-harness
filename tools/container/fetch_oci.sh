@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Fallback for a stalling `container image pull`: fetch one platform of a Docker Hub image
-# blob by blob with resumable curl, lay it out as an OCI image layout and tar it for
-# `container image load`.
+# Fetch one platform of a Docker Hub image blob by blob with resumable curl and lay it out as an
+# OCI image layout. `container image pull` stalls on large layers. macOS only (stat -f, shasum).
 #
-# Usage: fetch.sh <repo> <tag> <platform-arch> <out-dir>
-#   e.g. fetch.sh espressif/idf v5.5.4 arm64 /path/to/out
+# Usage: fetch_oci.sh <repo> <tag> <platform-arch> <out-dir>
 set -euo pipefail
 
 REPO="$1"; TAG="$2"; ARCH="$3"; OUT="$4"

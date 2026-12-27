@@ -7,8 +7,4 @@ MRuby.each_target do |conf|
   next unless conf.name.start_with?("r2p2-picoruby-pico2_w")
 
   Dir[File.expand_path("../gems/*/mrbgem.rake", __dir__)].sort.each { |path| conf.gem gemdir: File.dirname(path) }
-
-  # examples/rp2040/ble_dev_bridge.rb が app の差し替えに使う。upstream の pico2_w には入っていない。
-  # 実機での動作は未確認 (docs/research/picoruby-ble-dfu-survey.md)
-  conf.gem core: "picoruby-dfu"
 end

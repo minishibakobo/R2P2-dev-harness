@@ -1,13 +1,7 @@
-# ホスト層のテスト。実機は回せないので、ここが green でも完了ではない
-# (完了の線引きは docs/spec.md §5)。
-#
-# 安くはない: picoruby と submodule の取得に加え、host build が gembox 経由で
-# picoruby-mbedtls を引くので pico-sdk の mbedtls submodule まで降りてくる。
-# 数百 MB と数分を見込む。
+# 手で回す時だけ動く (Actions の時間の節約): gh workflow run test.yml --ref <branch>
+# merge の前の検査は rake check を手元か cloud で回す。
 name: test
 
-# 手で回す時だけ (Actions の画面か `gh workflow run test.yml --ref <branch>`)。2026-12-20、user の指示で Actions の時間を節約する。
-# merge の前の検査は cloud と Mac の session が回して結果を PR と計画の記録に書くので、push や PR ごとに CI で回し直さない
 on:
   workflow_dispatch:
 

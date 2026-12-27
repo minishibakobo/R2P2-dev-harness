@@ -27,7 +27,6 @@ module Esp32Pins
     ]
   )
 
-  # 2026-12-27 の master
   R2P2 = Repo.new(url: "https://github.com/picoruby/R2P2-ESP32.git", sha: "bdb575aeeb61292dfe5a0b007968599a63700b90", submodules: [])
   # v1.23.4。components.espressif.com の registry を使わずに、GitHub から取る
   LITTLEFS = Repo.new(url: "https://github.com/joltwallet/esp_littlefs.git", sha: "999328e76f1af43e8c12ba5e26dbce48a757eb9c", submodules: %w[src/littlefs])

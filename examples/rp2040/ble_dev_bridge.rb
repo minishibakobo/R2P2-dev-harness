@@ -1,22 +1,11 @@
-# BLE UART (Nordic UART Service) の1本の接続で、REPL(1行ずつ Sandbox で実行)と
-# DFU(app.rb 丸ごと差し替え)の両方を受ける。iOS 開発ハーネスアプリが将来
-# CoreBluetooth でここへ繋がる想定の、実機で最初に固める一次ループ。
+# BLE UART (Nordic UART Service) の 1 本の接続で、REPL (1 行ずつ Sandbox で実行) と DFU (app.rb の差し替え) の両方を受ける。
 #
-#   ruby <harness>/tools/pico2w/pmput.rb examples/rp2040/ble_dev_bridge.rb /home/app.rb
+#   rake "rp2040:upload[examples/rp2040/ble_dev_bridge.rb,/home/app.rb]"
 #
-# 配線の判定は BleDevBridge::Framer (gems/picoruby-ble-dev-bridge、依存ゼロで
-# ホストのみで検証済み) に切り出してある。ここでは BLE::UART / DFU::Updater /
-# Sandbox を Framer の判定に従って呼ぶだけ。
+# どちらの物が届いたかは BleDevBridge::Framer が決め、ここはそれに従って呼び分ける。
+# DFU は A/B スロットを使わず /home/app.rb に直に書く。書いては試す繰り返しを速くするため。
 #
-# REPL は upstream picoruby-ble-uart の example/ble_irb.rb と同じ形
-# (Sandbox#compile → #execute → #result)。DFU 側は picoruby-dfu の
-# DFU::Updater を `path: "/home/app.rb"` で使う — A/B スロットは経由せず、
-# 開発中の速いイテレーション用に直書きする(A/B スロット経由の安全な更新は
-# 別の口を後で用意する。docs/superpowers/specs/2026-09-20-ios-dev-harness-app-design.md
-# の「アプリコードの転送・イテレーション」参照)。
-#
-# 未検証: このファイルは Pico 2 W 実機でまだ動かしていない。
-# docs/superpowers/plans/2026-09-20-ios-dev-harness-app.md の Task 3 参照。
+# 実機では未確認 (docs/issues/ble-dev-bridge.md)。
 require 'ble'
 require 'dfu'
 require 'ble_dev_bridge'

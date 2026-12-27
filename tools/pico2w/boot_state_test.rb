@@ -23,7 +23,7 @@ class BootStateTest < Minitest::Test
     end
   end
 
-  # Real capture off a Pico 2 W (rp2040:reboot, no autostart app):
+  # Pico 2 W の実際の出力 (自動起動する app なし):
   #   Initializing FLASH disk as the root volume...
   #   Press 's' to skip running /etc/init.d/r2p2
   #   ....................
@@ -37,8 +37,7 @@ class BootStateTest < Minitest::Test
     assert_equal :shell, BootState.classify(buf)
   end
 
-  # Real capture with /home/app.rb autostarting: the app-loading line has no
-  # "/home/" prefix and no trailing "..." (unlike the bootstrap line above).
+  # Pico 2 W の実際の出力 (/home/app.rb が自動起動)。app の行には "/home/" も末尾の "..." も無い
   #   Loading /etc/init.d/r2p2...
   #   Loading app.rb
   #   <app's own output, no "$>" -- it owns the terminal>
@@ -74,7 +73,7 @@ class BootStateTest < Minitest::Test
   def test_read_answers_terminal_queries_while_reading
     sp = FakeSerial.new(["\e[6n", "$> "])
     buf = BootState.read(sp, budget: 1.0, sleep_step: 0.01)
-    assert_includes sp.written, Term::CURSOR_REPLY
+    assert_includes sp.written, Term::REPLIES.fetch("\e[6n")
     assert_equal :shell, BootState.classify(buf)
   end
 
