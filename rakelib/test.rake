@@ -1,4 +1,12 @@
 namespace :test do
+  desc "Run the plain-Ruby tests of tools/ (no board needed)"
+  task :tools do
+    files = Dir[File.join(HARNESS_ROOT, "tools", "**", "*_test.rb")].sort
+    jobs = files.to_h { |path| [path.delete_prefix("#{HARNESS_ROOT}/tools/").delete_suffix(".rb").tr("/", "-"), ["bundle", "exec", RbConfig.ruby, path]] }
+    failed = Parallel.run(jobs, log_dir: File.join(BUILD_DIR, "test", "tools"))
+    raise "failed: #{failed.join(', ')}" unless failed.empty?
+  end
+
   desc "Run the harness gems' picotest on the host (no board needed)"
   task host: :host_tools do
     require picotest_path
@@ -29,7 +37,11 @@ end
 
 desc "Build the host's PicoRuby: the VM that runs picotest, and the mrbc for the boards"
 task host_tools: :setup do
-  vendor_rake({ "PICORB_DEBUG" => "1", "MRUBY_CONFIG" => File.join(HARNESS_ROOT, "build_config", "host-test.rb"), "MRUBY_BUILD_DIR" => host_build_dir }, "all")
+  config = File.join(HARNESS_ROOT, "build_config", "host-test.rb")
+  inputs = BuildInputs.collect(trees: [PICORUBY_SRC], files: [config, *harness_gem_files], compilers: %w[gcc])
+  inputs.build(File.join(host_build_dir, "inputs.json"), -> { [host_vm_path, host_mrbc_path] }, clean: -> { FileUtils.rm_rf host_build_dir }) do
+    vendor_rake({ "PICORB_DEBUG" => "1", "MRUBY_CONFIG" => config, "MRUBY_BUILD_DIR" => host_build_dir }, "all")
+  end
 end
 
 # 置き場所を platform で分ける。Mac の host と container は同じ harness root を見るので、

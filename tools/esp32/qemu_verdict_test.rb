@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "tmpdir"
 require_relative "qemu_verdict"
 
 class QemuVerdictTest < Minitest::Test
@@ -15,6 +16,27 @@ class QemuVerdictTest < Minitest::Test
       refute r.pass
       assert_includes r.message, line
     end
+  end
+
+  def watch(script, timeout: 5)
+    Dir.mktmpdir do |dir|
+      result = QemuVerdict.watch(["sh", "-c", script], log: "#{dir}/log", timeout: timeout)
+      [result.pass, File.read("#{dir}/log")]
+    end
+  end
+
+  def test_watch_stops_as_soon_as_the_answer_is_known_and_kills_the_children
+    marker = "31.#{Process.pid}"
+    started = Time.now
+    assert_equal [true, SHELL], watch("printf 'Starting shell...\\n\\n$> \\n'; sleep #{marker}; echo late")
+    refute watch("echo Rebooting...; sleep #{marker}").first
+    assert_operator Time.now - started, :<, 4
+    refute system("pgrep", "-f", "sleep #{marker}", out: File::NULL)
+  end
+
+  def test_watch_fails_on_a_timeout_and_on_an_early_exit
+    refute watch("echo booting; sleep 30", timeout: 0.3).first
+    refute watch("echo booting").first
   end
 
   def test_no_prompt_fails_and_says_how_far_it_got

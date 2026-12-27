@@ -1,9 +1,7 @@
 # ESP32-S3 の PicoRuby を QEMU で動かす (docs/spec.md §9)。Mac では Linux x86_64 の container の中で同じ物を使う。
 # 板の firmware (rake esp32:build) と同じ版で、PSRAM と console の構成だけが違う。
-require "digest"
 require "etc"
 require "open3"
-require_relative "../tools/esp32/qemu_board"
 require_relative "../tools/esp32/qemu_build"
 
 namespace :esp32 do
@@ -31,11 +29,11 @@ namespace :esp32 do
     task :pack do
       FileUtils.rm_rf File.dirname(QemuBoard::FIRMWARE)
       FileUtils.mkdir_p File.dirname(QemuBoard::FIRMWARE)
-      sh "tar", "-cJf", QemuBoard::FIRMWARE, "-C", QemuBoard::RUNTIME, *%w[flash.bin efuse.bin mrbc json picoruby-revision]
+      sh "tar", "-cJf", QemuBoard::FIRMWARE, "-C", QemuBoard::RUNTIME, *%w[flash.bin system mrbc json picoruby-revision]
     end
 
     desc "Run small scripts on the ESP32-S3 QEMU through tools/esp32/qemu_vm: output, exit status, exception, require"
-    task :check do
+    task check: :setup do
       dir = File.join(HARNESS_ROOT, "tmp", "work", "esp32-qemu-check")
       FileUtils.rm_rf dir
       FileUtils.mkdir_p File.join(dir, "lib")
@@ -63,20 +61,15 @@ end
 
 def qemu_setup_in_container
   cache = File.dirname(QemuBoard::RUNTIME)
-  FileUtils.mkdir_p cache
+  FileUtils.mkdir_p [cache, Cache::ROOT]
   sh "container", "build", "--arch", "amd64", "-t", "r2p2-esp32-qemu", File.join(HARNESS_ROOT, "tools", "esp32", "container")
   sh "container", "run", "--rm", "--arch", "amd64", "--rosetta", "-c", Etc.nprocessors.to_s, "-m", "8G", "-e", "HOME=#{Dir.home}",
-     "-v", "#{HARNESS_ROOT}:#{HARNESS_ROOT}", "-v", "#{cache}:#{cache}", "-w", HARNESS_ROOT, "r2p2-esp32-qemu", "rake", "esp32:qemu:setup"
+     "-v", "#{HARNESS_ROOT}:#{HARNESS_ROOT}", "-v", "#{cache}:#{cache}", "-v", "#{Cache::ROOT}:#{Cache::ROOT}", "-w", HARNESS_ROOT, "r2p2-esp32-qemu", "rake", "esp32:qemu:setup"
 end
 
 def qemu_unpack(url, sha256, dir)
-  archive = File.join(dir, "download.tar.xz")
-  sh "curl", "-fsSL", "--retry", "3", "-o", archive, url
-  actual = Digest::SHA256.file(archive).hexdigest
-  raise "#{url}: sha256 is #{actual}, expected #{sha256}" unless actual == sha256
-
+  archive = Cache.download(url, sha256) { |from, to| sh "curl", "-fsSL", "--retry", "3", "-o", to, from }
   sh "tar", "-xJf", archive, "-C", dir
-  FileUtils.rm_f archive
 end
 
 def qemu_apt

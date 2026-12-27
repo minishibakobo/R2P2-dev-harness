@@ -3,7 +3,7 @@ name: r2p2-container
 description: >-
   R2P2-dev-harness で、ESP-IDF・arm-none-eabi・gem を Mac に入れずに Apple Container の中で
   build・QEMU・upstream picoruby のテストを回す手順。picoruby の PR や branch を ESP32 の QEMU
-  (esp32:build、qemu_check) で試すとき、R2P2-ESP32 の firmware を build するとき、Pico 2 W の .uf2 を
+  (esp32:build) で試すとき、R2P2-ESP32 の firmware を build するとき、Pico 2 W の .uf2 を
   作るとき、upstream の rake test:gems:* や steep を回すとき、「container で」「Mac を汚さずに」
   「QEMU で確かめて」と言われたときに使う。
 ---
@@ -39,7 +39,7 @@ rake "container:rake[esp32:build]" > tmp/work/esp32-build.log 2>&1
 ```
 
 - 数分かかる。Bash の background で回す。log の redirect はホスト側なので harness の `tmp/work/` に書く (CLAUDE.md)
-- 判定は log 末尾の `[esp32:qemu_check] PASS: ...` / `FAIL: ...`。`ESP32_PICORUBY` を付けなければ `picoruby.lock` の版で build する
+- 判定は log 末尾の `[esp32:build] PASS: ...` / `FAIL: ...`。`ESP32_PICORUBY` を付けなければ `picoruby.lock` の版で build する
 
 | やりたいこと | コマンド |
 |---|---|

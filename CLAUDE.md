@@ -5,7 +5,7 @@ PicoRuby を USB 周辺機器にするライブラリ (`gems/`) と example (`ex
 対象は Pico 2 W (`rake rp2040:*`、`tools/pico2w/`) と ESP32 の M5Stack Chain DualKey (`rake esp32:*`、`tools/esp32/`)。
 両者が共有するコードは `tools/common/`。
 PicoRuby の版は `picoruby.lock` の 1 つだけで、板の firmware、ESP32 の QEMU、host のテストの全部が同じ commit から作られる。ESP32 の残りの版 (R2P2-ESP32、ESP-IDF、littlefs、QEMU) は `tools/esp32/pins.rb`。
-どちらかを上げたら、`rake test`、`rake rp2040:build`、`rake esp32:qemu:setup esp32:qemu:check esp32:qemu:pack` を通し、できた `tools/esp32/firmware/` の file も同じ PR に入れる。
+どちらかを上げたら、`rake esp32:qemu:setup esp32:qemu:pack` で QEMU の firmware を作り直して `rake check` を通し、できた `tools/esp32/firmware/` の file も同じ PR に入れる。
 FPGA の mruby マシン、Chromatic、生成した VM は minishibakobo/one-chip-mruby にある。
 
 - 設計と決定事項は [docs/spec.md](docs/spec.md) が single source of truth。実機の罠は Pico 2 W が §6、ESP32 が §9 にまとめてある

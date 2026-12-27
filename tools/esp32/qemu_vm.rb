@@ -27,6 +27,7 @@ end
 
 def flash(work, script, args, mark)
   root = File.join(work, "root")
+  FileUtils.cp_r(File.join(QemuBoard::RUNTIME, "system"), root)
   QemuBoard.files(script, ENV).each { |path| put(path, root) }
   app = File.join(work, "app.rb")
   File.write(app, QemuBoard.boot(script, args, ENV.to_h, mark: mark))
@@ -36,7 +37,7 @@ def flash(work, script, args, mark)
   image = File.join(work, "flash.bin")
   FileUtils.cp(File.join(QemuBoard::RUNTIME, "flash.bin"), image)
   File.binwrite(image, File.binread(storage), Esp32Pins::STORAGE_OFFSET)
-  FileUtils.cp(File.join(QemuBoard::RUNTIME, "efuse.bin"), work)
+  File.binwrite(File.join(work, "efuse.bin"), QemuBoard::EFUSE)
 end
 
 # QEMU は板の2コアで host の2コアを使う。それ以上に重ねると、4コアに4台で1台の時の7倍かかったので、順番を待つ
@@ -50,14 +51,7 @@ end
 
 def boot(work, console, timeout)
   deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-  argv = [QemuBoard::QEMU, "-M", "esp32s3", "-m", "8M",
-          "-drive", "file=#{work}/flash.bin,if=mtd,format=raw",
-          "-drive", "file=#{work}/efuse.bin,if=none,format=raw,id=efuse",
-          "-global", "driver=nvram.esp32s3.efuse,property=drive,value=efuse",
-          "-global", "driver=timer.esp32s3.timg,property=wdt_disable,value=true",
-          "-global", "driver=ssi_psram,property=is_octal,value=true",
-          "-nographic", "-monitor", "none", "-serial", "stdio"]
-  # stdin が閉じていると、QEMU は UART の出力も捨てる
+  argv = QemuBoard.qemu_argv(QemuBoard::QEMU, "#{work}/flash.bin", "#{work}/efuse.bin")
   uart = IO.popen(argv, "r+b", err: "#{work}/qemu.log")
   until console.status
     left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -68,7 +62,10 @@ def boot(work, console, timeout)
     next unless uart.wait_readable([left, 1].min)
 
     console.feed(uart.readpartial(65_536))
-    if (message = console.crash)
+    if console.crash
+      # 原因 (どの core が、どの番地で) は、最初の行の後に出る
+      console.feed(uart.readpartial(65_536)) while uart.wait_readable(1) && !uart.eof?
+      message = console.crash
       warn "qemu_vm: 板が落ちました: #{message}"
       return 1
     end

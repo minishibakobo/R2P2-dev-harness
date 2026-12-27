@@ -14,6 +14,9 @@ module PicorubyLock
     # picoruby-mbedtls の lib/mbedtls は、この中への symlink
     "mrbgems/picoruby-r2p2/lib/pico-sdk" => ["lib/mbedtls"]
   }.freeze
+  PICO_SDK = "mrbgems/picoruby-r2p2/lib/pico-sdk".freeze
+  # Pico 2 W の firmware にだけ要る物
+  PICO_SDK_SUBMODULES = { "lib/btstack" => [], "lib/cyw43-driver" => [], "lib/lwip" => [], "lib/mbedtls" => ["framework"], "lib/tinyusb" => [] }.freeze
   # 上流にまだ入っていない直し。どの木にも同じ物を当てる
   PATCHES = Dir[File.expand_path("../../firmware-patches/*.patch", __dir__)].sort.freeze
 

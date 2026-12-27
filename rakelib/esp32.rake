@@ -4,72 +4,62 @@
 # ESP-IDF は Mac に入れない。build / qemu_check は Apple Container の中で回す
 # (`rake "container:rake[esp32:build]"`、rakelib/container.rake と docs/spec.md §9)。
 # upload/run/reboot はこの harness 自前の tools/esp32/ で picomodem プロトコルを直接話す。
-require_relative "../tools/esp32/pins"
+require_relative "../tools/esp32/idf_build"
 require_relative "../tools/esp32/port"
+require_relative "../tools/esp32/qemu_build"
 require_relative "../tools/esp32/qemu_verdict"
-require_relative "../tools/esp32/sdkconfig"
 
-# QEMU の firmware (rakelib/esp32_qemu.rake) と同じ版の組を dir に置く。どれかが動いた時に true
-def esp32_checkout(dir)
-  slot = File.join(dir, Esp32Pins::PICORUBY_SLOT)
-  moved = [PinnedCheckout.ensure!(**Esp32Pins::R2P2.to_h, dir: dir),
-           esp32_picoruby(slot),
-           PinnedCheckout.ensure!(**Esp32Pins::LITTLEFS.to_h, dir: File.join(dir, Esp32Pins::LITTLEFS_SLOT))].any?
-  Esp32Pins.check_idf!(File.read(File.join(dir, "docker", "Dockerfile")))
-  return false unless moved
+def esp32_build_inputs(dir)
+  idf = ENV.fetch("IDF_PATH")
+  version = File.read(File.join(idf, "components", "esp_common", "include", "esp_idf_version.h")).scan(/^#define ESP_IDF_VERSION_(?:MAJOR|MINOR|PATCH)\s+(\d+)/).join(".")
+  raise "ESP-IDF #{version} is on this shell, expected #{Esp32Pins::IDF_VERSION} (tools/esp32/pins.rb)" unless version == Esp32Pins::IDF_VERSION
 
-  FileUtils.rm_rf(%w[build build-qemu sdkconfig].map { |name| File.join(dir, name) })
-  remove_picoruby_build(slot)
-  true
+  trees = [dir, File.join(dir, Esp32Pins::PICORUBY_SLOT), File.join(dir, Esp32Pins::LITTLEFS_SLOT)]
+  BuildInputs.collect(trees: trees, files: [__FILE__, File.join(HARNESS_ROOT, "tools", "esp32", "idf_build.rb")], compilers: %w[xtensa-esp32s3-elf-gcc gcc],
+                      settings: { idf: version, defaults: ESP32_DEFAULTS })
 end
 
-# container の中では、ESP32_PICORUBY の tree が slot に重なっていることがある (rakelib/container.rake)
-def esp32_picoruby(slot)
-  return PicorubyLock.checkout(slot) unless PinnedCheckout.foreign?(slot)
-
-  puts "[esp32] PicoRuby under test: #{PinnedCheckout.head(slot)} (not picoruby.lock)"
-  false
-end
-
-# firmware の build が main_task.rb を compile する <picoruby>/bin/mrbc。先に作らないと build が途中で止まる
-def esp32_mrbc(picoruby)
-  sh({ "MRUBY_CONFIG" => "mrbc", "LC_ALL" => "C.UTF-8" }, RbConfig.ruby, "-S", "rake", "-C", picoruby)
-end
-
-# littlefs は components/ に置いた物を使うので、registry へ取りに行かせない
-ESP32_IDF_ENV = { "IDF_COMPONENT_MANAGER" => "0", "SDKCONFIG_DEFAULTS" => ENV["SDKCONFIG_DEFAULTS"] || Esp32Sdkconfig::DEFAULTS }.freeze
+ESP32_DEFAULTS = ENV["SDKCONFIG_DEFAULTS"] || Esp32Sdkconfig::DEFAULTS
 
 namespace :esp32 do
   desc "Put vendor/R2P2-ESP32 at the pinned versions, with the PicoRuby of picoruby.lock inside (a checkout given by R2P2_ESP32_REPO is left alone)"
   task :setup do
-    next if ENV["R2P2_ESP32_REPO"]
-
-    puts "#{esp32_repo_dir} is now at the pinned versions" if esp32_checkout(esp32_repo_dir)
+    esp32_checkout(esp32_repo_dir) unless ENV["R2P2_ESP32_REPO"]
   end
 
-  desc "Build the ESP32-S3 firmware (mruby VM, USB Serial/JTAG console) and boot it under QEMU"
+  # 板に焼く firmware (build/) と、console だけを UART に替えて QEMU で起動する物 (build-qemu/)
+  desc "Build the ESP32-S3 firmware (mruby VM, USB Serial/JTAG console), then boot it under QEMU: the shell prompt must come up without a panic"
   task build: :setup do
-    esp32_mrbc(File.join(esp32_repo_dir, Esp32Pins::PICORUBY_SLOT))
-    FileUtils.cd(esp32_repo_dir) do
-      unless File.exist?("sdkconfig") && Esp32Sdkconfig.dualkey?(File.read("sdkconfig"))
-        FileUtils.rm_f "sdkconfig"
-        sh ESP32_IDF_ENV, "idf.py", "set-target", Esp32Sdkconfig::TARGET
-      end
-      sh ESP32_IDF_ENV, "rake", "native:picoruby:build"
+    unless ENV["IDF_PATH"]
+      raise "run it in the container: rake \"container:rake[esp32:build]\"" unless RUBY_PLATFORM == "x86_64-linux"
+
+      # QEMU の firmware を build する時と同じ IDF を使う
+      Rake::Task["esp32:qemu:setup"].invoke
+      qemu_idf
+      ENV.update(qemu_toolchain_env)
     end
-    Rake::Task["esp32:qemu_check"].invoke
-  end
-
-  desc "Boot the firmware under QEMU and judge the log: the shell prompt must come up without a panic"
-  task qemu_check: :setup do
-    log_path = File.join(esp32_repo_dir, "qemu-boot-mruby.log")
-    FileUtils.rm_f log_path
-    # 合否は log で決める (script は panic でも時間切れでも 1 で終わる)
-    system(ESP32_IDF_ENV, "bash", "scripts/qemu_boot_check.sh", "mruby", chdir: esp32_repo_dir)
-    raise "#{log_path} was not produced" unless File.file?(log_path)
-
-    result = QemuVerdict.judge(File.read(log_path, encoding: "UTF-8").scrub)
-    puts "[esp32:qemu_check] #{result.pass ? 'PASS' : 'FAIL'}: #{result.message}"
+    dir = esp32_repo_dir
+    # littlefs は components/ に置いた物を使うので、registry へ取りに行かせない
+    env = { "IDF_COMPONENT_MANAGER" => "0" }
+    cached = Cache.compiler_env(base: HARNESS_ROOT).merge(env)
+    outputs = %w[build/R2P2-ESP32.bin build/storage.bin build-qemu/flash.bin].map { |name| File.join(dir, name) }
+    esp32_build_inputs(dir).build(File.join(dir, "build", "harness-inputs.json"), -> { outputs }, clean: -> {}) do
+      esp32_prepare_picoruby(File.join(dir, Esp32Pins::PICORUBY_SLOT), cached)
+      FileUtils.rm_f File.join(dir, "sdkconfig")
+      esp32_idf_build(cached, dir, "build", ESP32_DEFAULTS, sdkconfig: "sdkconfig")
+      Esp32Sdkconfig.check!(File.read(File.join(dir, "sdkconfig"))) unless ENV["SDKCONFIG_DEFAULTS"]
+      sh cached, "rake", "storage_image", chdir: dir
+      esp32_idf_build(cached, dir, "build-qemu", "sdkconfig.defaults;sdkconfigs/qemu")
+      FileUtils.cp File.join(dir, "build", "storage.bin"), File.join(dir, "build-qemu")
+      esp32_merge_flash(cached, dir, "build-qemu", "flash.bin")
+    end
+    # QEMU は image に書き込むので、控えと照らす物は使わない
+    flash, efuse = %w[boot-flash.bin boot-efuse.bin].map { |name| File.join(dir, "build-qemu", name) }
+    FileUtils.cp File.join(dir, "build-qemu", "flash.bin"), flash
+    File.binwrite(efuse, QemuBoard::EFUSE)
+    log = File.join(dir, "build-qemu", "boot.log")
+    result = QemuVerdict.watch(QemuBoard.qemu_argv("qemu-system-xtensa", flash, efuse), log: log, timeout: 120)
+    puts "[esp32:build] #{result.pass ? 'PASS' : 'FAIL'}: #{result.message} (#{log})"
     exit 1 unless result.pass
   end
 
@@ -99,13 +89,6 @@ namespace :esp32 do
   desc "Reset the board (RTS pulse)"
   task :reboot do
     with_board("esp32") { esp32_device_tool "reset.rb" }
-  end
-end
-
-namespace :test do
-  desc "Run the plain-Ruby host tests for tools/common and tools/esp32 (no board needed)"
-  task :esp32 do
-    Dir[File.join(HARNESS_ROOT, "tools", "{common,esp32}", "*_test.rb")].sort.each { |test_file| ruby test_file }
   end
 end
 

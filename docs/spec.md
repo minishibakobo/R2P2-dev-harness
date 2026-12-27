@@ -158,7 +158,9 @@ upstream の build_config を `load` して、そこへ `conf.gem gemdir:` を�
 | `rake host_tools` | 板無しで使う PicoRuby (picotest の VM と、板へ送る `.mrb` を作る mrbc) を build する | 実装済み |
 | `rake test:host` | ホストで picotest を回す。実機不要 | 実装済み |
 | `rake test:examples` | example を picoruby の compiler に通す。実機不要 | 実装済み |
-| `rake test` | 上の2つ。**board 無しで確かめられるのはここまで** | 実装済み |
+| `rake test:tools` | `tools/` の Ruby のテスト。実機不要 | 実装済み |
+| `rake test` | 上の3つ | 実装済み |
+| `rake check` | `rake test` と、Pico 2 W と ESP32 の firmware、ESP32 の QEMU を並べて回す。**board 無しで確かめられるのはここまで** | 実装済み |
 | `rake clean` | build 生成物を捨てる (vendor は残す) | 実装済み |
 | `rake <target>:setup` | そのターゲットにだけ要る重い submodule を取る | rp2040 実装済み |
 | `rake <target>:build` | firmware / 実行ファイルを作る | rp2040 実装済み。ビルドは通る。compiler の heap 消費は §6 |
@@ -183,8 +185,18 @@ upstream 自身のテストや Mac の container が使うので、同じ場所�
 見る口が無ければ、verify は「落ちなかった」以上の
 ことを言えない。それは完了の線引きとしては使えない。
 
-mruby の compile rule は `.c` の mtime しか見ないので、取り直した tree の方が既存 `.o` より古いと何も再 compile されず、
-成功したと言いながら前の archive を使う。`rake setup` は、木が動いたら build を捨てる。
+### 再 build は、入力の中身が変わった時だけ
+
+mruby の compile rule は mtime しか見ないので、取り直した tree の方が既存 `.o` より古いと何も再 compile されず、
+成功したと言いながら前の archive を使う。上流の build には、compiler が変わっても作り直さない所や、`libmruby.a` が変わっても
+link し直さない所 (Pico 2 W の CMake) もある。そこで build の前に入力の中身の指紋を取る (`tools/common/build_inputs.rb`):
+木の commit と手の変更、patch、build_config、ハーネスの gem、compiler の版と header、結果を変える環境変数、できた物の digest。
+
+- 前と同じなら build を省く
+- 同じ顔ぶれの file の中身だけが違えば、続きから build する。一から作った物と byte 単位で同じになることを Pico 2 W の firmware で確かめてある
+- ほかの違いなら、前の出力を捨てて作り直す。compile は ccache が引き受ける (Mac の host には無いので使わない)
+
+取った commit と archive は `~/.cache/r2p2-dev-harness/` に残し、worktree の間で使い回す。消してもよい。
 
 ## 5. テストの範囲
 
@@ -510,9 +522,6 @@ upstream の `build_config/r2p2-picoruby-pico2_w.rb` が `PM_ARENA_INITIAL_SIZE=
   `region 'dram0_0_seg' overflowed by 73736 bytes`のリンクエラーになる（2026-10-18、container の
   中で）。console の overlay も、無印 ESP32 には USB Serial/JTAG が無いので黙って UART に戻る。
   `esp32:build`は`sdkconfig`が esp32s3 を向いているかを見て、向いていなければ`idf.py set-target esp32s3`してから build する
-- **QEMU起動確認が`build`に含まれる。** `R2P2-ESP32`の`scripts/qemu_boot_check.sh`
-  （デフォルト300秒、`$> `を見つけたら成功、失敗パターンでも即終了）を実機の前段
-  として通す。実機無しでbuildの健全性がある程度わかる
 - **gem構成によっては起動直後にCore 1のpanicでboot loopすることがある。原因は未特定
   （stack不足とは確認できていない）。** sendairk03のDualKey検証（upstream
   `picoruby/R2P2-ESP32` master + IDF v5.4.2 + `sdkconfigs/usb_console`）で、
@@ -522,10 +531,10 @@ upstream の `build_config/r2p2-picoruby-pico2_w.rb` が `PM_ARENA_INITIAL_SIZE=
   同一レジスタ値で繰り返された。`ws2812`を外すか、envで
   `PICORB_TASK_STACK_SIZE=16384`（既定8192）を渡すと消えた（QEMUと実機の両方で
   1変数ずつ確認）が、これは緩和策として効いた事実に過ぎない。同じstack 8192のまま
-  panicしない最終構成もあり（`rake esp32:qemu_check`でPASS）、panicはgem構成と
+  panicしない最終構成もあり（`rake esp32:build`でPASS）、panicはgem構成と
   メモリ配置に依存して出たり出なかったりする。btstack branchのgem構成で同じことが
   起きるかは未確認
-- **QEMU確認はboot loopの検出器として使える。** `rake esp32:qemu_check`（container の中で回す）は、`Guru Meditation`/`Rebooting...` が
+- **QEMU確認はboot loopの検出器として使える。** `rake esp32:build`は、同じ source を console だけ UART に替えて QEMU で起動し、`Guru Meditation`/`Rebooting...` が
   あればFAIL、shell の banner の後に`$> `が出ればPASS、出なければどこまで進んだかを添えてFAILにする。
   `PICORB_TASK_STACK_SIZE=1024`にするとCore 1が`LoadProhibited`でpanicしてFAILになる
 - **`upload` / `run` は既定で mrbc により `.mrb` にコンパイルして送る。** 実機に `.rb` を
