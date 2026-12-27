@@ -1,5 +1,5 @@
 # ESP32-S3 の PicoRuby を QEMU で動かす (docs/spec.md §9)。Mac では Linux x86_64 の container の中で同じ物を使う。
-# Mac の build / qemu_check は、これまでどおり Apple Container の esp32:* を使う。
+# 板の firmware (rake esp32:build) と同じ版で、PSRAM と console の構成だけが違う。
 require "digest"
 require "etc"
 require "open3"
@@ -8,7 +8,7 @@ require_relative "../tools/esp32/qemu_build"
 
 namespace :esp32 do
   namespace :qemu do
-    desc "Get what tools/esp32/qemu_vm runs (Linux x86_64, or an Apple container on the Mac): the firmware in tools/esp32/firmware, or build it when qemu_pins.rb or qemu_build.rb changed"
+    desc "Get what tools/esp32/qemu_vm runs (Linux x86_64, or an Apple container on the Mac): the firmware in tools/esp32/firmware, or build it when the versions, the patches or qemu_build.rb changed"
     task :setup do
       next qemu_setup_in_container if RUBY_PLATFORM.include?("darwin")
       raise "esp32:qemu is for Linux x86_64 and the Mac" unless RUBY_PLATFORM == "x86_64-linux"
@@ -16,18 +16,18 @@ namespace :esp32 do
 
       qemu_apt
       FileUtils.mkdir_p QemuBoard::RUNTIME
+      qemu_unpack(Esp32Pins::QEMU_URL, Esp32Pins::QEMU_SHA256, QemuBoard::RUNTIME)
       if File.file?(QemuBoard::FIRMWARE)
         sh "tar", "-xJf", QemuBoard::FIRMWARE, "-C", QemuBoard::RUNTIME
       else
         qemu_build
       end
-      qemu_unpack(QemuPins::QEMU_URL, QemuPins::QEMU_SHA256, QemuBoard::RUNTIME)
       sh "python3", "-m", "pip", "install", "-q", "--disable-pip-version-check", "--root-user-action=ignore", "--upgrade",
-         "--target", QemuBoard::LITTLEFS["PYTHONPATH"], QemuPins::LITTLEFS_PYTHON
+         "--target", QemuBoard::LITTLEFS["PYTHONPATH"], Esp32Pins::LITTLEFS_PYTHON
       File.write(File.join(QemuBoard::RUNTIME, "ready"), "")
     end
 
-    desc "Put the firmware built here into tools/esp32/firmware, to commit it (after changing qemu_pins.rb or qemu_build.rb)"
+    desc "Put the firmware built here into tools/esp32/firmware, to commit it (after changing the versions, the patches or qemu_build.rb)"
     task :pack do
       FileUtils.rm_rf File.dirname(QemuBoard::FIRMWARE)
       FileUtils.mkdir_p File.dirname(QemuBoard::FIRMWARE)
@@ -80,7 +80,7 @@ def qemu_unpack(url, sha256, dir)
 end
 
 def qemu_apt
-  missing = QemuPins::APT.reject do |name, library|
+  missing = Esp32Pins::APT.reject do |name, library|
     library ? `/sbin/ldconfig -p`.include?(library) : system("dpkg", "-s", name, out: File::NULL, err: File::NULL)
   end.keys
   return if missing.empty?

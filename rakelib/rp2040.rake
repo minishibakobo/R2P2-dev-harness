@@ -7,24 +7,19 @@ require "open3"
 namespace :rp2040 do
   BOARD = "pico2_w".freeze
 
-  desc "Init the pico-sdk submodule (big; only needed for firmware builds)"
-  task :setup do
-    require_vendor!
-    FileUtils.cd(PICORUBY_SRC) do
-      sh "git submodule update --init --recursive mrbgems/picoruby-r2p2/lib/pico-sdk"
-    end
+  desc "Get the pico-sdk submodule (big; only needed for firmware builds)"
+  task setup: "^setup" do
+    sdk = "mrbgems/picoruby-r2p2/lib/pico-sdk"
+    sh "git", "submodule", "--quiet", "update", "--init", "--recursive", "--depth", "1", "--jobs", "4", sdk, chdir: PICORUBY_SRC
+    # 浅く取ると tag が付いてこない。upstream の r2p2:check_pico_sdk は tag で版を見る
+    tag = File.read(File.join(PICORUBY_SRC, "mrbgems/picoruby-r2p2/r2p2_config.rb"))[/PICO_SDK_TAG\s*=\s*['"]([^'"]+)/, 1]
+    sh "git", "fetch", "-q", "--depth", "1", "origin", "tag", tag, chdir: File.join(PICORUBY_SRC, sdk)
   end
 
   desc "Build the R2P2 firmware for Pico 2 W with the harness gems (prod)"
-  task :build do
-    require_vendor!
-    ensure_overlay!
-    invalidate_stale_firmware_build
-    with_firmware_patches { vendor_rake({}, "r2p2:picoruby:#{BOARD}:prod") }
-    uf2 = latest_uf2
-    raise "no .uf2 came out of the build" unless uf2
-    File.write(firmware_stamp_path, firmware_stamp)
-    puts "firmware: #{uf2}"
+  task build: :setup do
+    vendor_rake({}, "--rakelibdir", File.join(HARNESS_ROOT, "build_config", "r2p2_rakelib"), "r2p2:picoruby:#{BOARD}:prod")
+    puts "firmware: #{latest_uf2 or raise 'no .uf2 came out of the build'}"
   end
 
   desc "Print the .uf2 the last build produced"
@@ -32,15 +27,6 @@ namespace :rp2040 do
     uf2 = latest_uf2
     raise "no firmware built yet. Run `rake rp2040:build`." unless uf2
     puts uf2
-  end
-
-  desc "Say whether the last firmware build is still good for the current inputs"
-  task :stamp do
-    want = firmware_stamp
-    have = File.file?(firmware_stamp_path) ? File.read(firmware_stamp_path).strip : nil
-    puts "inputs: #{want}"
-    puts "built : #{have || '(never built)'}"
-    puts(have == want ? "up to date" : "stale — the next build wipes build/ and starts over")
   end
 
   desc "Flash the firmware; a running board is dropped into BOOTSEL without the button"
@@ -59,9 +45,9 @@ namespace :rp2040 do
 
   desc "Compile a local .rb to .mrb (HARNESS_SEND_RB=1: send source) and copy it over PicoModem (/home/app.mrb autostarts at boot)"
   task :upload, [:src, :dst] do |_t, args|
+    src = args[:src] or raise "usage: rake rp2040:upload[<local .rb>,</home/name.rb>]"
+    payload = prepare_payload(src, args[:dst])
     with_board("rp2040") do
-      src = args[:src] or raise "usage: rake rp2040:upload[<local .rb>,</home/name.rb>]"
-      payload = prepare_payload(src, args[:dst], rp2040_mrbc)
       require_shell!
       bounded_device_tool!(60, "pmput.rb", payload.local, payload.remote) or raise_wedged!("upload")
     end
@@ -69,10 +55,10 @@ namespace :rp2040 do
 
   desc "Run an app on the board and capture its log"
   task :run, [:app, :seconds] do |_t, args|
+    app = args[:app] or raise "usage: rake rp2040:run[<local .rb>,<seconds>]"
+    seconds = (args[:seconds] || "20").to_i
+    payload = prepare_payload(app, nil)
     with_board("rp2040") do
-      app = args[:app] or raise "usage: rake rp2040:run[<local .rb>,<seconds>]"
-      seconds = (args[:seconds] || "20").to_i
-      payload = prepare_payload(app, nil, rp2040_mrbc)
       require_shell!
       bounded_device_tool!(60, "pmput.rb", payload.local, payload.remote) or raise_wedged!("run (upload step)")
       bounded_device_tool!(seconds + 30, "runapp.rb", payload.remote, seconds.to_s) or raise_wedged!("run")
@@ -119,20 +105,13 @@ namespace :test do
   end
 end
 
-# firmware の CMake が mrblib を compile するのと同じ build/<config>/bin/mrbc。
-def rp2040_mrbc
-  File.join(PICORUBY_SRC, "build", "r2p2-picoruby-#{BOARD}", "bin", "mrbc")
-end
-
-# 動作中の board を BOOTSEL へ落とす。firmware-patches/machine-usb-boot.patch が
-# 足す Machine.usb_boot (ROM の rom_reset_usb_boot) を board 上の script から呼ぶ。
+# 動作中の board を BOOTSEL へ落とす。Machine.reboot(bootloader: true) を board 上の script から呼ぶ。
 # picotool reboot -f -u は使えない: R2P2 は VID 0x16c0 で reset interface も無く、
 # picotool は動作中の board を列挙すらしない。BOOTSEL 中は ROM なので見える。
 #
-# BOOTSEL に来なかった時、原因で頼む操作が違うので分けて言う。
-#   - shell が NoMethodError を返した → patch 無し firmware。BOOTSEL を押せば直る
-#   - 何も返らない / 転送が失敗した → wedge か転送失敗。BOOTSEL では直らず、USB 抜き差し
-# timeout だけでは両者を区別できない。
+# BOOTSEL に来なかった時、原因で頼む操作が違うので、shell が生きているかで分ける。
+#   - shell が答える → board の firmware に bootloader へ落ちる口が無い (PicoRuby 2026-12-24 より前)。人が BOOTSEL で挿し直す
+#   - 何も返らない → wedge。まず USB の抜き差し
 def enter_bootsel!
   # 中断した run は board を BOOTSEL に置き去りにする。その時 shell は居ない。
   return if bootsel?
@@ -147,20 +126,19 @@ def enter_bootsel!
   # wedge した board への serial open は macOS で返らないので、壁時計で切る。
   uploaded, = bounded_device_tool 60, "pmput.rb", File.join(HARNESS_ROOT, "tools", "pico2w", "usbboot_app.rb"), "/home/usbboot.rb"
   # 効いた時は実行中に CDC が落ちるので失敗扱いで返ってくる。正常。
-  _, shell_output = bounded_device_tool 40, "rsh.rb", "/home/usbboot.rb", "5" if uploaded
+  bounded_device_tool 40, "rsh.rb", "/home/usbboot.rb", "5" if uploaded
   return if wait_until(30) { bootsel? }
 
-  if shell_output.to_s.match?(/NoMethodError|undefined method/)
-    ask_for_bootsel "The firmware on the board has no Machine.usb_boot (first flash, or a build without firmware-patches/)."
+  if shell_answers?
+    ask_for_bootsel "The shell answers, but the board did not go to BOOTSEL. Its firmware may be older than Machine.reboot(bootloader: true)."
     return
   end
 
   raise <<~MSG
-    The board did not reach BOOTSEL and the shell did not report why.
-    #{uploaded ? 'usbboot.rb was copied and run, but the shell printed no NoMethodError.' : 'Copying usbboot.rb over PicoModem failed.'}
-    shell_ok.rb says: #{shell_answers? ? 'the shell answers' : 'the shell does not answer (wedged)'}
+    The board did not reach BOOTSEL and the shell does not answer (wedged).
+    #{uploaded ? 'usbboot.rb was copied and run.' : 'Copying usbboot.rb over PicoModem failed.'}
 
-    If it is wedged, pressing BOOTSEL will not help. Unplug and replug USB, then re-run.
+    Unplug and replug USB, then re-run.
   MSG
 end
 
@@ -275,27 +253,6 @@ def raise_wedged!(step)
   MSG
 end
 
-# firmware-patches/*.patch を vendor/picoruby に当てて build し、終わったら戻す。
-# vendor は upstream の木なので patch を残さない。前の build が SIGKILL された等で
-# 当たったまま残っていたら、当て直さずにそのまま使う。
-def with_firmware_patches
-  patches = Dir[File.join(HARNESS_ROOT, "firmware-patches", "*.patch")].sort
-  applied = []
-  FileUtils.cd(PICORUBY_SRC) do
-    patches.each do |patch|
-      unless system("git apply --reverse --check #{patch.shellescape} > /dev/null 2>&1")
-        sh "git apply #{patch.shellescape}"
-      end
-      applied << patch
-    end
-  end
-  yield
-ensure
-  FileUtils.cd(PICORUBY_SRC) do
-    applied.reverse_each { |patch| sh "git apply --reverse #{patch.shellescape}" }
-  end
-end
-
 def require_picotool!
   return if system("which picotool > /dev/null 2>&1")
   raise <<~MSG
@@ -312,70 +269,4 @@ end
 
 def latest_uf2
   Dir[File.join(firmware_build_dir, "*.uf2")].max_by { |f| File.mtime(f) }
-end
-
-def ensure_overlay!
-  shim = File.join(PICORUBY_SRC, OVERLAY_TARGET)
-  return if File.exist?(shim) && File.read(shim).start_with?(OVERLAY_MARKER)
-  Rake::Task["vendor:overlay"].invoke
-end
-
-# build/<name>/ の stale 化を止める。
-#
-# mruby の compile rule は .c の mtime しか見ないので、vendor/picoruby を
-# 取得し直しても、build_config を変えても、既存の .o の方が新しければ何も
-# 再 compile されない。build task は成功したと言いながら前の archive を stage する。
-# 入力の digest を build dir に記録し、変わっていたら dir ごと捨てる。
-# firmware に入るものだけを見る。test/ と sig/ は build に効かないので外す
-# (外さないと、テストを1行直しただけで10分の full rebuild が走る)。
-FIRMWARE_INPUT_GLOBS = %w[
-  mrbgem.rake
-  mrblib/**/*.rb
-  src/**/*
-  ports/**/*
-  include/**/*
-].freeze
-
-def firmware_stamp
-  sha = File.directory?(File.join(PICORUBY_SRC, ".git")) ? `git -C #{PICORUBY_SRC.shellescape} rev-parse HEAD`.strip : ""
-  inputs = [sha]
-  HOST_SUBMODULES.each do |path|
-    inputs << `git -C #{File.join(PICORUBY_SRC, path).shellescape} rev-parse HEAD 2>/dev/null`.strip
-  end
-  inputs << Digest::SHA256.file(File.join(HARNESS_ROOT, "build_config", "rp2040-pico2_w.rb")).hexdigest
-  Dir[File.join(HARNESS_ROOT, "firmware-patches", "*.patch")].sort.each do |patch|
-    inputs << Digest::SHA256.file(patch).hexdigest
-  end
-  HARNESS_GEMS.each do |name|
-    gem_dir = File.join(HARNESS_ROOT, "gems", name)
-    FIRMWARE_INPUT_GLOBS.each do |glob|
-      Dir[File.join(gem_dir, glob)].sort.each do |path|
-        next unless File.file?(path)
-        inputs << path.sub("#{HARNESS_ROOT}/", "")
-        inputs << Digest::SHA256.file(path).hexdigest
-      end
-    end
-  end
-  Digest::SHA256.hexdigest(inputs.join("\n"))
-end
-
-def firmware_stamp_path
-  File.join(firmware_build_dir, ".harness-build-stamp")
-end
-
-def invalidate_stale_firmware_build
-  want = firmware_stamp
-  stamp = firmware_stamp_path
-  # build/mrbc も捨てる。mrblib を compile する mrbc がそこに居て、
-  # compiler が変わったら作り直さないと古い bytecode が firmware に入る。
-  lib_dirs = [
-    File.join(PICORUBY_SRC, "build", "mrbc"),
-    File.join(PICORUBY_SRC, "build", "r2p2-picoruby-pico2_w"),
-    firmware_build_dir
-  ]
-  return unless File.directory?(firmware_build_dir)
-  return if File.file?(stamp) && File.read(stamp).strip == want
-
-  puts "picoruby, build_config or a harness gem changed since the last build — rebuilding from scratch"
-  lib_dirs.each { |dir| FileUtils.rm_rf dir }
 end

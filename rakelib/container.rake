@@ -1,6 +1,6 @@
 # Apple Container (`container` CLI) の中で build と QEMU を回すタスク。
 #
-# Mac に ESP-IDF も arm-none-eabi も入れない (docs/spec.md §9)。base image (espressif/idf:v5.5.4) から
+# Mac に ESP-IDF も arm-none-eabi も入れない (docs/spec.md §9)。base image (espressif/idf、版は tools/esp32/pins.rb) から
 # 常駐コンテナ r2p2-dev-harness を 1 つ作り、container/provision.sh で足りないパッケージを一度だけ入れ、
 # 各タスクは `container exec` で走らせる。派生 image を build しない理由は tools/container/run_args.rb。
 # argv の組み立ては tools/container/run_args.rb にあり、`rake test:container` で確かめる。
@@ -14,10 +14,7 @@ require_relative "../tools/container/picoruby_tree"
 CONTAINER_DIR = File.join(HARNESS_ROOT, "container")
 CONTAINER_CACHE = File.join(HARNESS_ROOT, "tmp", "container")
 CONTAINER_APP_ROOT = File.expand_path("~/Library/Application Support/com.apple.container")
-CONTAINER_CREATED = File.join(CONTAINER_CACHE, "create.argv.json")
-# base image の Ruby は 3.2。upstream picoruby の CI と揃えたいときは container:ruby で build し、
-# CONTAINER_RUBY=<version> を付けて exec する (container/ruby.sh)。
-CONTAINER_DEFAULT_RUBY = "4.0.1".freeze
+CONTAINER_CREATED = File.join(CONTAINER_CACHE, "created.json")
 # コンテナの形 (mount と資源) を決める環境変数。どれかを明示したときだけ作り直しを考える。
 CONTAINER_SHAPE_ENV = %w[ESP32_PICORUBY R2P2_ESP32_REPO CONTAINER_CPUS CONTAINER_MEMORY].freeze
 
@@ -52,12 +49,6 @@ namespace :container do
     container_up
   end
 
-  desc "Re-run container/provision.sh as root on the existing dev container (after editing it)"
-  task :provision do
-    container_up
-    container_provision
-  end
-
   desc "Stop the dev container to give its memory back (kept with its provision; the next container:* starts it)"
   task :stop do
     sh "container", "stop", ContainerRun::NAME if container_state == "running"
@@ -80,18 +71,9 @@ namespace :container do
     container_exec(command, workdir: ENV["DIR"])
   end
 
-  desc "Build Ruby <version> (default #{CONTAINER_DEFAULT_RUBY}, upstream picoruby's CI) into tmp/container/ruby/<version>; use it with CONTAINER_RUBY=<version>"
-  task :ruby, [:version] do |_t, args|
-    version = args[:version] || CONTAINER_DEFAULT_RUBY
-    # CONTAINER_RUBY が立っていると、まだ無い Ruby を探して container_exec が止まる
-    ENV.delete("CONTAINER_RUBY")
-    container_exec("bash #{File.join(CONTAINER_DIR, 'ruby.sh').shellescape} #{version.shellescape}")
-  end
-
-  desc "Run a harness rake task in the dev container, e.g. rake \"container:rake[esp32:evq_green]\""
+  desc "Run a harness rake task in the dev container, e.g. rake \"container:rake[esp32:build]\""
   task :rake, [:task] do |_t, args|
     name = args[:task] or raise "usage: rake \"container:rake[<task>]\""
-    require_esp32_slot_filled! if name.start_with?("esp32:")
     container_exec("rake #{name.shellescape}")
   end
 end
@@ -111,9 +93,8 @@ def container_up
   Rake::Task["container:image"].invoke
   tree = container_env("ESP32_PICORUBY")
   if tree
-    unless File.directory?(esp32_repo_dir)
-      raise "ESP32_PICORUBY is set but #{esp32_repo_dir} is missing. Run `rake esp32:setup` first."
-    end
+    raise "ESP32_PICORUBY is set but #{esp32_repo_dir} is missing. Run `rake esp32:setup` first." unless File.directory?(esp32_repo_dir)
+
     tree, git_dir = require_picoruby_tree!(File.expand_path(tree, HARNESS_ROOT))
   end
 
@@ -123,23 +104,31 @@ def container_up
     cpus: container_env("CONTAINER_CPUS") || Etc.nprocessors.to_s, memory: container_env("CONTAINER_MEMORY") || "8G"
   )
   state = container_state
-  saved = File.exist?(CONTAINER_CREATED) && JSON.parse(File.read(CONTAINER_CREATED))
-  # 何も指定しなければ、今あるコンテナをそのまま使う。ESP32_PICORUBY を付け忘れただけで
-  # 作り直すと、provision (数分と数百 MB の取得) をやり直すうえに、重ねていた tree が外れる。
+  created = File.exist?(CONTAINER_CREATED) ? JSON.parse(File.read(CONTAINER_CREATED)) : {}
   explicit = CONTAINER_SHAPE_ENV.any? { |key| container_env(key) }
-  if state && saved && (!explicit || saved == argv)
-    require_saved_mounts!(saved)
+  if state && ContainerRun.reusable?(created["argv"], argv, explicit: explicit)
+    require_saved_mounts!(created["argv"])
     sh "container", "start", ContainerRun::NAME unless state == "running"
-    return
+  else
+    puts "[container] (re)creating #{ContainerRun::NAME}: its image, mounts or resources changed" if state
+    sh "container", "delete", "--force", ContainerRun::NAME if state
+    %w[home bundle ccache].each { |dir| mkdir_p File.join(CONTAINER_CACHE, dir) }
+    created = { "argv" => argv }
+    File.write(CONTAINER_CREATED, JSON.generate(created))
+    sh "container", "run", *argv
   end
+  return if created["provision"] == container_provision_inputs
 
-  puts "[container] (re)creating #{ContainerRun::NAME}: its mounts or resources changed" if state
-  sh "container", "delete", "--force", ContainerRun::NAME if state
-  rm_f CONTAINER_CREATED
-  %w[home bundle ccache].each { |dir| mkdir_p File.join(CONTAINER_CACHE, dir) }
-  sh "container", "run", *argv
-  container_provision
-  File.write(CONTAINER_CREATED, JSON.generate(argv))
+  sh "container", "exec", *ContainerRun.exec_argv(
+    harness_root: HARNESS_ROOT, uid: Process.uid, gid: Process.gid, root: true, idf: false,
+    command: "bash #{File.join(CONTAINER_DIR, 'provision.sh').shellescape}"
+  )
+  File.write(CONTAINER_CREATED, JSON.generate(created.merge("provision" => container_provision_inputs)))
+end
+
+# provision.sh か Ruby の版が変わったら、今のコンテナにかけ直す
+def container_provision_inputs
+  Digest::SHA256.hexdigest([File.join(CONTAINER_DIR, "provision.sh"), File.join(HARNESS_ROOT, "tools", "setup_ruby.sh")].map { |path| File.read(path) }.join("\0"))
 end
 
 # 空の値は付けていないのと同じに扱う。`ESP32_PICORUBY=$TREE` で TREE が未設定だと "" になり、
@@ -161,22 +150,8 @@ def require_saved_mounts!(argv)
   puts "[container] picoruby tree on the slot: #{tree}" if tree
 end
 
-def container_provision
-  sh "container", "exec", *ContainerRun.exec_argv(
-    harness_root: HARNESS_ROOT, uid: Process.uid, gid: Process.gid, root: true, idf: false,
-    command: "bash #{File.join(CONTAINER_DIR, 'provision.sh').shellescape}"
-  )
-end
-
 def container_exec(command, tty: false, workdir: nil)
   container_up
-  ruby_bin = nil
-  if (version = ENV["CONTAINER_RUBY"])
-    ruby_bin = File.join(CONTAINER_CACHE, "ruby", version, "bin")
-    unless File.executable?(File.join(ruby_bin, "ruby"))
-      raise "Ruby #{version} is not built yet. Run `rake \"container:ruby[#{version}]\"` first."
-    end
-  end
   # tree は realpath で張るので、host にある DIR も realpath にそろえる (symlink の名前は container に無い)
   if workdir
     path = File.expand_path(workdir, HARNESS_ROOT)
@@ -184,7 +159,7 @@ def container_exec(command, tty: false, workdir: nil)
   end
   sh "container", "exec", *ContainerRun.exec_argv(
     harness_root: HARNESS_ROOT, command: command, uid: Process.uid, gid: Process.gid,
-    workdir: workdir, tty: tty, host_env: ENV.to_h, ruby_bin: ruby_bin
+    workdir: workdir, tty: tty, host_env: ENV.to_h
   )
 end
 
@@ -212,25 +187,6 @@ def require_container_disk!
     Only #{available_gb} GB free where Apple Container keeps images (#{probe}).
     The image takes about 14 GB once loaded (4.4 GB of blobs + a 9 GB snapshot) and the OCI tarball needs 4.4 GB more while loading;
     #{CONTAINER_MIN_FREE_GB} GB is the floor (CONTAINER_MIN_FREE_GB).
-  MSG
-end
-
-# R2P2-ESP32 の picoruby submodule は init しない。container の中で picoruby の tree を重ねる。
-# 何も重ねずに esp32:* を回すと、空の dir を picoruby だと思って分かりにくく落ちる。
-def require_esp32_slot_filled!
-  return if container_env("ESP32_PICORUBY")
-
-  slot = File.join(esp32_repo_dir, ContainerRun::SUBMODULE_SLOT)
-  return if File.directory?(slot) && !Dir.empty?(slot)
-  # 重ねた tree はコンテナの中にしか見えない。今あるコンテナが、host に残っている tree を重ねて
-  # 作られていれば足りる。
-  saved = container_state && File.exist?(CONTAINER_CREATED) && JSON.parse(File.read(CONTAINER_CREATED))
-  source = saved && ContainerRun.slot_source(saved, File.expand_path(esp32_repo_dir, HARNESS_ROOT))
-  return if source && File.directory?(source) && !Dir.empty?(source)
-
-  raise <<~MSG
-    #{slot} is empty. Point ESP32_PICORUBY at a picoruby tree (a clone or a worktree, made by any tool), e.g.
-      ESP32_PICORUBY=~/ghq/github.com/bash0C7/picoruby rake "container:rake[esp32:evq_green]"
   MSG
 end
 

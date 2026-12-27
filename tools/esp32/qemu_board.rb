@@ -1,16 +1,15 @@
 # tools/esp32/qemu_vm の、QEMU を起こさない部分: 板へ置く file、起動の script、UART の読み取り。
 require "digest"
-require_relative "qemu_pins"
+require_relative "pins"
 require_relative "qemu_verdict"
 
 module QemuBoard
   class Error < StandardError; end
 
   BUILD = File.expand_path("../../vendor/esp32-qemu", __dir__) # build した時だけある
-  PICORUBY = File.join(BUILD, "R2P2-ESP32", "components", "picoruby-esp32", "picoruby")
 
   # firmware の中身を決める物。どれかが変われば別の firmware になる
-  INPUTS = Digest::SHA256.hexdigest(%w[qemu_pins.rb qemu_build.rb].map { |name| File.read(File.join(__dir__, name)) }.join("\0"))
+  INPUTS = Digest::SHA256.hexdigest([PicorubyLock::SHA, *[*PicorubyLock::PATCHES, File.join(__dir__, "pins.rb"), File.join(__dir__, "qemu_build.rb")].map { |path| File.binread(path) }].join("\0"))
   # build 済みの firmware。INPUTS と名前が合わなければ、今の版の物は無い (build する)
   FIRMWARE = File.join(__dir__, "firmware", "#{INPUTS[0, 16]}.tar.xz")
   # 実行に要る物だけを置く。repo の外なので、clone し直しても残る
@@ -34,7 +33,7 @@ module QemuBoard
     return if wanted.empty? || wanted == built
 
     "firmware の PicoRuby は #{built}、求められているのは #{wanted} です。" \
-      "tools/esp32/qemu_pins.rb の PICORUBY を #{wanted} にして rake esp32:qemu:setup を回すか、呼ぶ側の版を合わせてください"
+      "picoruby.lock を #{wanted} にして rake esp32:qemu:setup を回すか、呼ぶ側の版を合わせてください"
   end
 
   # 板へ写す host の file。板でも同じ絶対 path に置くので、load も require も path を書き換えずに動く

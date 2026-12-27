@@ -1,22 +1,18 @@
-# ホストでテストを回すための build_config。
+# ホストで使う物を作る build_config (rakelib/test.rake)。MRUBY_ROOT は vendor/picoruby の Rakefile が定義する。
 #
-# upstream の build_config/picoruby-test.rb をそのまま読み込み、
-# ハーネスの gem を conf.gem gemdir: で足すだけ。upstream の内容は複製しない
-# (複製すると upstream の変更に追従できず、静かに古くなる)。
-#
-#   MRUBY_CONFIG=<harness>/build_config/host-test.rb rake all   # vendor/picoruby の中で
-#
-# MRUBY_ROOT は vendor/picoruby の Rakefile がこの config を load する前に定義する。
-
-HARNESS_ROOT = File.expand_path("..", __dir__)
+#   picoruby-test  picotest を回す VM。upstream の build_config を読み込み、ハーネスの gem を足す。
+#                  upstream の内容は複製しない (複製すると upstream の変更に追従できず、静かに古くなる)
+#   mrbc           板へ送る .mrb を作る。板の VM は MRB_INT32 なので、整数の幅を合わせる
 
 load "#{MRUBY_ROOT}/build_config/picoruby-test.rb"
 
-MRuby.each_target do |conf|
-  conf.gem gemdir: "#{HARNESS_ROOT}/gems/picoruby-usb-peripheral"
-  conf.gem gemdir: "#{HARNESS_ROOT}/gems/picoruby-usb-peripheral-cdc-midi"
-  conf.gem gemdir: "#{HARNESS_ROOT}/gems/picoruby-usb-peripheral-hid-mouse"
-  # BLE にも DFU にも依存しない純粋なバッファ操作なのでホストだけで検証できる。
-  # docs/superpowers/plans/2026-09-20-ios-dev-harness-app.md 参照。
-  conf.gem gemdir: "#{HARNESS_ROOT}/gems/picoruby-ble-dev-bridge"
+MRuby.targets.fetch("picoruby-test").instance_eval do
+  Dir[File.expand_path("../gems/*/mrbgem.rake", __dir__)].sort.each { |path| gem gemdir: File.dirname(path) }
+end
+
+MRuby::Build.new("mrbc") do |conf|
+  conf.toolchain :gcc
+  conf.cc.defines << "MRB_INT32"
+  conf.build_mrbc_exec
+  conf.disable_libmruby
 end

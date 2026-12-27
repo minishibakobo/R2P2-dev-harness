@@ -32,10 +32,10 @@ def flash(work, script, args, mark)
   File.write(app, QemuBoard.boot(script, args, ENV.to_h, mark: mark))
   put(app, root, "home/app.rb")
   storage = File.join(work, "storage.bin")
-  capture!(QemuBoard::LITTLEFS, "python3", "-m", "littlefs", "create", root, storage, "--fs-size=#{QemuPins::STORAGE_SIZE}", "--name-max=64", "--block-size=4096")
+  capture!(QemuBoard::LITTLEFS, "python3", "-m", "littlefs", "create", root, storage, "--fs-size=#{Esp32Pins::STORAGE_SIZE}", "--name-max=64", "--block-size=4096")
   image = File.join(work, "flash.bin")
   FileUtils.cp(File.join(QemuBoard::RUNTIME, "flash.bin"), image)
-  File.binwrite(image, File.binread(storage), QemuPins::STORAGE_OFFSET)
+  File.binwrite(image, File.binread(storage), Esp32Pins::STORAGE_OFFSET)
   FileUtils.cp(File.join(QemuBoard::RUNTIME, "efuse.bin"), work)
 end
 

@@ -3,7 +3,7 @@
 **upstream には未報告** (2026-12-22、user の判断で、いったんここに書き留める)。harness は
 `firmware-patches/mrc-utils-unnamed-lv.patch` で避けている。
 
-- 見た版: picoruby `222e523`
+- 見た版: picoruby `222e523`、`0a80e0e` (4.1.1)
 - 場所: `mrbgems/picoruby-mruby/src/mrc_utils.c` の `resolve_intern`、局所変数の名前 (`irep->lv`) を写す所
 
 ## 再現
@@ -31,7 +31,7 @@ mruby の `mrbgems/mruby-metaprog/test/metaprog.rb` の「Kernel#local_variables
 
 ## 避け方
 
-`resolve_intern` で、長さ 0 の名前を 0 にする (`dump.c` と同じ扱い)。`rp2040:build` と、minishibakobo/one-chip-mruby の `fpga:picoruby` が build の間だけ当てる。
+`resolve_intern` で、長さ 0 の名前を 0 にする (`dump.c` と同じ扱い)。`rake setup` が当て、板、QEMU、host のどの build にも入る。
 
 確かめたこと (2026-12-22、cloud、host):
 
@@ -40,7 +40,7 @@ mruby の `mrbgems/mruby-metaprog/test/metaprog.rb` の「Kernel#local_variables
 - gem の test 47 class の出力は、直す前と同じ
 - (one-chip-mruby の) `rake fpga:rite:check` は 5 本とも ok、`fpga:rite:hex` の生成物に差は無い
 
-Pico 2 W の実機では確かめていない (`rp2040:build` も `firmware-patches/*.patch` を全部当てる)。
+Pico 2 W の実機では確かめていない。
 
 ## 残り
 

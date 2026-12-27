@@ -63,12 +63,12 @@ class QemuBoardTest < Minitest::Test
     [a, b, "rake esp32:qemu:setup"].each { |text| assert_includes message, text }
   end
 
-  # qemu_pins.rb か qemu_build.rb を変えて pack を忘れると、cloud の setup が build になり、5分を超えてキャッシュされなくなる
+  # 版か build を変えて pack を忘れると、cloud の setup が build になり、5分を超えてキャッシュされなくなる
   def test_the_committed_firmware_is_of_this_version
     assert File.file?(QemuBoard::FIRMWARE), "rake esp32:qemu:setup esp32:qemu:check esp32:qemu:pack を回し、#{QemuBoard::FIRMWARE} を commit する"
     revision, status = Open3.capture2("tar", "-xJOf", QemuBoard::FIRMWARE, "picoruby-revision")
     assert status.success?
-    assert_equal QemuPins::PICORUBY.sha, revision
+    assert_equal PicorubyLock::SHA, revision
   end
 
   def test_bundler_stays_on_the_host
