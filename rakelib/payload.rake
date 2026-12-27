@@ -1,4 +1,5 @@
 require_relative "../tools/common/mrbc"
+require_relative "../tools/common/board_port"
 require_relative "../tools/common/device_lock"
 
 # upload / run が板に置くものを決める。既定は mrbc で .mrb に compile して送る
@@ -15,7 +16,10 @@ end
 # 板の serial / USB を触る task はコマンド単位で board の lock を持つ。
 # 中で呼ぶ tool (tmo.rb 越しの pmput.rb 等) は環境変数で再入して通る。
 def with_board(target, &block)
-  DeviceLock.synchronize(target, &block)
+  DeviceLock.synchronize(target) do
+    BoardPort.all(target)
+    block.call
+  end
 rescue DeviceLock::Timeout => e
   raise e.message
 end

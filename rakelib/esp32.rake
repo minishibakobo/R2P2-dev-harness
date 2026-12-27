@@ -63,7 +63,7 @@ namespace :esp32 do
     exit 1 unless result.pass
   end
 
-  desc "Flash the last build to the board (only what changed; FULL_FLASH=1 for everything)"
+  desc "Flash the last build to the board (the app only when the rest is as the last flash from this checkout wrote it; otherwise everything, and /home is lost)"
   task(:flash) { esp32_flash "flash" }
 
   desc "Rewrite the storage partition: /home is lost, the firmware stays (for an app.mrb that never returns)"
