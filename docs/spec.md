@@ -157,9 +157,10 @@ upstream の build_config を `load` して、そこへ `conf.gem gemdir:` を�
 | `rake setup` | `vendor/picoruby` を `picoruby.lock` の版にする。build の task も最初に回す | 実装済み |
 | `rake host_tools` | 板無しで使う PicoRuby (picotest の VM と、板へ送る `.mrb` を作る mrbc) を build する | 実装済み |
 | `rake test:host` | ホストで picotest を回す。実機不要 | 実装済み |
-| `rake test:examples` | example を picoruby の compiler に通す。実機不要 | 実装済み |
+| `rake test:mruby` | example と板に置く script を picoruby の compiler に通す。実機不要 | 実装済み |
+| `rake test:lint` | CRuby で走る code を RuboCop の Lint の規則だけで見る | 実装済み |
 | `rake test:tools` | `tools/` の Ruby のテスト。実機不要 | 実装済み |
-| `rake test` | 上の3つ | 実装済み |
+| `rake test` | 上の4つ | 実装済み |
 | `rake check` | `rake test` と、Pico 2 W と ESP32 の firmware、ESP32 の QEMU を並べて回す。**board 無しで確かめられるのはここまで** | 実装済み |
 | `rake clean` | build 生成物を捨てる (vendor は残す) | 実装済み |
 | `rake <target>:setup` | そのターゲットにだけ要る重い submodule を取る | rp2040 実装済み |
@@ -227,6 +228,34 @@ gem の `mrbgem.rake` に日本語コメントが混ざっているだけで `ra
 テストではなく、HARNESS_GEMS 内で先に処理された無関係な gem の出力の後に出るので
 原因がわかりにくい。`require_name_of` 側は `encoding: "UTF-8"` を明示して直したが、
 `mrbgem.rake` は既存の慣習通り英語のみに保つ (`mrblib/` 側の日本語コメントは対象外)。
+
+### 何を、どの層で守るか
+
+1 つの振る舞いは、それを見られる一番安い層で 1 回だけ守る。足す時はこの表で空きを探し、重ねない。
+
+| 振る舞い | 層 |
+|---|---|
+| Ruby の書き間違い (未使用、重複、届かない code) | `test:lint` (RuboCop の Lint だけ) |
+| 入力が変われば作り直し、同じなら省く。続きから build した時の印 | `tools/common/build_inputs_test.rb` |
+| `vendor/` が決めた commit と patch になる。人の checkout と手の変更は壊さない | `tools/common/pinned_checkout_test.rb` |
+| 板の lock (待ち、再入、持ち主の死、例外) | `tools/common/device_lock_test.rb` |
+| 時間切れで process group ごと止める。signal で死んだ command を成功にしない | `tools/pico2w/tmo_test.rb` |
+| shell の生死を prompt で決める。端末の問い合わせに答える | `tools/pico2w/shell_ok_test.rb` (pty)、`tools/common/term_test.rb` |
+| 起動の状態の判定 | `tools/pico2w/boot_state_test.rb` |
+| PicoModem の frame と、file が欠けずに届くこと | `tools/common/picomodem_test.rb` |
+| 板へ送る物の選び方 (`.rb` → `.mrb`) | `tools/common/mrbc_test.rb` |
+| container の mount、環境変数、作り直しの条件 | `tools/container/*_test.rb` |
+| UART から script の出力だけを取り出す。panic、版の食い違い | `tools/esp32/qemu_board_test.rb` |
+| QEMU の起動の合否 | `tools/esp32/qemu_verdict_test.rb` |
+| 器の順番 (setup / tick / teardown)、切断、例外でも片付ける | `gems/picoruby-usb-peripheral/test` |
+| host に残した note とボタンを戻す | 結線の gem の `restore_host_state` の test (呼ばれることは器の test が守る) |
+| REPL の行と DFU の切り分け | `gems/picoruby-ble-dev-bridge/test` |
+| mruby のソースコードが compile できる | `test:mruby` (example と板に置く script)。gem は host の build |
+| firmware が build でき、ESP32 が shell まで起動する | `rake check` |
+| 板での `exit`、例外、`require`、引数 | `esp32:qemu:check` |
+
+- どの検査も、数えた物が 0 件なら落とす。picotest も minitest も、1 件も走らなければ成功で終わるため
+- **守れていない所:** `rake rp2040:flash` / `reboot` の手順、ESP32 の `shell_ok.rb` と reset (RTS は pty で再現できない)、`qemu_vm` の Mac の container の中、`gems/*/sig/`。最初の 2 つは実機でだけ確かめられる
 
 ### 実機層 (`rake <target>:verify`)
 

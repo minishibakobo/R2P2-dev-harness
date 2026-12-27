@@ -1,54 +1,71 @@
-# tools/common/picomodem_test.rb
 require "minitest/autorun"
+require "socket"
 require "stringio"
 require_relative "picomodem"
-
-# StringIO doesn't have wait_readable or read_nonblock; add them for tests.
-# Since buffered data is already available, these always succeed immediately.
-class StringIO
-  def wait_readable(timeout = nil)
-    true
-  end
-
-  def read_nonblock(size, exception: true)
-    read(size)
-  end
-end
 
 class PicomodemTest < Minitest::Test
   PM = Deploy::Picomodem
 
-  def test_crc16_is_stable_for_the_same_input
-    assert_equal PM.crc16("hello"), PM.crc16("hello")
-  end
+  def setup = (@host, @board = UNIXSocket.pair)
+  def teardown = [@host, @board].each(&:close)
 
-  def test_crc16_differs_for_different_input
-    refute_equal PM.crc16("hello"), PM.crc16("world")
-  end
-
-  def test_make_frame_round_trips_through_recv_frame
-    frame = PM.make_frame(PM::FILE_WRITE, "payload")
-    io = StringIO.new(frame)
-    cmd, body = PM.recv_frame(io, timeout: 1.0)
-    assert_equal PM::FILE_WRITE, cmd
-    assert_equal "payload", body
+  # 板 (picoruby-picomodem) と合わせる約束なので、自分の関数で往復させず、決まった値と比べる
+  def test_the_frame_on_the_wire
+    assert_equal 0x29B1, PM.crc16("123456789") # CRC-16/CCITT-FALSE の検査値
+    frame = PM.make_frame(PM::FILE_WRITE, "ab")
+    assert_equal "\x02\x00\x03\x02ab".b, frame[0..-3]
+    assert_equal PM.crc16("\x02ab"), frame[-2..].unpack1("n")
   end
 
   def test_recv_frame_rejects_a_corrupted_crc
-    frame = PM.make_frame(PM::FILE_WRITE, "payload").b
-    frame[-1] = (frame.getbyte(-1) ^ 0xFF).chr
-    io = StringIO.new(frame)
-    assert_nil PM.recv_frame(io, timeout: 1.0)
+    frame = PM.make_frame(PM::FILE_ACK, "payload")
+    @board.write(frame)
+    assert_equal [PM::FILE_ACK, "payload"], PM.recv_frame(@host, timeout: 1)
+    frame.setbyte(-1, frame.getbyte(-1) ^ 0xFF)
+    @board.write(frame)
+    assert_nil PM.recv_frame(@host, timeout: 1)
+  end
+
+  # Ctrl-B に ACK し、送られた file を組み立てる板。done を渡さなければ、最後の返事をしない
+  def board(done: true)
+    Thread.new do
+      @board.readpartial(1)
+      @board.write([PM::ACK].pack("C"))
+      _, header = PM.recv_frame(@board)
+      size = header.unpack1("N")
+      @board.write(PM.make_frame(PM::FILE_ACK))
+      content = +"".b
+      while content.bytesize < size
+        content << PM.recv_frame(@board).last
+        @board.write(PM.make_frame(PM::CHUNK_ACK))
+      end
+      @board.write(PM.make_frame(PM::DONE_ACK)) if done
+      [header[4..], content]
+    end
+  end
+
+  def send_file(content)
+    payload = [content.bytesize].pack("N") + "/home/app.mrb"
+    reason = PM.offer_file_write(@host, payload, StringIO.new, 1)
+    PM.send_chunks(@host, content, StringIO.new) unless reason
+    reason
+  end
+
+  def test_a_file_arrives_whole
+    content = Random.new(1).bytes(PM::CHUNK_SIZE * 2 + 7)
+    receiver = board
+    assert_nil send_file(content)
+    assert_equal ["/home/app.mrb", content], receiver.value
+  end
+
+  def test_a_transfer_without_the_last_ack_fails
+    receiver = board(done: false)
+    Thread.new { receiver.join; @board.close_write }
+    assert_raises(RuntimeError) { send_file("x") }
   end
 
   def test_answer_queries_answers_cursor_and_dsr_queries
-    class << (sp = Object.new)
-      attr_reader :written
-      def write(s); (@written ||= []) << s; end
-    end
-    buf = "\e[6n\e[5n".dup
-    replies = PM.answer_queries(sp, buf)
-    assert_equal 2, replies
-    assert_equal [PM::CURSOR_REPLY, PM::DSR_REPLY], sp.written
+    assert_equal 2, PM.answer_queries(@host, +"\e[6n\e[5n")
+    assert_equal PM::CURSOR_REPLY + PM::DSR_REPLY, @board.readpartial(100)
   end
 end

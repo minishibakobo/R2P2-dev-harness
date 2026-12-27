@@ -42,7 +42,7 @@ darwin 版の USB 機器、ESP32 向けの USB 周辺機器 gem、iPhone / Apple
 ```sh
 bundle install   # Gemfile の gem (serialport ほか) を worktree ごとの .bundle/gems に入れる
 rake setup       # vendor/picoruby を picoruby.lock の版にする (ほかの task も最初に回す)
-rake test        # 板無しの速い検査: tools/ のテスト、picotest、example の compile
+rake test        # 板無しの速い検査: RuboCop、tools/ のテスト、picotest、mruby のソースコードの compile
 rake check       # merge の前に: rake test、Pico 2 W と ESP32 の firmware、ESP32 の QEMU
 rake -T          # 何ができるか
 ```
@@ -162,8 +162,8 @@ rake container:down             # コンテナを消す (image と tmp/container
 | `gems/picoruby-usb-peripheral-cdc-midi` | CDC-MIDI の結線。ホストのテスト green |
 | `gems/picoruby-usb-peripheral-hid-mouse` | HID mouse の結線。ホストのテスト green |
 | `gems/picoruby-ble-dev-bridge` | BLE UART の1本の接続で REPL と DFU (app.rb の差し替え) を受けるフレーマ。ホストのテスト green、firmware に入れた cross-build が通る。実機では未実行 |
-| `examples/rp2040/midi_scale.rb` | CDC-MIDI の example。`rake test:examples` で compile を確認。実機では未実行 |
-| `examples/rp2040/ble_dev_bridge.rb` | `picoruby-ble-dev-bridge` の example。`rake test:examples` で compile を確認。実機では未実行 |
+| `examples/rp2040/midi_scale.rb` | CDC-MIDI の example。`rake test:mruby` で compile を確認。実機では未実行 |
+| `examples/rp2040/ble_dev_bridge.rb` | `picoruby-ble-dev-bridge` の example。`rake test:mruby` で compile を確認。実機では未実行 |
 | `examples/rp2040/bootsel_click.rb` | BOOTSEL ボタンを USB マウスの左クリックにし、押している間 LED を点ける。**Pico 2 W 実機で Mac に対してクリックが効き、LED が点いた。`/home/app.rb` として置くと USB を挿しただけで動く** |
 | `rake setup` / `test:host` / `clean` | 実装済み |
 | `rake rp2040:setup` / `rp2040:build` / `firmware` | 実装済み。**ビルドは通る** (4.6MB の .uf2 が出る) |

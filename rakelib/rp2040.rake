@@ -5,8 +5,6 @@
 require "open3"
 
 namespace :rp2040 do
-  BOARD = "pico2_w".freeze
-
   desc "Get the pico-sdk submodule (big; only needed for firmware builds)"
   task setup: "^setup" do
     sdk = File.join(PICORUBY_SRC, PicorubyLock::PICO_SDK)
@@ -27,7 +25,7 @@ namespace :rp2040 do
       # CMake は libmruby.a を依存に数えないので、前の .elf が残っていると link し直さない
       FileUtils.rm_f Dir[File.join(firmware_build_dir, "R2P2-*")]
       vendor_rake({ "CMAKE_BUILD_PARALLEL_LEVEL" => Etc.nprocessors.to_s },
-                  "--rakelibdir", File.join(HARNESS_ROOT, "build_config", "r2p2_rakelib"), "r2p2:picoruby:#{BOARD}:prod")
+                  "--rakelibdir", File.join(HARNESS_ROOT, "build_config", "r2p2_rakelib"), "r2p2:picoruby:pico2_w:prod")
     end
     puts "firmware: #{latest_uf2 or raise 'no .uf2 came out of the build'}"
   end
