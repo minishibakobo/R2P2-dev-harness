@@ -4,7 +4,8 @@ bash0C7 が個人で PicoRuby の装置を作るための知見と rake タス�
 PicoRuby を USB 周辺機器にするライブラリ (`gems/`) と example (`examples/`) は、その上に載せた実例のひとつ。
 対象は Pico 2 W (`rake rp2040:*`、`tools/pico2w/`) と ESP32 の M5Stack Chain DualKey (`rake esp32:*`、`tools/esp32/`)。
 両者が共有するコードは `tools/common/`。
-上流の PicoRuby の版は `picoruby.lock`。上げる時は 1 行目の sha を書き換えて `rake refresh` し、`rake test` と `rake rp2040:build` を通す。
+PicoRuby の版は `picoruby.lock` の 1 つだけで、板の firmware、ESP32 の QEMU、host のテストの全部が同じ commit から作られる。ESP32 の残りの版 (R2P2-ESP32、ESP-IDF、littlefs、QEMU) は `tools/esp32/pins.rb`。
+どちらかを上げたら、`rake test`、`rake rp2040:build`、`rake esp32:qemu:setup esp32:qemu:check esp32:qemu:pack` を通し、できた `tools/esp32/firmware/` の file も同じ PR に入れる。
 FPGA の mruby マシン、Chromatic、生成した VM は minishibakobo/one-chip-mruby にある。
 
 - 設計と決定事項は [docs/spec.md](docs/spec.md) が single source of truth。実機の罠は Pico 2 W が §6、ESP32 が §9 にまとめてある
@@ -18,7 +19,7 @@ FPGA の mruby マシン、Chromatic、生成した VM は minishibakobo/one-chi
 - **mruby ソースコードと Ruby コードを呼び分ける。** mruby ソースコードは mruby の文法の `.rb` (mrbc で mruby bytecode にし、PicoRuby の VM で走る)。
   Ruby コードは CRuby で走るもの (rake、`tools/` の道具、テスト)。文法がほぼ同じでも「Ruby で書く」とまとめて言わない
 - **完了の線引きは実機。** `rake test` (ホスト) が green でも、実機で走らせるまで「動いた」と書かない
-- **`vendor/picoruby` は生成物。** commit しない。変更は `firmware-patches/` (build 中だけ当てる) か build_config の overlay で行う
+- **`vendor/picoruby` は生成物。** commit しない。変更は `firmware-patches/` (`rake setup` が当てる) か `build_config/` で行う
 - **Pico 2 W は Claude が触る。** `rake rp2040:build` / `flash` / `upload` / `run` / `reboot` は Bash から直接回せる
   (sandbox を外さずに USB へ届く)。人に頼むのは物理操作 (初回の BOOTSEL、wedge 時の USB 抜き差し、ボタン押下) と
   画面の目視だけ
@@ -33,9 +34,8 @@ FPGA の mruby マシン、Chromatic、生成した VM は minishibakobo/one-chi
 - **Mac はクリーンに保つ。ESP-IDF・arm-none-eabi・gem をホストに入れない。** build / QEMU / upstream のテストは Apple Container の中で回す (`rake "container:rake[<task>]"`、`CMD=... rake container:exec`)。
   回し方は skill `r2p2-container` (`.claude/skills/r2p2-container/SKILL.md`)、仕組みは README の「Apple Container で回す」。brew / mise / gem install をホストで提案しない。
   CRuby で使う gem (serialport ほか) は repo の Gemfile に書き、`bundle install` で worktree ごとの `.bundle/gems` に入れ、`bundle exec rake` で回す
-- **R2P2-ESP32 は harness 配下の `vendor/R2P2-ESP32` に置く (`rake esp32:setup`)。** 同列の相対パスは使わない。
-  picoruby の tree は harness の外で用意する (clone でも worktree でも、Claude Code・cmux・`git worktree` のどれで作ってもよい)。container には `ESP32_PICORUBY=<path>` で渡す
-- **ESP32 (M5Stack Chain DualKey) も `rake esp32:*` を Bash から回す。** build / flash は `vendor/R2P2-ESP32` の checkout (`R2P2_ESP32_REPO` で上書き) の rake に委ねる。
+- **ESP32 の firmware の木は `vendor/R2P2-ESP32` (`rake esp32:setup`)。** `picoruby.lock` の PicoRuby も中に置く。ほかの picoruby の tree を試す時は `ESP32_PICORUBY=<path>` で重ねる
+- **ESP32 (M5Stack Chain DualKey) も `rake esp32:*` を Bash から回す。** firmware は `vendor/R2P2-ESP32` の rake で作って焼く (手を入れた checkout を使う時は `R2P2_ESP32_REPO`)。
   ESP32 の罠は [docs/spec.md](docs/spec.md) §9 にあり、次の3つは特に踏みやすい:
   - **ポートを開くだけではリセットされない (reset は RTS パルス)。** ポートは `/dev/cu.usbmodem*` の glob でなく `ioreg` の製品名で選ぶ (`tools/esp32/` の各 script がそうしている)
   - **`$>` の2文字は起動時の ESP-IDF boot log に偶然出る。** プロンプト判定は banner の後に受信した bytes だけを見る

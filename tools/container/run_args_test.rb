@@ -120,6 +120,15 @@ class RunArgsTest < Minitest::Test
     refute_equal create, create(esp32_repo: "/elsewhere/R2P2-ESP32")
   end
 
+  def test_a_container_is_reused_only_for_the_same_image
+    saved = create(esp32_repo: "vendor/R2P2-ESP32", esp32_picoruby: "/elsewhere/picoruby")
+    assert ContainerRun.reusable?(saved, create, explicit: false), "nothing asked: keep the tree on the slot"
+    refute ContainerRun.reusable?(saved, create, explicit: true)
+    assert ContainerRun.reusable?(saved, saved, explicit: true)
+    refute ContainerRun.reusable?(create(image: "docker.io/espressif/idf:v0"), create, explicit: false)
+    refute ContainerRun.reusable?(nil, create, explicit: false)
+  end
+
   def test_the_mounts_of_a_saved_argv_can_be_read_back
     # rake は保存した argv から、今も host に mount 元があるか、slot に何を重ねたかを読む
     argv = create(esp32_repo: "vendor/R2P2-ESP32", esp32_picoruby: "/elsewhere/picoruby",
@@ -137,17 +146,10 @@ class RunArgsTest < Minitest::Test
   # --- exec: 常駐コンテナでコマンドを走らせる `container exec` の argv ---
 
   def test_exec_targets_the_container_and_sources_the_idf_environment_first
-    argv = exec(command: "rake esp32:evq_green")
+    argv = exec(command: "rake esp32:build")
     assert_equal ContainerRun::NAME, argv[-4]
     assert_equal %w[bash -c], argv[-3, 2]
-    assert_match(/\A\. "\$IDF_PATH\/export\.sh" >\/dev\/null 2>&1 && rake esp32:evq_green\z/, argv.last)
-  end
-
-  def test_exec_can_put_a_built_ruby_first_on_path_after_the_idf_environment
-    # export.sh は PATH を書き換えるので、Ruby の bin はその後に前置きする
-    script = exec(command: "rake test:gems:steep", ruby_bin: "/h/tmp/container/ruby/4.0.1/bin").last
-    assert_equal %(. "$IDF_PATH/export.sh" >/dev/null 2>&1 && export PATH="/h/tmp/container/ruby/4.0.1/bin:$PATH" && rake test:gems:steep),
-                 script
+    assert_match(/\A\. "\$IDF_PATH\/export\.sh" >\/dev\/null 2>&1 && rake esp32:build\z/, argv.last)
   end
 
   def test_exec_without_idf_runs_the_command_as_is
@@ -155,10 +157,10 @@ class RunArgsTest < Minitest::Test
   end
 
   def test_exec_passes_only_listed_host_env_and_keeps_home_in_tmp_container
-    env = env_of(exec(host_env: { "EVQ_VM" => "mrubyc", "SDKCONFIG_DEFAULTS" => "a;b",
+    env = env_of(exec(host_env: { "QEMU_BOOT_TIMEOUT" => "60", "SDKCONFIG_DEFAULTS" => "a;b",
                                   "PICORB_TASK_STACK_SIZE" => "16384", "PATH" => "/opt/homebrew/bin",
                                   "HOME" => "/Users/me", "GITHUB_TOKEN" => "secret" }))
-    assert_equal "mrubyc", env["EVQ_VM"]
+    assert_equal "60", env["QEMU_BOOT_TIMEOUT"]
     assert_equal "a;b", env["SDKCONFIG_DEFAULTS"]
     assert_equal "16384", env["PICORB_TASK_STACK_SIZE"]
     assert_equal "#{HARNESS}/tmp/container/home", env["HOME"]

@@ -10,7 +10,7 @@ device helper だけを持ってきたもの。あちらでは Pico 2 W で動�
 | `rsh.rb` | R2P2 shell にコマンドを1つ打って N 秒読む |
 | `runapp.rb` | `/home/<name>` (`.rb` / `.mrb`) を実行して N 秒キャプチャし、Ctrl-C で止める |
 | `reboot_app.rb` | board に置いて実行するとリブートする 2 行 |
-| `usbboot_app.rb` | board に置いて実行すると BOOTSEL へ落ちる。`Machine.usb_boot` 入りの firmware が要る |
+| `usbboot_app.rb` | board に置いて実行すると BOOTSEL へ落ちる。`Machine.reboot(bootloader: true)` がある firmware (PicoRuby 2026-12-24 以降) が要る |
 | `tmo.rb` | コマンドに壁時計の上限を掛け、process group ごと SIGKILL する |
 | `interrupt.rb` | shell の port に Ctrl-C を送る。自動起動した `/home/app.rb` を止めて `$>` を出す |
 | `shell_ok.rb` | 呼び出し元を固まらせずに shell の生存を確かめる。`$>` プロンプトが返れば `OK`、それ以外は `DEAD` |

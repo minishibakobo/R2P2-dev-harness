@@ -1,6 +1,2 @@
-# vendor/picoruby に取る上流の版。使うのは 1 行目の picoruby だけで、ほかはその commit が指す submodule の控え
-picoruby 09dbb9d040f47916896aae265a44b62241381e14 2026-12-25
-mrbgems/picoruby-mruby/lib/mruby f55abed6625712e5b2972a6d8463a55f9e418ef1
-mrbgems/mruby-compiler f979c47aa162be40af397f8442c1fa88be1ca334
-mrbgems/mruby-bin-mrbc 3b83a483085bd2154623d55392b6ff173dff67d8
-mrbgems/picoruby-machine/lib/estalloc dd3988acb10ae5e14f1cbf3991753f12c4dcf9d2
+# 板の firmware (Pico 2 W、ESP32)、ESP32 の QEMU、host のテストが使う PicoRuby の commit。上げ方は CLAUDE.md
+picoruby 0a80e0e6f0e6833948b6632f5bec6a1e58d6a4e3 2026-12-25

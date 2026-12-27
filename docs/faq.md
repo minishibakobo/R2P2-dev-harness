@@ -17,10 +17,7 @@
   (firmware は残る。`/home` の中身は消える):
 
   ```sh
-  . ~/esp/esp-idf/export.sh
-  python -m esptool --chip esp32s3 -p <DualKey の port> erase_region 0x210000 0x100000
+  bundle exec rake esp32:flash_storage
   ```
 
-  port は `tools/esp32/` の script と同じく `ioreg` の製品名 `USB JTAG/serial debug unit` で引く
-  (`/dev/cu.usbmodem*` の glob は使わない)。消したあと `rake esp32:run` をやり直す。
-  他の session が板を使っていないことを先に確かめる (board の lock は `esptool` を守らない)
+  消したあと `rake esp32:run` をやり直す。この task は実機で未確認

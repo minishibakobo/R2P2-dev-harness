@@ -41,7 +41,7 @@ darwin 版の USB 機器、ESP32 向けの USB 周辺機器 gem、iPhone / Apple
 
 ```sh
 bundle install   # Gemfile の gem (serialport ほか) を worktree ごとの .bundle/gems に入れる
-rake setup       # vendor/picoruby を取得する
+rake setup       # vendor/picoruby を picoruby.lock の版にする (ほかの task も最初に回す)
 rake test        # picotest (ホスト) + example の compile。board 無しではここまで
 rake -T          # 何ができるか
 ```
@@ -56,14 +56,14 @@ rake -T          # 何ができるか
 Pico 2 W 実機 (Mac に USB で接続):
 
 ```sh
-rake rp2040:build                                  # firmware-patches/ を当てて build し、戻す
+rake rp2040:build                                  # firmware を build する
 rake rp2040:flash                                  # 動作中の board を自分で BOOTSEL へ落として焼く
 rake rp2040:run[examples/rp2040/bootsel_click.rb,60]   # 転送して走らせ、ログを取る
 rake rp2040:reboot
 ```
 
-- `rp2040:flash` は `Machine.usb_boot` 入りの firmware が載っていればボタン不要。
-  初めて焼くときだけ、BOOTSEL を押したまま USB を挿す
+- `rp2040:flash` は、2026-12-24 以降の PicoRuby (`Machine.reboot(bootloader: true)` がある) が載っていればボタン不要。
+  無ければ、BOOTSEL を押したまま USB を挿す
 - USB を挿しただけで app を動かすには `/home/app.rb` として置く。起動時に自動実行される
   （`.rb` は mrbc で `.mrb` にして送られ、板には `/home/app.mrb` が置かれる。`HARNESS_SEND_RB=1` でソースのまま送る）:
   `rake rp2040:upload[examples/rp2040/bootsel_click.rb,/home/app.rb]`。
@@ -72,16 +72,14 @@ rake rp2040:reboot
   `tools/pico2w/boot_state.rb` が起動状態を読み、app が上がっていればそのまま動かし続ける。
   Ctrl-C で止めた app の `teardown` は走らない ([docs/spec.md](docs/spec.md) §2)
 
-ESP32 (M5Stack Chain DualKey、Mac に USB で接続)。firmware の build と flash は
-`rake esp32:setup` が `vendor/R2P2-ESP32` に clone する `bash0C7/R2P2-ESP32` の rake に委ねる
-(別の場所なら `R2P2_ESP32_REPO=/path/to/R2P2-ESP32`)。ESP-IDF は Mac に入れず、
-build と QEMU は下の「Apple Container で回す」のとおり container の中で回す:
+ESP32 (M5Stack Chain DualKey、Mac に USB で接続)。firmware は上流の `picoruby/R2P2-ESP32` を
+`rake esp32:setup` が `vendor/R2P2-ESP32` に置いて作る (手を入れた checkout を使うなら `R2P2_ESP32_REPO=/path/to/R2P2-ESP32`)。
+ESP-IDF は Mac に入れず、build と QEMU は下の「Apple Container で回す」のとおり container の中で回す:
 
 ```sh
-rake esp32:setup                              # vendor/R2P2-ESP32 を clone する (picoruby submodule は取らない)
 rake "container:rake[esp32:build]"            # firmware を build し、QEMU で起動確認まで通す (container の中で)
-rake "container:rake[esp32:qemu_check]"       # QEMU で boot loop (Core panic) の有無を判定。焼く前に
-rake esp32:flash                              # esptool で焼く (ここから下はホストで)
+rake "container:rake[esp32:qemu_check]"       # QEMU で 起動の確認だけをやり直す
+rake esp32:flash                              # 焼く (ここから下はホストで。bundle exec で回す)
 rake esp32:run[app.rb,20]                     # .mrb にして転送し、走らせてログを取る
 rake esp32:upload[app.rb,/home/app.rb]        # .mrb にして転送だけ。/home/app.mrb は起動時に自動実行される
 rake esp32:reboot                             # RTS パルスで reset して shell を待つ
@@ -90,7 +88,7 @@ rake esp32:reboot                             # RTS パルスで reset して sh
 板が無い時は、ESP32-S3のPicoRubyをQEMUで走らせる。Linux x86_64ではそのまま、MacではApple Containerの中で動く。Macでは先に`container system start`を済ませる:
 
 ```sh
-rake esp32:qemu:setup                         # QEMU と、PicoRuby 4.1.0 の firmware を用意する (build 済みがあれば数秒、無ければ build して約 4 分、3.2 GB)
+rake esp32:qemu:setup                         # QEMU と firmware を用意する (build 済みがあれば数秒、無ければ build して約 4 分)
 tools/esp32/qemu_vm app.rb                    # app.rb を走らせる。出力と終了コードは picoruby command と同じ形 (約 11 秒)
 rake esp32:qemu:check                         # 出力、exit、例外、require を QEMU で確かめる
 ```
@@ -112,8 +110,8 @@ board 無しで回せるツールのテスト: `rake test:rp2040` (`tools/common
 ### Apple Container で回す
 
 Mac に ESP-IDF も arm-none-eabi も入れない。build と QEMU は Apple Container (`container` CLI) の中で回す
-([docs/spec.md](docs/spec.md) §9)。base image `espressif/idf:v5.5.4` から常駐コンテナ `r2p2-dev-harness` を 1 つ作り、
-足りないパッケージ (Ruby の開発ヘッダ、arm-none-eabi など) は `container/provision.sh` で一度だけ入れる。
+([docs/spec.md](docs/spec.md) §9)。base image `espressif/idf` (版は `tools/esp32/pins.rb`) から常駐コンテナ `r2p2-dev-harness` を 1 つ作り、
+足りない物 (host と同じ版の Ruby、arm-none-eabi など) は `container/provision.sh` で一度だけ入れる。
 各タスクは `container exec` で走る。派生 image は作らない (展開済み snapshot が image ごとにもう 1 つ、9 GB 増えるため)。
 Claude Code からは skill `r2p2-container` ([.claude/skills/r2p2-container/SKILL.md](.claude/skills/r2p2-container/SKILL.md)) がこの手順で回す。
 
@@ -122,7 +120,6 @@ Claude Code からは skill `r2p2-container` ([.claude/skills/r2p2-container/SKI
 ```sh
 container system start
 rake container:image        # base image を curl で取得して load (入れると約 14 GB)。空きが CONTAINER_MIN_FREE_GB (既定 20) 未満なら止まる
-rake esp32:setup            # vendor/R2P2-ESP32 を clone する
 ```
 
 PR の picoruby を ESP32 の QEMU で試す。picoruby の tree は harness の外で用意する。clone でも worktree でもよく、
@@ -130,8 +127,7 @@ PR の picoruby を ESP32 の QEMU で試す。picoruby の tree は harness の
 
 ```sh
 export ESP32_PICORUBY=/path/to/picoruby-tree        # R2P2-ESP32 の picoruby submodule の位置に重ねる
-EVQ_VM=mruby  rake "container:rake[esp32:evq_green]" # harness の rake を container の中で (初回は container:up が走る)
-EVQ_VM=mrubyc rake "container:rake[esp32:evq_green]"
+rake "container:rake[esp32:build]"                   # firmware を build し、QEMU で起動する (初回は container:up が走る)
 CMD='rake test:gems:picoruby' DIR=$ESP32_PICORUBY rake container:exec        # upstream のテストなど、任意のコマンド
 CMD='rake r2p2:picoruby:pico2_w:prod' DIR=$ESP32_PICORUBY rake container:exec # Pico 2 W 向けの .uf2 も同じ tree から
 ```
@@ -140,9 +136,7 @@ CMD='rake r2p2:picoruby:pico2_w:prod' DIR=$ESP32_PICORUBY rake container:exec # 
 
 ```sh
 rake container:shell
-rake "container:ruby[4.0.1]"    # base の Ruby は 3.2。upstream の CI と同じ Ruby を tmp/container/ruby/ に build
-CONTAINER_RUBY=4.0.1 CMD='BUNDLE_FROZEN=true bundle install && rake test:gems:steep' DIR=$ESP32_PICORUBY rake container:exec
-rake container:provision        # container/provision.sh を書き換えたら、今のコンテナにかけ直す
+CMD='BUNDLE_FROZEN=true bundle install && rake test:gems:steep' DIR=$ESP32_PICORUBY rake container:exec
 rake container:stop             # 使い終わったら止めて memory を返す。次の container:* が起こす
 rake container:down             # コンテナを消す (image と tmp/container は残る)
 ```
@@ -155,11 +149,8 @@ rake container:down             # コンテナを消す (image と tmp/container
   (`git rev-parse --git-common-dir`)。container から見えるのは harness root、R2P2-ESP32、tree とその git dir だけ。
   container で走らせる script は harness の `tmp/` に置く
 - `ESP32_PICORUBY` が checkout の最上位でないとき、submodule が init されていないときは、コンテナを作る前に止まる
-- container の HOME と cache は `tmp/container/` 配下。ホストの環境変数は `SDKCONFIG_DEFAULTS` や `EVQ_*` など決めたものだけ渡る (`tools/container/run_args.rb`)
+- container の HOME と cache は `tmp/container/` 配下。ホストの環境変数は `SDKCONFIG_DEFAULTS` や `QEMU_*` など決めたものだけ渡る (`tools/container/run_args.rb`)
 - 長い build や QEMU は数分かかる。log を `tmp/` に書いて background で回す
-- R2P2-ESP32 #135 (`r2p2-esp32-btstack-integration`) は picoruby PR #427 の今の NimBLE port に追いついていない。
-  evq rig は足りない 4 つ (`firmware-patches/qemu-ble-evq/r2p2-esp32-catchup.patch`) を rig と一緒に当てて外す。
-  branch に入れば当てずに進む ([docs/spec.md](docs/spec.md) §9)
 - 実機を触るタスク (`flash` / `upload` / `run` / `reboot`) はホストのまま。container から serial は見えない
 - `container image pull` を使わない理由など、container の罠は [docs/spec.md](docs/spec.md) §9
 
@@ -176,19 +167,19 @@ rake container:down             # コンテナを消す (image と tmp/container
 | `examples/rp2040/midi_scale.rb` | CDC-MIDI の example。`rake test:examples` で compile を確認。実機では未実行 |
 | `examples/rp2040/ble_dev_bridge.rb` | `picoruby-ble-dev-bridge` の example。`rake test:examples` で compile を確認。実機では未実行 |
 | `examples/rp2040/bootsel_click.rb` | BOOTSEL ボタンを USB マウスの左クリックにし、押している間 LED を点ける。**Pico 2 W 実機で Mac に対してクリックが効き、LED が点いた。`/home/app.rb` として置くと USB を挿しただけで動く** |
-| `rake setup` / `refresh` / `test:host` / `clean` | 実装済み |
-| `rake rp2040:setup` / `rp2040:build` / `stamp` / `firmware` | 実装済み。**ビルドは通る** (4.6MB の .uf2 が出る) |
-| `rake rp2040:flash` | 実装済み。**Pico 2 W 実機で BOOTSEL ボタンなしに通した** (patch 入り firmware が載っていれば) |
+| `rake setup` / `test:host` / `clean` | 実装済み |
+| `rake rp2040:setup` / `rp2040:build` / `firmware` | 実装済み。**ビルドは通る** (4.6MB の .uf2 が出る) |
+| `rake rp2040:flash` | 実装済み。BOOTSEL ボタンなしの書き込みは、harness の patch `Machine.usb_boot` で Pico 2 W 実機に通した。上流の `Machine.reboot(bootloader: true)` に替えてからは実機で未確認 |
 | `rake rp2040:upload` / `run` / `reboot` | 実装済み。Pico 2 W 実機で通した。`.rb` は mrbc で `.mrb` にして送る (macOS の `ioreg` が要り、`bundle exec rake` で回す) |
 | `rake rp2040:verify` | 未実装。判定する相手役が無いので落ちる |
-| `rake esp32:build` / `flash` / `upload` / `run` / `reboot` | 実装済み。M5Stack Chain DualKey 実機で通した (`R2P2-ESP32` の sibling checkout が要る)。`.rb` → `.mrb` → 転送 → 実行 (現在の既定) も `rake esp32:run` で DualKey 実機に通した |
-| `rake esp32:qemu_check` | 実装済み。QEMU で panic の有無をログから判定する。PASS 側 (通常の構成) と FAIL 側 (`PICORB_TASK_STACK_SIZE=1024` で Core 1 が panic) を QEMU で通した |
+| `rake esp32:build` / `flash` / `upload` / `run` / `reboot` | 実装済み。M5Stack Chain DualKey 実機で通したのは `bash0C7/R2P2-ESP32` の firmware と esptool で、上流の `picoruby/R2P2-ESP32` と esp_flash に替えてからは実機で未確認。`.rb` → `.mrb` → 転送 → 実行 (現在の既定) も `rake esp32:run` で DualKey 実機に通した |
+| `rake esp32:qemu_check` | 実装済み。QEMU で shell の prompt まで起動し、panic しないことをログで判定する |
 | `rake esp32:qemu:setup` / `esp32:qemu:check`、`tools/esp32/qemu_vm` | 実装済み。Linux x86_64とMac (Apple Container) で、板なしにESP32-S3のPicoRubyをQEMUで走らせる |
 | `rake test:rp2040` / `test:esp32` | 実装済み。`tools/` の plain-Ruby テスト。board 不要 |
 | `tools/pico2w/` | Pico 2 W 実機を触る helper。`picoruby-ble-verify` から。実機で通った |
 | `tools/esp32/` | ESP32 実機を触る helper。実機で通った |
 | `tools/common/` | `tools/pico2w/` と `tools/esp32/` が共有する PicoModem・端末問い合わせ応答・mrbc での compile・board の排他 lock |
-| `firmware-patches/` | build の間だけ vendor/picoruby に当てる patch。`Machine.usb_boot` を足す、`.rb` を直に走らせた時の `local_variables` を直す ([docs/issues/mrc-utils-unnamed-lv.md](docs/issues/mrc-utils-unnamed-lv.md)) |
+| `firmware-patches/` | 上流にまだ入っていない直し。`.rb` を直に走らせた時の `local_variables` ([docs/issues/mrc-utils-unnamed-lv.md](docs/issues/mrc-utils-unnamed-lv.md)) |
 
 ハーネスの gem は rp2040 の firmware に実際に入っている
 (`picogem_init.c` に `usb/peripheral` / `usb/peripheral/cdc_midi` / `usb/peripheral/hid_mouse` が並ぶ)。

@@ -7,18 +7,19 @@
 #
 # mount はホストと同じ絶対パスに張る。worktree の `.git` は元の clone の
 # `.git/worktrees/<name>` を絶対パスで指すので、パスを変えると container の中で git が迷う。
+require_relative "../esp32/pins"
+
 module ContainerRun
-  IMAGE = "docker.io/espressif/idf:v5.5.4".freeze
+  IMAGE = "docker.io/espressif/idf:v#{Esp32Pins::IDF_VERSION}".freeze
   NAME = "r2p2-dev-harness".freeze
-  SUBMODULE_SLOT = "components/picoruby-esp32/picoruby".freeze
+  SUBMODULE_SLOT = Esp32Pins::PICORUBY_SLOT
 
   # ホストの環境変数は全部は渡さない。PATH や HOME を渡すと container の toolchain を壊し、
-  # token の類が container へ漏れる。build と rig の挙動を変えるものだけを通す。
+  # token の類が container へ漏れる。build の挙動を変えるものだけを通す。
   PASS_ENV_NAMES = %w[
-    SDKCONFIG_DEFAULTS USE_WIFI HEAP_SIZE R2P2_ESP32_REPO
-    PICORUBY_REPO PICORUBY_REF SKIP_BUILD MRUBY_CONFIG
+    SDKCONFIG_DEFAULTS USE_WIFI HEAP_SIZE R2P2_ESP32_REPO MRUBY_CONFIG
   ].freeze
-  PASS_ENV_PREFIXES = %w[EVQ_ QEMU_ PICORB_ PICORUBY_PSG_].freeze
+  PASS_ENV_PREFIXES = %w[QEMU_ PICORB_ PICORUBY_PSG_].freeze
 
   module_function
 
@@ -38,10 +39,9 @@ module ContainerRun
   end
 
   # 常駐コンテナでコマンドを走らせる `container exec` の argv。exec には entrypoint が掛からないので、
-  # ESP-IDF の環境は毎回 export.sh で整える (idf: false で省く)。ruby_bin を渡すと、その Ruby を
-  # PATH の先頭に置く。export.sh が PATH を書き換えるので、前置きはその後にする。
+  # ESP-IDF の環境は毎回 export.sh で整える (idf: false で省く)。
   def exec_argv(harness_root:, command:, uid:, gid:, workdir: nil, host_env: {}, tty: false,
-                root: false, idf: true, ruby_bin: nil, name: NAME)
+                root: false, idf: true, name: NAME)
     args = []
     args.push("-i", "-t") if tty
     args.push("--uid", root ? "0" : uid.to_s, "--gid", root ? "0" : gid.to_s)
@@ -49,7 +49,6 @@ module ContainerRun
     passed_env(host_env).merge(cache_env(harness_root)).each { |key, value| args.push("-e", "#{key}=#{value}") }
     steps = []
     steps << %(. "$IDF_PATH/export.sh" >/dev/null 2>&1) if idf
-    steps << %(export PATH="#{ruby_bin}:$PATH") if ruby_bin
     steps << command
     args.push(name, "bash", "-c", steps.join(" && "))
   end
@@ -67,6 +66,15 @@ module ContainerRun
     # 親 (harness root か R2P2-ESP32) より後に張る。先に張ると親の mount に隠れる。
     list << [tree, File.join(repo, SUBMODULE_SLOT)] if tree
     list
+  end
+
+  # 今あるコンテナ (saved で作った) を、wanted の代わりに使ってよいか。
+  # 形を決める環境変数を何も明示しなければ、mount と資源は今のままでよい。ESP32_PICORUBY を付け忘れただけで
+  # 作り直すと、provision (数分と数百 MB の取得) をやり直すうえに、重ねていた tree が外れる。image の版は必ず合わせる。
+  def reusable?(saved, wanted, explicit:)
+    return false unless saved
+
+    explicit ? saved == wanted : saved[-3] == wanted[-3]
   end
 
   # create_argv が組んだ (rake が保存した) argv の mount を [source, target] の組で読み戻す。
