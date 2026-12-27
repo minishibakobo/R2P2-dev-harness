@@ -1,3 +1,5 @@
+require_relative "../common/process_group"
+
 # QEMU で起動した firmware の UART を読み、shell の prompt が出るか、panic するかを判定する。
 module QemuVerdict
   Result = Struct.new(:pass, :message, keyword_init: true)
@@ -26,11 +28,7 @@ module QemuVerdict
         nil
       end
     ensure
-      begin
-        Process.kill(:KILL, -io.pid)
-      rescue Errno::ESRCH
-        nil
-      end
+      ProcessGroup.kill(io.pid) { io.close }
     end
     judge(text)
   end
