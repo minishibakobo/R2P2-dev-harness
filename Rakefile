@@ -64,13 +64,13 @@ def vendor_rake(env, *args)
          rescue StandardError
            nil
          end
-  command = rake ? "#{RbConfig.ruby.shellescape} #{rake.shellescape}" : "rake"
+  command = rake ? [RbConfig.ruby, rake] : ["rake"]
   child_env = env.dup
   if rake
     child_env["PATH"] = [File.dirname(rake), ENV["PATH"]].compact.join(File::PATH_SEPARATOR)
   end
   FileUtils.cd(PICORUBY_SRC) do
-    sh child_env, "#{command} #{args.map(&:shellescape).join(' ')}"
+    sh child_env, *command, *args
   end
 end
 

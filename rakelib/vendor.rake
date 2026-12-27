@@ -5,11 +5,11 @@ task :setup do
   else
     FileUtils.mkdir_p VENDOR_DIR
     # PICORUBY_REF は commit の sha でも branch / tag でもよい (--branch は sha を取れないので fetch で取る)
-    sh "git init #{PICORUBY_SRC.shellescape}"
+    sh "git", "init", PICORUBY_SRC
     FileUtils.cd(PICORUBY_SRC) do
-      sh "git remote add origin #{PICORUBY_REPO.shellescape}"
-      sh "git fetch --depth 1 origin #{PICORUBY_REF.shellescape}"
-      sh "git checkout --detach FETCH_HEAD"
+      sh "git", "remote", "add", "origin", PICORUBY_REPO
+      sh "git", "fetch", "--depth", "1", "origin", PICORUBY_REF
+      sh "git", "checkout", "--detach", "FETCH_HEAD"
     end
   end
   Rake::Task["vendor:submodules"].invoke
@@ -23,9 +23,9 @@ task :refresh do
     # overlay は tracked file を書き換えている。checkout の前に戻さないと、
     # upstream がその file を変えた瞬間に
     # "local changes would be overwritten" で止まる。
-    sh "git checkout -- #{OVERLAY_TARGET.shellescape}" if File.exist?(File.join(PICORUBY_SRC, OVERLAY_TARGET))
-    sh "git fetch --depth 1 origin #{PICORUBY_REF.shellescape}"
-    sh "git checkout --detach FETCH_HEAD"
+    sh "git", "checkout", "--", OVERLAY_TARGET if File.exist?(File.join(PICORUBY_SRC, OVERLAY_TARGET))
+    sh "git", "fetch", "--depth", "1", "origin", PICORUBY_REF
+    sh "git", "checkout", "--detach", "FETCH_HEAD"
   end
   Rake::Task["vendor:submodules"].invoke
   Rake::Task["vendor:overlay"].invoke
@@ -44,7 +44,7 @@ namespace :vendor do
   task :submodules do
     require_vendor!
     FileUtils.cd(PICORUBY_SRC) do
-      sh "git submodule update --init --depth 1 #{HOST_SUBMODULES.map(&:shellescape).join(' ')}"
+      sh "git", "submodule", "update", "--init", "--depth", "1", *HOST_SUBMODULES
     end
   end
 
@@ -75,7 +75,7 @@ namespace :vendor do
     # refresh で HEAD が動いたあと *.upstream.rb が前の commit のままになり、
     # build は古い build_config を読み続ける。静かに間違う類のやつ。
     FileUtils.cd(PICORUBY_SRC) do
-      sh "git checkout -- #{OVERLAY_TARGET.shellescape}"
+      sh "git", "checkout", "--", OVERLAY_TARGET
     end
 
     FileUtils.cp original, preserved

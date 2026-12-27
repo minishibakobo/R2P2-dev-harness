@@ -36,9 +36,9 @@ namespace :esp32 do
       # After the overlay, which may delete sdkconfig: set-target regenerates
       # it from sdkconfig.defaults, overlay included.
       sdkconfig = File.exist?("sdkconfig") ? File.read("sdkconfig") : ""
-      sh "idf.py set-target #{IdfTarget::TARGET}" unless IdfTarget.set?(sdkconfig)
-      sh "rake picoruby:build"
-      sh "bash scripts/qemu_boot_check.sh #{VM}"
+      sh "idf.py", "set-target", IdfTarget::TARGET unless IdfTarget.set?(sdkconfig)
+      sh "rake", "picoruby:build"
+      sh "bash", "scripts/qemu_boot_check.sh", VM
     end
   end
 
@@ -63,7 +63,7 @@ namespace :esp32 do
     with_board("esp32") do
       require_esp32_repo!
       FileUtils.cd(esp32_repo_dir) do
-        sh "rake flash"
+        sh "rake", "flash"
       end
     end
   end
@@ -101,7 +101,7 @@ namespace :test do
   task :esp32 do
     Dir[File.join(HARNESS_ROOT, "tools", "common", "*_test.rb"),
         File.join(HARNESS_ROOT, "tools", "esp32", "*_test.rb")].sort.each do |test_file|
-      sh "#{RbConfig.ruby.shellescape} #{test_file.shellescape}"
+      sh RbConfig.ruby, test_file
     end
   end
 end
@@ -130,7 +130,7 @@ end
 def esp32_device_tool(name, *args)
   script = File.join(HARNESS_ROOT, "tools", "esp32", name)
   raise "#{script} is missing" unless File.file?(script)
-  sh "#{RbConfig.ruby.shellescape} #{script.shellescape} #{args.map { |a| a.to_s.shellescape }.join(' ')}"
+  sh RbConfig.ruby, script, *args.map(&:to_s)
 end
 
 # vendor/R2P2-ESP32 is a fresh, disposable checkout (docs/spec.md §9) with no

@@ -22,7 +22,7 @@ namespace :esp32 do
   task :evq_run do
     require_esp32_repo!
     rig = File.join(HARNESS_ROOT, "firmware-patches", "qemu-ble-evq")
-    sh "bash #{File.join(rig, 'apply.sh').shellescape}"
+    sh "bash", File.join(rig, "apply.sh")
     begin
       script = File.join(HARNESS_ROOT, "tools", "esp32", "evq_qemu_run.sh")
       FileUtils.cd(esp32_repo_dir) do
@@ -31,7 +31,7 @@ namespace :esp32 do
         raise "evq_qemu_run.sh failed and #{evq_log_path} is missing" unless ok || File.file?(evq_log_path)
       end
     ensure
-      sh "bash #{File.join(rig, 'revert.sh').shellescape}"
+      sh "bash", File.join(rig, "revert.sh")
     end
     puts "[esp32:evq_run] log: #{evq_log_path}"
   end

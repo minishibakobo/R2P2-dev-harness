@@ -139,7 +139,7 @@ namespace :test do
     examples.each do |path|
       rel = path.sub("#{HARNESS_ROOT}/", "")
       out = File.join(out_dir, File.basename(path, ".rb") + ".mrb")
-      sh "#{mrbc.shellescape} -o #{out.shellescape} #{path.shellescape}"
+      sh mrbc, "-o", out, path
       puts "ok #{rel}"
     end
   end

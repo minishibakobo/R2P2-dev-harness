@@ -11,7 +11,7 @@ namespace :rp2040 do
   task :setup do
     require_vendor!
     FileUtils.cd(PICORUBY_SRC) do
-      sh "git submodule update --init --recursive mrbgems/picoruby-r2p2/lib/pico-sdk"
+      sh "git", "submodule", "update", "--init", "--recursive", "mrbgems/picoruby-r2p2/lib/pico-sdk"
     end
   end
 
@@ -52,7 +52,7 @@ namespace :rp2040 do
       enter_bootsel!
       # picotool は mount を待つ。/Volumes/RP2350 への cp は mount 完了前に走ると
       # Device not configured で落ちる。ボリュームは見えているのに、である。
-      sh "picotool load -x #{uf2.shellescape}"
+      sh "picotool", "load", "-x", uf2
       wait_for_booted_shell! "flashed"
     end
   end
@@ -114,7 +114,7 @@ namespace :test do
   task :rp2040 do
     Dir[File.join(HARNESS_ROOT, "tools", "common", "*_test.rb"),
         File.join(HARNESS_ROOT, "tools", "pico2w", "*_test.rb")].sort.each do |test_file|
-      sh "#{RbConfig.ruby.shellescape} #{test_file.shellescape}"
+      sh RbConfig.ruby, test_file
     end
   end
 end
@@ -284,7 +284,7 @@ def with_firmware_patches
   FileUtils.cd(PICORUBY_SRC) do
     patches.each do |patch|
       unless system("git apply --reverse --check #{patch.shellescape} > /dev/null 2>&1")
-        sh "git apply #{patch.shellescape}"
+        sh "git", "apply", patch
       end
       applied << patch
     end
@@ -292,7 +292,7 @@ def with_firmware_patches
   yield
 ensure
   FileUtils.cd(PICORUBY_SRC) do
-    applied.reverse_each { |patch| sh "git apply --reverse #{patch.shellescape}" }
+    applied.reverse_each { |patch| sh "git", "apply", "--reverse", patch }
   end
 end
 
