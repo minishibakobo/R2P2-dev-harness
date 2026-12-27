@@ -31,14 +31,14 @@ mruby の `mrbgems/mruby-metaprog/test/metaprog.rb` の「Kernel#local_variables
 
 ## 避け方
 
-`resolve_intern` で、長さ 0 の名前を 0 にする (`dump.c` と同じ扱い)。`fpga:picoruby` と `rp2040:build` が build の間だけ当てる。
+`resolve_intern` で、長さ 0 の名前を 0 にする (`dump.c` と同じ扱い)。`rp2040:build` と、minishibakobo/one-chip-mruby の `fpga:picoruby` が build の間だけ当てる。
 
 確かめたこと (2026-12-22、cloud、host):
 
 - `.rb` を直に走らせても `[:a]`
 - accept の host の側、全 83 file の 1,801 assert のうち、変わったのは「Kernel#local_variables」の 1 件だけ (KO → OK)
 - gem の test 47 class の出力は、直す前と同じ
-- `rake fpga:rite:check` は 5 本とも ok、`fpga:rite:hex` の生成物に差は無い
+- (one-chip-mruby の) `rake fpga:rite:check` は 5 本とも ok、`fpga:rite:hex` の生成物に差は無い
 
 Pico 2 W の実機では確かめていない (`rp2040:build` も `firmware-patches/*.patch` を全部当てる)。
 

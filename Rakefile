@@ -3,7 +3,7 @@ require "digest"
 require "shellwords"
 
 # 文字の符号は UTF-8 (tools と test の file は日本語を含む)。cloud の container は LANG が無く、Ruby が US-ASCII で読んで
-# rake test:fpga の 7 file が落ちた。UTF-8 の locale が無い時だけ、この rake と子 (ruby、test) を UTF-8 にする
+# test が落ちた。UTF-8 の locale が無い時だけ、この rake と子 (ruby、test) を UTF-8 にする
 unless [ENV["LC_ALL"], ENV["LC_CTYPE"], ENV["LANG"]].compact.find { |v| !v.empty? }.to_s.match?(/utf-?8/i)
   ENV["LC_ALL"] = "C.UTF-8"
   Encoding.default_external = Encoding::UTF_8
@@ -13,7 +13,7 @@ HARNESS_ROOT  = __dir__
 VENDOR_DIR    = File.join(HARNESS_ROOT, "vendor")
 PICORUBY_SRC  = File.join(VENDOR_DIR, "picoruby")
 PICORUBY_REPO = ENV["PICORUBY_REPO"] || "https://github.com/picoruby/picoruby.git"
-PICORUBY_REF  = ENV["PICORUBY_REF"]  || File.read(File.join(HARNESS_ROOT, "picoruby.lock"))[/^picoruby (\h{40})/, 1] # 上げるのは rake picoruby:update
+PICORUBY_REF  = ENV["PICORUBY_REF"]  || File.read(File.join(HARNESS_ROOT, "picoruby.lock"))[/^picoruby (\h{40})/, 1]
 BUILD_DIR     = File.join(HARNESS_ROOT, "build")
 
 # ハーネスが持つ gem。build_config が gemdir: で指し、test:host がこの順で回す。

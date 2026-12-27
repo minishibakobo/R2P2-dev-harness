@@ -1,4 +1,4 @@
-# この repo が写し、比べている上流の版。rake picoruby:update が書く (手で変えない)。使うのは 1 行目の picoruby だけで、ほかはその commit が指す submodule の控え
+# vendor/picoruby に取る上流の版。使うのは 1 行目の picoruby だけで、ほかはその commit が指す submodule の控え
 picoruby 09dbb9d040f47916896aae265a44b62241381e14 2026-12-25
 mrbgems/picoruby-mruby/lib/mruby f55abed6625712e5b2972a6d8463a55f9e418ef1
 mrbgems/mruby-compiler f979c47aa162be40af397f8442c1fa88be1ca334

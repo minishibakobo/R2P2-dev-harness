@@ -9,10 +9,9 @@ cd "$(dirname "$0")/../.." || exit 0
 export LC_ALL=C.UTF-8
 
 bash tools/cloud/setup_yjit.sh || echo "cloud setup: YJIT Ruby failed; keeping the stock Ruby"
-# PicoRuby の build は1コアしか使わないので、Spinel の build などと同時に走らせる
+# PicoRuby の build は1コアしか使わないので、ESP32 の用意と同時に走らせる
 (bash tools/cloud/setup_picoruby.sh || echo "cloud setup: PicoRuby failed"; echo "cloud setup: PicoRuby done at ${SECONDS}s") &
 rake esp32:qemu:setup || echo "cloud setup: ESP32 QEMU failed"
-rake fpga:setup || echo "cloud setup: FPGA tools failed"
 echo "cloud setup: the rest done at ${SECONDS}s"
 wait
 echo "cloud setup: ${SECONDS}s"

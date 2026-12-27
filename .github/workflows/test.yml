@@ -8,7 +8,6 @@ name: test
 
 # 手で回す時だけ (Actions の画面か `gh workflow run test.yml --ref <branch>`)。2026-12-20、user の指示で Actions の時間を節約する。
 # merge の前の検査は cloud と Mac の session が回して結果を PR と計画の記録に書くので、push や PR ごとに CI で回し直さない
-# (fpga の job は runner の日によって 13〜30 分かかり、同じ検査の二度回しになっていた)
 on:
   workflow_dispatch:
 
@@ -30,24 +29,3 @@ jobs:
 
       - name: Run the harness gems' picotest and compile the examples
         run: rake test
-
-      # FPGA の Ruby 道具のうち、picoruby が要るもの (ops.h との一致、picoruby host VM との突き合わせ、
-      # fpga/corpus の生成物が mrbc と一致するか) はここでだけ skip されずに回る
-      - name: Check the FPGA tools against picoruby
-        run: rake test:fpga
-
-  # FPGA の HDL シミュレーション (docs/spec.md §10)。picoruby は要らないので host とは独立。
-  fpga:
-    runs-on: ubuntu-latest
-    # fpga:test は 13 分ほどかかり、15 分では runner の遅い日に切れた
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: ruby/setup-ruby@v1
-
-      - name: Install Verilator and Icarus Verilog
-        run: rake fpga:setup
-
-      - name: Run the FPGA testbenches
-        run: rake fpga:test
