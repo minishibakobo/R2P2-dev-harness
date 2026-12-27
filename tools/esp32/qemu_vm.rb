@@ -62,7 +62,10 @@ def boot(work, console, timeout)
     next unless uart.wait_readable([left, 1].min)
 
     console.feed(uart.readpartial(65_536))
-    if (message = console.crash)
+    if console.crash
+      # 原因 (どの core が、どの番地で) は、最初の行の後に出る
+      console.feed(uart.readpartial(65_536)) while uart.wait_readable(1) && !uart.eof?
+      message = console.crash
       warn "qemu_vm: 板が落ちました: #{message}"
       return 1
     end
