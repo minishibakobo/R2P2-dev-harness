@@ -172,13 +172,16 @@ host の build は `build/host/<platform>/` に置く。Mac の host と contain
 
 ### 実機での確認
 
+PicoRuby 4.1.0 (09dbb9d) と R2P2-ESP32 bdb575a の firmware で見た結果。
+
 | | Pico 2 W | DualKey (ESP32) |
 |---|---|---|
 | build | 通る | 通る |
-| BOOTSEL を押さない flash | 通した (約 40 秒)。ただし、ROM の口を harness の patch で足した firmware で。今の `Machine.reboot(bootloader: true)` では**未確認** | — |
-| flash | 〃 | fork の firmware と esptool で通した。今の上流の firmware と esp_flash では**未確認** |
-| upload / run / reboot | 通した | fork の firmware で通した。今の firmware では**未確認** |
-| HID mouse (`bootsel_click.rb`) | 60 秒・19 回の押下の全部で press と release が対で出て、Mac でクリックが効いた。最長 5 秒の長押しは、Mac が長押しとして扱わなかった (原因は未調査) | — |
+| BOOTSEL を押さない flash | 通した (52 秒)。shell が動いている板を `Machine.reboot(bootloader: true)` で落とした。app が走っている時は**未確認** | — |
+| flash | BOOTSEL の板にも通した | 上流の firmware を esp_flash で通した。全部 (24 秒) と、app だけ (18 秒。`/home` は残った) |
+| upload / run / reboot | 通した | 通した。reset から shell まで約 4 秒 |
+| 同じ製品名の板を 2 枚挿すと止まる | **未確認** | **未確認** |
+| HID mouse (`bootsel_click.rb`) | 60 秒・10 回の押下の全部で press と release が対で出て、Mac でクリックが効き、押している間は LED が点いた。最長 5 秒の長押しは、4.1.0 より前の firmware で、Mac が長押しとして扱わなかった (原因は未調査) | — |
 | CDC-MIDI (`midi_scale.rb`) | **未確認** | — |
 | BLE の REPL と DFU (`ble_dev_bridge.rb`) | **未確認** | — |
 
@@ -203,7 +206,7 @@ BOOTSEL の間は ROM の bootloader なので picotool から見える。そこ
 2. `usbboot_app.rb` を送って走らせる。port が落ちるのは正常
 3. 30 秒で BOOTSEL に来なければ、shell が答えるなら人に BOOTSEL を頼み、答えないなら wedge として抜き差しを促して落ちる
 4. `picotool load -x`。`/Volumes/RP2350` への `cp` は、マウントが終わる前に走ると `Device not configured` で落ちるので使わない
-5. 起動の状態を `boot_state.rb` で判定する。app が上がっていれば止めない
+5. 起動の状態を `boot_state.rb` で判定する。app が上がっていれば止めない。列挙から shell まで約 4 秒、WiFi の自動接続が時間切れになる板では約 14 秒かかるので、30 秒まで待つ
 
 ### 罠
 
@@ -243,6 +246,7 @@ serial や USB を開く物は、板の種類ごとの lock で排他する (`to
 - **gem の組み合わせで、起動直後に Core 1 が panic して boot loop になることがある。** `ws2812` (picoruby-rmt) を入れた構成で、`main_task: Returned from app_main()` の直後に毎回起きた。
   その gem を外すか `PICORB_TASK_STACK_SIZE=16384` (既定 8192) で消えたが、原因は分かっていない。焼く前に `rake esp32:build` の QEMU の起動で見つけられる
 - **`rake esp32:flash` も `/home` を消すことがある。** app だけを書くのは、ほかの image と port が前回と同じ時だけ。控えは `vendor/R2P2-ESP32/build/flashed_images.json` で、無ければ storage まで全部書く
+- **前の firmware の板に全部を書いて数回 reset した後、何も出さなくなったことが 1 回ある。** port は見えたまま、boot log も出ず、開き直しても同じだった。USB の抜き差しで戻り、その後の flash と reset では再現していない。原因は分かっていない
 - `/home/app.mrb` が残って転送が失敗する時は [faq.md](faq.md)
 
 ## 8. Mac の container

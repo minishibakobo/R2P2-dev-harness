@@ -12,6 +12,7 @@ module BootState
   # init の script 自身は "Loading /etc/init.d/r2p2..."。init の行でない Loading を app とみなす
   APP_LOADING = %r{^Loading (?!.*init\.d/r2p2).+$}.freeze
   INIT_LOADING = "init.d/r2p2"
+  READ_BUDGET = 30.0
 
   # app が走って終わった後の shell も shell
   def self.classify(buf)
@@ -23,11 +24,11 @@ module BootState
 
   # budget 秒まで問い合わせに答えながら読む。shell か app と分かれば、すぐ返す。
   # init の行は普通の起動でも出るので、その後に何も出ないまま budget を使い切った時だけ hung になる
-  def self.read(sp, budget:, sleep_step: 0.1)
+  def self.read(sp, budget: READ_BUDGET, sleep_step: 0.1, now_fn: Time.method(:now), sleep_fn: method(:sleep))
     buf = +""
     pending = +""
-    t0 = Time.now
-    while Time.now - t0 < budget
+    t0 = now_fn.call
+    while now_fn.call - t0 < budget
       chunk = sp.read
       if chunk && !chunk.empty?
         buf << chunk
@@ -36,7 +37,7 @@ module BootState
         state = classify(buf)
         return buf if state == :shell || state == :app
       end
-      sleep sleep_step
+      sleep_fn.call(sleep_step)
     end
     buf
   end
@@ -49,8 +50,7 @@ if $PROGRAM_NAME == __FILE__
   dev = ARGV[0]
   dev = nil if dev && dev.empty?
   enumerate_wait = (ARGV[1] || "15").to_f
-  # Pico 2 W の実測では、列挙から "$>" まで約 4.2 秒
-  read_budget = (ARGV[2] || "10").to_f
+  read_budget = (ARGV[2] || BootState::READ_BUDGET).to_f
 
   unless dev
     deadline = Time.now + enumerate_wait
