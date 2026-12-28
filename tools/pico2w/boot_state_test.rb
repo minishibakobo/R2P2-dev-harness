@@ -94,6 +94,15 @@ class BootStateTest < Minitest::Test
     assert_equal 0, sp.chunks_left
   end
 
+  def test_the_default_budget_covers_a_wifi_connection_that_times_out
+    now = 0.0
+    script = [[3.5, "Loading /etc/init.d/r2p2...\n"], [4.3, "Connecting to somewhere\n"], [14.3, "Connection timed out. Abort.\n"], [14.7, "$> "]]
+    sp = FakeSerial.new
+    sp.define_singleton_method(:read) { script.shift.last if script.first && script.first.first <= now }
+    buf = BootState.read(sp, now_fn: -> { now }, sleep_fn: ->(seconds) { now += seconds })
+    assert_equal :shell, BootState.classify(buf)
+  end
+
   def test_read_returns_whatever_it_saw_when_the_budget_runs_out
     sp = FakeSerial.new([nil, nil])
     buf = BootState.read(sp, budget: 0.05, sleep_step: 0.02)
